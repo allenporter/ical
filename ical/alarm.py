@@ -1,7 +1,13 @@
 """Alarm information for calendar components."""
 
 import datetime
+<<<<<<< HEAD
 from typing import Any, Self
+=======
+import enum
+import logging
+from typing import Any, Optional, Self, Union
+>>>>>>> 6a7ce9f (fix(alarm): do not reject a calendar over an unknown RELATED value)
 
 from pydantic import Field, model_validator
 
@@ -13,6 +19,8 @@ from .util import normalize_datetime
 
 
 __all__ = ["Alarm", "Action", "Related"]
+
+_LOGGER = logging.getLogger(__name__)
 
 _RELATED = "RELATED"
 
@@ -187,8 +195,15 @@ class Alarm(ComponentModel):
         for prop in trigger:
             if not isinstance(prop, ParsedProperty):
                 continue
-            if related := prop.get_parameter_value(_RELATED):
-                return {**values, "trigger_related": related.upper()}
+            if not (related := prop.get_parameter_value(_RELATED)):
+                continue
+            if related.upper() not in Related.__members__:
+                # Before this parameter was read at all, an unrecognised value
+                # was simply ignored. Rejecting the calendar over it would be
+                # stricter than the parser used to be.
+                _LOGGER.debug("Ignoring unknown TRIGGER RELATED value %s", related)
+                continue
+            return {**values, "trigger_related": related.upper()}
         return values
 
     def trigger_times(
