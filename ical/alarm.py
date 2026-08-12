@@ -7,11 +7,14 @@ from pydantic import Field, model_validator
 
 from .component import ComponentModel
 from .parsing.component import ParsedComponent
-from .parsing.property import ParsedPropertyParameter
+from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .types import Attachment, CalAddress, CaseInsensitiveEnum, ExtraProperty
+from .util import normalize_datetime
 
 
-__all__ = ["Alarm", "Action"]
+__all__ = ["Alarm", "Action", "Related"]
+
+_RELATED = "RELATED"
 
 
 class Action(CaseInsensitiveEnum):
@@ -34,6 +37,16 @@ class Action(CaseInsensitiveEnum):
     """
 
 
+class Related(CaseInsensitiveEnum):
+    """Whether a relative trigger is measured from the start or the end."""
+
+    START = "START"
+    """The trigger offset is relative to DTSTART. This is the default."""
+
+    END = "END"
+    """The trigger offset is relative to DTEND."""
+
+
 class Alarm(ComponentModel):
     """An alarm component for a calendar.
 
@@ -46,6 +59,14 @@ class Alarm(ComponentModel):
 
     trigger: datetime.timedelta | datetime.datetime
     """May be either a relative time or absolute time."""
+
+    trigger_related: Related = Related.START
+    """Whether a relative `trigger` is measured from the start or the end.
+
+    Read from the `RELATED` parameter on `TRIGGER`, and written back out as
+    that parameter rather than as a property of its own. Absolute triggers
+    ignore it.
+    """
 
     duration: datetime.timedelta | None = None
     """A duration in time for the alarm.
@@ -98,19 +119,36 @@ class Alarm(ComponentModel):
     def __encode_component__(
         cls, name: str, model_data: dict[str, Any]
     ) -> ParsedComponent:
-        """Encode alarm component, adding VALUE=DATE-TIME for absolute triggers."""
-        component = super().__encode_component__(name, model_data)
+        """Encode alarm component, adding VALUE=DATE-TIME and RELATED on TRIGGER."""
+        related = model_data.get("trigger_related")
+        filtered_data = (
+            {k: v for k, v in model_data.items() if k != "trigger_related"}
+            if "trigger_related" in model_data
+            else model_data
+        )
+        component = super().__encode_component__(name, filtered_data)
         for prop in component.properties:
-            if (
-                prop.name == "trigger"
-                and not prop.value.lstrip("+-").startswith("P")
-                and not any(p.name == "VALUE" for p in prop.params or ())
+            if prop.name != "trigger":
+                continue
+            if not prop.value.lstrip("+-").startswith("P") and not any(
+                p.name == "VALUE" for p in prop.params or ()
             ):
                 # RFC 5545 §3.8.6.3: TRIGGER defaults to DURATION, so absolute
                 # DATE-TIME triggers must specify VALUE=DATE-TIME.
                 prop.params = [
                     ParsedPropertyParameter(name="VALUE", values=["DATE-TIME"]),
                     *(prop.params or ()),
+                ]
+            if (
+                related
+                and str(related).upper() != Related.START
+                and not any(p.name == _RELATED for p in prop.params or ())
+            ):
+                prop.params = [
+                    *(prop.params or ()),
+                    ParsedPropertyParameter(
+                        name=_RELATED, values=[str(related).upper()]
+                    ),
                 ]
         return component
 
@@ -134,3 +172,56 @@ class Alarm(ComponentModel):
                 "Duration and Repeat must both be specified or both omitted"
             )
         return self
+
+    @model_validator(mode="before")
+    @classmethod
+    def _parse_trigger_related(cls, values: Any) -> Any:
+        """Lift the RELATED parameter off TRIGGER into its own field."""
+        if not isinstance(values, dict):
+            return values
+        # Only ics parsing puts ParsedProperty here; a directly constructed
+        # Alarm passes the resolved value and has nothing to lift.
+        trigger = values.get("trigger")
+        if not isinstance(trigger, list):
+            return values
+        for prop in trigger:
+            if not isinstance(prop, ParsedProperty):
+                continue
+            if related := prop.get_parameter_value(_RELATED):
+                return {**values, "trigger_related": related.upper()}
+        return values
+
+    def trigger_times(
+        self,
+        dtstart: datetime.datetime | datetime.date,
+        dtend: datetime.datetime | datetime.date | None = None,
+    ) -> list[datetime.datetime]:
+        """Resolve this alarm's trigger into absolute datetimes.
+
+        A list is returned because `REPEAT` and `DURATION` together produce
+        more than one time. It is sorted chronologically.
+
+        `dtstart` and `dtend` accept dates as well as datetimes, so an all day
+        event resolves against midnight in the local timezone.
+
+        Raises:
+            ValueError: if the trigger is relative to the end and no end was
+                given.
+        """
+        if isinstance(self.trigger, datetime.datetime):
+            first = self.trigger
+        else:
+            if self.trigger_related == Related.END:
+                if dtend is None:
+                    raise ValueError(
+                        "Alarm trigger is relative to the end, but no end was given"
+                    )
+                anchor = dtend
+            else:
+                anchor = dtstart
+            first = normalize_datetime(anchor) + self.trigger
+
+        times = [first]
+        if self.repeat and self.duration:
+            times.extend(first + self.duration * (i + 1) for i in range(self.repeat))
+        return times
