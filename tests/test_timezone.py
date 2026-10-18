@@ -725,8 +725,6 @@ def test_ics_timezone_info_fromutc_rejects_mismatched_tzinfo() -> None:
         ics_tz.fromutc(datetime.datetime(2026, 3, 8, 7, 30, tzinfo=datetime.UTC))
 
 
-_KNOWN_ZERO_DST_OFFSET_ZONES = frozenset({"Eire", "Europe/Dublin"})
-_KNOWN_ZERO_DST_OFFSET_FROM_ZONES = frozenset({"Atlantic/Azores"})
 # Probe far-future dates so every zone (including Morocco's Ramadan table) is in
 # its POSIX TZ footer regime rather than historical/table-only transitions.
 _VTIMEZONE_FIDELITY_SAMPLE_DATES = (
@@ -749,35 +747,7 @@ def tzdata_zoneinfo_fixture() -> Generator[None, None, None]:
         zoneinfo.ZoneInfo.clear_cache()
 
 
-_IANA_OFFSET_PARAMS = [
-    pytest.param(
-        tz_id,
-        id=tz_id,
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="Tracked in PR #727: timedelta(0) DST offset truthiness bug in from_tzif/tz_rule",
-        ),
-    )
-    if tz_id in _KNOWN_ZERO_DST_OFFSET_ZONES
-    else pytest.param(tz_id, id=tz_id)
-    for tz_id in _ALL_IANA_ZONES
-]
-_IANA_OBSERVANCE_PAIR_PARAMS = [
-    pytest.param(
-        tz_id,
-        id=tz_id,
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="Tracked in PR #727: timedelta(0) DST offset truthiness bug in from_tzif",
-        ),
-    )
-    if tz_id in _KNOWN_ZERO_DST_OFFSET_FROM_ZONES
-    else pytest.param(tz_id, id=tz_id)
-    for tz_id in _ALL_IANA_ZONES
-]
-
-
-@pytest.mark.parametrize("tz_id", _IANA_OFFSET_PARAMS)
+@pytest.mark.parametrize("tz_id", _ALL_IANA_ZONES)
 def test_from_tzif_vtimezone_offset_fidelity(
     tz_id: str,
     tzdata_zoneinfo: None,
@@ -794,7 +764,7 @@ def test_from_tzif_vtimezone_offset_fidelity(
     assert mismatches == []
 
 
-@pytest.mark.parametrize("tz_id", _IANA_OBSERVANCE_PAIR_PARAMS)
+@pytest.mark.parametrize("tz_id", _ALL_IANA_ZONES)
 def test_from_tzif_vtimezone_observance_offset_consistency(tz_id: str) -> None:
     """Invariant: STANDARD TZOFFSETFROM matches DAYLIGHT TZOFFSETTO across every IANA zone."""
     vtz = Timezone.from_tzif(tz_id)
@@ -999,3 +969,24 @@ def test_custom_vtimezone_store_edit_and_delete_parity() -> None:
     assert [
         (e.start_datetime, e.end_datetime, e.summary) for e in rt_custom.timeline
     ] == [(e.start_datetime, e.end_datetime, e.summary) for e in cal_iana.timeline]
+
+
+def test_from_tzif_dublin_and_azores() -> None:
+    """Verify Timezone.from_tzif handles 0 DST offsets for Europe/Dublin and Atlantic/Azores."""
+    dublin_tz = Timezone.from_tzif("Europe/Dublin")
+    dublin_info = IcsTimezoneInfo.from_timezone(dublin_tz)
+    assert dublin_info.utcoffset(
+        datetime.datetime(2024, 1, 15, 12, 0)
+    ) == datetime.timedelta(hours=0)
+    assert dublin_info.utcoffset(
+        datetime.datetime(2024, 7, 15, 12, 0)
+    ) == datetime.timedelta(hours=1)
+
+    azores_tz = Timezone.from_tzif("Atlantic/Azores")
+    azores_info = IcsTimezoneInfo.from_timezone(azores_tz)
+    assert azores_info.utcoffset(
+        datetime.datetime(2024, 1, 15, 12, 0)
+    ) == datetime.timedelta(hours=-1)
+    assert azores_info.utcoffset(
+        datetime.datetime(2024, 7, 15, 12, 0)
+    ) == datetime.timedelta(hours=0)
