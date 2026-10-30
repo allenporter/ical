@@ -10,6 +10,7 @@ import logging
 import re
 
 from ical.parse_context import CompatOptions, with_compat_options
+from . import recurrence_id_compat
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -54,4 +55,8 @@ def enable_compat_mode(ics: str) -> Generator[str]:
         dtstart_until=is_google,
     )
     with with_compat_options(options):
-        yield ics
+        if is_exchange:
+            with recurrence_id_compat.enable_recurrence_id_compat():
+                yield ics
+        else:
+            yield ics
