@@ -20,6 +20,9 @@ Key features and differentiators:
 
 - [Quickstart & Examples](https://allenporter.github.io/ical/): Read the library overview, quickstart instructions, and basic usage examples.
 - [API Reference](https://allenporter.github.io/ical/ical.html): View the complete package API documentation.
+- [Recurrence Rules & Event Generation Guide](https://allenporter.github.io/ical/ical/guides/recurrence.html): Deep dive on lazy recurrence expansion, incremental caching, and `RECURRENCE-ID` editing.
+- [Timezones & Custom TzInfo Guide](https://allenporter.github.io/ical/ical/guides/timezone.html): Deep dive on viewer timezones, DST transitions, `TZif` parsing, and Exchange timezones.
+- [Calendar Compatibility Layer Guide](https://allenporter.github.io/ical/ical/guides/compatibility.html): How `ical.compat` handles real-world non-compliant `.ics` feeds.
 - [Timeline Expansion API](https://allenporter.github.io/ical/ical/timeline.html): Documentation for the `Timeline` component that manages chronological iteration and recurrence expansion.
 - [Calendar Store API](https://allenporter.github.io/ical/ical/store.html): Documentation for `EventStore` used for editing events and handling recurring event modifications.
 - [Calendar Stream Parser](https://allenporter.github.io/ical/ical/calendar_stream.html): API for parsing and serializing RFC 5545 streams.

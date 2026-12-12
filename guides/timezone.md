@@ -100,7 +100,7 @@ If recurrence expansion is evaluated using naive (timezone-unaware) datetimes an
 
 `ical` addresses this by leveraging `dateutil.rrule` in a timezone-aware context. The start time (`DTSTART`) is passed with its full `tzinfo`. The recurrence engine expands the ruleset directly in local time, allowing the timezone object to dynamically determine the correct UTC offset for each recurrence instance. The resulting occurrences are correctly mapped on the timeline without drifting.
 
-Implementing recurring events was is it's own unique adventure, covered in another guide.
+Implementing recurring events is its own adventure, covered in the [Recurrence Rules & Event Generation](recurrence.html) guide.
 
 ### DST Transitions are subtle
 
@@ -148,9 +148,6 @@ When serialized, `ical` writes this using the UTC format:
 DTSTART:20261101T063000Z
 ```
 This UTC representation contains no DST transitions and is interpreted identically by all standard-compliant calendar engines.
-
-> [!NOTE]
-> **Future Work / TODO**: In the future, we plan to introduce validation rules and diagnostics in `ical` to automatically detect when a parsed or added local time lands inside a DST transition fold or gap, and issue a warning or diagnostic indicator to help developers flag these ambiguous inputs.
 
 ---
 
@@ -224,7 +221,7 @@ Microsoft Exchange Server and Outlook have historical timezone formats that devi
 
 Microsoft Exchange Server and Outlook custom timezone definitions (`VTIMEZONE` blocks) frequently include start dates (`DTSTART`) going back *hundreds of years* into the past. To parse a timezone-aware datetime, a client must evaluate these timezone transitions and find the appropriate offset for the date on the calendar. In naive implementations, resolving offsets requires expanding the timezone's recurrence rule all the way from year 1601 to the date on the calendar for every single datetime offset query, causing poor performance when parsing calendar feeds with many events.
 
-`ical` solves this through a custom [CachedTransitionTimeline](https://github.com/allenporter/ical/blob/main/ical/iter.py#L454) utility. Timezone transition recurrences are evaluated lazily. The underlying recurrence rule is only expanded up to the highest date queried so far and cached. Subsequent offset queries at or before that date read from the cache using binary search (`bisect_right`). A year-1601 recurrence is therefore expanded only once up to the query threshold rather than on every lookup.
+`ical` solves this through a custom [CachedTransitionTimeline](https://github.com/allenporter/ical/blob/main/ical/iter.py) utility. Timezone transition recurrences are evaluated lazily. The underlying recurrence rule is only expanded up to the highest date queried so far and cached. Subsequent offset queries at or before that date read from the cache using binary search (`bisect_right`). A year-1601 recurrence is therefore expanded only once up to the query threshold rather than on every lookup.
 
 ---
 
@@ -235,7 +232,7 @@ You'll often find that timezones are used inconsistently in the iCalendar spec. 
 
 In practice, major calendar providers frequently violate this constraint, generating files where `DTSTART` is a `DATE-TIME` with a timezone, but the `UNTIL` property in the `RRULE` is formatted as a `DATE` (without time/timezone information). This mismatch causes strict RFC-compliant parsers to reject the calendar.
 
-`ical` resolves this through its compatibility layer (`ical.compat.enable_compat_mode`). When compatibility mode is enabled, `ical` inspects the calendar's generator (`PRODID`). If it detects Google Calendar, it silently converts the `UNTIL` `DATE` value to a `DATE-TIME` matching the `DTSTART` timezone rules:
+`ical` resolves this through its [compatibility layer](compatibility.html) (`ical.compat.enable_compat_mode`). When compatibility mode is enabled, `ical` inspects the calendar's generator (`PRODID`). If it detects Google Calendar, it silently converts the `UNTIL` `DATE` value to a `DATE-TIME` matching the `DTSTART` timezone rules:
 
 ```python
 # From ical/component.py

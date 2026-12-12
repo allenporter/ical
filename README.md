@@ -157,11 +157,13 @@ for event in cal.timeline:
 For managing calendar state in an application (ensuring timezones are set correctly, editing individual instances of recurring events, etc.), use `ical.store`:
 
 ```python
-from ical.store import EventStore
-from ical.event import Event
 from datetime import datetime, timezone
+from ical.calendar import Calendar
+from ical.event import Event
+from ical.store import EventStore
 
-store = EventStore()
+cal = Calendar()
+store = EventStore(cal)
 store.add(Event(summary="Meeting", start=datetime(2024, 1, 15, 9, tzinfo=timezone.utc)))
 ```
 
