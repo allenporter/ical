@@ -414,6 +414,50 @@ def test_cached_transition_timeline_deepcopy() -> None:
     assert source.iterations == 2
 
 
+def test_cached_transition_timeline_iter_and_overlapping() -> None:
+    """Verify __iter__() and overlapping() on populated and empty timelines."""
+    empty: CachedTransitionTimeline[int] = CachedTransitionTimeline([])
+    assert next(iter(empty), None) is None
+    assert empty.overlapping(_year(2000), _year(2005)) == []
+
+    source = _YearTransitions()
+    timeline: CachedTransitionTimeline[int] = CachedTransitionTimeline(source)
+    assert next(iter(timeline), None) == 0
+    assert source.pulls == 1
+
+    # Before any transition is active
+    assert (
+        timeline.overlapping(
+            datetime.datetime(1999, 1, 1), datetime.datetime(1999, 12, 31)
+        )
+        == []
+    )
+
+    # Strictly within a single active interval (year 2003 -> item 3)
+    assert timeline.overlapping(
+        datetime.datetime(2003, 3, 1), datetime.datetime(2003, 6, 1)
+    ) == [3]
+
+    # End bound is exclusive: [2002-01-01, 2004-01-01) covers 2002 and 2003 only
+    assert timeline.overlapping(
+        datetime.datetime(2002, 1, 1), datetime.datetime(2004, 1, 1)
+    ) == [2, 3]
+
+    # Spanning across multiple transitions includes the entering item and each new one
+    assert timeline.overlapping(
+        datetime.datetime(2002, 6, 1), datetime.datetime(2004, 6, 1)
+    ) == [2, 3, 4]
+
+    # Starting before the first transition includes only transitions starting before end
+    assert timeline.overlapping(
+        datetime.datetime(1999, 6, 1), datetime.datetime(2001, 6, 1)
+    ) == [0, 1]
+
+    # Empty or inverted range returns no items
+    assert timeline.overlapping(_year(2005), _year(2005)) == []
+    assert timeline.overlapping(_year(2005), _year(2004)) == []
+
+
 def test_lazy_cached_iterable() -> None:
     """Test LazyCachedIterable materializes lazily and can be iterated repeatedly."""
     calls = 0
