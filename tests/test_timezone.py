@@ -435,13 +435,17 @@ def test_ics_timezone_info_fold_parity_with_zoneinfo(
             assert d_ics.tzname() == d_zi.tzname()
 
 
-def test_ics_timezone_info_first_transition_and_pre_onset() -> None:
-    """Verify pre-onset fallback and gap disambiguation on the first VTIMEZONE transition."""
+def test_ics_timezone_info_pre_onset_fallback() -> None:
+    """Verify lookups preceding the first VTIMEZONE transition fall back to TZOFFSETFROM."""
     ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
-    # Before first transition (2010-03-14 02:00 EST -> 03:00 EDT), EST applies
+    # First transition is 2010-03-14 02:00 EST -> 03:00 EDT
     pre = datetime.datetime(2010, 3, 14, 1, 30, tzinfo=ics_tz)
     assert (pre.utcoffset(), pre.tzname()) == (datetime.timedelta(hours=-5), "EST")
 
+
+def test_ics_timezone_info_first_transition_spring_gap() -> None:
+    """Verify fold=0/fold=1 disambiguation inside the first VTIMEZONE spring-forward gap."""
+    ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
     gap_fold0 = datetime.datetime(2010, 3, 14, 2, 30, tzinfo=ics_tz, fold=0)
     gap_fold1 = datetime.datetime(2010, 3, 14, 2, 30, tzinfo=ics_tz, fold=1)
     assert (gap_fold0.utcoffset(), gap_fold0.tzname()) == (
@@ -475,9 +479,8 @@ def test_custom_vtimezone_timeline_across_dst_fallback() -> None:
     ]
 
 
-def test_ics_timezone_info_edge_cases() -> None:
-    """Verify duplicate onsets, inverted local/UTC order, extreme bounds, and prior preference."""
-    # 1. Duplicate local onset across observances does not crash MergedIterator
+def test_ics_timezone_info_duplicate_local_onset() -> None:
+    """Verify observances sharing a local onset do not crash MergedIterator."""
     dup_tz = IcsTimezoneInfo.from_timezone(
         Timezone(
             tzid="Custom/DuplicateOnset",
@@ -503,8 +506,10 @@ def test_ics_timezone_info_edge_cases() -> None:
         datetime.timedelta(hours=2)
     )
 
-    # 2. Closely-spaced transitions where local order (01:30 < 02:00) inverts UTC order
-    # (T1: 02:00+02 -> +01 at 00:00Z; T2: 01:30+01 -> +03 at 00:30Z)
+
+def test_ics_timezone_info_inverted_local_utc_transition_order() -> None:
+    """Verify closely-spaced transitions whose local order inverts their UTC order."""
+    # T1: 02:00+02 -> +01 at 00:00Z; T2: 01:30+01 -> +03 at 00:30Z
     inverted_tz = IcsTimezoneInfo.from_timezone(
         Timezone(
             tzid="Custom/InvertedUtcOrder",
@@ -547,7 +552,9 @@ def test_ics_timezone_info_edge_cases() -> None:
     later = datetime.datetime(2023, 3, 1, 12, 0, tzinfo=inverted_tz)
     assert (later.utcoffset(), later.tzname()) == (datetime.timedelta(hours=3), "T2")
 
-    # 3. Extreme datetime.min / datetime.max onsets do not raise OverflowError
+
+def test_ics_timezone_info_extreme_datetime_bounds() -> None:
+    """Verify sentinel datetime.min/datetime.max onsets do not raise OverflowError."""
     bounds_tz = IcsTimezoneInfo.from_timezone(
         Timezone(
             tzid="Custom/Bounds",
@@ -576,7 +583,9 @@ def test_ics_timezone_info_edge_cases() -> None:
         9999, 12, 31, 23, 45, tzinfo=bounds_tz, fold=0
     ).utcoffset() == datetime.timedelta(hours=1)
 
-    # 4. Pre-first-transition fallback prefers opposite observance type (DAYLIGHT before STANDARD)
+
+def test_ics_timezone_info_prior_fallback_prefers_opposite_type() -> None:
+    """Verify pre-onset fallback prefers DAYLIGHT over STANDARD before a STANDARD onset."""
     multi_tz = IcsTimezoneInfo.from_timezone(
         Timezone(
             tzid="Custom/PriorPreference",
