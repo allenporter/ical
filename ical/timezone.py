@@ -56,6 +56,15 @@ _LOGGER = logging.getLogger(__name__)
 _TZ_START = datetime.datetime(2010, 1, 1, 0, 0, 0)
 
 _ZERO = datetime.timedelta(0)
+_DAY = datetime.timedelta(days=1)
+
+
+def _add_clamped(dt: datetime.datetime, delta: datetime.timedelta) -> datetime.datetime:
+    """Return ``dt + delta``, clamped to ``[datetime.min, datetime.max]``."""
+    try:
+        return dt + delta
+    except OverflowError:
+        return datetime.datetime.max if delta > _ZERO else datetime.datetime.min
 
 
 class Observance(ComponentModel):
@@ -137,12 +146,42 @@ class _ObservanceInfo:
     observance_type: _ObservanceType
     observance: Observance
 
+    @property
+    def offset_delta(self) -> datetime.timedelta:
+        """Return the wall-clock shift (tz_offset_to - tz_offset_from) at onset."""
+        return (
+            self.observance.tz_offset_to.offset - self.observance.tz_offset_from.offset
+        )
+
+    def __lt__(self, other: Any) -> bool:
+        """Provide deterministic tie-breaking when two observances share an onset."""
+        if not isinstance(other, _ObservanceInfo):
+            return NotImplemented
+        return (
+            self.observance.tz_offset_to.offset,
+            self.observance.tz_offset_from.offset,
+            self.observance_type.value,
+        ) < (
+            other.observance.tz_offset_to.offset,
+            other.observance.tz_offset_from.offset,
+            other.observance_type.value,
+        )
+
     def get(
         self,
         value: datetime.datetime | datetime.date,
-    ) -> tuple[datetime.datetime | datetime.date, "_ObservanceInfo"]:
-        """Adapt for an iterator over observances."""
-        return (value, self)
+    ) -> tuple[datetime.datetime, tuple[datetime.datetime, "_ObservanceInfo"]]:
+        """Adapt for an iterator over UTC-ordered observances."""
+        local_dt = (
+            value
+            if isinstance(value, datetime.datetime)
+            else datetime.datetime.combine(value, datetime.time.min)
+        )
+        utc_dt = _add_clamped(local_dt, -self.observance.tz_offset_from.offset)
+        return (utc_dt, (local_dt, self))
+
+
+_ObservanceEntry = tuple[datetime.datetime, _ObservanceInfo]
 
 
 class Timezone(ComponentModel):
@@ -172,10 +211,10 @@ class Timezone(ComponentModel):
     # Unknown or unsupported properties
     extras: list[ExtraProperty] = Field(default_factory=list)
 
-    # Per-instance lazily-cached timeline over the observance transitions, so the
-    # (potentially centuries-long) recurrence expansion only runs once instead of
-    # on every `get_observance` lookup.
-    _observance_timeline: Optional[CachedTransitionTimeline["_ObservanceInfo"]] = (
+    # Per-instance lazily-cached timeline over UTC-ordered observance transitions,
+    # so the (potentially centuries-long) recurrence expansion only runs once
+    # instead of on every `get_observance` lookup.
+    _observance_timeline: Optional[CachedTransitionTimeline[_ObservanceEntry]] = (
         PrivateAttr(default=None)
     )
 
@@ -224,14 +263,14 @@ class Timezone(ComponentModel):
 
     def _observances(
         self,
-    ) -> Iterable[tuple[datetime.datetime | datetime.date, _ObservanceInfo]]:
+    ) -> Iterable[tuple[datetime.datetime | datetime.date, _ObservanceEntry]]:
         return MergedIterable(self._std_observances() + self._dst_observances())
 
     def _std_observances(
         self,
-    ) -> list[Iterable[tuple[datetime.datetime | datetime.date, _ObservanceInfo]]]:
+    ) -> list[Iterable[tuple[datetime.datetime | datetime.date, _ObservanceEntry]]]:
         iters: list[
-            Iterable[tuple[datetime.datetime | datetime.date, _ObservanceInfo]]
+            Iterable[tuple[datetime.datetime | datetime.date, _ObservanceEntry]]
         ] = []
         for observance in self.standard:
             iters.append(
@@ -244,9 +283,9 @@ class Timezone(ComponentModel):
 
     def _dst_observances(
         self,
-    ) -> list[Iterable[tuple[datetime.datetime | datetime.date, _ObservanceInfo]]]:
+    ) -> list[Iterable[tuple[datetime.datetime | datetime.date, _ObservanceEntry]]]:
         iters: list[
-            Iterable[tuple[datetime.datetime | datetime.date, _ObservanceInfo]]
+            Iterable[tuple[datetime.datetime | datetime.date, _ObservanceEntry]]
         ] = []
         for observance in self.daylight:
             iters.append(
@@ -257,13 +296,111 @@ class Timezone(ComponentModel):
             )
         return iters
 
-    def get_observance(self, value: datetime.datetime) -> _ObservanceInfo | None:
-        """Return the specified observance for the specified date."""
-        if value.tzinfo is not None:
-            raise ValueError("Start time must be in local time format")
+    def _timeline(self) -> CachedTransitionTimeline[_ObservanceEntry]:
+        """Return the lazily initialized UTC-ordered observance transition timeline."""
         if self._observance_timeline is None:
             self._observance_timeline = CachedTransitionTimeline(self._observances())
-        return self._observance_timeline.active_at(value)
+        return self._observance_timeline
+
+    def _fallback_prior_observance(
+        self, cur_info: _ObservanceInfo
+    ) -> _ObservanceInfo | None:
+        """Infer the observance active before the first cached transition (index 0).
+
+        A ``VTIMEZONE`` only records transitions starting at each observance's
+        ``DTSTART`` (for example, ``Timezone.from_tzif`` begins in 2010), so
+        lookups preceding the earliest transition or falling in its spring-forward
+        gap have no prior entry in ``_observance_timeline``. RFC 5545 records the
+        preceding offset in ``TZOFFSETFROM``; this looks up a matching observance
+        (preferring the opposite ``DAYLIGHT``/``STANDARD`` type) so pre-onset
+        queries still resolve offset, ``tzname``, and ``dst()``.
+        """
+        target = cur_info.observance.tz_offset_from.offset
+        # Prefer the opposite observance type when both match the prior offset.
+        if cur_info.observance_type == _ObservanceType.STANDARD:
+            groups = (
+                (_ObservanceType.DAYLIGHT, self.daylight),
+                (_ObservanceType.STANDARD, self.standard),
+            )
+        else:
+            groups = (
+                (_ObservanceType.STANDARD, self.standard),
+                (_ObservanceType.DAYLIGHT, self.daylight),
+            )
+        for obs_type, observances in groups:
+            for obs in observances:
+                if obs.tz_offset_to.offset == target:
+                    return _ObservanceInfo(obs_type, obs)
+        return None
+
+    def get_observance(self, value: datetime.datetime) -> _ObservanceInfo | None:
+        """Return the observance active at local wall-clock ``value``.
+
+        Because ``_observance_timeline`` is ordered by UTC onset and every valid
+        UTC offset is strictly less than 1 day, resolution runs in three steps:
+
+        1. **Fast path**: Query ``timeline.overlapping(value - 1d, value + 1d)``.
+           When a single observance covers that entire window (the common case
+           away from transitions), return it directly in O(log n).
+        2. **Transition window**: Otherwise, check which observances in the
+           overlapping set have a local wall-clock interval
+           ``[local_after, next_local_onset)`` containing ``value`` (in
+           chronological UTC order). Normal times match one interval; ambiguous
+           fall-back folds match two or more, picking the first for ``fold=0``
+           and the last for ``fold=1``.
+        3. **Spring-forward gap**: If no interval contains ``value``, it falls in
+           a non-existent gap; return the pre-transition observance for ``fold=0``
+           (when defined) or the post-transition observance for ``fold=1``.
+        """
+        if value.tzinfo is not None:
+            raise ValueError("Start time must be in local time format")
+
+        timeline = self._timeline()
+        candidates = timeline.overlapping(
+            _add_clamped(value, -_DAY),
+            _add_clamped(value, _DAY),
+        )
+        if not candidates:
+            first = next(iter(timeline), None)
+            return (
+                self._fallback_prior_observance(first[1]) if first is not None else None
+            )
+
+        # Fast path: a single observance covers the window and `value` is past its
+        # local onset and any spring-forward gap.
+        if len(candidates) == 1:
+            local_onset, info = candidates[0]
+            if value >= local_onset and value - local_onset >= info.offset_delta:
+                return info
+
+        # Transition window: evaluate local wall-clock intervals in chronological
+        # (UTC) order so PEP 495 fold disambiguation handles folds, gaps, and
+        # closely-spaced transitions uniformly.
+        matches: list[_ObservanceInfo | None] = []
+        if value < candidates[0][0]:
+            matches.append(self._fallback_prior_observance(candidates[0][1]))
+        for idx, (local_onset, info) in enumerate(candidates):
+            if value - local_onset >= info.offset_delta and (
+                idx + 1 == len(candidates) or value < candidates[idx + 1][0]
+            ):
+                matches.append(info)
+        if matches:
+            return matches[0] if value.fold == 0 else matches[-1]
+
+        # Non-existent spring-forward gap: select pre-transition observance for
+        # fold=0 (when defined) and post-transition observance for fold=1.
+        for idx, (local_onset, info) in enumerate(candidates):
+            if value >= local_onset and value - local_onset < info.offset_delta:
+                if value.fold == 0:
+                    before = (
+                        candidates[idx - 1][1]
+                        if idx > 0
+                        else self._fallback_prior_observance(info)
+                    )
+                    if before is not None:
+                        return before
+                return info
+        return candidates[-1][1]
 
     @model_validator(mode="after")
     def parse_required_timezoneinfo(self) -> Self:
@@ -325,7 +462,7 @@ class IcsTimezoneInfo(datetime.tzinfo):
             or obs.observance_type != _ObservanceType.DAYLIGHT
         ):
             return _ZERO
-        return obs.observance.tz_offset_to.offset - obs.observance.tz_offset_from.offset
+        return obs.offset_delta
 
     def _get_observance(self, value: datetime.datetime) -> _ObservanceInfo | None:
         return self._timezone.get_observance(value.replace(tzinfo=None))
