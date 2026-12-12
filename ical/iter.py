@@ -22,6 +22,7 @@ from collections import OrderedDict
 import datetime
 import heapq
 import logging
+import operator
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, Generic, TypeVar, Union
@@ -214,8 +215,11 @@ class LazyCachedIterable(Iterable[T]):
         self._exhausted = False
         self._lock = threading.Lock()
 
-    def extend_through(self, predicate: Callable[[T], bool]) -> None:
-        """Advance the iterator until predicate(last_item) is false or exhausted."""
+    def extend_through(self, predicate: Callable[[T], bool]) -> Sequence[T]:
+        """Advance the iterator until predicate(last_item) is false or exhausted.
+
+        Returns the materialized prefix as a read-only sequence.
+        """
         if not self._exhausted and (not self._cache or predicate(self._cache[-1])):
             with self._lock:
                 if not self._exhausted and (
@@ -235,6 +239,7 @@ class LazyCachedIterable(Iterable[T]):
                             self._iter = None
                             raise
                         self._cache.append(val)
+        return self._cache
 
     def __iter__(self) -> Iterator[T]:
         """Return an iterator over the cached values, advancing as needed."""
@@ -770,16 +775,19 @@ def as_rrule(
     )
 
 
-class CachedTransitionTimeline(Generic[T]):
+_TRANSITION_ONSET_KEY = operator.itemgetter(0)
+
+
+class CachedTransitionTimeline(Iterable[T]):
     """A lazily materialized timeline over sorted ``(onset, item)`` transitions.
 
-    Given a re-iterable source of sorted ``(onset, item)`` pairs, ``active_at``
-    returns the item of the latest transition whose onset is at or before the
-    queried value. Transitions are materialized lazily and appended to a cache
-    only as far as the highest value queried so far, so an unbounded recurrence
-    (such as a timezone observance rule starting in year 1601) is expanded once
-    instead of on every lookup. The source must be re-iterable, since a fresh
-    iterator is taken from it after a deep copy.
+    Given a re-iterable source of sorted ``(onset, item)`` pairs, each item is
+    active from its own ``onset`` until the next transition's ``onset``
+    (``[onset_i, onset_{i+1})``). Transitions are materialized lazily and
+    appended to a cache only as far as the highest value queried so far, so an
+    unbounded recurrence (such as a timezone observance rule starting in year
+    1601) is expanded once instead of on every lookup. The source must be
+    re-iterable, since a fresh iterator is taken from it after a deep copy.
     """
 
     def __init__(
@@ -799,17 +807,46 @@ class CachedTransitionTimeline(Generic[T]):
     def _cache(self) -> list[tuple[datetime.datetime | datetime.date, T]]:
         return self._cached._cache
 
+    def __iter__(self) -> Iterator[T]:
+        """Yield transition items in chronological onset order."""
+        for _, item in self._cached:
+            yield item
+
     def active_at(self, value: datetime.datetime | datetime.date) -> T | None:
         """Return the item active at ``value`` (latest onset <= value)."""
         # Extend the cache only when the request reaches past what has already
         # been materialized; the iterator is append-only and never restarted.
-        self._cached.extend_through(lambda item: item[0] <= value)
+        items = self._cached.extend_through(lambda item: item[0] <= value)
         index = bisect.bisect_right(
-            self._cached._cache, value, key=lambda item: item[0]
+            items, value, hi=len(items), key=_TRANSITION_ONSET_KEY
         )
         if index == 0:
             return None
-        return self._cached._cache[index - 1][1]
+        return items[index - 1][1]
+
+    def overlapping(
+        self,
+        start: datetime.datetime | datetime.date,
+        end: datetime.datetime | datetime.date,
+    ) -> list[T]:
+        """Return items active at any point during ``[start, end)``.
+
+        The end bound is exclusive (matching :meth:`SortableItemTimeline.overlapping`).
+        Includes the transition already active at ``start`` (if any) followed by
+        all transitions whose onset falls in ``(start, end)``.
+        """
+        if start >= end:
+            return []
+        items = self._cached.extend_through(lambda item: item[0] < end)
+        n = len(items)
+        hi = bisect.bisect_left(items, end, hi=n, key=_TRANSITION_ONSET_KEY)
+        if hi == 0:
+            return []
+        if items[hi - 1][0] <= start:
+            return [items[hi - 1][1]]
+        lo_after = bisect.bisect_right(items, start, hi=hi, key=_TRANSITION_ONSET_KEY)
+        first_idx = max(0, lo_after - 1)
+        return [items[idx][1] for idx in range(first_idx, hi)]
 
     def __deepcopy__(self, memo: dict[int, Any]) -> CachedTransitionTimeline[T]:
         """Return an independent copy with an empty cache.
