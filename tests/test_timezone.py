@@ -6,6 +6,7 @@ from collections.abc import Generator
 import copy
 import datetime
 import inspect
+import zoneinfo
 from typing import Any
 
 import pytest
@@ -13,6 +14,7 @@ from freezegun import freeze_time
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.timezone import IcsTimezoneInfo, Observance, Timezone
 from ical.types import UtcOffset
@@ -383,3 +385,235 @@ END:VCALENDAR"""
     assert isinstance(copied_events[0].dtstart, datetime.datetime)
     assert copied_events[0].dtstart.tzname() == events[0].dtstart.tzname()
     assert copied_events[0].dtstart.utcoffset() == events[0].dtstart.utcoffset()
+
+
+@pytest.mark.parametrize(
+    ("key", "start_wall"),
+    [
+        pytest.param(
+            "America/Los_Angeles",
+            datetime.datetime(2023, 3, 12, 0, 30),
+            id="america_los_angeles_spring",
+        ),
+        pytest.param(
+            "America/Los_Angeles",
+            datetime.datetime(2023, 11, 5, 0, 0),
+            id="america_los_angeles_fall",
+        ),
+        pytest.param(
+            "Australia/Sydney",
+            datetime.datetime(2024, 10, 6, 0, 30),
+            id="australia_sydney_spring",
+        ),
+        pytest.param(
+            "Australia/Sydney",
+            datetime.datetime(2024, 4, 7, 1, 0),
+            id="australia_sydney_fall",
+        ),
+        pytest.param(
+            "Asia/Tokyo",
+            datetime.datetime(2023, 3, 12, 0, 0),
+            id="asia_tokyo_fixed",
+        ),
+    ],
+)
+def test_ics_timezone_info_fold_parity_with_zoneinfo(
+    key: str,
+    start_wall: datetime.datetime,
+) -> None:
+    """Verify IcsTimezoneInfo matches ZoneInfo for fold=0 and fold=1 across transitions."""
+    ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(key))
+    zi = zoneinfo.ZoneInfo(key)
+
+    for step in range(16):
+        wall_naive = start_wall + datetime.timedelta(minutes=15 * step)
+        for fold in (0, 1):
+            d_ics = wall_naive.replace(tzinfo=ics_tz, fold=fold)
+            d_zi = wall_naive.replace(tzinfo=zi, fold=fold)
+            assert d_ics.utcoffset() == d_zi.utcoffset()
+            assert d_ics.dst() == d_zi.dst()
+            assert d_ics.tzname() == d_zi.tzname()
+
+
+def test_ics_timezone_info_pre_onset_fallback() -> None:
+    """Verify lookups preceding the first VTIMEZONE transition fall back to TZOFFSETFROM."""
+    ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
+    # First transition is 2010-03-14 02:00 EST -> 03:00 EDT
+    pre = datetime.datetime(2010, 3, 14, 1, 30, tzinfo=ics_tz)
+    assert (pre.utcoffset(), pre.tzname()) == (datetime.timedelta(hours=-5), "EST")
+
+
+def test_ics_timezone_info_first_transition_spring_gap() -> None:
+    """Verify fold=0/fold=1 disambiguation inside the first VTIMEZONE spring-forward gap."""
+    ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
+    gap_fold0 = datetime.datetime(2010, 3, 14, 2, 30, tzinfo=ics_tz, fold=0)
+    gap_fold1 = datetime.datetime(2010, 3, 14, 2, 30, tzinfo=ics_tz, fold=1)
+    assert (gap_fold0.utcoffset(), gap_fold0.tzname()) == (
+        datetime.timedelta(hours=-5),
+        "EST",
+    )
+    assert (gap_fold1.utcoffset(), gap_fold1.tzname()) == (
+        datetime.timedelta(hours=-4),
+        "EDT",
+    )
+
+
+def test_custom_vtimezone_timeline_across_dst_fallback() -> None:
+    """Verify Timeline & Timespan order fold=0/fold=1 events under an embedded custom VTIMEZONE."""
+    ics_tz = IcsTimezoneInfo.from_timezone(_customized_timezone())
+    ev_first = Event(
+        summary="First (02:45+02)",
+        start=datetime.datetime(2023, 10, 29, 2, 45, tzinfo=ics_tz, fold=0),
+        end=datetime.datetime(2023, 10, 29, 2, 55, tzinfo=ics_tz, fold=0),
+    )
+    ev_second = Event(
+        summary="Second (02:15+01)",
+        start=datetime.datetime(2023, 10, 29, 2, 15, tzinfo=ics_tz, fold=1),
+        end=datetime.datetime(2023, 10, 29, 2, 30, tzinfo=ics_tz, fold=1),
+    )
+    cal = Calendar(events=[ev_second, ev_first])
+    tl = cal.timeline_tz(ics_tz)
+    assert [e.summary for e in tl.on_date(datetime.date(2023, 10, 29))] == [
+        "First (02:45+02)",
+        "Second (02:15+01)",
+    ]
+
+
+def test_ics_timezone_info_duplicate_local_onset() -> None:
+    """Verify observances sharing a local onset do not crash MergedIterator."""
+    dup_tz = IcsTimezoneInfo.from_timezone(
+        Timezone(
+            tzid="Custom/DuplicateOnset",
+            standard=[
+                Observance(
+                    start=datetime.datetime(2023, 1, 1, 0, 0),
+                    tz_offset_from=UtcOffset(datetime.timedelta(hours=1)),
+                    tz_offset_to=UtcOffset(datetime.timedelta(hours=1)),
+                    rdate=[datetime.datetime(2023, 10, 29, 3, 0)],
+                ),
+            ],
+            daylight=[
+                Observance(
+                    start=datetime.datetime(2023, 1, 1, 0, 0),
+                    tz_offset_from=UtcOffset(datetime.timedelta(hours=1)),
+                    tz_offset_to=UtcOffset(datetime.timedelta(hours=2)),
+                    rdate=[datetime.datetime(2023, 3, 26, 2, 0)],
+                ),
+            ],
+        )
+    )
+    assert datetime.datetime(2023, 7, 1, 12, 0, tzinfo=dup_tz).utcoffset() == (
+        datetime.timedelta(hours=2)
+    )
+
+
+def test_ics_timezone_info_inverted_local_utc_transition_order() -> None:
+    """Verify closely-spaced transitions whose local order inverts their UTC order."""
+    # T1: 02:00+02 -> +01 at 00:00Z; T2: 01:30+01 -> +03 at 00:30Z
+    inverted_tz = IcsTimezoneInfo.from_timezone(
+        Timezone(
+            tzid="Custom/InvertedUtcOrder",
+            standard=[
+                Observance(
+                    start=datetime.datetime(2023, 1, 1, 2, 0),
+                    tz_offset_from=UtcOffset(datetime.timedelta(hours=2)),
+                    tz_offset_to=UtcOffset(datetime.timedelta(hours=1)),
+                    tz_name=["T1"],
+                ),
+                Observance(
+                    start=datetime.datetime(2023, 1, 1, 1, 30),
+                    tz_offset_from=UtcOffset(datetime.timedelta(hours=1)),
+                    tz_offset_to=UtcOffset(datetime.timedelta(hours=3)),
+                    tz_name=["T2"],
+                ),
+            ],
+            daylight=[
+                Observance(
+                    start=datetime.datetime(2023, 6, 1, 2, 0),
+                    tz_offset_from=UtcOffset(datetime.timedelta(hours=3)),
+                    tz_offset_to=UtcOffset(datetime.timedelta(hours=2)),
+                    tz_name=["DST"],
+                ),
+            ],
+        )
+    )
+    # 01:15 occurs twice: fold=0 in DST (+02) and fold=1 in T1 (+01)
+    t_fold0 = datetime.datetime(2023, 1, 1, 1, 15, tzinfo=inverted_tz, fold=0)
+    t_fold1 = datetime.datetime(2023, 1, 1, 1, 15, tzinfo=inverted_tz, fold=1)
+    assert (t_fold0.utcoffset(), t_fold0.tzname()) == (
+        datetime.timedelta(hours=2),
+        "DST",
+    )
+    assert (t_fold1.utcoffset(), t_fold1.tzname()) == (
+        datetime.timedelta(hours=1),
+        "T1",
+    )
+    # Months later, T2 (+03) remains active
+    later = datetime.datetime(2023, 3, 1, 12, 0, tzinfo=inverted_tz)
+    assert (later.utcoffset(), later.tzname()) == (datetime.timedelta(hours=3), "T2")
+
+
+def test_ics_timezone_info_extreme_datetime_bounds() -> None:
+    """Verify sentinel datetime.min/datetime.max onsets do not raise OverflowError."""
+    bounds_tz = IcsTimezoneInfo.from_timezone(
+        Timezone(
+            tzid="Custom/Bounds",
+            standard=[
+                Observance(
+                    start=datetime.datetime(1, 1, 1, 0, 0),
+                    tz_offset_from=UtcOffset(datetime.timedelta(hours=2)),
+                    tz_offset_to=UtcOffset(datetime.timedelta(hours=1)),
+                    tz_name=["MIN"],
+                ),
+            ],
+            daylight=[
+                Observance(
+                    start=datetime.datetime(9999, 12, 31, 23, 30),
+                    tz_offset_from=UtcOffset(datetime.timedelta(hours=-5)),
+                    tz_offset_to=UtcOffset(datetime.timedelta(hours=-4)),
+                    tz_name=["MAX"],
+                ),
+            ],
+        )
+    )
+    assert datetime.datetime(
+        1, 1, 1, 0, 0, tzinfo=bounds_tz, fold=1
+    ).utcoffset() == datetime.timedelta(hours=1)
+    assert datetime.datetime(
+        9999, 12, 31, 23, 45, tzinfo=bounds_tz, fold=0
+    ).utcoffset() == datetime.timedelta(hours=1)
+
+
+def test_ics_timezone_info_prior_fallback_prefers_opposite_type() -> None:
+    """Verify pre-onset fallback prefers DAYLIGHT over STANDARD before a STANDARD onset."""
+    multi_tz = IcsTimezoneInfo.from_timezone(
+        Timezone(
+            tzid="Custom/PriorPreference",
+            standard=[
+                Observance(
+                    start=datetime.datetime(2020, 10, 25, 3, 0),
+                    tz_offset_from=UtcOffset(datetime.timedelta(hours=2)),
+                    tz_offset_to=UtcOffset(datetime.timedelta(hours=1)),
+                    tz_name=["STD1"],
+                ),
+                Observance(
+                    start=datetime.datetime(2025, 1, 1, 0, 0),
+                    tz_offset_from=UtcOffset(datetime.timedelta(hours=1)),
+                    tz_offset_to=UtcOffset(datetime.timedelta(hours=2)),
+                    tz_name=["STD2"],
+                ),
+            ],
+            daylight=[
+                Observance(
+                    start=datetime.datetime(2021, 3, 28, 2, 0),
+                    tz_offset_from=UtcOffset(datetime.timedelta(hours=1)),
+                    tz_offset_to=UtcOffset(datetime.timedelta(hours=2)),
+                    tz_name=["DST2"],
+                ),
+            ],
+        )
+    )
+    pre_first = datetime.datetime(2020, 6, 1, 12, 0, tzinfo=multi_tz)
+    assert pre_first.utcoffset() == datetime.timedelta(hours=2)
+    assert pre_first.tzname() == "DST2"
+    assert pre_first.dst() == datetime.timedelta(hours=1)
