@@ -8,11 +8,9 @@ This module tests that the compat mode handles this gracefully.
 import datetime
 import pathlib
 
-import pytest
 
 from ical.calendar_stream import IcsCalendarStream
 from ical.compat import dtstart_until_compat, enable_compat_mode
-from ical.exceptions import CalendarParseError
 
 TESTDATA_PATH = pathlib.Path("tests/compat/testdata/")
 GOOGLE_MISMATCH_ICS = TESTDATA_PATH / "google_dtstart_until_mismatch.ics"

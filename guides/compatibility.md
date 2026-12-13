@@ -20,7 +20,7 @@ The `ical.compat` module handles several specific non-compliant patterns:
 
 ### DTSTART vs UNTIL Type Mismatch
 As mentioned, Google Calendar and others sometimes output `DTSTART` as a `DATE-TIME` and `UNTIL` as a `DATE`.
-* **Fixup (`dtstart_until_compat`)**: Detects this mismatch and automatically coerces `UNTIL` to match the type of `DTSTART`.
+* **Handled by default**: `ical` coerces the `DATE` `UNTIL` to a `DATE-TIME` at the end of that day for every calendar, so no fixup is needed. `dtstart_until_compat` remains only as a no-op for backwards compatibility.
 
 ### Same-Day DTEND
 Some providers represent all-day events with a `DTEND` that falls on the same day as `DTSTART`. According to RFC 5545, `DTEND` for `DATE` events is non-inclusive, meaning a one-day event starting on Jan 1st should have a `DTEND` of Jan 2nd.

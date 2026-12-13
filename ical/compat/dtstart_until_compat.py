@@ -2,8 +2,9 @@
 
 Some calendar providers (notably Google Calendar) generate iCalendar files
 where DTSTART is a DATE-TIME but UNTIL in the RRULE is a DATE, which violates
-RFC 5545 section 3.3.10. This module provides a compat mode that silently
-converts the UNTIL DATE to a DATE-TIME matching the DTSTART type.
+RFC 5545 section 3.3.10. That mismatch is now coerced unconditionally when
+the recurrence rule is parsed, so this compat mode no longer changes behavior.
+It is kept as a no-op for backwards compatibility with existing callers.
 """
 
 from collections.abc import Generator

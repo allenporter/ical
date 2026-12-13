@@ -235,15 +235,15 @@ You'll often find that timezones are used inconsistently in the iCalendar spec. 
 
 In practice, major calendar providers frequently violate this constraint, generating files where `DTSTART` is a `DATE-TIME` with a timezone, but the `UNTIL` property in the `RRULE` is formatted as a `DATE` (without time/timezone information). This mismatch causes strict RFC-compliant parsers to reject the calendar.
 
-`ical` resolves this through its compatibility layer (`ical.compat.enable_compat_mode`). When compatibility mode is enabled, `ical` inspects the calendar's generator (`PRODID`). If it detects Google Calendar, it silently converts the `UNTIL` `DATE` value to a `DATE-TIME` matching the `DTSTART` timezone rules:
+`ical` accepts these files regardless of which provider wrote them: when `DTSTART` is a `DATE-TIME` and `UNTIL` is a `DATE`, the `UNTIL` is read as the last second of that day in `DTSTART`'s zone, so an occurrence on the `UNTIL` day is kept. When `DTSTART` is timezone-aware, the result is converted to UTC, as the RFC requires. No compatibility mode is needed.
 
 ```python
 # From ical/component.py
-if dtstart_until_compat.is_dtstart_until_compat_enabled():
-    # Convert UNTIL DATE to DATE-TIME matching the DTSTART type.
-    return datetime.datetime.fromordinal(date_value.toordinal()).replace(
-        tzinfo=datetime.timezone.utc if dtstart.tzinfo is not None else None
-    )
+until = datetime.datetime.combine(
+    date_value, datetime.time(23, 59, 59), tzinfo=dtstart.tzinfo
+)
+if dtstart.tzinfo is not None:
+    until = until.astimezone(datetime.timezone.utc)
 ```
 
 ---
