@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from ical.calendar import Calendar
 from ical.calendar_stream import CalendarStream, IcsCalendarStream
-from ical.event import Event
+from ical.event import Event, EventStatus
 from ical.exceptions import CalendarParseError
 from ical.types.recur import Recur
 from ical.types import Period, Uri, Image, Conference
@@ -618,24 +618,54 @@ def test_event_recurrence_expansion_period() -> None:
         ],
     )
 
-    # Expand recurrence using timeline (does not include dtstart as there is no rrule)
+    # Expand recurrence using timeline (dtstart is the first instance)
     calendar = Calendar(vevent=[event])
     timeline = calendar.timeline
     events = list(timeline)
 
-    assert len(events) == 3
+    assert len(events) == 4
 
-    # 1. Period instance with explicit end (2 hours)
-    assert events[0].dtstart == datetime(2022, 8, 8, 10, 0, 0)
-    assert events[0].dtend == datetime(2022, 8, 8, 12, 0, 0)
+    # 1. The dtstart instance (uses default 1 hour)
+    assert events[0].dtstart == datetime(2022, 8, 7, 9, 0, 0)
+    assert events[0].dtend == datetime(2022, 8, 7, 10, 0, 0)
 
-    # 2. Period instance with duration (3 hours)
-    assert events[1].dtstart == datetime(2022, 8, 9, 10, 0, 0)
-    assert events[1].dtend == datetime(2022, 8, 9, 13, 0, 0)
+    # 2. Period instance with explicit end (2 hours)
+    assert events[1].dtstart == datetime(2022, 8, 8, 10, 0, 0)
+    assert events[1].dtend == datetime(2022, 8, 8, 12, 0, 0)
 
-    # 3. Standard datetime instance (uses default 1 hour)
-    assert events[2].dtstart == datetime(2022, 8, 10, 10, 0, 0)
-    assert events[2].dtend == datetime(2022, 8, 10, 11, 0, 0)
+    # 3. Period instance with duration (3 hours)
+    assert events[2].dtstart == datetime(2022, 8, 9, 10, 0, 0)
+    assert events[2].dtend == datetime(2022, 8, 9, 13, 0, 0)
+
+    # 4. Standard datetime instance (uses default 1 hour)
+    assert events[3].dtstart == datetime(2022, 8, 10, 10, 0, 0)
+    assert events[3].dtend == datetime(2022, 8, 10, 11, 0, 0)
+
+
+def test_rdate_without_rrule_includes_dtstart() -> None:
+    """Test that an RDATE only event keeps its DTSTART occurrence (#691)."""
+    calendar = IcsCalendarStream.calendar_from_ics(
+        "\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "PRODID:-//repro//EN",
+                "BEGIN:VEVENT",
+                "UID:dish-1",
+                "DTSTAMP:20260901T000000Z",
+                "DTSTART;VALUE=DATE:20260922",
+                "RDATE;VALUE=DATE:20261027,20261201",
+                "SUMMARY:Meatloaf",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+    )
+    assert [event.start for event in calendar.timeline] == [
+        date(2026, 9, 22),
+        date(2026, 10, 27),
+        date(2026, 12, 1),
+    ]
 
 
 def test_event_duration_recurrence_expansion_period() -> None:
@@ -653,12 +683,18 @@ def test_event_duration_recurrence_expansion_period() -> None:
     )
     calendar = Calendar(vevent=[event])
     events = list(calendar.timeline)
-    assert len(events) == 1
-    assert events[0].dtstart == datetime(2022, 8, 8, 10, 0, 0)
-    assert events[0].dtend == datetime(2022, 8, 8, 13, 0, 0)
-    assert events[0].duration is None
-    assert events[0].end == datetime(2022, 8, 8, 13, 0, 0)
-    assert events[0].computed_duration == timedelta(hours=3)
+    assert len(events) == 2
+
+    # The dtstart instance keeps the master's duration
+    assert events[0].dtstart == datetime(2022, 8, 7, 9, 0, 0)
+    assert events[0].computed_duration == timedelta(hours=1)
+
+    # The Period instance overrides it
+    assert events[1].dtstart == datetime(2022, 8, 8, 10, 0, 0)
+    assert events[1].dtend == datetime(2022, 8, 8, 13, 0, 0)
+    assert events[1].duration is None
+    assert events[1].end == datetime(2022, 8, 8, 13, 0, 0)
+    assert events[1].computed_duration == timedelta(hours=3)
 
 
 def test_rfc7986_event_properties() -> None:
@@ -736,3 +772,33 @@ def test_event_zero_duration() -> None:
     event = Event(dtstart=date(2025, 5, 1), duration=timedelta(0))
     assert event.end == date(2025, 5, 1)
     assert event.computed_duration == timedelta(0)
+
+
+@pytest.mark.parametrize(
+    ("raw_status", "expected"),
+    [
+        ("CONFIRMED", EventStatus.CONFIRMED),
+        ("Confirmed", EventStatus.CONFIRMED),
+        ("confirmed", EventStatus.CONFIRMED),
+        ("Tentative", EventStatus.TENTATIVE),
+        ("cancelled", EventStatus.CANCELLED),
+    ],
+)
+def test_event_status_case_insensitive(raw_status: str, expected: EventStatus) -> None:
+    """Test that Event STATUS values are parsed case-insensitively per RFC 5545."""
+    ics = f"""BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//ddaysoftware.com//NONSGML DDay.iCal 1.0//EN
+BEGIN:VEVENT
+UID:repro-1@example.invalid
+DTSTAMP:20261015T080000Z
+DTSTART:20261020T090000Z
+DTEND:20261020T100000Z
+SUMMARY:Test event
+STATUS:{raw_status}
+END:VEVENT
+END:VCALENDAR"""
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert len(calendar.events) == 1
+    assert calendar.events[0].status == expected
+    assert f"STATUS:{expected.value}" in IcsCalendarStream.calendar_to_ics(calendar)

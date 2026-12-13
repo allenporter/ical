@@ -58,11 +58,12 @@ monthly. The other lesser used aspects of the rfc5545 recurrence format
 like secondly, minutely, hourly or yearly are not needed for these types
 of use cases.
 
-There are performance implications based on possible event storage and
-event generation trade-offs. The initial approach will be to design for
-simplicity first, targeting smaller calendars (e.g. tens of recurring
-events, not thousands) and may layer in performance optimizations such
-as caching later, under the existing APIs.
+There are performance implications based on event storage and event generation
+trade-offs. The library started with a simple lazy-iterator design and now layers
+incremental recurrence caching (`LazyCachedIterable`), timezone transition caching
+(`CachedTransitionTimeline`), and seekable fast-forwarding (`SeekableIterable`)
+underneath the `Timeline` API so large calendars with long-running rules remain
+fast on repeated queries.
 
 ### Recurrence Format
 

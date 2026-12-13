@@ -34,6 +34,10 @@ Microsoft Exchange and Outlook often output Windows-specific timezone names (e.g
 Some feeds contain date strings with an illegal time suffix (e.g., `20240115T000000` for a `DATE` type).
 * **Fixup (`date_compat`)**: Strips the invalid time suffix to parse the date correctly.
 
+### Non-Conforming DURATION Formats
+RFC 5545 Section 3.3.6 requires a `T` time designator before hours, minutes, or seconds in `DURATION` values (e.g., `PT1H30M`). Some generators omit the `T` separator and emit values like `P1H30M`.
+* **Fixup (`duration_compat`)**: Allows `DURATION` values with an omitted `T` separator before time components.
+
 ### DURATION and DTEND Conflict
 RFC 5545 Section 3.6.1 forbids specifying both `DTEND` and `DURATION` on the same event, but some real-world generators emit both anyway (often redundantly, with `DTEND` equal to `DTSTART` + `DURATION`).
 * **Fixup (`duration_dtend_compat`)**: Prefers the more explicit `DTEND` value and discards `DURATION` rather than failing to parse.
@@ -56,9 +60,10 @@ These are intentionally left undocumented as "fixups" since there is nothing to 
 
 ## The `ical.compat` Design & PRODID Detection
 
-Instead of using a blanket "lenient mode" that disables all validation, `ical.compat` uses targeted fixups driven by the `PRODID` (Product Identifier) of the calendar. This is superior because:
-1. It applies only the necessary fixes for the known quirks of a specific provider.
-2. It prevents a fixup for one provider from inadvertently masking bugs in another.
+Instead of using a blanket "lenient mode" that disables all validation, `ical.compat` splits its fixups into two tiers inside `enable_compat_mode(ics)`:
+
+1. **Broadly safe fixups (always enabled in compat mode)**: Common, low-risk deviations seen across many generators (`same_day_dtend_compat`, `date_compat`, `duration_compat`, `duration_dtend_compat`, and `dtstart_dtend_compat`).
+2. **`PRODID`-scoped fixups**: Provider-specific or riskier relaxations that are only turned on when the calendar's `PRODID` header matches a known generator — `timezone_compat` for `Microsoft Exchange Server` and `dtstart_until_compat` for `Google Inc//Google Calendar`. This prevents a relaxation meant for one provider from masking genuine bugs in another.
 
 The compatibility layer relies on thread-safe context variables (`contextvars.ContextVar`) and a context manager (`contextlib.contextmanager`) to enable these fixups during parsing without modifying global state. This design ensures that parsing operations in asynchronous environments (like `asyncio`) remain safe and isolated.
 
@@ -67,22 +72,21 @@ The compatibility layer relies on thread-safe context variables (`contextvars.Co
 By default, the library operates in strict mode.
 
 ```python
-from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 
 # Strict parsing (default)
 calendar = IcsCalendarStream.calendar_from_ics(ics_content)
 ```
 
-To enable the compatibility layer, use the `ical.compat.enable_compat_mode()` context manager. This will detect the `PRODID` during parsing and apply the appropriate context variables for the fixups.
+To enable the compatibility layer, pass the raw `.ics` string to the `ical.compat.enable_compat_mode()` context manager. It inspects the `PRODID` header, activates the appropriate context variables, and yields the `.ics` content for parsing.
 
 ```python
 from ical.calendar_stream import IcsCalendarStream
 from ical.compat import enable_compat_mode
 
 # Compat mode enabled
-with enable_compat_mode():
-    calendar = IcsCalendarStream.calendar_from_ics(ics_content)
+with enable_compat_mode(ics_content) as compat_ics:
+    calendar = IcsCalendarStream.calendar_from_ics(compat_ics)
 ```
 
 ## Comparison with Other Engines

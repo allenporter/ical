@@ -24,9 +24,6 @@ jobs:
         with:
           check_hidden: false
           skip: ./ical/tzif/extended_timezones.py,./tests/tzif/testdata/rfc8536-v3.yaml
-      - name: Validate Renovate configuration
-        run: |
-          npx --package=renovate@38 -- renovate-config-validator .github/renovate.json5
 
       - name: Run yamllint
         uses: ibiqlik/action-yamllint@2576378a8e339169678f9939646ee3ee325e845c # v3
@@ -36,7 +33,7 @@ jobs:
           strict: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: "requirements_dev.txt"
@@ -54,4 +51,4 @@ jobs:
           ruff format --check .
       - name: Static typing with ty
         run: |
-          ty check . --ignore unresolved-import
+          ty check . --ignore import-not-found

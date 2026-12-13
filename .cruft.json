@@ -1,6 +1,6 @@
 {
   "template": "http://github.com/allenporter/cookiecutter-python",
-  "commit": "1842707db4692bca10f0988efe2d02772a25e3de",
+  "commit": "eecc3929384d3ef52793633f445ea674ecb0daba",
   "checkout": null,
   "context": {
     "cookiecutter": {

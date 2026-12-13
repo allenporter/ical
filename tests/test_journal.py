@@ -35,6 +35,12 @@ def test_status() -> None:
     journal = Journal.model_validate({"status": "DRAFT"})
     assert journal.status == JournalStatus.DRAFT
 
+    journal_mixed = Journal.model_validate({"status": "Final"})
+    assert journal_mixed.status == JournalStatus.FINAL
+
+    journal_lower = Journal.model_validate({"status": "cancelled"})
+    assert journal_lower.status == JournalStatus.CANCELLED
+
     with pytest.raises(
         CalendarParseError,
         match="^The calendar is not valid: Failed to parse JOURNAL component: Input should be 'DRAFT', 'FINAL' or 'CANCELLED'$",
@@ -105,9 +111,10 @@ def test_journal_recurrence_expansion_period() -> None:
     journals = [
         item.item for item in merge_and_expand_items([journal], datetime.timezone.utc)
     ]
-    assert len(journals) == 1
+    assert len(journals) == 2
 
-    assert journals[0].dtstart == datetime.datetime(2022, 8, 8, 10, 0, 0)
+    assert journals[0].dtstart == datetime.datetime(2022, 8, 7, 9, 0, 0)
+    assert journals[1].dtstart == datetime.datetime(2022, 8, 8, 10, 0, 0)
 
 
 def test_rfc7986_journal_properties() -> None:
