@@ -8,7 +8,6 @@ This module tests that the compat mode handles this gracefully.
 import datetime
 import pathlib
 
-
 from ical.calendar_stream import IcsCalendarStream
 from ical.compat import dtstart_until_compat, enable_compat_mode
 
