@@ -657,6 +657,27 @@ def test_benchmark_recurring_with_recurrence_id_overrides(benchmark: Any) -> Non
     benchmark(lookup_next)
 
 
+def test_rrule_and_rdate_across_dst_fallback() -> None:
+    """A later RDATE must not hide an earlier RRULE occurrence in a range query."""
+    tz = zoneinfo.ZoneInfo("America/Los_Angeles")
+    first = datetime.datetime(2023, 11, 5, 1, 45, tzinfo=tz)
+    second = datetime.datetime(2023, 11, 5, 1, 15, tzinfo=tz, fold=1)
+    event = Event(
+        start=first,
+        end=first + datetime.timedelta(minutes=10),
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+        rdate=[second],
+    )
+    timeline = Calendar(events=[event]).timeline_tz(tz)
+
+    window = timeline.overlapping(first.replace(minute=40), first.replace(minute=50))
+    assert [item.start.isoformat() for item in window] == [first.isoformat()]
+    assert [item.start.isoformat() for item in timeline.on_date(first.date())] == [
+        first.isoformat(),
+        second.isoformat(),
+    ]
+
+
 def test_timeline_dst_fallback_ordering_and_queries() -> None:
     """Test timeline ordering and range/instant queries across DST fall-back (issue #761)."""
     tz = zoneinfo.ZoneInfo("America/Los_Angeles")
