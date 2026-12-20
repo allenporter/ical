@@ -355,30 +355,62 @@ def _get_cached_ruleset(
         return cached
 
 
+def _is_aware(dt: datetime.datetime | datetime.date) -> TypeGuard[datetime.datetime]:
+    """Return True if dt is a timezone-aware datetime."""
+    return (
+        isinstance(dt, datetime.datetime)
+        and dt.tzinfo is not None
+        and dt.utcoffset() is not None
+    )
+
+
 def _all_aware(
     dates: Sequence[datetime.datetime | datetime.date],
 ) -> TypeGuard[Sequence[datetime.datetime]]:
     """Check for aware datetimes, leaving mixed date types to dateutil."""
-    return all(
-        isinstance(dt, datetime.datetime) and dt.tzinfo is not None for dt in dates
-    )
+    return all(_is_aware(dt) for dt in dates)
 
 
-def _merge_by_instant(
-    rules: Iterable[datetime.datetime],
-    dates: Sequence[datetime.datetime],
-    exdates: Sequence[datetime.datetime],
-) -> Iterator[datetime.datetime]:
-    """Merge explicit dates with the lazy RRULE stream by instant."""
-    # dateutil.rruleset compares same-zone datetimes by wall time, ignoring
-    # fold. Compare in UTC but yield the original values to preserve their zones.
-    excluded = {to_utc(dt) for dt in exdates}
-    previous = None
-    for dt in heapq.merge(rules, sorted(dates, key=to_utc), key=to_utc):
-        instant = to_utc(dt)
-        if instant != previous and instant not in excluded:
-            yield dt
-        previous = instant
+def _to_utc_checked(dt: datetime.datetime | datetime.date) -> datetime.datetime:
+    """Convert an aware datetime to UTC, raising TypeError for incomparable values."""
+    if not isinstance(dt, datetime.datetime) or dt.tzinfo is None:
+        raise TypeError(
+            f"can't compare {type(dt).__name__} ({dt!r}) with timezone-aware datetime"
+        )
+    try:
+        return to_utc(dt)
+    except ValueError as err:
+        raise TypeError(str(err)) from err
+
+
+_INSTANT_KEY = operator.itemgetter(0)
+
+
+class _InstantMergedRuleset(Iterable[datetime.datetime]):
+    """Re-iterable merge of rule occurrences, explicit dates, and exclusions by instant."""
+
+    def __init__(
+        self,
+        rules: Iterable[datetime.datetime],
+        dates: Sequence[datetime.datetime],
+        exdates: Sequence[datetime.datetime],
+    ) -> None:
+        self._rules = rules
+        self._dates = dates
+        self._exdates = exdates
+
+    def __iter__(self) -> Iterator[datetime.datetime]:
+        """Merge explicit dates with the lazy RRULE stream by UTC instant."""
+        # dateutil.rruleset compares same-zone datetimes by wall time, ignoring
+        # fold. Compare in UTC but yield the original values to preserve their zones.
+        excluded = {to_utc(dt) for dt in self._exdates}
+        rule_pairs = ((_to_utc_checked(dt), dt) for dt in self._rules)
+        date_pairs = sorted(((to_utc(dt), dt) for dt in self._dates), key=_INSTANT_KEY)
+        previous: datetime.datetime | None = None
+        for instant, dt in heapq.merge(rule_pairs, date_pairs, key=_INSTANT_KEY):
+            if instant != previous and instant not in excluded:
+                yield dt
+            previous = instant
 
 
 class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]]):
@@ -441,13 +473,12 @@ class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]])
             dates.insert(0, self._dtstart)
 
         if (
-            isinstance(self._dtstart, datetime.datetime)
-            and self._dtstart.tzinfo is not None
+            _is_aware(self._dtstart)
             and (self._rdate or self._exdate)
             and _all_aware(dates)
             and _all_aware(self._exdate)
         ):
-            return _merge_by_instant(ruleset, dates, self._exdate)
+            return _InstantMergedRuleset(ruleset, dates, self._exdate)
 
         for rdate in dates:
             ruleset.rdate(self._defloat(rdate))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
@@ -480,7 +511,7 @@ class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]])
         if isinstance(self._dtstart, datetime.datetime):
             if self._dtstart.tzinfo is None:
                 return safe_cutoff.replace(tzinfo=None)
-            if safe_cutoff.tzinfo is not None:
+            if _is_aware(safe_cutoff):
                 # Bisect by instant even if the cutoff lands in a repeated hour.
                 return to_utc(safe_cutoff)
         return None
