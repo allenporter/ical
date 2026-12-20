@@ -14,10 +14,12 @@
 ## 3. Prefer Minimal, Idiomatic Changes
 - Keep diffs tight: avoid reformatting unrelated docstrings or comments, and avoid adding speculative behavior or formats that neither the specification nor callers require.
 - Prefer direct attribute access and accurate type annotations over defensive `getattr(...)` or unreachable fallback branches.
+- Fix the underlying types or design rather than adding `# type: ignore`, `# pylint: disable`, or `# noqa` suppressions (especially `protected-access`).
 - Prefer straightforward `if` statements over dense multi-line expressions.
-- Before pushing, review the full diff and ask whether any new public method, parameter, or flag can be simplified or removed.
+- Before pushing, review the full diff for silent fallbacks, dead state, or simplifiable APIs, and run `script/lint` (or available linters/formatters; if `ruff` is unavailable locally, check line wrapping and style manually).
 
 ## 4. Write Focused, Self-Contained Tests
 - Every PR must include tests for its own changes in the matching test module named for the module under test (e.g., `foo.py` -> `test_foo.py`, rather than creating ad-hoc feature files like `test_foo_bar_baz.py`).
 - Keep each test method minimal and focused on a single behavior; avoid test methods that bundle multiple separable scenarios.
 - Use `@pytest.mark.parametrize` (with readable IDs) where appropriate for input variants and matrices instead of looping inside a single test method.
+- Never couple tests to a temporary unfixed bug in the codebase; trigger expected errors via permanent API/spec errors or explicit mocks.
