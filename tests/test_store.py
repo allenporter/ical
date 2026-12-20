@@ -1974,12 +1974,10 @@ def test_edit_recurring_event_with_exception_cleanup(
         len(events_external) == 10
     )  # 9 occurrences of primary, plus 1 exception override
 
-    # Verification: Validate internal bookkeeping details
-    # We verify `exdate` directly. Note: In the future, the internal bookkeeping representation
-    # of exceptions may change to not use `exdate` directly, so this direct internal check is separate.
+    # Under RFC_OVERRIDE_ONLY, single-instance edit does not add EXDATE to master.
     events_internal = list(store._items)
     primary_event = next(e for e in events_internal if not e.recurrence_id)
-    assert primary_event.exdate == [datetime.datetime(2025, 5, 27, 9, 0)]
+    assert primary_event.exdate == []
 
     # Move the primary event series to start on 2025-06-01
     store.edit(
@@ -2032,12 +2030,10 @@ def test_edit_recurring_all_day_event_with_exception_cleanup(
         len(events_external) == 10
     )  # 9 occurrences of primary, plus 1 exception override
 
-    # Verification: Validate internal bookkeeping details
-    # We verify `exdate` directly. Note: In the future, the internal bookkeeping representation
-    # of exceptions may change to not use `exdate` directly, so this direct internal check is separate.
+    # Under RFC_OVERRIDE_ONLY, single-instance edit does not add EXDATE to master.
     events_internal = list(store._items)
     primary_event = next(e for e in events_internal if not e.recurrence_id)
-    assert primary_event.exdate == [datetime.date(2025, 5, 27)]
+    assert primary_event.exdate == []
 
     # Move the primary event series to start on 2025-06-01
     store.edit(
@@ -2469,15 +2465,7 @@ def test_edit_entire_series_after_override_preserves_components(
     assert len([e for e in calendar.timeline if e.uid == "series-uid-1"]) == 5
 
     store.edit("series-uid-1", Event(summary="Renamed standup"))
-    # BROKEN: GenericStore.edit matches both [override, master] when recurrence_id is None.
-    # Iteration 1 updates override, then Iteration 2 updates master and calls
-    # self.delete("series-uid-1", recurrence_id=None), which deletes the override while
-    # _prune_invalid_exdates keeps 2025-05-03 in master.exdate (since 2025-05-03 is still a
-    # valid occurrence of master.rrule). As a result, May 3 vanishes completely (4 events instead of 5).
-    # Note: Unlike test_edit_recurring_event_with_exception_cleanup (#483) where start is moved
-    # past the exception date, renaming summary here leaves 2025-05-03 in master.exdate with no override.
-    # assert len([e for e in calendar.timeline if e.uid == "series-uid-1"]) == 5
-    assert len([e for e in calendar.timeline if e.uid == "series-uid-1"]) == 4
+    assert len([e for e in calendar.timeline if e.uid == "series-uid-1"]) == 5
 
     # Case 2: [master, override] order (standard order when parsed from an .ics stream)
     master = store.add(
@@ -2562,33 +2550,21 @@ def test_this_and_future_timezone_aware_without_explicit_start(
             rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
         )
     )
-    # BROKEN: _prepare_update sets update["dtstart"] = RecurrenceId.to_value(recurrence_id),
-    # which is a naive datetime when recurrence_id has no TZID. In _apply_edit, comparing
-    # timezone-aware ruleset occurrences against naive dtstart raises TypeError.
-    # store.edit(
-    #     "tz-no-start-count",
-    #     Event(summary="Renamed sync"),
-    #     recurrence_id="20250506T090000",
-    #     recurrence_range=Range.THIS_AND_FUTURE,
-    # )
-    # assert [
-    #     (e.dtstart, e.summary)
-    #     for e in calendar.timeline
-    #     if e.uid == "tz-no-start-count"
-    # ] == [
-    #     (datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ), "Morning sync (COUNT)"),
-    #     (datetime.datetime(2025, 5, 6, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
-    #     (datetime.datetime(2025, 5, 7, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
-    # ]
-    with pytest.raises(
-        TypeError, match="can't compare offset-naive and offset-aware datetimes"
-    ):
-        store.edit(
-            "tz-no-start-count",
-            Event(summary="Renamed sync"),
-            recurrence_id="20250506T090000",
-            recurrence_range=Range.THIS_AND_FUTURE,
-        )
+    store.edit(
+        "tz-no-start-count",
+        Event(summary="Renamed sync"),
+        recurrence_id="20250506T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    assert [
+        (e.dtstart, e.summary)
+        for e in calendar.timeline
+        if e.uid == "tz-no-start-count"
+    ] == [
+        (datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ), "Morning sync (COUNT)"),
+        (datetime.datetime(2025, 5, 6, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
+        (datetime.datetime(2025, 5, 7, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
+    ]
 
     store.add(
         Event(
@@ -2599,32 +2575,21 @@ def test_this_and_future_timezone_aware_without_explicit_start(
             rrule=Recur.from_rrule("FREQ=DAILY;UNTIL=20250507T130000Z"),
         )
     )
-    # BROKEN: Because _prepare_update sets a naive dtstart while store_item.rrule.until is
-    # UTC-aware, copy_and_validate fails with CalendarParseError ("DTSTART is date local but UNTIL was not").
-    # store.edit(
-    #     "tz-no-start-until",
-    #     Event(summary="Renamed sync"),
-    #     recurrence_id="20250506T090000",
-    #     recurrence_range=Range.THIS_AND_FUTURE,
-    # )
-    # assert [
-    #     (e.dtstart, e.summary)
-    #     for e in calendar.timeline
-    #     if e.uid == "tz-no-start-until"
-    # ] == [
-    #     (datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ), "Morning sync (UNTIL)"),
-    #     (datetime.datetime(2025, 5, 6, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
-    #     (datetime.datetime(2025, 5, 7, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
-    # ]
-    with pytest.raises(
-        CalendarParseError, match="DTSTART is date local but UNTIL was not"
-    ):
-        store.edit(
-            "tz-no-start-until",
-            Event(summary="Renamed sync"),
-            recurrence_id="20250506T090000",
-            recurrence_range=Range.THIS_AND_FUTURE,
-        )
+    store.edit(
+        "tz-no-start-until",
+        Event(summary="Renamed sync"),
+        recurrence_id="20250506T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    assert [
+        (e.dtstart, e.summary)
+        for e in calendar.timeline
+        if e.uid == "tz-no-start-until"
+    ] == [
+        (datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ), "Morning sync (UNTIL)"),
+        (datetime.datetime(2025, 5, 6, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
+        (datetime.datetime(2025, 5, 7, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
+    ]
 
 
 def test_this_and_future_first_instance_timezone_aware(
@@ -2732,18 +2697,9 @@ def test_this_and_future_delete_with_single_instance_overrides(
     remaining_case1 = [
         e.dtstart for e in calendar.timeline if e.uid == "override-target-uid"
     ]
-    # BROKEN: Because May 3 is in the master series' exdate, _match_item does not match the master
-    # series for recurrence_id="20250503T090000". For Range.THIS_AND_FUTURE (unlike Range.NONE),
-    # only deleting the May 3 override leaves the master series untouched so May 4 and May 5 still occur.
-    # assert remaining_case1 == [
-    #     datetime.datetime(2025, 5, 1, 9, 0),
-    #     datetime.datetime(2025, 5, 2, 9, 0),
-    # ]
     assert remaining_case1 == [
         datetime.datetime(2025, 5, 1, 9, 0),
         datetime.datetime(2025, 5, 2, 9, 0),
-        datetime.datetime(2025, 5, 4, 9, 0),
-        datetime.datetime(2025, 5, 5, 9, 0),
     ]
 
     # Case 2: Deleting THIS_AND_FUTURE at an earlier date when a future Range.NONE override exists
