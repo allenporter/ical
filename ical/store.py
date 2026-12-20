@@ -342,9 +342,7 @@ def _prune_invalid_exdates(
         return []
 
     tzinfo = dtstart.tzinfo if isinstance(dtstart, datetime.datetime) else None
-    exdate_normalized = {
-        ex: normalize_datetime(ex, tzinfo=tzinfo) for ex in compatible
-    }
+    exdate_normalized = {ex: normalize_datetime(ex, tzinfo=tzinfo) for ex in compatible}
     max_exdate_normalized = max(exdate_normalized.values())
     allowed_occurrences = set()
     for occ in occurrences_iter:
