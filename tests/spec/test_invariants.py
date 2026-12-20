@@ -109,10 +109,11 @@ def test_oracle_states_satisfy_invariants(scenario: dict[str, Any]) -> None:
         legacy_input=bool(scenario.get("legacy_input")),
         strict=False,
     )
-    try:
+    if scenario["operation"].get("expect_error"):
+        with pytest.raises(StoreError):
+            dispatch_scenario_operation(store, scenario["operation"])
+    else:
         dispatch_scenario_operation(store, scenario["operation"])
-    except StoreError:
-        pass
     assert not store.violations, store.violations
 
 

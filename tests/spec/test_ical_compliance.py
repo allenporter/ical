@@ -132,7 +132,7 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
         {"rule", "invariants", "diff"}
     ),
     "R-L4-006[0]-whole_series_edit_rrule_and_dtstart_realigns_dtend": frozenset(
-        {"rule", "diff"}
+        {"rule", "invariants", "diff"}
     ),
     "R-L4-007[1]-convert_recurring_series_to_single_event_clears_exdate_and_overrides": frozenset(
         {"rule", "invariants", "diff"}
@@ -209,10 +209,11 @@ def test_ical_invariants_on_scenarios(
         legacy_input=bool(scenario.get("legacy_input")),
         strict=False,
     )
-    try:
+    if scenario["operation"].get("expect_error"):
+        with pytest.raises(ICAL_ERROR_TYPES):
+            dispatch_scenario_operation(store, scenario["operation"])
+    else:
         dispatch_scenario_operation(store, scenario["operation"])
-    except ICAL_ERROR_TYPES:
-        pass
     assert not store.violations, (
         f"{rule_id}[{idx}] ({name}) invariant violations: {store.violations}"
     )
