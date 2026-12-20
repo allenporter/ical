@@ -106,9 +106,7 @@ def test_canary_naive_until_on_tz_event_is_not_masked() -> None:
         dtstart=datetime.datetime(
             2025, 5, 1, 9, 0, tzinfo=ZoneInfo("America/New_York")
         ),
-        dtend=datetime.datetime(
-            2025, 5, 1, 10, 0, tzinfo=ZoneInfo("America/New_York")
-        ),
+        dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=ZoneInfo("America/New_York")),
         rrule=rrule,
         dtstamp=datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.timezone.utc),
     )
