@@ -1189,8 +1189,8 @@ def test_recur_case_insensitive_enums() -> None:
     assert Frequency._missing_(123) is None
 
 
-def test_recurrence_id_tzid_range_and_roundtrip() -> None:
-    """RecurrenceId preserves TZID and RANGE on parse and ICS serialization."""
+def test_recurrence_id_parse_and_to_value() -> None:
+    """RecurrenceId parses inline TZID, aligns naive values to tzinfo, and supports ISO."""
     ny = zoneinfo.ZoneInfo("America/New_York")
     rid = RecurrenceId.__parse_property_value__("TZID=America/New_York:20250511T090000")
     assert rid == "20250511T090000"
@@ -1204,6 +1204,10 @@ def test_recurrence_id_tzid_range_and_roundtrip() -> None:
         2025, 5, 11, 13, 0, tzinfo=datetime.timezone.utc
     )
 
+
+def test_recurrence_id_ics_roundtrip_preserves_tzid_and_range() -> None:
+    """RecurrenceId preserves TZID and RANGE on ICS serialization and re-parsing."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
     cal = Calendar(
         events=[
             Event(
@@ -1228,13 +1232,18 @@ def test_recurrence_id_tzid_range_and_roundtrip() -> None:
     assert parsed_rid.tzinfo == ny
     assert parsed_rid.range == Range.THIS_AND_FUTURE
 
-    # Never emit illegal TZID on UTC Z or DATE values (RFC 5545 §3.2.19).
+
+def test_recurrence_id_encode_omits_illegal_tzid() -> None:
+    """Never emit illegal TZID on UTC Z or DATE values (RFC 5545 §3.2.19)."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
     utc_z = RecurrenceId("20250511T130000Z", tzinfo=zoneinfo.ZoneInfo("UTC"))
     assert RecurrenceId.__encode_property_json__(utc_z) == "20250511T130000Z"
     date_rid = RecurrenceId("20250511", tzinfo=ny)
     assert RecurrenceId.__encode_property_json__(date_rid) == "20250511"
 
-    # Malformed strings containing '=' without ':' must not crash parsing.
+
+def test_recurrence_id_malformed_equals_without_colon() -> None:
+    """Malformed strings containing '=' without ':' do not crash parsing."""
     assert RecurrenceId.__parse_property_value__("foo=bar") == "foo=bar"
     with pytest.raises(ValueError):
         RecurrenceId.to_value("foo=bar")

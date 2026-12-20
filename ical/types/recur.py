@@ -201,9 +201,13 @@ class RecurrenceId(str):
     ) -> datetime.datetime | datetime.date:
         """Convert a string RecurrenceId into a date or time value.
 
-        Accepts plain dates (``'20250511'``), plain or UTC datetimes
-        (``'20250511T020000'``, ``'20250511T020000Z'``), ISO 8601 strings, and
-        inline TZID parameters (``'TZID=America/New_York:20250511T020000'``).
+        Accepts four formats:
+
+        - Plain date: '20250511'
+        - Plain datetime (naive or UTC): '20250511T020000' or '20250511T020000Z'
+        - ISO 8601 date/datetime: '2025-05-11T13:00:00Z'
+        - Inline TZID parameter: 'TZID=America/New_York:20250511T020000'
+
         When ``tzinfo`` is provided and the parsed value is a naive datetime,
         ``tzinfo`` is attached.
         """
@@ -217,12 +221,8 @@ class RecurrenceId(str):
                 ) from err
             return DateTimeEncoder.__parse_property_value__(prop)
 
-        eff_tzinfo = (
-            recurrence_id.tzinfo
-            if isinstance(recurrence_id, RecurrenceId)
-            and recurrence_id.tzinfo is not None
-            else tzinfo
-        )
+        if isinstance(recurrence_id, RecurrenceId) and recurrence_id.tzinfo is not None:
+            tzinfo = recurrence_id.tzinfo
 
         errors = []
         try:
@@ -239,17 +239,19 @@ class RecurrenceId(str):
                 ParsedProperty(name="", value=recurrence_id)
             )
             if date_time_value:
-                if date_time_value.tzinfo is None and eff_tzinfo is not None:
-                    date_time_value = date_time_value.replace(tzinfo=eff_tzinfo)
+                if date_time_value.tzinfo is None and tzinfo is not None:
+                    date_time_value = date_time_value.replace(tzinfo=tzinfo)
                 return date_time_value
         except ValueError as err:
             errors.append(err)
 
+        # Fall back to ISO 8601 date/datetime strings (e.g. "2025-05-11T13:00:00Z")
+        # in addition to compact RFC 5545 basic format.
         try:
             iso_val = parse_date_and_datetime(recurrence_id)
             if isinstance(iso_val, datetime.datetime):
-                if iso_val.tzinfo is None and eff_tzinfo is not None:
-                    iso_val = iso_val.replace(tzinfo=eff_tzinfo)
+                if iso_val.tzinfo is None and tzinfo is not None:
+                    iso_val = iso_val.replace(tzinfo=tzinfo)
                 return iso_val
             if isinstance(iso_val, datetime.date):
                 return iso_val
