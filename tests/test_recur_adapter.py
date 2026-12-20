@@ -382,7 +382,7 @@ def test_iter_after_fast_forward_excludes_utc_override() -> None:
 
 
 def test_dst_fallback_fold_disambiguation() -> None:
-    """Overriding fold=1 via UTC RECURRENCE-ID leaves fold=0 intact."""
+    """Overriding fold=0 or fold=1 leaves the other occurrence intact."""
     ny = zoneinfo.ZoneInfo("America/New_York")
     fold0 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=0)
     fold1 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
@@ -394,10 +394,17 @@ def test_dst_fallback_fold_disambiguation() -> None:
     assert rid1 == "20261101T063000Z"
     assert rid1.tzinfo == datetime.timezone.utc
 
-    filtered = list(FilteredRecurrenceIterable([fold0, fold1], [rid1]))
-    assert len(filtered) == 1
-    assert isinstance(filtered[0], datetime.datetime)
-    assert filtered[0].fold == 0
+    # Overriding fold=0 via TZID RECURRENCE-ID leaves fold=1 intact.
+    kept_fold1 = list(FilteredRecurrenceIterable([fold0, fold1], [rid0]))
+    assert len(kept_fold1) == 1
+    assert isinstance(kept_fold1[0], datetime.datetime)
+    assert kept_fold1[0].fold == 1
+
+    # Overriding fold=1 via UTC RECURRENCE-ID leaves fold=0 intact.
+    kept_fold0 = list(FilteredRecurrenceIterable([fold0, fold1], [rid1]))
+    assert len(kept_fold0) == 1
+    assert isinstance(kept_fold0[0], datetime.datetime)
+    assert kept_fold0[0].fold == 0
 
 
 def test_boundary_overflow_and_null_utcoffset_do_not_crash() -> None:
