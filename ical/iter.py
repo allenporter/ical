@@ -25,7 +25,7 @@ import logging
 import operator
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import Any, Generic, TypeVar, Union
+from typing import Any, Generic, TypeGuard, TypeVar, Union
 
 from dateutil import rrule
 
@@ -355,6 +355,32 @@ def _get_cached_ruleset(
         return cached
 
 
+def _all_aware(
+    dates: Sequence[datetime.datetime | datetime.date],
+) -> TypeGuard[Sequence[datetime.datetime]]:
+    """Check for aware datetimes, leaving mixed date types to dateutil."""
+    return all(
+        isinstance(dt, datetime.datetime) and dt.tzinfo is not None for dt in dates
+    )
+
+
+def _merge_by_instant(
+    rules: Iterable[datetime.datetime],
+    dates: Sequence[datetime.datetime],
+    exdates: Sequence[datetime.datetime],
+) -> Iterator[datetime.datetime]:
+    """Merge explicit dates with the lazy RRULE stream by instant."""
+    # dateutil.rruleset compares same-zone datetimes by wall time, ignoring
+    # fold. Compare in UTC but yield the original values to preserve their zones.
+    excluded = {to_utc(dt) for dt in exdates}
+    previous = None
+    for dt in heapq.merge(rules, sorted(dates, key=to_utc), key=to_utc):
+        instant = to_utc(dt)
+        if instant != previous and instant not in excluded:
+            yield dt
+        previous = instant
+
+
 class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]]):
     """A wrapper around the dateutil ruleset library to workaround limitations.
 
@@ -402,21 +428,29 @@ class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]])
             self._defloat = lambda x: x
 
     def _ruleset(self) -> Iterable[datetime.datetime | datetime.date]:
-        """Create a dateutil.rruleset."""
+        """Combine rule occurrences with explicit dates and exclusions."""
         ruleset = rrule.rruleset()
         for rule in self._rrule:
             ruleset.rrule(self._converter(rule))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        dates = [
+            rdate.start if isinstance(rdate, Period) else rdate for rdate in self._rdate
+        ]
         if not self._rrule:
             # DTSTART is the first instance of the recurrence set (RFC 5545
-            # 3.8.5.2). An RRULE already produces it, but RDATE alone does not.
-            # Added before RDATE: rruleset keeps the first of two equal instants,
-            # so DTSTART keeps its own zone when an RDATE repeats it.
-            ruleset.rdate(self._defloat(self._dtstart))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
-        for rdate in self._rdate:
-            if isinstance(rdate, Period):
-                ruleset.rdate(self._defloat(rdate.start))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
-            else:
-                ruleset.rdate(self._defloat(rdate))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+            # 3.8.5.2). Put it first so it keeps its zone on an RDATE tie.
+            dates.insert(0, self._dtstart)
+
+        if (
+            isinstance(self._dtstart, datetime.datetime)
+            and self._dtstart.tzinfo is not None
+            and (self._rdate or self._exdate)
+            and _all_aware(dates)
+            and _all_aware(self._exdate)
+        ):
+            return _merge_by_instant(ruleset, dates, self._exdate)
+
+        for rdate in dates:
+            ruleset.rdate(self._defloat(rdate))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
         for exdate in self._exdate:
             ruleset.exdate(self._defloat(exdate))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
         return ruleset
@@ -434,7 +468,7 @@ class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]])
     def _coerce_cutoff(
         self, cutoff: datetime.datetime
     ) -> datetime.datetime | datetime.date | None:
-        """Convert cutoff to match the type and timezone of ``self._dtstart``."""
+        """Choose a cutoff comparable with the ordered recurrence stream."""
         if any(isinstance(r, Period) for r in self._rdate):
             return None
         try:
@@ -447,7 +481,8 @@ class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]])
             if self._dtstart.tzinfo is None:
                 return safe_cutoff.replace(tzinfo=None)
             if safe_cutoff.tzinfo is not None:
-                return safe_cutoff.astimezone(self._dtstart.tzinfo)
+                # Bisect by instant even if the cutoff lands in a repeated hour.
+                return to_utc(safe_cutoff)
         return None
 
     def _iter_cached(

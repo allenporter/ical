@@ -299,6 +299,23 @@ def test_rdate_without_rrule_incomparable_dtstart(
         list(RulesetIterable(dtstart, [], rdate, []))
 
 
+def test_rdates_distinguish_folds_and_deduplicate_instants() -> None:
+    """The two 01:30 occurrences are distinct, even when one is repeated in UTC."""
+    first = datetime.datetime(2023, 11, 5, 1, 30, tzinfo=_NY)
+    second = first.replace(fold=1)
+    dates = RulesetIterable(first, [], [second, second.astimezone(_UTC)], [])
+    assert [dt.isoformat() for dt in dates] == [first.isoformat(), second.isoformat()]
+
+
+def test_exdate_only_excludes_the_matching_fold() -> None:
+    """An EXDATE in the second hour must not exclude the first hour."""
+    first = datetime.datetime(2023, 11, 5, 1, 30, tzinfo=_NY)
+    second = first.replace(fold=1)
+    rule = rrule.rrule(freq=rrule.DAILY, dtstart=first, count=1)
+    dates = RulesetIterable(first, [rule], [second], [second])
+    assert [dt.isoformat() for dt in dates] == [first.isoformat()]
+
+
 def test_without_rrule_or_rdate_is_dtstart() -> None:
     """Test that a set with neither RRULE nor RDATE is just DTSTART."""
     dtstart = datetime.datetime(2026, 9, 22, 12, 0)
