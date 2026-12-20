@@ -54,7 +54,8 @@ from pydantic import (
 )
 from pydantic_core import CoreSchema, core_schema
 
-from ical.parsing.property import ParsedProperty
+from ical.exceptions import CalendarParseError
+from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.util import parse_date_and_datetime
 from ical.tzif import timezoneinfo
 
@@ -193,22 +194,34 @@ class RecurrenceId(str):
         return obj
 
     @classmethod
-    def to_value(cls, recurrence_id: str) -> datetime.datetime | datetime.date:
+    def to_value(
+        cls,
+        recurrence_id: str,
+        tzinfo: datetime.tzinfo | None = None,
+    ) -> datetime.datetime | datetime.date:
         """Convert a string RecurrenceId into a date or time value.
 
-        Accepts three formats:
-
-        - Plain date: '20250511'
-        - Plain datetime (naive or UTC): '20250511T020000' or '20250511T020000Z'
-        - Inline TZID parameter: 'TZID=America/New_York:20250511T020000'
+        Accepts plain dates (``'20250511'``), plain or UTC datetimes
+        (``'20250511T020000'``, ``'20250511T020000Z'``), ISO 8601 strings, and
+        inline TZID parameters (``'TZID=America/New_York:20250511T020000'``).
+        When ``tzinfo`` is provided and the parsed value is a naive datetime,
+        ``tzinfo`` is attached.
         """
         # Handle the inline "TZID=tz:DATETIME" format by re-parsing via ParsedProperty
-        if "=" in recurrence_id.split(":")[0]:
-            prop = ParsedProperty.from_ics(f"RECURRENCE-ID;{recurrence_id}")
+        if ":" in recurrence_id and "=" in recurrence_id.split(":", 1)[0]:
+            try:
+                prop = ParsedProperty.from_ics(f"RECURRENCE-ID;{recurrence_id}")
+            except CalendarParseError as err:
+                raise ValueError(
+                    f"Unable to parse inline RECURRENCE-ID parameters: {err}"
+                ) from err
             return DateTimeEncoder.__parse_property_value__(prop)
 
-        tzinfo = (
-            recurrence_id.tzinfo if isinstance(recurrence_id, RecurrenceId) else None
+        eff_tzinfo = (
+            recurrence_id.tzinfo
+            if isinstance(recurrence_id, RecurrenceId)
+            and recurrence_id.tzinfo is not None
+            else tzinfo
         )
 
         errors = []
@@ -226,13 +239,64 @@ class RecurrenceId(str):
                 ParsedProperty(name="", value=recurrence_id)
             )
             if date_time_value:
-                if date_time_value.tzinfo is None and tzinfo is not None:
-                    date_time_value = date_time_value.replace(tzinfo=tzinfo)
+                if date_time_value.tzinfo is None and eff_tzinfo is not None:
+                    date_time_value = date_time_value.replace(tzinfo=eff_tzinfo)
                 return date_time_value
         except ValueError as err:
             errors.append(err)
 
+        try:
+            iso_val = parse_date_and_datetime(recurrence_id)
+            if isinstance(iso_val, datetime.datetime):
+                if iso_val.tzinfo is None and eff_tzinfo is not None:
+                    iso_val = iso_val.replace(tzinfo=eff_tzinfo)
+                return iso_val
+            if isinstance(iso_val, datetime.date):
+                return iso_val
+        except ValueError as err:
+            errors.append(err)
+
         raise ValueError(f"Unable to parse date/time value: {errors}")
+
+    @classmethod
+    def __encode_property_json__(cls, value: "RecurrenceId") -> str | dict[str, str]:
+        """Encode a RecurrenceId for ICS serialization, preserving TZID and RANGE."""
+        raw = str(value)
+        tzinfo = getattr(value, "tzinfo", None)
+        range_val = getattr(value, "range", Range.NONE)
+        has_tzid = (
+            tzinfo is not None
+            and tzinfo != datetime.timezone.utc
+            and "T" in raw
+            and not raw.endswith("Z")
+        )
+        has_range = range_val != Range.NONE
+        if not has_tzid and not has_range:
+            return raw
+        data: dict[str, str] = {"VALUE": raw}
+        if has_tzid:
+            data["TZID"] = str(tzinfo)
+        if has_range:
+            data["RANGE"] = range_val.value
+        return data
+
+    @classmethod
+    def __encode_property__(cls, value: str | dict[str, Any]) -> ParsedProperty:
+        """Encode a RecurrenceId into a ParsedProperty with TZID/RANGE parameters."""
+        if isinstance(value, str):
+            return ParsedProperty(name="", value=value)
+        params: list[ParsedPropertyParameter] = []
+        if tzid := value.get("TZID"):
+            params.append(ParsedPropertyParameter(name="TZID", values=[str(tzid)]))
+        if range_val := value.get("RANGE"):
+            params.append(
+                ParsedPropertyParameter(name="RANGE", values=[str(range_val)])
+            )
+        return ParsedProperty(
+            name="",
+            value=str(value["VALUE"]),
+            params=params or None,
+        )
 
     @classmethod
     def __parse_property_value__(cls, value: Any) -> "RecurrenceId":
@@ -262,6 +326,14 @@ class RecurrenceId(str):
             raw_str = DateEncoder.__encode_property_json__(value)
         elif isinstance(value, ParsedProperty):
             raw_str = value.value
+        elif isinstance(value, str) and ":" in value and "=" in value.split(":", 1)[0]:
+            try:
+                parsed_prop = ParsedProperty.from_ics(f"RECURRENCE-ID;{value}")
+            except CalendarParseError:
+                raw_str = value
+            else:
+                value = parsed_prop
+                raw_str = parsed_prop.value
         else:
             raw_str = str(value)
 
