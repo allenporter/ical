@@ -53,7 +53,12 @@ from .scenario_runner import (
     _project_timeline,
     dispatch_scenario_operation,
 )
-from .schema import RULES_DIR, effective_scenario_modes, load_all_scenarios, load_rules_from_path
+from .schema import (
+    RULES_DIR,
+    effective_scenario_modes,
+    load_all_scenarios,
+    load_rules_from_path,
+)
 
 # Locked target policy for ical's EventStore / TodoStore.
 ICAL_POLICY = PolicyConfig(
@@ -350,12 +355,9 @@ def _register_initial_vtimezones(cal: Calendar, comp: Event | Todo) -> None:
                 seen.add(tzid)
 
 
-def setup_ical_calendar(
-    initial_components: list[dict[str, Any]],
-) -> tuple[Calendar, bool]:
+def setup_ical_calendar(initial_components: list[dict[str, Any]]) -> Calendar:
     """Initialize an ical Calendar from spec initial_components."""
     cal = Calendar()
-    is_todo_calendar = False
     for comp_dict in initial_components:
         if comp_dict.get("type") == "VTIMEZONE":
             tz_id = comp_dict["tz_id"]
@@ -364,12 +366,11 @@ def setup_ical_calendar(
             continue
         comp_obj = dict_to_ical_component(comp_dict, is_todo=_is_todo_dict(comp_dict))
         if isinstance(comp_obj, Todo):
-            is_todo_calendar = True
             cal.todos.append(comp_obj)
         else:
             cal.events.append(comp_obj)
         _register_initial_vtimezones(cal, comp_obj)
-    return cal, is_todo_calendar
+    return cal
 
 
 def _make_dtstamp_fn(now_str: str | None) -> Any:
@@ -387,7 +388,7 @@ class IcalStoreBackend:
     """
 
     def __init__(self, initial_components: list[dict[str, Any]] | None = None) -> None:
-        self.calendar, self._is_todo = setup_ical_calendar(initial_components or [])
+        self.calendar = setup_ical_calendar(initial_components or [])
 
     @property
     def components(self) -> list[dict[str, Any]]:
@@ -409,7 +410,7 @@ class IcalStoreBackend:
             return True
         if any(e.uid == uid for e in self.calendar.events):
             return False
-        return self._is_todo
+        return bool(self.calendar.todos and not self.calendar.events)
 
     def add(
         self,
@@ -428,8 +429,6 @@ class IcalStoreBackend:
         comp_obj = dict_to_ical_component(item_dict, is_todo=is_todo)
         store = self._store(is_todo=is_todo, now=now_eff)
         added = store.add(comp_obj)  # type: ignore[arg-type]
-        if is_todo:
-            self._is_todo = True
         return serialize_ical_component(added)
 
     def edit(  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -447,9 +446,7 @@ class IcalStoreBackend:
         now_eff = now or patch_dict.get("dtstamp") or DEFAULT_DTSTAMP
         if "dtstamp" not in patch_dict:
             patch_dict["dtstamp"] = now_eff
-        patch_obj = dict_to_ical_component(
-            patch_dict, is_todo=is_todo, for_patch=True
-        )
+        patch_obj = dict_to_ical_component(patch_dict, is_todo=is_todo, for_patch=True)
         store = self._store(is_todo=is_todo, now=now_eff)
         rid = parse_rid_for_ical(recurrence_id)
         store.edit(

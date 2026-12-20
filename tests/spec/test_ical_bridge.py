@@ -70,7 +70,7 @@ def test_bridge_codec_preserves_spec_vectors(
 ) -> None:
     """Every spec vector survives dict -> ical Calendar -> dict matching ReferenceStore."""
     expected = ReferenceStore(components).components
-    cal, _ = setup_ical_calendar(components)
+    cal = setup_ical_calendar(components)
     serialized = serialize_ical_calendar(cal)
     projected = _project_components(serialized, expected)
     assert projected == expected
@@ -82,7 +82,7 @@ def test_bridge_ics_roundtrip_preserves_spec_vectors(
 ) -> None:
     """Every spec vector survives Calendar -> ICS -> Calendar without losing fields."""
     expected = ReferenceStore(components).components
-    cal, _ = setup_ical_calendar(components)
+    cal = setup_ical_calendar(components)
     rt_cal = roundtrip_ical_calendar(cal)
     rt_serialized = serialize_ical_calendar(rt_cal)
     projected = _project_components(rt_serialized, expected)
@@ -103,8 +103,12 @@ def test_canary_naive_until_on_tz_event_is_not_masked() -> None:
     ev = Event.model_construct(
         uid="broken-until-1",
         summary="Broken",
-        dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=ZoneInfo("America/New_York")),
-        dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=ZoneInfo("America/New_York")),
+        dtstart=datetime.datetime(
+            2025, 5, 1, 9, 0, tzinfo=ZoneInfo("America/New_York")
+        ),
+        dtend=datetime.datetime(
+            2025, 5, 1, 10, 0, tzinfo=ZoneInfo("America/New_York")
+        ),
         rrule=rrule,
         dtstamp=datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.timezone.utc),
     )
@@ -129,24 +133,19 @@ def test_canary_error_types_do_not_swallow_value_error() -> None:
     assert not issubclass(ValueError, ICAL_ERROR_TYPES)
 
 
-def test_canary_execute_scenario_on_both_rejects_oracle_non_error() -> None:
+def test_canary_execute_scenario_on_both_rejects_oracle_non_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """If expect_error=True and ReferenceStore unexpectedly succeeds, the bridge must fail."""
     scenario = {
         "initial_components": [],
         "operation": {
-            "op": "add",
-            "item": {
-                "type": "VEVENT",
-                "uid": "sib-1",
-                "summary": "Sibling",
-                "dtstart": "2025-05-01T09:00:00",
-                "dtend": "2025-05-01T10:00:00",
-                "related_to": [{"uid": "peer-1", "reltype": "SIBLING"}],
-            },
-            # ical currently rejects SIBLING with StoreError, but ReferenceStore accepts it
+            "op": "delete",
+            "uid": "does-not-exist",
             "expect_error": True,
         },
     }
+    monkeypatch.setattr(ReferenceStore, "delete", lambda *_args, **_kwargs: None)
     with pytest.raises(AssertionError, match="oracle succeeded"):
         execute_scenario_on_both(scenario)
 
@@ -182,21 +181,9 @@ def test_canary_unknown_range_is_rejected() -> None:
         parse_range_for_ical("BOGUS")
 
 
-def test_failed_add_does_not_mutate_is_todo_state() -> None:
-    """A rejected VTODO add must not flip backend._is_todo on an event calendar."""
+def test_failed_delete_does_not_mutate_calendar() -> None:
+    """A rejected operation must leave the backend calendar untouched."""
     backend = IcalStoreBackend([])
-    # pylint: disable=protected-access
-    assert backend._is_todo is False  # noqa: SLF001
     with pytest.raises(IcalStoreError):
-        backend.add(
-            {
-                "type": "VTODO",
-                "uid": "bad-todo",
-                "summary": "Bad",
-                "dtstart": "2025-05-01T09:00:00",
-                "due": "2025-05-01T10:00:00",
-                "related_to": [{"uid": "x", "reltype": "SIBLING"}],
-            }
-        )
-    assert backend._is_todo is False  # noqa: SLF001
-    # pylint: enable=protected-access
+        backend.delete("does-not-exist")
+    assert backend.components == []
