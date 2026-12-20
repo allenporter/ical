@@ -413,14 +413,15 @@ def _is_first_instance(
     recurrence_id: str,
 ) -> bool:
     """Return True if recurrence_id matches the earliest candidate of item."""
-    target = _align_recurrence_id_value(recurrence_id, dtstart)
+    raw_rid = RecurrenceId.to_value(recurrence_id)
+    aligned = _align_recurrence_id_value(recurrence_id, dtstart)
     candidates = as_rrule(item.rrule, item.rdate, [], dtstart)
     first = next(iter(candidates), None) if candidates is not None else None
     tzinfo = dtstart.tzinfo if isinstance(dtstart, datetime.datetime) else None
     return (
         first is not None
-        and _temporal_class(target) == _temporal_class(dtstart)
-        and _comparable_instant(target, tzinfo) == _comparable_instant(first, tzinfo)
+        and _temporal_class(aligned) == _temporal_class(dtstart)
+        and _comparable_instant(raw_rid, tzinfo) == _comparable_instant(first, tzinfo)
     )
 
 
@@ -634,15 +635,14 @@ class GenericStore(Generic[_T]):
                 None,
             )
             if truncated_master is not None and truncated_master.dtstart is not None:
-                split_dt = _align_recurrence_id_value(
-                    recurrence_id, truncated_master.dtstart
-                )
                 tzinfo = (
                     truncated_master.dtstart.tzinfo
                     if isinstance(truncated_master.dtstart, datetime.datetime)
                     else None
                 )
-                split_norm = _comparable_instant(split_dt, tzinfo)
+                split_norm = _comparable_instant(
+                    RecurrenceId.to_value(recurrence_id), tzinfo
+                )
                 future_overrides = [
                     other
                     for other in self._items
@@ -650,10 +650,7 @@ class GenericStore(Generic[_T]):
                     and other.recurrence_id is not None
                     and not _is_recurring(other)
                     and _comparable_instant(
-                        _align_recurrence_id_value(
-                            other.recurrence_id, truncated_master.dtstart
-                        ),
-                        tzinfo,
+                        RecurrenceId.to_value(other.recurrence_id), tzinfo
                     )
                     >= split_norm
                 ]
@@ -725,7 +722,14 @@ class GenericStore(Generic[_T]):
             )
             return
 
-        split_dt = _align_recurrence_id_value(recurrence_id, store_item.dtstart)
+        split_dt = RecurrenceId.to_value(recurrence_id)
+        if (
+            isinstance(split_dt, datetime.datetime)
+            and isinstance(store_item.dtstart, datetime.datetime)
+            and split_dt.tzinfo is None
+            and store_item.dtstart.tzinfo is not None
+        ):
+            split_dt = split_dt.replace(tzinfo=store_item.dtstart.tzinfo)
         _truncate_item_before(store_item, store_item.dtstart, split_dt)
         now = self._dtstamp_fn()
         store_item.dtstamp = now

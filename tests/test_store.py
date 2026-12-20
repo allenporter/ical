@@ -3453,6 +3453,9 @@ def test_this_and_future_delete_fallback_dst_distinguishes_fold(
 
     assert len(calendar.events) == 1
     assert calendar.events[0].rdate == []
-    assert [e.dtstart.astimezone(datetime.timezone.utc) for e in calendar.timeline] == [
-        datetime.datetime(2025, 11, 2, 5, 30, tzinfo=datetime.timezone.utc),
-    ]
+    timeline = list(calendar.timeline)
+    assert len(timeline) == 1
+    assert isinstance(timeline[0].dtstart, datetime.datetime)
+    assert timeline[0].dtstart.astimezone(datetime.timezone.utc) == datetime.datetime(
+        2025, 11, 2, 5, 30, tzinfo=datetime.timezone.utc
+    )
