@@ -105,17 +105,9 @@ def _recurrence_id_matches(
     """Return True if two recurrence IDs refer to the same occurrence."""
     if item_rid == query_rid:
         return True
-    val_a = _align_recurrence_id_value(item_rid, ref_dtstart)
-    val_b = _align_recurrence_id_value(query_rid, ref_dtstart)
-    if type(val_a) is not type(val_b):
-        return False
-    if (
-        isinstance(val_a, datetime.datetime)
-        and isinstance(val_b, datetime.datetime)
-        and (val_a.tzinfo is None) != (val_b.tzinfo is None)
-    ):
-        return False
-    return val_a == val_b
+    return _align_recurrence_id_value(
+        item_rid, ref_dtstart
+    ) == _align_recurrence_id_value(query_rid, ref_dtstart)
 
 
 def _is_recurring(item: Event | Todo) -> bool:
@@ -155,15 +147,7 @@ def _match_item(
         elif dt > _MAX_SCAN_DATE:
             _LOGGER.debug("Aborting scan, date %s is beyond max scan date", dt)
             break
-        if (
-            type(dt) is type(dtstart)
-            and (
-                not isinstance(dt, datetime.datetime)
-                or not isinstance(dtstart, datetime.datetime)
-                or (dt.tzinfo is None) == (dtstart.tzinfo is None)
-            )
-            and dt == dtstart
-        ):
+        if dt == dtstart:
             _LOGGER.debug("Found expanded recurrence_id: %s", dt)
             return True
     return False
@@ -243,52 +227,41 @@ def _prepare_update(
             update["completed"] = None
     if rrule := update.get("rrule"):
         update["rrule"] = Recur.model_validate(rrule)
-    if recurrence_id and _is_recurring(store_item):
-        # Forking a new event off the old event preserves the original uid and
-        # recurrence_id (aligned to the master's value type / timezone).
-        aligned_rid = _aligned_recurrence_id(recurrence_id, store_item.dtstart)
-        update.update(
-            {
-                "uid": store_item.uid,
-                "recurrence_id": aligned_rid,
-            }
-        )
-        if recurrence_range == Range.NONE:
-            # The new event copied from the original is a single instance,
-            # which is not recurring.
-            update["rrule"] = None
-            update["rdate"] = []
-            update["exdate"] = []
-            dtstart: datetime.datetime | datetime.date = _align_recurrence_id_value(
-                recurrence_id, store_item.dtstart
-            )
-            if "dtstart" in partial_update and partial_update["dtstart"] is not None:
-                dtstart = partial_update["dtstart"]
-            update["dtstart"] = dtstart
-            _shift_end_or_due(store_item, dtstart, partial_update, update)
-        else:
-            # Overwriting with a new recurring event
-            update["created"] = item.dtstamp
-
-            # Adjust start and end time of the event
-            dtstart = RecurrenceId.to_value(recurrence_id)
-            if item.dtstart:
-                dtstart = item.dtstart
-            update["dtstart"] = dtstart
-            # Event either has a duration (which should already be set) or has
-            # an explicit end which needs to be realigned to new start time.
-            if isinstance(store_item, Event) and store_item.dtend:
-                update["dtend"] = dtstart + store_item.computed_duration
-    elif recurrence_id and store_item.recurrence_id and recurrence_range == Range.NONE:
-        # Editing an existing standalone override in place: keep its recurrence_id,
-        # clear any recurrence fields, and preserve its duration on dtstart-only shifts.
+    if recurrence_id and recurrence_range == Range.NONE:
+        # Single-instance override (either newly forked from a recurring master
+        # or edited in place): never carries recurrence properties.
         update["rrule"] = None
         update["rdate"] = []
         update["exdate"] = []
-        if "dtstart" in partial_update and partial_update["dtstart"] is not None:
+        if _is_recurring(store_item):
+            update["uid"] = store_item.uid
+            update["recurrence_id"] = _aligned_recurrence_id(
+                recurrence_id, store_item.dtstart
+            )
+            dtstart = partial_update.get("dtstart") or _align_recurrence_id_value(
+                recurrence_id, store_item.dtstart
+            )
+            update["dtstart"] = dtstart
+            _shift_end_or_due(store_item, dtstart, partial_update, update)
+        elif partial_update.get("dtstart") is not None:
             _shift_end_or_due(
                 store_item, partial_update["dtstart"], partial_update, update
             )
+    elif recurrence_id and _is_recurring(store_item):
+        # Overwriting THIS_AND_FUTURE with a new recurring event.
+        update.update(
+            {
+                "uid": store_item.uid,
+                "recurrence_id": _aligned_recurrence_id(
+                    recurrence_id, store_item.dtstart
+                ),
+                "created": item.dtstamp,
+            }
+        )
+        dtstart = item.dtstart or RecurrenceId.to_value(recurrence_id)
+        update["dtstart"] = dtstart
+        if isinstance(store_item, Event) and store_item.dtend:
+            update["dtend"] = dtstart + store_item.computed_duration
     return update
 
 
