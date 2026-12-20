@@ -488,7 +488,7 @@
     dict({
       'dtstart': '2022-08-29',
       'recurrence_id': '20220829',
-      'sequence': 0,
+      'sequence': 1,
       'summary': 'Monday event',
       'uid': 'mock-uid-1',
     }),
@@ -502,7 +502,7 @@
     dict({
       'dtstart': '2022-09-12',
       'recurrence_id': '20220912',
-      'sequence': 0,
+      'sequence': 1,
       'summary': 'Monday event',
       'uid': 'mock-uid-1',
     }),
@@ -513,7 +513,7 @@
     dict({
       'dtstart': '2022-08-29',
       'recurrence_id': '20220829',
-      'sequence': 0,
+      'sequence': 1,
       'summary': 'Monday event',
       'uid': 'mock-uid-1',
     }),
@@ -527,7 +527,7 @@
     dict({
       'dtstart': '2022-09-12',
       'recurrence_id': '20220912',
-      'sequence': 0,
+      'sequence': 1,
       'summary': 'Monday event',
       'uid': 'mock-uid-1',
     }),
@@ -790,7 +790,7 @@
   list([
     dict({
       'completed': '2022-09-03T09:38:15+00:00',
-      'created': '2022-09-03T09:38:35+00:00',
+      'created': '2022-09-03T09:38:05+00:00',
       'dtstamp': '2022-09-03T09:39:05+00:00',
       'dtstart': '2022-08-28T09:00:00',
       'due': '2022-08-29T09:05:00',
@@ -806,7 +806,7 @@
   list([
     dict({
       'completed': '2022-09-03T09:38:15+00:00',
-      'created': '2022-09-03T09:38:15+00:00',
+      'created': '2022-09-03T09:38:05+00:00',
       'dtstamp': '2022-09-03T09:38:35+00:00',
       'dtstart': '2022-08-28T09:00:00',
       'due': '2022-08-29T09:05:00',
@@ -834,7 +834,7 @@
 # name: test_edit_todo_status[needs_action]
   list([
     dict({
-      'created': '2022-09-03T09:39:05+00:00',
+      'created': '2022-09-03T09:38:05+00:00',
       'dtstamp': '2022-09-03T09:39:45+00:00',
       'dtstart': '2022-08-28T09:00:00',
       'due': '2022-08-29T09:05:00',
@@ -916,7 +916,7 @@
   DUE;VALUE=DATE:20240107
   LAST-MODIFIED:20220903T093805Z
   RRULE:FREQ=WEEKLY;UNTIL=20240119;BYDAY=SA
-  SEQUENCE:0
+  SEQUENCE:1
   STATUS:NEEDS-ACTION
   SUMMARY:Wash car (Sa)
   END:VTODO
@@ -1161,15 +1161,16 @@
   SUMMARY:Walk dog
   END:VTODO
   BEGIN:VTODO
-  DTSTAMP:20240109T100005Z
+  DTSTAMP:20240110T100000Z
   UID:mock-uid-1
   CREATED:20240109T100005Z
   DTSTART;VALUE=DATE:20240109
   DUE;VALUE=DATE:20240110
+  LAST-MODIFIED:20240110T100000Z
   RRULE:FREQ=DAILY;COUNT=10
   EXDATE;VALUE=DATE:20240109
   EXDATE;VALUE=DATE:20240110
-  SEQUENCE:0
+  SEQUENCE:2
   STATUS:NEEDS-ACTION
   SUMMARY:Walk dog
   END:VTODO
@@ -1204,20 +1205,21 @@
   LAST-MODIFIED:20240110T100000Z
   RECURRENCE-ID:20240110
   EXDATE;VALUE=DATE:20240109
-  SEQUENCE:1
+  SEQUENCE:2
   STATUS:COMPLETED
   SUMMARY:Walk dog
   END:VTODO
   BEGIN:VTODO
-  DTSTAMP:20240109T100005Z
+  DTSTAMP:20240110T100000Z
   UID:mock-uid-1
   CREATED:20240109T100005Z
   DTSTART;VALUE=DATE:20240109
   DUE;VALUE=DATE:20240110
+  LAST-MODIFIED:20240110T100000Z
   RRULE:FREQ=DAILY;COUNT=10
   EXDATE;VALUE=DATE:20240109
   EXDATE;VALUE=DATE:20240110
-  SEQUENCE:0
+  SEQUENCE:2
   STATUS:NEEDS-ACTION
   SUMMARY:Walk dog
   END:VTODO
@@ -1246,26 +1248,27 @@
   DTSTAMP:20240110T100000Z
   UID:mock-uid-1
   COMPLETED:20240110T100000Z
-  CREATED:20240110T100000Z
+  CREATED:20240109T100005Z
   DTSTART;VALUE=DATE:20240109
   DUE;VALUE=DATE:20240110
   LAST-MODIFIED:20240110T100000Z
   RECURRENCE-ID:20240110
   EXDATE;VALUE=DATE:20240109
-  SEQUENCE:2
+  SEQUENCE:3
   STATUS:COMPLETED
   SUMMARY:Walk cat
   END:VTODO
   BEGIN:VTODO
-  DTSTAMP:20240109T100005Z
+  DTSTAMP:20240110T100000Z
   UID:mock-uid-1
   CREATED:20240109T100005Z
   DTSTART;VALUE=DATE:20240109
   DUE;VALUE=DATE:20240110
+  LAST-MODIFIED:20240110T100000Z
   RRULE:FREQ=DAILY;COUNT=10
   EXDATE;VALUE=DATE:20240109
   EXDATE;VALUE=DATE:20240110
-  SEQUENCE:0
+  SEQUENCE:2
   STATUS:NEEDS-ACTION
   SUMMARY:Walk dog
   END:VTODO

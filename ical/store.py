@@ -136,7 +136,7 @@ def _prepare_update(
     )
     _LOGGER.debug("Preparing update update=%s", item)
     update = {
-        "created": store_item.dtstamp,
+        "created": store_item.created or store_item.dtstamp,
         "sequence": (store_item.sequence + 1) if store_item.sequence else 1,
         "last_modified": item.dtstamp,
         **partial_update,
@@ -345,6 +345,12 @@ class GenericStore(Generic[_T]):
                 # the exdate to the item's timezone for a correct comparison.
                 exdate = exdate.replace(tzinfo=store_item.dtstart.tzinfo)
             store_item.exdate.append(exdate)
+            now = self._dtstamp_fn()
+            store_item.dtstamp = now
+            store_item.last_modified = now
+            store_item.sequence = (
+                (store_item.sequence + 1) if store_item.sequence else 1
+            )
             return
 
         # Assumes any recurrence deletion is valid, and that overwriting
@@ -363,6 +369,7 @@ class GenericStore(Generic[_T]):
         now = self._dtstamp_fn()
         store_item.dtstamp = now
         store_item.last_modified = now
+        store_item.sequence = (store_item.sequence + 1) if store_item.sequence else 1
 
     def edit(
         self,
