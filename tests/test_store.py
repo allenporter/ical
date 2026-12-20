@@ -2986,3 +2986,83 @@ def test_delete_single_instance_on_rdate_only_event(
     assert [e.dtstart for e in calendar.timeline] == [
         datetime.datetime(2025, 5, 1, 9, 0)
     ]
+
+
+@pytest.mark.parametrize(
+    ("dtstart", "dtend", "override_rid", "query_rid"),
+    [
+        (
+            datetime.date(2025, 5, 1),
+            datetime.date(2025, 5, 2),
+            "20250502",
+            "20250502T090000",
+        ),
+        (
+            datetime.datetime(2025, 5, 1, 9, 0),
+            datetime.datetime(2025, 5, 1, 10, 0),
+            "20250502T090000",
+            "20250502T090000Z",
+        ),
+    ],
+    ids=["date_vs_datetime", "floating_vs_utc"],
+)
+def test_mismatched_recurrence_id_does_not_match_override(
+    store: EventStore,
+    dtstart: datetime.date | datetime.datetime,
+    dtend: datetime.date | datetime.datetime,
+    override_rid: str,
+    query_rid: str,
+) -> None:
+    """Mismatched value type or awareness must not match an existing override."""
+    store.add(
+        Event(
+            uid="mismatch-rid",
+            summary="Series",
+            dtstart=dtstart,
+            dtend=dtend,
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+    store.edit(
+        "mismatch-rid",
+        Event(summary="Edited"),
+        recurrence_id=override_rid,
+    )
+    with pytest.raises(StoreError):
+        store.edit(
+            "mismatch-rid",
+            Event(summary="Should fail"),
+            recurrence_id=query_rid,
+        )
+
+
+def test_re_edit_todo_override_dtstart_preserves_due_duration(
+    calendar: Calendar,
+    todo_store: TodoStore,
+) -> None:
+    """Re-editing a Todo override's dtstart shifts due by the override's duration."""
+    todo_store.add(
+        Todo(
+            uid="todo-ov",
+            summary="Chore",
+            dtstart=datetime.date(2025, 5, 1),
+            due=datetime.date(2025, 5, 2),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+    todo_store.edit(
+        "todo-ov",
+        Todo(
+            dtstart=datetime.date(2025, 5, 2),
+            due=datetime.date(2025, 5, 5),
+        ),
+        recurrence_id="20250502",
+    )
+    todo_store.edit(
+        "todo-ov",
+        Todo(dtstart=datetime.date(2025, 5, 10)),
+        recurrence_id="20250502",
+    )
+    override = next(t for t in calendar.todos if t.recurrence_id == "20250502")
+    assert override.dtstart == datetime.date(2025, 5, 10)
+    assert override.due == datetime.date(2025, 5, 13)

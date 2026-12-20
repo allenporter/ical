@@ -186,6 +186,29 @@ def _match_items(
             yield index, item
 
 
+def _shift_end_or_due(
+    store_item: Event | Todo,
+    dtstart: datetime.datetime | datetime.date,
+    partial_update: dict[str, Any],
+    update: dict[str, Any],
+) -> None:
+    """Realign dtend/due to dtstart using store_item's duration when unset in patch."""
+    if (
+        isinstance(store_item, Event)
+        and store_item.dtend
+        and "dtend" not in partial_update
+        and "duration" not in partial_update
+    ):
+        update["dtend"] = dtstart + store_item.computed_duration
+    elif (
+        isinstance(store_item, Todo)
+        and store_item.due
+        and "due" not in partial_update
+        and "duration" not in partial_update
+    ):
+        update["due"] = dtstart + store_item.computed_duration
+
+
 def _prepare_update(
     store_item: Event | Todo,
     item: Event | Todo,
@@ -242,20 +265,7 @@ def _prepare_update(
             if "dtstart" in partial_update and partial_update["dtstart"] is not None:
                 dtstart = partial_update["dtstart"]
             update["dtstart"] = dtstart
-            if (
-                isinstance(store_item, Event)
-                and store_item.dtend
-                and "dtend" not in partial_update
-                and "duration" not in partial_update
-            ):
-                update["dtend"] = dtstart + store_item.computed_duration
-            elif (
-                isinstance(store_item, Todo)
-                and store_item.due
-                and "due" not in partial_update
-                and "duration" not in partial_update
-            ):
-                update["due"] = dtstart + store_item.computed_duration
+            _shift_end_or_due(store_item, dtstart, partial_update, update)
         else:
             # Overwriting with a new recurring event
             update["created"] = item.dtstamp
@@ -276,21 +286,9 @@ def _prepare_update(
         update["rdate"] = []
         update["exdate"] = []
         if "dtstart" in partial_update and partial_update["dtstart"] is not None:
-            new_dtstart = partial_update["dtstart"]
-            if (
-                isinstance(store_item, Event)
-                and store_item.dtend
-                and "dtend" not in partial_update
-                and "duration" not in partial_update
-            ):
-                update["dtend"] = new_dtstart + store_item.computed_duration
-            elif (
-                isinstance(store_item, Todo)
-                and store_item.due
-                and "due" not in partial_update
-                and "duration" not in partial_update
-            ):
-                update["due"] = new_dtstart + store_item.computed_duration
+            _shift_end_or_due(
+                store_item, partial_update["dtstart"], partial_update, update
+            )
     return update
 
 
