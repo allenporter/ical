@@ -256,22 +256,20 @@ class RecurrenceId(str):
     def __encode_property_json__(cls, value: "RecurrenceId") -> str | dict[str, str]:
         """Encode a RecurrenceId for ICS serialization, preserving TZID and RANGE."""
         raw = str(value)
-        tzinfo = getattr(value, "tzinfo", None)
-        range_val = getattr(value, "range", Range.NONE)
         has_tzid = (
-            tzinfo is not None
-            and tzinfo != datetime.timezone.utc
+            value.tzinfo is not None
+            and value.tzinfo != datetime.timezone.utc
             and "T" in raw
             and not raw.endswith("Z")
         )
-        has_range = range_val != Range.NONE
+        has_range = value.range != Range.NONE
         if not has_tzid and not has_range:
             return raw
         data: dict[str, str] = {"VALUE": raw}
         if has_tzid:
-            data["TZID"] = str(tzinfo)
+            data["TZID"] = str(value.tzinfo)
         if has_range:
-            data["RANGE"] = range_val.value
+            data["RANGE"] = value.range.value
         return data
 
     @classmethod
