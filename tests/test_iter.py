@@ -316,6 +316,68 @@ def test_exdate_only_excludes_the_matching_fold() -> None:
     assert [dt.isoformat() for dt in dates] == [first.isoformat()]
 
 
+@pytest.mark.parametrize(
+    ("target_safe_cutoff", "expected_indices"),
+    [
+        (datetime.datetime(2023, 11, 5, 1, 30, tzinfo=_NY, fold=0), [0, 1, 2]),
+        (datetime.datetime(2023, 11, 5, 1, 50, tzinfo=_NY, fold=0), [1, 2]),
+        (datetime.datetime(2023, 11, 5, 1, 10, tzinfo=_NY, fold=1), [1, 2]),
+        (datetime.datetime(2023, 11, 5, 1, 30, tzinfo=_NY, fold=1), [2]),
+    ],
+    ids=[
+        "before-first",
+        "between-first-and-second-fold0",
+        "before-second-fold1",
+        "after-second",
+    ],
+)
+def test_iter_after_across_dst_fallback_repeated_hour(
+    target_safe_cutoff: datetime.datetime,
+    expected_indices: list[int],
+) -> None:
+    """iter_after bisects by UTC instant even when safe_cutoff lands in a repeated hour."""
+    first = datetime.datetime(2023, 11, 5, 1, 45, tzinfo=_NY, fold=0)
+    second = datetime.datetime(2023, 11, 5, 1, 15, tzinfo=_NY, fold=1)
+    third = datetime.datetime(2023, 11, 6, 1, 45, tzinfo=_NY, fold=0)
+    all_dates = [first, second, third]
+    rule = rrule.rrule(freq=rrule.DAILY, dtstart=first, count=2)
+    ruleset = RulesetIterable(first, [rule], [second], [])
+    # Populate the cache first so iter_after exercises bisect_left on cached local times.
+    assert [dt.isoformat() for dt in ruleset] == [dt.isoformat() for dt in all_dates]
+
+    # _coerce_cutoff subtracts 2 days before bisecting.
+    cutoff = target_safe_cutoff.astimezone(_UTC) + datetime.timedelta(days=2)
+    got = [dt.isoformat() for dt in ruleset.iter_after(cutoff)]
+    assert got == [all_dates[i].isoformat() for i in expected_indices]
+
+
+def test_aware_rdate_with_naive_rrule_raises_recurrence_error_without_poisoning_cache() -> (
+    None
+):
+    """A naive RRULE with aware DTSTART/RDATE raises RecurrenceError on every iteration."""
+    dtstart = datetime.datetime(2024, 11, 3, 1, 45, tzinfo=_NY)
+    naive_rule = rrule.rrule(
+        freq=rrule.DAILY, dtstart=datetime.datetime(2024, 11, 3, 1, 45), count=2
+    )
+    rdate = [datetime.datetime(2024, 11, 3, 1, 15, tzinfo=_NY, fold=1)]
+    ruleset = RulesetIterable(dtstart, [naive_rule], rdate, [])
+
+    for _ in range(2):
+        with pytest.raises(RecurrenceError):
+            list(ruleset)
+
+
+def test_instant_merged_ruleset_is_reiterable() -> None:
+    """The instant-merged ruleset source can be iterated more than once."""
+    first = datetime.datetime(2023, 11, 5, 1, 45, tzinfo=_NY, fold=0)
+    second = datetime.datetime(2023, 11, 5, 1, 15, tzinfo=_NY, fold=1)
+    rule = rrule.rrule(freq=rrule.DAILY, dtstart=first, count=1)
+    source = RulesetIterable(first, [rule], [second], [])._ruleset()
+    expected = [first.isoformat(), second.isoformat()]
+    assert [dt.isoformat() for dt in source] == expected
+    assert [dt.isoformat() for dt in source] == expected
+
+
 def test_without_rrule_or_rdate_is_dtstart() -> None:
     """Test that a set with neither RRULE nor RDATE is just DTSTART."""
     dtstart = datetime.datetime(2026, 9, 22, 12, 0)
