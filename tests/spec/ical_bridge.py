@@ -427,8 +427,13 @@ class IcalStoreBackend:
         if "dtstamp" not in item_dict:
             item_dict["dtstamp"] = now_eff
         comp_obj = dict_to_ical_component(item_dict, is_todo=is_todo)
-        store = self._store(is_todo=is_todo, now=now_eff)
-        added = store.add(comp_obj)  # type: ignore[arg-type]
+        dtstamp_fn = _make_dtstamp_fn(now_eff)
+        if isinstance(comp_obj, Todo):
+            added: Event | Todo = TodoStore(self.calendar, dtstamp_fn=dtstamp_fn).add(
+                comp_obj
+            )
+        else:
+            added = EventStore(self.calendar, dtstamp_fn=dtstamp_fn).add(comp_obj)
         return serialize_ical_component(added)
 
     def edit(  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -447,14 +452,23 @@ class IcalStoreBackend:
         if "dtstamp" not in patch_dict:
             patch_dict["dtstamp"] = now_eff
         patch_obj = dict_to_ical_component(patch_dict, is_todo=is_todo, for_patch=True)
-        store = self._store(is_todo=is_todo, now=now_eff)
+        dtstamp_fn = _make_dtstamp_fn(now_eff)
         rid = parse_rid_for_ical(recurrence_id)
-        store.edit(
-            uid=uid,
-            item=patch_obj,  # type: ignore[arg-type]
-            recurrence_id=rid,
-            recurrence_range=parse_range_for_ical(recurrence_range),
-        )
+        rec_range = parse_range_for_ical(recurrence_range)
+        if isinstance(patch_obj, Todo):
+            TodoStore(self.calendar, dtstamp_fn=dtstamp_fn).edit(
+                uid=uid,
+                item=patch_obj,
+                recurrence_id=rid,
+                recurrence_range=rec_range,
+            )
+        else:
+            EventStore(self.calendar, dtstamp_fn=dtstamp_fn).edit(
+                uid=uid,
+                item=patch_obj,
+                recurrence_id=rid,
+                recurrence_range=rec_range,
+            )
 
     def delete(
         self,
@@ -522,7 +536,7 @@ def execute_scenario_on_ical(
     expect_error = op_dict.get("expect_error")
     if expect_error:
         try:
-            dispatch_scenario_operation(backend, op_dict)  # type: ignore[arg-type]
+            dispatch_scenario_operation(backend, op_dict)
         except ICAL_ERROR_TYPES:
             pass
         else:
@@ -530,7 +544,7 @@ def execute_scenario_on_ical(
                 f"Expected store error ({expect_error!r}), but ical store succeeded"
             )
     else:
-        dispatch_scenario_operation(backend, op_dict)  # type: ignore[arg-type]
+        dispatch_scenario_operation(backend, op_dict)
 
     projected_comps = _project_components(
         backend.components, scenario.get("expected_components")
@@ -553,7 +567,7 @@ def execute_scenario_on_both(
     expect_error = op_dict.get("expect_error")
     if expect_error:
         try:
-            dispatch_scenario_operation(backend, op_dict)  # type: ignore[arg-type]
+            dispatch_scenario_operation(backend, op_dict)
         except ICAL_ERROR_TYPES:
             pass
         else:
@@ -569,6 +583,6 @@ def execute_scenario_on_both(
                 f"Expected ReferenceStore StoreError ({expect_error!r}), but oracle succeeded"
             )
     else:
-        dispatch_scenario_operation(backend, op_dict)  # type: ignore[arg-type]
+        dispatch_scenario_operation(backend, op_dict)
         dispatch_scenario_operation(oracle, op_dict)
     return backend, oracle

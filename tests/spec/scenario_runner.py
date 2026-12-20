@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .invariant_harness import StoreBackend
 from .oracle_canonical import DEFAULT_DTSTAMP
 from .oracle_policy import PolicyConfig, StoreError, policy_from_modes
 from .oracle_temporal import (
@@ -27,8 +28,8 @@ _TEMPORAL_SCALAR_KEYS = frozenset(
 )
 
 
-def dispatch_scenario_operation(store: ReferenceStore, op_dict: dict[str, Any]) -> None:
-    """Dispatch a single or composite declarative scenario operation to ReferenceStore."""
+def dispatch_scenario_operation(store: StoreBackend, op_dict: dict[str, Any]) -> None:
+    """Dispatch a single or composite declarative scenario operation to a store."""
     op_type = op_dict.get("op")
     top_now = op_dict.get("now")
     if op_type == "add":
