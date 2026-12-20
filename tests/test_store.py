@@ -2499,11 +2499,7 @@ def test_edit_entire_series_after_override_preserves_components(
     ]
 
     store.edit("series-uid-2", Event(summary="Renamed standup"))
-    # BROKEN: When master precedes override in calendar.events, Iteration 1 updates master,
-    # and Iteration 2 updates override (rrule=None) and calls self.delete("series-uid-2", recurrence_id=None),
-    # which deletes the master series completely and leaves only the single non-recurring override!
-    # assert len([e for e in calendar.timeline if e.uid == "series-uid-2"]) == 5
-    assert len([e for e in calendar.timeline if e.uid == "series-uid-2"]) == 1
+    assert len([e for e in calendar.timeline if e.uid == "series-uid-2"]) == 5
 
 
 def test_edit_single_occurrence_without_rdate_leaks_exdate(
@@ -3066,3 +3062,119 @@ def test_re_edit_todo_override_dtstart_preserves_due_duration(
     override = next(t for t in calendar.todos if t.recurrence_id == "20250502")
     assert override.dtstart == datetime.date(2025, 5, 10)
     assert override.due == datetime.date(2025, 5, 13)
+
+
+@pytest.mark.parametrize(
+    ("init_start", "init_end", "init_rrule", "new_start", "new_end", "expected_until"),
+    [
+        (
+            datetime.datetime(2025, 5, 1, 9, 0),
+            datetime.datetime(2025, 5, 1, 10, 0),
+            "FREQ=DAILY;UNTIL=20250505T090000",
+            datetime.date(2025, 5, 1),
+            datetime.date(2025, 5, 2),
+            datetime.date(2025, 5, 5),
+        ),
+        (
+            datetime.date(2025, 5, 1),
+            datetime.date(2025, 5, 2),
+            "FREQ=DAILY;UNTIL=20250505",
+            datetime.datetime(2025, 5, 1, 9, 0),
+            datetime.datetime(2025, 5, 1, 10, 0),
+            datetime.datetime(2025, 5, 5, 23, 59, 59),
+        ),
+        (
+            datetime.date(2025, 5, 1),
+            datetime.date(2025, 5, 2),
+            "FREQ=DAILY;UNTIL=20250505",
+            datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2025, 5, 5, 23, 59, 59, tzinfo=datetime.timezone.utc),
+        ),
+    ],
+    ids=["datetime_to_date", "date_to_floating", "date_to_utc"],
+)
+def test_whole_series_dtstart_type_transition_realigns_until(
+    calendar: Calendar,
+    store: EventStore,
+    init_start: datetime.date | datetime.datetime,
+    init_end: datetime.date | datetime.datetime,
+    init_rrule: str,
+    new_start: datetime.date | datetime.datetime,
+    new_end: datetime.date | datetime.datetime,
+    expected_until: datetime.date | datetime.datetime,
+) -> None:
+    """Changing DTSTART value/timezone class realigns RRULE UNTIL accordingly."""
+    store.add(
+        Event(
+            uid="until-align",
+            summary="Series",
+            dtstart=init_start,
+            dtend=init_end,
+            rrule=Recur.from_rrule(init_rrule),
+        )
+    )
+    store.edit("until-align", Event(dtstart=new_start, dtend=new_end))
+    assert calendar.events[0].rrule is not None
+    assert calendar.events[0].rrule.until == expected_until
+
+
+def test_whole_series_edit_master_only_leaves_valid_override_untouched(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Whole-series metadata edit updates master only and leaves valid overrides intact."""
+    store.add(
+        Event(
+            uid="master-only",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+    store.edit(
+        "master-only",
+        Event(summary="Custom Day 2"),
+        recurrence_id="20250502T090000",
+    )
+
+    store.edit("master-only", Event(summary="Renamed Standup"))
+
+    master = next(e for e in calendar.events if e.recurrence_id is None)
+    override = next(e for e in calendar.events if e.recurrence_id == "20250502T090000")
+    assert master.summary == "Renamed Standup"
+    assert override.summary == "Custom Day 2"
+    assert override.sequence == 1
+
+
+def test_whole_series_edit_preserves_legacy_dual_exdate_override(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Whole-series edit preserves a valid override with legacy master EXDATE."""
+    calendar.events.append(
+        Event(
+            uid="legacy-dual",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            exdate=[datetime.datetime(2025, 5, 2, 9, 0)],
+        )
+    )
+    calendar.events.append(
+        Event(
+            uid="legacy-dual",
+            recurrence_id="20250502T090000",
+            summary="Legacy Override",
+            dtstart=datetime.datetime(2025, 5, 2, 10, 0),
+            dtend=datetime.datetime(2025, 5, 2, 10, 30),
+        )
+    )
+
+    store.edit("legacy-dual", Event(summary="Renamed Standup"))
+
+    assert len(calendar.events) == 2
+    override = next(e for e in calendar.events if e.recurrence_id == "20250502T090000")
+    assert override.summary == "Legacy Override"

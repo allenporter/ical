@@ -11,6 +11,7 @@ directly.
 from __future__ import annotations
 
 import datetime
+from enum import Enum, auto
 import logging
 from collections.abc import Callable, Iterable, Generator
 from typing import Any, TypeVar, Generic, cast
@@ -108,6 +109,60 @@ def _recurrence_id_matches(
     return _align_recurrence_id_value(
         item_rid, ref_dtstart
     ) == _align_recurrence_id_value(query_rid, ref_dtstart)
+
+
+class _TemporalClass(Enum):
+    """Temporal value / timezone category for RFC 5545 parity checks."""
+
+    DATE = auto()
+    FLOATING = auto()
+    AWARE = auto()
+
+
+def _temporal_class(val: datetime.date | datetime.datetime) -> _TemporalClass:
+    """Classify a date/datetime as DATE, FLOATING, or AWARE."""
+    if not isinstance(val, datetime.datetime):
+        return _TemporalClass.DATE
+    return _TemporalClass.FLOATING if val.tzinfo is None else _TemporalClass.AWARE
+
+
+def _align_until_for_dtstart(
+    rrule: Recur,
+    old_dtstart: datetime.date | datetime.datetime | None,
+    new_dtstart: datetime.date | datetime.datetime,
+) -> Recur:
+    """Realign RRULE UNTIL value type/awareness when DTSTART changes temporal class."""
+    if rrule.until is None:
+        return rrule
+    new_cls = _temporal_class(new_dtstart)
+    until = rrule.until
+    if new_cls == _TemporalClass.DATE:
+        new_until: datetime.date | datetime.datetime = (
+            until.date() if isinstance(until, datetime.datetime) else until
+        )
+    elif new_cls == _TemporalClass.FLOATING:
+        if isinstance(until, datetime.datetime):
+            if (
+                until.tzinfo is not None
+                and isinstance(old_dtstart, datetime.datetime)
+                and old_dtstart.tzinfo is not None
+            ):
+                until = until.astimezone(old_dtstart.tzinfo)
+            new_until = until.replace(tzinfo=None)
+        else:
+            new_until = datetime.datetime.combine(until, datetime.time(23, 59, 59))
+    else:  # _TemporalClass.AWARE
+        assert isinstance(new_dtstart, datetime.datetime)
+        assert new_dtstart.tzinfo is not None
+        if isinstance(until, datetime.datetime):
+            if until.tzinfo is None:
+                until = until.replace(tzinfo=new_dtstart.tzinfo)
+            new_until = until.astimezone(datetime.timezone.utc)
+        else:
+            new_until = datetime.datetime.combine(
+                until, datetime.time(23, 59, 59), tzinfo=datetime.timezone.utc
+            )
+    return rrule.model_copy(update={"until": new_until})
 
 
 def _is_recurring(item: Event | Todo) -> bool:
@@ -227,6 +282,21 @@ def _prepare_update(
             update["completed"] = None
     if rrule := update.get("rrule"):
         update["rrule"] = Recur.model_validate(rrule)
+    if not recurrence_id:
+        if "dtstart" in partial_update and partial_update["dtstart"] is not None:
+            new_dtstart = partial_update["dtstart"]
+            _shift_end_or_due(store_item, new_dtstart, partial_update, update)
+            eff_rrule = update.get("rrule", store_item.rrule)
+            if (
+                isinstance(eff_rrule, Recur)
+                and store_item.dtstart is not None
+                and _temporal_class(new_dtstart) != _temporal_class(store_item.dtstart)
+            ):
+                update["rrule"] = _align_until_for_dtstart(
+                    eff_rrule, store_item.dtstart, new_dtstart
+                )
+                if "exdate" not in partial_update and store_item.exdate:
+                    update["exdate"] = []
     if recurrence_id and recurrence_range == Range.NONE:
         # Single-instance override (either newly forked from a recurring master
         # or edited in place): never carries recurrence properties.
@@ -286,6 +356,27 @@ def _prune_invalid_exdates(
         allowed_occurrences.add(occ_normalized)
 
     return [ex for ex in exdate if exdate_normalized[ex] in allowed_occurrences]
+
+
+def _is_override_valid_for_master(
+    override: Event | Todo,
+    master: Event | Todo,
+) -> bool:
+    """Return True if a standalone override still matches an occurrence of master."""
+    if not override.recurrence_id or not master.dtstart or not _is_recurring(master):
+        return False
+    raw_rid_val = RecurrenceId.to_value(override.recurrence_id)
+    if _temporal_class(raw_rid_val) != _temporal_class(master.dtstart):
+        return False
+    rid_val = _align_recurrence_id_value(override.recurrence_id, master.dtstart)
+    # Check against the raw candidate set (ignoring master.exdate) so legacy
+    # dual-EXDATE overrides remain valid across whole-series metadata edits.
+    for dt in as_rrule(master.rrule, master.rdate, [], master.dtstart) or ():
+        if dt == rid_val:
+            return True
+        if dt > rid_val:
+            break
+    return False
 
 
 class GenericStore(Generic[_T]):
@@ -507,7 +598,17 @@ class GenericStore(Generic[_T]):
                 f"No existing item with uid/recurrence_id: {uid}/{recurrence_id}"
             )
 
-        if recurrence_id and recurrence_range == Range.NONE:
+        if recurrence_id is None:
+            # Whole-series edit targets the master component (recurrence_id is None);
+            # standalone overrides are preserved if still valid (MASTER_ONLY) or pruned
+            # if invalidated by the schedule/type change (PRUNE_INVALID).
+            master_match = next(
+                ((idx, itm) for idx, itm in items_to_edit if itm.recurrence_id is None),
+                None,
+            )
+            if master_match is not None:
+                items_to_edit = [master_match]
+        elif recurrence_range == Range.NONE:
             # Prefer an existing standalone override over the master series so
             # re-editing an override updates it in place without creating duplicates.
             existing_override = next(
@@ -546,7 +647,7 @@ class GenericStore(Generic[_T]):
             recurrence_id = None
 
         update = _prepare_update(store_item, item, recurrence_id, recurrence_range)
-        if recurrence_range == Range.NONE:
+        if recurrence_id and recurrence_range == Range.NONE:
             # Changing the recurrence rule of a single item in the middle of the series
             # is not allowed. It is allowed to convert a single instance item to recurring.
             if item.rrule and store_item.rrule:
@@ -586,10 +687,13 @@ class GenericStore(Generic[_T]):
             self._ensure_timezone(new_item.due)
 
         # Clean up EXDATE entries that are no longer valid occurrences of the recurrence rule
-        if new_item.exdate and (new_item.rrule or new_item.rdate):
-            new_item.exdate = _prune_invalid_exdates(
-                new_item.exdate, new_item.rrule, new_item.rdate, new_item.dtstart
-            )
+        if new_item.exdate:
+            if _is_recurring(new_item):
+                new_item.exdate = _prune_invalid_exdates(
+                    new_item.exdate, new_item.rrule, new_item.rdate, new_item.dtstart
+                )
+            else:
+                new_item.exdate = []
 
         # Single-instance edits (Range.NONE):
         # - Editing an existing override replaces it in place.
@@ -602,7 +706,24 @@ class GenericStore(Generic[_T]):
                 self._items.insert(store_index, new_item)
             return
 
-        # Editing a THIS_AND_FUTURE range or whole series replaces the matched item(s)
+        # Whole-series edit (recurrence_id is None): update the master in place,
+        # keep valid standalone overrides untouched (MASTER_ONLY), and prune
+        # overrides that are no longer valid occurrences (PRUNE_INVALID).
+        if recurrence_id is None and store_item.recurrence_id is None:
+            self._items[store_index] = new_item
+            invalid_overrides = [
+                other
+                for other in self._items
+                if other is not new_item
+                and other.uid == new_item.uid
+                and other.recurrence_id is not None
+                and not _is_override_valid_for_master(other, new_item)
+            ]
+            for ov in invalid_overrides:
+                self._items.remove(ov)
+            return
+
+        # Editing a THIS_AND_FUTURE range replaces the matched item(s)
         # without cascading child deletes.
         self._delete(
             store_item.uid,

@@ -37,15 +37,6 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
     "R-L1-003[0]-this_and_future_delete_tzid_series_sets_utc_until": frozenset(
         {"rule", "invariants", "diff"}
     ),
-    "R-L1-007[1]-whole_series_transition_from_date_to_datetime_prunes_date_exdate_and_override": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L1-007[2]-whole_series_transition_from_floating_to_utc_prunes_floating_exdate_and_override": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L1-007[3]-whole_series_transition_from_tzid_to_floating_prunes_tzid_exdate_and_override": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
     "R-L3-001[0]-split_weekly_series_this_and_future_summary_change": frozenset(
         {"rule", "invariants", "diff"}
     ),
@@ -99,16 +90,7 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
         {"rule", "invariants", "diff"}
     ),
     "R-L3-010[1]-edit_first_instance_this_and_future_start_shift_realigns_until_and_exdate": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L4-006[0]-whole_series_edit_rrule_and_dtstart_realigns_dtend": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L4-007[1]-convert_recurring_series_to_single_event_clears_exdate_and_overrides": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L4-008[0]-whole_series_metadata_edit_master_only_leaves_override_unchanged": frozenset(
-        {"rule", "invariants", "diff"}
+        {"rule", "diff"}
     ),
     "R-L5-003[1]-this_and_future_delete_updates_dtstamp_last_modified_and_sequence": frozenset(
         {"rule"}
