@@ -3146,3 +3146,35 @@ def test_whole_series_edit_master_only_leaves_valid_override_untouched(
     assert master.summary == "Renamed Standup"
     assert override.summary == "Custom Day 2"
     assert override.sequence == 1
+
+
+def test_whole_series_edit_preserves_legacy_dual_exdate_override(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Whole-series edit preserves a valid override with legacy master EXDATE."""
+    calendar.events.append(
+        Event(
+            uid="legacy-dual",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            exdate=[datetime.datetime(2025, 5, 2, 9, 0)],
+        )
+    )
+    calendar.events.append(
+        Event(
+            uid="legacy-dual",
+            recurrence_id="20250502T090000",
+            summary="Legacy Override",
+            dtstart=datetime.datetime(2025, 5, 2, 10, 0),
+            dtend=datetime.datetime(2025, 5, 2, 10, 30),
+        )
+    )
+
+    store.edit("legacy-dual", Event(summary="Renamed Standup"))
+
+    assert len(calendar.events) == 2
+    override = next(e for e in calendar.events if e.recurrence_id == "20250502T090000")
+    assert override.summary == "Legacy Override"

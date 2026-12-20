@@ -11,6 +11,7 @@ directly.
 from __future__ import annotations
 
 import datetime
+from enum import Enum, auto
 import logging
 from collections.abc import Callable, Iterable, Generator
 from typing import Any, TypeVar, Generic, cast
@@ -110,11 +111,19 @@ def _recurrence_id_matches(
     ) == _align_recurrence_id_value(query_rid, ref_dtstart)
 
 
-def _temporal_class(val: datetime.date | datetime.datetime) -> str:
+class _TemporalClass(Enum):
+    """Temporal value / timezone category for RFC 5545 parity checks."""
+
+    DATE = auto()
+    FLOATING = auto()
+    AWARE = auto()
+
+
+def _temporal_class(val: datetime.date | datetime.datetime) -> _TemporalClass:
     """Classify a date/datetime as DATE, FLOATING, or AWARE."""
     if not isinstance(val, datetime.datetime):
-        return "DATE"
-    return "FLOATING" if val.tzinfo is None else "AWARE"
+        return _TemporalClass.DATE
+    return _TemporalClass.FLOATING if val.tzinfo is None else _TemporalClass.AWARE
 
 
 def _align_until_for_dtstart(
@@ -127,11 +136,11 @@ def _align_until_for_dtstart(
         return rrule
     new_cls = _temporal_class(new_dtstart)
     until = rrule.until
-    if new_cls == "DATE":
+    if new_cls == _TemporalClass.DATE:
         new_until: datetime.date | datetime.datetime = (
             until.date() if isinstance(until, datetime.datetime) else until
         )
-    elif new_cls == "FLOATING":
+    elif new_cls == _TemporalClass.FLOATING:
         if isinstance(until, datetime.datetime):
             if (
                 until.tzinfo is not None
@@ -142,7 +151,7 @@ def _align_until_for_dtstart(
             new_until = until.replace(tzinfo=None)
         else:
             new_until = datetime.datetime.combine(until, datetime.time(23, 59, 59))
-    else:  # AWARE
+    else:  # _TemporalClass.AWARE
         assert isinstance(new_dtstart, datetime.datetime)
         assert new_dtstart.tzinfo is not None
         if isinstance(until, datetime.datetime):
@@ -279,7 +288,7 @@ def _prepare_update(
             _shift_end_or_due(store_item, new_dtstart, partial_update, update)
             eff_rrule = update.get("rrule", store_item.rrule)
             if (
-                eff_rrule is not None
+                isinstance(eff_rrule, Recur)
                 and store_item.dtstart is not None
                 and _temporal_class(new_dtstart) != _temporal_class(store_item.dtstart)
             ):
@@ -336,13 +345,8 @@ def _prune_invalid_exdates(
     if not dtstart or not (occurrences_iter := as_rrule(rrule, rdate, [], dtstart)):
         return exdate
 
-    dtstart_cls = _temporal_class(dtstart)
-    compatible = [ex for ex in exdate if _temporal_class(ex) == dtstart_cls]
-    if not compatible:
-        return []
-
     tzinfo = dtstart.tzinfo if isinstance(dtstart, datetime.datetime) else None
-    exdate_normalized = {ex: normalize_datetime(ex, tzinfo=tzinfo) for ex in compatible}
+    exdate_normalized = {ex: normalize_datetime(ex, tzinfo=tzinfo) for ex in exdate}
     max_exdate_normalized = max(exdate_normalized.values())
     allowed_occurrences = set()
     for occ in occurrences_iter:
@@ -351,7 +355,7 @@ def _prune_invalid_exdates(
             break
         allowed_occurrences.add(occ_normalized)
 
-    return [ex for ex in compatible if exdate_normalized[ex] in allowed_occurrences]
+    return [ex for ex in exdate if exdate_normalized[ex] in allowed_occurrences]
 
 
 def _is_override_valid_for_master(
@@ -361,13 +365,18 @@ def _is_override_valid_for_master(
     """Return True if a standalone override still matches an occurrence of master."""
     if not override.recurrence_id or not master.dtstart or not _is_recurring(master):
         return False
-    master_cls = _temporal_class(master.dtstart)
-    rid_val = RecurrenceId.to_value(override.recurrence_id)
-    if _temporal_class(rid_val) != master_cls:
+    raw_rid_val = RecurrenceId.to_value(override.recurrence_id)
+    if _temporal_class(raw_rid_val) != _temporal_class(master.dtstart):
         return False
-    if override.dtstart is not None and _temporal_class(override.dtstart) != master_cls:
-        return False
-    return _match_item(master, master.uid or "", override.recurrence_id, master.dtstart)
+    rid_val = _align_recurrence_id_value(override.recurrence_id, master.dtstart)
+    # Check against the raw candidate set (ignoring master.exdate) so legacy
+    # dual-EXDATE overrides remain valid across whole-series metadata edits.
+    for dt in as_rrule(master.rrule, master.rdate, [], master.dtstart) or ():
+        if dt == rid_val:
+            return True
+        if dt > rid_val:
+            break
+    return False
 
 
 class GenericStore(Generic[_T]):
