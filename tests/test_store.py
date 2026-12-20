@@ -1974,12 +1974,10 @@ def test_edit_recurring_event_with_exception_cleanup(
         len(events_external) == 10
     )  # 9 occurrences of primary, plus 1 exception override
 
-    # Verification: Validate internal bookkeeping details
-    # We verify `exdate` directly. Note: In the future, the internal bookkeeping representation
-    # of exceptions may change to not use `exdate` directly, so this direct internal check is separate.
+    # Under RFC_OVERRIDE_ONLY, single-instance edit does not add EXDATE to master.
     events_internal = list(store._items)
     primary_event = next(e for e in events_internal if not e.recurrence_id)
-    assert primary_event.exdate == [datetime.datetime(2025, 5, 27, 9, 0)]
+    assert primary_event.exdate == []
 
     # Move the primary event series to start on 2025-06-01
     store.edit(
@@ -2032,12 +2030,10 @@ def test_edit_recurring_all_day_event_with_exception_cleanup(
         len(events_external) == 10
     )  # 9 occurrences of primary, plus 1 exception override
 
-    # Verification: Validate internal bookkeeping details
-    # We verify `exdate` directly. Note: In the future, the internal bookkeeping representation
-    # of exceptions may change to not use `exdate` directly, so this direct internal check is separate.
+    # Under RFC_OVERRIDE_ONLY, single-instance edit does not add EXDATE to master.
     events_internal = list(store._items)
     primary_event = next(e for e in events_internal if not e.recurrence_id)
-    assert primary_event.exdate == [datetime.date(2025, 5, 27)]
+    assert primary_event.exdate == []
 
     # Move the primary event series to start on 2025-06-01
     store.edit(
@@ -2355,15 +2351,10 @@ def test_edit_single_occurrence_updates_dtstart_dtend_and_clears_exdate(
         recurrence_range=Range.NONE,
     )
     override = next(e for e in calendar.events if e.recurrence_id == "20250503T090000")
-    # BROKEN: _prepare_update skips updating dtstart/dtend when recurrence_range == Range.NONE,
-    # leaving the single-instance override with the original series start/end (May 1) and rdate.
-    # assert override.dtstart == datetime.datetime(2025, 5, 3, 9, 0)
-    # assert override.dtend == datetime.datetime(2025, 5, 3, 10, 0)
-    assert override.dtstart == datetime.datetime(2025, 5, 1, 9, 0)
-    assert override.dtend == datetime.datetime(2025, 5, 1, 10, 0)
+    assert override.dtstart == datetime.datetime(2025, 5, 3, 9, 0)
+    assert override.dtend == datetime.datetime(2025, 5, 3, 10, 0)
     assert override.exdate == []
-    # assert override.rdate == []
-    assert override.rdate == [datetime.datetime(2025, 5, 10, 9, 0)]
+    assert override.rdate == []
 
 
 def test_edit_todo_this_and_future_updates_due(
@@ -2474,15 +2465,7 @@ def test_edit_entire_series_after_override_preserves_components(
     assert len([e for e in calendar.timeline if e.uid == "series-uid-1"]) == 5
 
     store.edit("series-uid-1", Event(summary="Renamed standup"))
-    # BROKEN: GenericStore.edit matches both [override, master] when recurrence_id is None.
-    # Iteration 1 updates override, then Iteration 2 updates master and calls
-    # self.delete("series-uid-1", recurrence_id=None), which deletes the override while
-    # _prune_invalid_exdates keeps 2025-05-03 in master.exdate (since 2025-05-03 is still a
-    # valid occurrence of master.rrule). As a result, May 3 vanishes completely (4 events instead of 5).
-    # Note: Unlike test_edit_recurring_event_with_exception_cleanup (#483) where start is moved
-    # past the exception date, renaming summary here leaves 2025-05-03 in master.exdate with no override.
-    # assert len([e for e in calendar.timeline if e.uid == "series-uid-1"]) == 5
-    assert len([e for e in calendar.timeline if e.uid == "series-uid-1"]) == 4
+    assert len([e for e in calendar.timeline if e.uid == "series-uid-1"]) == 5
 
     # Case 2: [master, override] order (standard order when parsed from an .ics stream)
     master = store.add(
@@ -2550,11 +2533,7 @@ def test_edit_single_occurrence_without_rdate_leaks_exdate(
         recurrence_range=Range.NONE,
     )
     override = next(e for e in calendar.events if e.recurrence_id == "20250503T090000")
-    # BROKEN: _prepare_update does not clear exdate for Range.NONE, and _apply_edit only calls
-    # _prune_invalid_exdates when (new_item.rrule or new_item.rdate) is truthy. Since rrule is None
-    # and rdate is empty, the parent series' exdate is leaked onto the single-instance override.
-    # assert override.exdate == []
-    assert override.exdate == [datetime.datetime(2025, 5, 2, 9, 0)]
+    assert override.exdate == []
 
 
 def test_this_and_future_timezone_aware_without_explicit_start(
@@ -2741,18 +2720,9 @@ def test_this_and_future_delete_with_single_instance_overrides(
     remaining_case1 = [
         e.dtstart for e in calendar.timeline if e.uid == "override-target-uid"
     ]
-    # BROKEN: Because May 3 is in the master series' exdate, _match_item does not match the master
-    # series for recurrence_id="20250503T090000". For Range.THIS_AND_FUTURE (unlike Range.NONE),
-    # only deleting the May 3 override leaves the master series untouched so May 4 and May 5 still occur.
-    # assert remaining_case1 == [
-    #     datetime.datetime(2025, 5, 1, 9, 0),
-    #     datetime.datetime(2025, 5, 2, 9, 0),
-    # ]
     assert remaining_case1 == [
         datetime.datetime(2025, 5, 1, 9, 0),
         datetime.datetime(2025, 5, 2, 9, 0),
-        datetime.datetime(2025, 5, 4, 9, 0),
-        datetime.datetime(2025, 5, 5, 9, 0),
     ]
 
     # Case 2: Deleting THIS_AND_FUTURE at an earlier date when a future Range.NONE override exists
@@ -2946,3 +2916,153 @@ def test_partial_delete_updates_metadata_and_sequence(
     assert event.dtstamp == t1
     assert event.last_modified == t1
     assert event.sequence == 1
+
+
+def test_single_instance_edit_uses_override_only_and_re_edits_in_place(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Single-instance edit forks an override without adding EXDATE and re-edits in place."""
+    store.add(
+        Event(
+            uid="series-ov",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+
+    store.edit(
+        "series-ov",
+        Event(
+            summary="Extended Standup",
+            dtstart=datetime.datetime(2025, 5, 2, 10, 0),
+            dtend=datetime.datetime(2025, 5, 2, 11, 0),
+        ),
+        recurrence_id="20250502T090000",
+    )
+
+    master = next(e for e in calendar.events if e.recurrence_id is None)
+    assert master.exdate == []
+    assert len(calendar.events) == 2
+
+    # Re-editing dtstart only updates the override in place and preserves its 1h duration.
+    store.edit(
+        "series-ov",
+        Event(dtstart=datetime.datetime(2025, 5, 2, 14, 0)),
+        recurrence_id="20250502T090000",
+    )
+
+    assert len(calendar.events) == 2
+    override = next(e for e in calendar.events if e.recurrence_id == "20250502T090000")
+    assert override.dtstart == datetime.datetime(2025, 5, 2, 14, 0)
+    assert override.dtend == datetime.datetime(2025, 5, 2, 15, 0)
+    assert override.sequence == 2
+
+
+def test_delete_single_instance_on_rdate_only_event(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Deleting one occurrence of an RDATE-only event adds EXDATE instead of deleting all."""
+    store.add(
+        Event(
+            uid="rdate-only",
+            summary="Ad-hoc",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 10, 0),
+            rdate=[
+                datetime.datetime(2025, 5, 1, 9, 0),
+                datetime.datetime(2025, 5, 3, 9, 0),
+            ],
+        )
+    )
+
+    store.delete("rdate-only", recurrence_id="20250503T090000")
+
+    assert len(calendar.events) == 1
+    assert calendar.events[0].exdate == [datetime.datetime(2025, 5, 3, 9, 0)]
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.datetime(2025, 5, 1, 9, 0)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("dtstart", "dtend", "override_rid", "query_rid"),
+    [
+        (
+            datetime.date(2025, 5, 1),
+            datetime.date(2025, 5, 2),
+            "20250502",
+            "20250502T090000",
+        ),
+        (
+            datetime.datetime(2025, 5, 1, 9, 0),
+            datetime.datetime(2025, 5, 1, 10, 0),
+            "20250502T090000",
+            "20250502T090000Z",
+        ),
+    ],
+    ids=["date_vs_datetime", "floating_vs_utc"],
+)
+def test_mismatched_recurrence_id_does_not_match_override(
+    store: EventStore,
+    dtstart: datetime.date | datetime.datetime,
+    dtend: datetime.date | datetime.datetime,
+    override_rid: str,
+    query_rid: str,
+) -> None:
+    """Mismatched value type or awareness must not match an existing override."""
+    store.add(
+        Event(
+            uid="mismatch-rid",
+            summary="Series",
+            dtstart=dtstart,
+            dtend=dtend,
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+    store.edit(
+        "mismatch-rid",
+        Event(summary="Edited"),
+        recurrence_id=override_rid,
+    )
+    with pytest.raises(StoreError):
+        store.edit(
+            "mismatch-rid",
+            Event(summary="Should fail"),
+            recurrence_id=query_rid,
+        )
+
+
+def test_re_edit_todo_override_dtstart_preserves_due_duration(
+    calendar: Calendar,
+    todo_store: TodoStore,
+) -> None:
+    """Re-editing a Todo override's dtstart shifts due by the override's duration."""
+    todo_store.add(
+        Todo(
+            uid="todo-ov",
+            summary="Chore",
+            dtstart=datetime.date(2025, 5, 1),
+            due=datetime.date(2025, 5, 2),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+    todo_store.edit(
+        "todo-ov",
+        Todo(
+            dtstart=datetime.date(2025, 5, 2),
+            due=datetime.date(2025, 5, 5),
+        ),
+        recurrence_id="20250502",
+    )
+    todo_store.edit(
+        "todo-ov",
+        Todo(dtstart=datetime.date(2025, 5, 10)),
+        recurrence_id="20250502",
+    )
+    override = next(t for t in calendar.todos if t.recurrence_id == "20250502")
+    assert override.dtstart == datetime.date(2025, 5, 10)
+    assert override.due == datetime.date(2025, 5, 13)

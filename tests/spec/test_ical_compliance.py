@@ -34,19 +34,7 @@ _VALID_CHECK_KINDS = frozenset({"rule", "invariants", "diff"})
 # Maps scenario_id -> failing check kinds ("rule", "invariants", "diff").
 # All entries are marked `xfail(strict=True)`: remove each entry as fixes land.
 KNOWN_FAILURES: dict[str, frozenset[str]] = {
-    "R-L1-001[1]-delete_single_instance_on_rdate_only_component": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
     "R-L1-003[0]-this_and_future_delete_tzid_series_sets_utc_until": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L1-005[0]-utc_series_override_replaces_master_instance_on_timeline": frozenset(
-        {"rule", "diff"}
-    ),
-    "R-L1-006[0]-re_edit_existing_tzid_override_with_naive_or_tzid_recurrence_id": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L1-007[0]-all_day_single_instance_edit_and_delete_preserve_date_value_type": frozenset(
         {"rule", "invariants", "diff"}
     ),
     "R-L1-007[1]-whole_series_transition_from_date_to_datetime_prunes_date_exdate_and_override": frozenset(
@@ -57,24 +45,6 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
     ),
     "R-L1-007[3]-whole_series_transition_from_tzid_to_floating_prunes_tzid_exdate_and_override": frozenset(
         {"rule", "invariants", "diff"}
-    ),
-    "R-L2-003[0]-single_instance_edit_summary_only_shifts_dtstart_and_dtend": frozenset(
-        {"rule", "diff"}
-    ),
-    "R-L2-004[0]-single_instance_override_clears_rrule_rdate_and_exdate": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L2-005[0]-single_instance_edit_replaces_occurrence_on_timeline": frozenset(
-        {"rule", "diff"}
-    ),
-    "R-L2-006[0]-re_edit_existing_override_updates_in_place": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L2-006[1]-re_edit_override_dtstart_only_preserves_override_duration": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L2-008[0]-reschedule_second_occurrence_before_first_occurrence_orders_timeline_by_dtstart_and_anchors_recurrence_id": frozenset(
-        {"rule", "diff"}
     ),
     "R-L3-001[0]-split_weekly_series_this_and_future_summary_change": frozenset(
         {"rule", "invariants", "diff"}
