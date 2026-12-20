@@ -1190,7 +1190,7 @@ def test_recur_case_insensitive_enums() -> None:
 
 
 def test_recurrence_id_parse_and_to_value() -> None:
-    """RecurrenceId parses inline params, aligns naive values to tzinfo, and supports ISO."""
+    """RecurrenceId parses inline params and aligns naive values to tzinfo."""
     ny = zoneinfo.ZoneInfo("America/New_York")
     rid = RecurrenceId.__parse_property_value__("TZID=America/New_York:20250511T090000")
     assert rid == "20250511T090000"
@@ -1207,13 +1207,6 @@ def test_recurrence_id_parse_and_to_value() -> None:
     assert RecurrenceId.to_value(
         "RANGE=THISANDFUTURE:20250511T090000", tzinfo=ny
     ) == datetime.datetime(2025, 5, 11, 9, 0, tzinfo=ny)
-    assert RecurrenceId.to_value("2025-05-11T13:00:00Z") == datetime.datetime(
-        2025, 5, 11, 13, 0, tzinfo=datetime.timezone.utc
-    )
-    assert RecurrenceId.to_value("2025-05-11T09:00:00", tzinfo=ny) == datetime.datetime(
-        2025, 5, 11, 9, 0, tzinfo=ny
-    )
-    assert RecurrenceId.to_value("2025-05-11") == datetime.date(2025, 5, 11)
 
 
 def test_recurrence_id_ics_roundtrip_preserves_tzid_and_range() -> None:

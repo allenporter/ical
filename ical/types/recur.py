@@ -205,7 +205,6 @@ class RecurrenceId(str):
 
         - Plain date: '20250511'
         - Plain datetime (naive or UTC): '20250511T020000' or '20250511T020000Z'
-        - ISO 8601 date/datetime: '2025-05-11T13:00:00Z'
         - Inline parameters: 'TZID=America/New_York:20250511T020000',
           'VALUE=DATE:20250511', 'RANGE=THISANDFUTURE:20250511T020000'
 
@@ -248,19 +247,6 @@ class RecurrenceId(str):
                 if date_time_value.tzinfo is None and tzinfo is not None:
                     date_time_value = date_time_value.replace(tzinfo=tzinfo)
                 return date_time_value
-        except ValueError as err:
-            errors.append(err)
-
-        # Fall back to ISO 8601 date/datetime strings (e.g. "2025-05-11T13:00:00Z")
-        # in addition to compact RFC 5545 basic format.
-        try:
-            iso_val = parse_date_and_datetime(recurrence_id)
-            if isinstance(iso_val, datetime.datetime):
-                if iso_val.tzinfo is None and tzinfo is not None:
-                    iso_val = iso_val.replace(tzinfo=tzinfo)
-                return iso_val
-            if isinstance(iso_val, datetime.date):
-                return iso_val
         except ValueError as err:
             errors.append(err)
 
