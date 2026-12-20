@@ -23,6 +23,7 @@ jobs:
           - "3.12"
           - "3.13"
           - "3.14"
+          - "3.15"
         include:
           - python-version: "3.14"
             coverage: true
@@ -44,7 +45,9 @@ jobs:
           pytest ${{ matrix.coverage && '--cov=ical --cov-report=term-missing' || '' }}
       - name: Upload coverage to Codecov
         if: matrix.coverage
-        run: |
-          .venv/bin/codecovcli upload-coverage --git-service github --env OS,PYTHON
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          env_vars: OS,PYTHON
+          fail_ci_if_error: true
+          verbose: true
