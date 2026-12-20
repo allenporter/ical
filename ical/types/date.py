@@ -26,7 +26,7 @@ class DateEncoder:
         return datetime.date
 
     @classmethod
-    def __parse_property_value__(cls, prop: ParsedProperty) -> datetime.date | None:
+    def __parse_property_value__(cls, prop: ParsedProperty) -> datetime.date:
         """Parse a rfc5545 into a datetime.date."""
         val = prop.value
         if len(val) > 8 and "T" in val:

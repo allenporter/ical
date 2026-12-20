@@ -34,15 +34,31 @@ _DateOrDatetime = datetime.datetime | datetime.date
 def _recurrence_id_for(dt: _DateOrDatetime) -> RecurrenceId:
     """Compute the RecurrenceId for a recurrence date.
 
-    This converts a date/datetime from a recurrence expansion into the
-    floating-time RecurrenceId string used to identify that instance.
+    Preserves timezone metadata on the returned RecurrenceId (its string value
+    remains the plain local timestamp while ``tzinfo`` is serialized as TZID).
+    For ambiguous DST fall-back ``fold=1`` occurrences, normalizes to UTC so
+    the identifier uniquely distinguishes ``fold=1`` from ``fold=0``.
     """
-    # Make recurrence_id floating time to avoid dealing with serializing
-    # TZID. This value will still be unique within the series and is in
-    # the context of dtstart which may have a timezone.
-    if isinstance(dt, datetime.datetime) and dt.tzinfo:
-        dt = dt.replace(tzinfo=None)
+    if (
+        isinstance(dt, datetime.datetime)
+        and dt.tzinfo is not None
+        and dt.fold == 1
+        and (offset := dt.utcoffset()) is not None
+        and dt.replace(fold=0).utcoffset() != offset
+        and (utc := _to_utc(dt)) is not None
+    ):
+        dt = utc
     return RecurrenceId.__parse_property_value__(dt)
+
+
+def _to_utc(dt: datetime.datetime) -> datetime.datetime | None:
+    """Convert an aware datetime to UTC, returning None on null offset or overflow."""
+    if dt.utcoffset() is None:
+        return None
+    try:
+        return dt.astimezone(datetime.timezone.utc)
+    except OverflowError:
+        return None
 
 
 class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
@@ -55,7 +71,7 @@ class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
     def __init__(
         self,
         recur: Iterable[_DateOrDatetime],
-        exclude_ids: frozenset[RecurrenceId],
+        exclude_ids: Iterable[RecurrenceId],
     ) -> None:
         """Initialize the filtered iterable."""
         self._recur = recur
@@ -79,14 +95,10 @@ class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
                 self._dates.add(value)
                 continue
             self._wall_times.add(value.replace(tzinfo=None))
-            if value.tzinfo is None and (
-                tzinfo := getattr(recurrence_id, "tzinfo", None)
-            ):
-                value = value.replace(tzinfo=tzinfo)
             if value.tzinfo is None:
                 self._floating.add(value)
-            else:
-                self._instants.add(value.astimezone(datetime.timezone.utc))
+            elif (utc := _to_utc(value)) is not None:
+                self._instants.add(utc)
         self._has_exclusions = bool(self._dates or self._wall_times)
 
     def __iter__(self) -> Iterator[_DateOrDatetime]:
@@ -108,10 +120,11 @@ class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
             return dt in self._dates
         if dt.tzinfo is None:
             return dt in self._wall_times
-        return (
-            dt.replace(tzinfo=None) in self._floating
-            or dt.astimezone(datetime.timezone.utc) in self._instants
-        )
+        if self._floating and dt.replace(tzinfo=None) in self._floating:
+            return True
+        if self._instants and (utc := _to_utc(dt)) is not None:
+            return utc in self._instants
+        return False
 
     def _filter(self, source: Iterable[_DateOrDatetime]) -> Iterator[_DateOrDatetime]:
         if not self._has_exclusions:
@@ -214,14 +227,14 @@ def merge_and_expand_items(
     iters: list[Iterable[SpanOrderedItem[ItemType]]] = []
     non_recurring: list[SpanOrderedItem[ItemType]] = []
     for uid_items in grouped.values():
-        # Collect recurrence_ids from edited instances for O(1) lookup.
-        # An edited instance has a recurrence_id (identifying which
-        # instance it replaces) but no rrule (it's a single instance).
-        exclude_ids = frozenset(
+        # Collect recurrence_ids from edited single-instance overrides.
+        # Kept as a list (not a set) because RecurrenceId inherits str hashing,
+        # so overrides sharing a wall time in different TZIDs would collide.
+        exclude_ids = [
             item.recurrence_id
             for item in uid_items
-            if item.recurrence_id and not item.rrule
-        )
+            if item.recurrence_id and not item.rrule and not item.rdate
+        ]
 
         for item in uid_items:
             if not (recur := item.as_rrule()):

@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import datetime
+import zoneinfo
 
 import pytest
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
+from ical.recur_adapter import FilteredRecurrenceIterable, _recurrence_id_for
 from ical.store import EventStore
 from ical.timeline import generic_timeline
-from ical.types.recur import Recur
+from ical.types.recur import Recur, RecurrenceId
 
 _ICS = """BEGIN:VCALENDAR
 PRODID:-//example//example//EN
@@ -184,13 +186,24 @@ def test_override_replaces_its_instance(
             "DTSTART:20261003T080000Z\nDTEND:20261003T083000Z",
         ),
         (
-            # A date never names an instance of a timed series.
+            # A datetime never names an instance of an all-day series.
             _ALL_DAY,
             "RECURRENCE-ID:20261003T000000\n"
             "DTSTART:20261003T000000\nDTEND:20261003T010000",
         ),
+        (
+            # A date never names an instance of a timed series.
+            _UTC,
+            "RECURRENCE-ID;VALUE=DATE:20261003\n"
+            "DTSTART;VALUE=DATE:20261003\nDTEND;VALUE=DATE:20261004",
+        ),
     ],
-    ids=["tzid-series-other-instant", "utc-other-instant", "all-day-datetime"],
+    ids=[
+        "tzid-series-other-instant",
+        "utc-other-instant",
+        "all-day-datetime",
+        "timed-series-date",
+    ],
 )
 def test_override_for_another_instant_does_not_replace(
     master: str, override: str
@@ -272,3 +285,179 @@ def test_unparsable_override_is_ignored() -> None:
     )
 
     assert len(timeline) == 6
+
+
+def test_utc_override_of_rdate_in_another_zone() -> None:
+    """An RDATE keeps its own zone, so its override is matched as an instant."""
+    timeline = _timeline(
+        f"{_BERLIN}\nRDATE:20261010T150000Z",
+        "RECURRENCE-ID:20261010T150000Z\n"
+        "DTSTART:20261010T150000Z\nDTEND:20261010T153000Z",
+    )
+
+    assert len(timeline) == 6
+    assert ("2026-10-10T15:00:00+00:00", "Edited") in timeline
+    assert ("2026-10-10T15:00:00+00:00", "Daily") not in timeline
+
+
+def test_multi_override_same_wall_time_different_tzid() -> None:
+    """Overrides sharing a wall time in different TZIDs exclude their distinct instants."""
+    ics = """BEGIN:VCALENDAR
+PRODID:-//example//example//EN
+VERSION:2.0
+BEGIN:VEVENT
+UID:hourly-series
+DTSTAMP:20260901T000000Z
+SUMMARY:Hourly
+DTSTART:20261003T060000Z
+DTEND:20261003T063000Z
+RRULE:FREQ=HOURLY;COUNT=10
+END:VEVENT
+BEGIN:VEVENT
+UID:hourly-series
+DTSTAMP:20260901T000000Z
+SUMMARY:Berlin 09:00 (07:00Z)
+RECURRENCE-ID;TZID=Europe/Berlin:20261003T090000
+DTSTART:20261003T070000Z
+DTEND:20261003T073000Z
+END:VEVENT
+BEGIN:VEVENT
+UID:hourly-series
+DTSTAMP:20260901T000000Z
+SUMMARY:NY 09:00 (13:00Z)
+RECURRENCE-ID;TZID=America/New_York:20261003T090000
+DTSTART:20261003T130000Z
+DTEND:20261003T133000Z
+END:VEVENT
+END:VCALENDAR
+"""
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+    events = list(calendar.timeline_tz(datetime.timezone.utc))
+    assert len(events) == 10
+    by_start = {ev.start: ev.summary for ev in events}
+    assert (
+        by_start[datetime.datetime(2026, 10, 3, 7, 0, tzinfo=datetime.timezone.utc)]
+        == "Berlin 09:00 (07:00Z)"
+    )
+    assert (
+        by_start[datetime.datetime(2026, 10, 3, 13, 0, tzinfo=datetime.timezone.utc)]
+        == "NY 09:00 (13:00Z)"
+    )
+
+
+def test_iter_after_fast_forward_excludes_utc_override() -> None:
+    """Range queries using iter_after still suppress overridden instances."""
+    ics = _ICS.format(
+        component="VEVENT",
+        master=_BERLIN,
+        override=(
+            "RECURRENCE-ID:20261003T070000Z\n"
+            "DTSTART:20261003T070000Z\nDTEND:20261003T073000Z"
+        ),
+        count=5,
+    )
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+    tl = calendar.timeline_tz(datetime.timezone.utc)
+
+    start = datetime.datetime(2026, 10, 3, 0, 0, tzinfo=datetime.timezone.utc)
+    end = datetime.datetime(2026, 10, 5, 0, 0, tzinfo=datetime.timezone.utc)
+    overlapping = [
+        (ev.start.isoformat(), ev.summary) for ev in tl.overlapping(start, end)
+    ]
+    assert overlapping == [
+        ("2026-10-03T07:00:00+00:00", "Edited"),
+        ("2026-10-04T09:00:00+02:00", "Daily"),
+    ]
+    assert [(ev.start.isoformat(), ev.summary) for ev in tl.included(start, end)] == (
+        overlapping
+    )
+
+    after = [
+        ev.summary
+        for ev in tl.start_after(
+            datetime.datetime(2026, 10, 2, 12, 0, tzinfo=datetime.timezone.utc)
+        )
+    ]
+    assert after == ["Edited", "Daily", "Daily"]
+
+
+def test_dst_fallback_fold_disambiguation() -> None:
+    """Overriding fold=0 or fold=1 leaves the other occurrence intact."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    fold0 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=0)
+    fold1 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
+
+    rid0 = _recurrence_id_for(fold0)
+    rid1 = _recurrence_id_for(fold1)
+    assert rid0 == "20261101T013000"
+    assert rid0.tzinfo == ny
+    assert rid1 == "20261101T063000Z"
+    assert rid1.tzinfo == datetime.timezone.utc
+
+    # Overriding fold=0 via TZID RECURRENCE-ID leaves fold=1 intact.
+    kept_fold1 = list(FilteredRecurrenceIterable([fold0, fold1], [rid0]))
+    assert len(kept_fold1) == 1
+    assert isinstance(kept_fold1[0], datetime.datetime)
+    assert kept_fold1[0].fold == 1
+
+    # Overriding fold=1 via UTC RECURRENCE-ID leaves fold=0 intact.
+    kept_fold0 = list(FilteredRecurrenceIterable([fold0, fold1], [rid1]))
+    assert len(kept_fold0) == 1
+    assert isinstance(kept_fold0[0], datetime.datetime)
+    assert kept_fold0[0].fold == 0
+
+
+def test_boundary_overflow_and_null_utcoffset_do_not_crash() -> None:
+    """Boundary RECURRENCE-IDs and custom tzinfo with utcoffset()=None do not crash."""
+
+    class _NullOffsetTz(datetime.tzinfo):
+        def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
+            return None
+
+        def dst(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
+            return None
+
+        def tzname(self, dt: datetime.datetime | None) -> str | None:
+            return "NULL"
+
+    timeline = _timeline(
+        _UTC,
+        "RECURRENCE-ID;TZID=America/New_York:99991231T235959\n"
+        "DTSTART:20261003T150000Z\nDTEND:20261003T153000Z",
+    )
+    assert len(timeline) == 6
+
+    null_tz = _NullOffsetTz()
+    null_rid = RecurrenceId("20261003T090000", tzinfo=null_tz)
+    dt_utc = datetime.datetime(2026, 10, 3, 9, 0, tzinfo=datetime.timezone.utc)
+    assert list(FilteredRecurrenceIterable([dt_utc], [null_rid])) == [dt_utc]
+
+
+def test_rdate_only_component_not_treated_as_override() -> None:
+    """A component with RECURRENCE-ID and RDATE is a recurring segment, not an override."""
+    ics = """BEGIN:VCALENDAR
+PRODID:-//example//example//EN
+VERSION:2.0
+BEGIN:VEVENT
+UID:series
+DTSTAMP:20260901T000000Z
+SUMMARY:Daily
+DTSTART:20261001T090000Z
+DTEND:20261001T093000Z
+RRULE:FREQ=DAILY;COUNT=3
+END:VEVENT
+BEGIN:VEVENT
+UID:series
+DTSTAMP:20260901T000000Z
+SUMMARY:Extra Segment
+RECURRENCE-ID:20261002T090000Z
+DTSTART:20261005T090000Z
+DTEND:20261005T093000Z
+RDATE:20261006T090000Z
+END:VEVENT
+END:VCALENDAR
+"""
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+    summaries = [ev.summary for ev in calendar.timeline_tz(datetime.timezone.utc)]
+    assert summaries.count("Daily") == 3
+    assert summaries.count("Extra Segment") == 2
