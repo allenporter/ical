@@ -381,8 +381,8 @@ def test_iter_after_fast_forward_excludes_utc_override() -> None:
     assert after == ["Edited", "Daily", "Daily"]
 
 
-def test_dst_fallback_fold_disambiguation() -> None:
-    """Overriding fold=0 or fold=1 leaves the other occurrence intact."""
+def test_recurrence_id_for_dst_fallback_fold() -> None:
+    """_recurrence_id_for keeps TZID for fold=0 and normalizes fold=1 to UTC."""
     ny = zoneinfo.ZoneInfo("America/New_York")
     fold0 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=0)
     fold1 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
@@ -394,21 +394,35 @@ def test_dst_fallback_fold_disambiguation() -> None:
     assert rid1 == "20261101T063000Z"
     assert rid1.tzinfo == datetime.timezone.utc
 
-    # Overriding fold=0 via TZID RECURRENCE-ID leaves fold=1 intact.
-    kept_fold1 = list(FilteredRecurrenceIterable([fold0, fold1], [rid0]))
-    assert len(kept_fold1) == 1
-    assert isinstance(kept_fold1[0], datetime.datetime)
-    assert kept_fold1[0].fold == 1
 
-    # Overriding fold=1 via UTC RECURRENCE-ID leaves fold=0 intact.
-    kept_fold0 = list(FilteredRecurrenceIterable([fold0, fold1], [rid1]))
-    assert len(kept_fold0) == 1
-    assert isinstance(kept_fold0[0], datetime.datetime)
-    assert kept_fold0[0].fold == 0
+@pytest.mark.parametrize(("excluded_fold", "kept_fold"), [(0, 1), (1, 0)])
+def test_dst_fallback_fold_exclusion(excluded_fold: int, kept_fold: int) -> None:
+    """Overriding fold=0 or fold=1 leaves the other occurrence intact."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    fold0 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=0)
+    fold1 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
+    excluded = fold0 if excluded_fold == 0 else fold1
+
+    kept = list(
+        FilteredRecurrenceIterable([fold0, fold1], [_recurrence_id_for(excluded)])
+    )
+    assert len(kept) == 1
+    assert isinstance(kept[0], datetime.datetime)
+    assert kept[0].fold == kept_fold
 
 
-def test_boundary_overflow_and_null_utcoffset_do_not_crash() -> None:
-    """Boundary RECURRENCE-IDs and custom tzinfo with utcoffset()=None do not crash."""
+def test_boundary_overflow_recurrence_id_does_not_crash() -> None:
+    """Boundary RECURRENCE-IDs that overflow UTC conversion do not crash."""
+    timeline = _timeline(
+        _UTC,
+        "RECURRENCE-ID;TZID=America/New_York:99991231T235959\n"
+        "DTSTART:20261003T150000Z\nDTEND:20261003T153000Z",
+    )
+    assert len(timeline) == 6
+
+
+def test_null_utcoffset_tzinfo_does_not_crash() -> None:
+    """Custom tzinfo returning utcoffset()=None does not crash exclusion matching."""
 
     class _NullOffsetTz(datetime.tzinfo):
         def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
@@ -420,15 +434,7 @@ def test_boundary_overflow_and_null_utcoffset_do_not_crash() -> None:
         def tzname(self, dt: datetime.datetime | None) -> str | None:
             return "NULL"
 
-    timeline = _timeline(
-        _UTC,
-        "RECURRENCE-ID;TZID=America/New_York:99991231T235959\n"
-        "DTSTART:20261003T150000Z\nDTEND:20261003T153000Z",
-    )
-    assert len(timeline) == 6
-
-    null_tz = _NullOffsetTz()
-    null_rid = RecurrenceId("20261003T090000", tzinfo=null_tz)
+    null_rid = RecurrenceId("20261003T090000", tzinfo=_NullOffsetTz())
     dt_utc = datetime.datetime(2026, 10, 3, 9, 0, tzinfo=datetime.timezone.utc)
     assert list(FilteredRecurrenceIterable([dt_utc], [null_rid])) == [dt_utc]
 
