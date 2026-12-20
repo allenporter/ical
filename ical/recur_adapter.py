@@ -45,8 +45,9 @@ def _recurrence_id_for(dt: _DateOrDatetime) -> RecurrenceId:
         and dt.fold == 1
         and (offset := dt.utcoffset()) is not None
         and dt.replace(fold=0).utcoffset() != offset
+        and (utc := _to_utc(dt)) is not None
     ):
-        dt = dt.astimezone(datetime.timezone.utc)
+        dt = utc
     return RecurrenceId.__parse_property_value__(dt)
 
 

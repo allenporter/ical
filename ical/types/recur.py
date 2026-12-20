@@ -220,9 +220,7 @@ class RecurrenceId(str):
                     f"Unable to parse inline RECURRENCE-ID parameters: {err}"
                 ) from err
             if "T" not in prop.value:
-                if (date_val := DateEncoder.__parse_property_value__(prop)) is not None:
-                    return date_val
-                raise ValueError(f"Unable to parse date value: {prop.value}")
+                return DateEncoder.__parse_property_value__(prop)
             dt_val = DateTimeEncoder.__parse_property_value__(prop)
             if dt_val.tzinfo is None and tzinfo is not None:
                 dt_val = dt_val.replace(tzinfo=tzinfo)
