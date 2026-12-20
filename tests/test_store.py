@@ -2355,15 +2355,10 @@ def test_edit_single_occurrence_updates_dtstart_dtend_and_clears_exdate(
         recurrence_range=Range.NONE,
     )
     override = next(e for e in calendar.events if e.recurrence_id == "20250503T090000")
-    # BROKEN: _prepare_update skips updating dtstart/dtend when recurrence_range == Range.NONE,
-    # leaving the single-instance override with the original series start/end (May 1) and rdate.
-    # assert override.dtstart == datetime.datetime(2025, 5, 3, 9, 0)
-    # assert override.dtend == datetime.datetime(2025, 5, 3, 10, 0)
-    assert override.dtstart == datetime.datetime(2025, 5, 1, 9, 0)
-    assert override.dtend == datetime.datetime(2025, 5, 1, 10, 0)
+    assert override.dtstart == datetime.datetime(2025, 5, 3, 9, 0)
+    assert override.dtend == datetime.datetime(2025, 5, 3, 10, 0)
     assert override.exdate == []
-    # assert override.rdate == []
-    assert override.rdate == [datetime.datetime(2025, 5, 10, 9, 0)]
+    assert override.rdate == []
 
 
 def test_edit_todo_this_and_future_updates_due(
@@ -2550,11 +2545,7 @@ def test_edit_single_occurrence_without_rdate_leaks_exdate(
         recurrence_range=Range.NONE,
     )
     override = next(e for e in calendar.events if e.recurrence_id == "20250503T090000")
-    # BROKEN: _prepare_update does not clear exdate for Range.NONE, and _apply_edit only calls
-    # _prune_invalid_exdates when (new_item.rrule or new_item.rdate) is truthy. Since rrule is None
-    # and rdate is empty, the parent series' exdate is leaked onto the single-instance override.
-    # assert override.exdate == []
-    assert override.exdate == [datetime.datetime(2025, 5, 2, 9, 0)]
+    assert override.exdate == []
 
 
 def test_this_and_future_timezone_aware_without_explicit_start(
@@ -2946,3 +2937,73 @@ def test_partial_delete_updates_metadata_and_sequence(
     assert event.dtstamp == t1
     assert event.last_modified == t1
     assert event.sequence == 1
+
+
+def test_single_instance_edit_uses_override_only_and_re_edits_in_place(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Single-instance edit forks an override without adding EXDATE and re-edits in place."""
+    store.add(
+        Event(
+            uid="series-ov",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+
+    store.edit(
+        "series-ov",
+        Event(
+            summary="Extended Standup",
+            dtstart=datetime.datetime(2025, 5, 2, 10, 0),
+            dtend=datetime.datetime(2025, 5, 2, 11, 0),
+        ),
+        recurrence_id="20250502T090000",
+    )
+
+    master = next(e for e in calendar.events if e.recurrence_id is None)
+    assert master.exdate == []
+    assert len(calendar.events) == 2
+
+    # Re-editing dtstart only updates the override in place and preserves its 1h duration.
+    store.edit(
+        "series-ov",
+        Event(dtstart=datetime.datetime(2025, 5, 2, 14, 0)),
+        recurrence_id="20250502T090000",
+    )
+
+    assert len(calendar.events) == 2
+    override = next(e for e in calendar.events if e.recurrence_id == "20250502T090000")
+    assert override.dtstart == datetime.datetime(2025, 5, 2, 14, 0)
+    assert override.dtend == datetime.datetime(2025, 5, 2, 15, 0)
+    assert override.sequence == 2
+
+
+def test_delete_single_instance_on_rdate_only_event(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Deleting one occurrence of an RDATE-only event adds EXDATE instead of deleting all."""
+    store.add(
+        Event(
+            uid="rdate-only",
+            summary="Ad-hoc",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 10, 0),
+            rdate=[
+                datetime.datetime(2025, 5, 1, 9, 0),
+                datetime.datetime(2025, 5, 3, 9, 0),
+            ],
+        )
+    )
+
+    store.delete("rdate-only", recurrence_id="20250503T090000")
+
+    assert len(calendar.events) == 1
+    assert calendar.events[0].exdate == [datetime.datetime(2025, 5, 3, 9, 0)]
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.datetime(2025, 5, 1, 9, 0)
+    ]
