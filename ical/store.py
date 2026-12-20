@@ -257,11 +257,6 @@ class GenericStore(Generic[_T]):
             update["completed"] = item.dtstamp
         new_item = cast(_T, item.copy_and_validate(update=update))
 
-        # The store can only manage cascading deletes for some relationship types
-        for relation in new_item.related_to or ():
-            if relation.reltype != RelationshipType.PARENT:
-                raise self._exc(f"Unsupported relationship type {relation.reltype}")
-
         _LOGGER.debug("Adding item: %s", new_item)
         self._ensure_timezone(new_item.dtstart)
         if isinstance(new_item, Event) and new_item.dtend:
@@ -289,6 +284,21 @@ class GenericStore(Generic[_T]):
         When deleting individual instances, the range property may specify
         if deletion of just a specific instance, or a range of instances.
         """
+        self._delete(
+            uid,
+            recurrence_id=recurrence_id,
+            recurrence_range=recurrence_range,
+            cascade=True,
+        )
+
+    def _delete(
+        self,
+        uid: str,
+        recurrence_id: str | None = None,
+        recurrence_range: Range = Range.NONE,
+        *,
+        cascade: bool = True,
+    ) -> None:
         items_to_delete: list[_T] = [
             item for _, item in _match_items(self._items, uid, recurrence_id)
         ]
@@ -299,6 +309,31 @@ class GenericStore(Generic[_T]):
 
         for store_item in items_to_delete:
             self._apply_delete(store_item, recurrence_id, recurrence_range)
+
+        # Cascade-delete PARENT-related children only when the entire UID is removed.
+        if cascade and not any(item.uid == uid for item in self._items):
+            self._cascade_delete_children(uid)
+
+    def _cascade_delete_children(self, parent_uid: str) -> None:
+        """Remove items that reference parent_uid with reltype PARENT."""
+        queue = [parent_uid]
+        while queue:
+            current_uid = queue.pop(0)
+            children = [
+                event
+                for event in self._items
+                if any(
+                    relation.reltype == RelationshipType.PARENT
+                    and relation.uid == current_uid
+                    for relation in (event.related_to or ())
+                )
+            ]
+            for child in children:
+                self._items.remove(child)
+                if child.uid is not None and not any(
+                    item.uid == child.uid for item in self._items
+                ):
+                    queue.append(child.uid)
 
     def _apply_delete(
         self,
@@ -311,20 +346,9 @@ class GenericStore(Generic[_T]):
             and recurrence_range == Range.THIS_AND_FUTURE
             and RecurrenceId.to_value(recurrence_id) == store_item.dtstart
         ):
-            # Editing the first instance and all forward is the same as editing the
-            # entire series so don't bother forking a new event
+            # Deleting the first instance and all forward is the same as deleting the
+            # entire series so don't bother truncating.
             recurrence_id = None
-
-        children = []
-        for event in self._items:
-            for relation in event.related_to or ():
-                if (
-                    relation.reltype == RelationshipType.PARENT
-                    and relation.uid == store_item.uid
-                ):
-                    children.append(event)
-        for child in children:
-            self._items.remove(child)
 
         # Deleting all instances in the series
         if not recurrence_id or not store_item.rrule:
@@ -461,11 +485,6 @@ class GenericStore(Generic[_T]):
                     break
                 new_item.rrule.count = new_item.rrule.count - 1
 
-        # The store can only manage cascading deletes for some relationship types
-        for relation in new_item.related_to or ():
-            if relation.reltype != RelationshipType.PARENT:
-                raise self._exc(f"Unsupported relationship type {relation.reltype}")
-
         self._ensure_timezone(new_item.dtstart)
         if isinstance(new_item, Event) and new_item.dtend:
             self._ensure_timezone(new_item.dtend)
@@ -480,11 +499,12 @@ class GenericStore(Generic[_T]):
 
         # Editing a single instance of a recurring item is like deleting that instance
         # then adding a new instance on the specified date. If recurrence id is not
-        # specified then the entire item is replaced.
-        self.delete(
+        # specified then the entire item is replaced (without cascading child deletes).
+        self._delete(
             store_item.uid,
             recurrence_id=recurrence_id,
             recurrence_range=recurrence_range,
+            cascade=False,
         )
         self._items.insert(store_index, new_item)
 
