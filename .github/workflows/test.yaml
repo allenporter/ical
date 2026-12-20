@@ -36,10 +36,16 @@ jobs:
       - name: Install dependencies
         run: |
           uv pip install -r requirements_dev.txt
-      - name: Test with pytest
+      - name: Test with pytest (with coverage)
+        if: matrix.python-version == '3.14'
         run: |
           pytest --cov=ical --cov-report=term-missing
+      - name: Test with pytest
+        if: matrix.python-version != '3.14'
+        run: |
+          pytest
       - name: Upload coverage to Codecov
+        if: matrix.python-version == '3.14'
         run: |
           .venv/bin/codecovcli upload-coverage --git-service github --env OS,PYTHON
         env:
