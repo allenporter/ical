@@ -201,17 +201,18 @@ class RecurrenceId(str):
     ) -> datetime.datetime | datetime.date:
         """Convert a string RecurrenceId into a date or time value.
 
-        Accepts four formats:
+        Accepts the following formats:
 
         - Plain date: '20250511'
         - Plain datetime (naive or UTC): '20250511T020000' or '20250511T020000Z'
         - ISO 8601 date/datetime: '2025-05-11T13:00:00Z'
-        - Inline TZID parameter: 'TZID=America/New_York:20250511T020000'
+        - Inline parameters: 'TZID=America/New_York:20250511T020000',
+          'VALUE=DATE:20250511', 'RANGE=THISANDFUTURE:20250511T020000'
 
         When ``tzinfo`` is provided and the parsed value is a naive datetime,
         ``tzinfo`` is attached.
         """
-        # Handle the inline "TZID=tz:DATETIME" format by re-parsing via ParsedProperty
+        # Handle inline parameters (e.g. "TZID=tz:DATETIME", "VALUE=DATE:DATE")
         if ":" in recurrence_id and "=" in recurrence_id.split(":", 1)[0]:
             try:
                 prop = ParsedProperty.from_ics(f"RECURRENCE-ID;{recurrence_id}")
@@ -219,7 +220,12 @@ class RecurrenceId(str):
                 raise ValueError(
                     f"Unable to parse inline RECURRENCE-ID parameters: {err}"
                 ) from err
-            return DateTimeEncoder.__parse_property_value__(prop)
+            if "T" not in prop.value:
+                return DateEncoder.__parse_property_value__(prop)
+            dt_val = DateTimeEncoder.__parse_property_value__(prop)
+            if dt_val.tzinfo is None and tzinfo is not None:
+                dt_val = dt_val.replace(tzinfo=tzinfo)
+            return dt_val
 
         if isinstance(recurrence_id, RecurrenceId) and recurrence_id.tzinfo is not None:
             tzinfo = recurrence_id.tzinfo

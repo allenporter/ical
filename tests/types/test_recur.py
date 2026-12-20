@@ -1190,7 +1190,7 @@ def test_recur_case_insensitive_enums() -> None:
 
 
 def test_recurrence_id_parse_and_to_value() -> None:
-    """RecurrenceId parses inline TZID, aligns naive values to tzinfo, and supports ISO."""
+    """RecurrenceId parses inline params, aligns naive values to tzinfo, and supports ISO."""
     ny = zoneinfo.ZoneInfo("America/New_York")
     rid = RecurrenceId.__parse_property_value__("TZID=America/New_York:20250511T090000")
     assert rid == "20250511T090000"
@@ -1200,9 +1200,20 @@ def test_recurrence_id_parse_and_to_value() -> None:
     assert RecurrenceId.to_value("20250511T090000", tzinfo=ny) == datetime.datetime(
         2025, 5, 11, 9, 0, tzinfo=ny
     )
+    assert RecurrenceId.to_value("VALUE=DATE:20250511") == datetime.date(2025, 5, 11)
+    assert RecurrenceId.to_value("RANGE=THISANDFUTURE:20250511") == datetime.date(
+        2025, 5, 11
+    )
+    assert RecurrenceId.to_value(
+        "RANGE=THISANDFUTURE:20250511T090000", tzinfo=ny
+    ) == datetime.datetime(2025, 5, 11, 9, 0, tzinfo=ny)
     assert RecurrenceId.to_value("2025-05-11T13:00:00Z") == datetime.datetime(
         2025, 5, 11, 13, 0, tzinfo=datetime.timezone.utc
     )
+    assert RecurrenceId.to_value("2025-05-11T09:00:00", tzinfo=ny) == datetime.datetime(
+        2025, 5, 11, 9, 0, tzinfo=ny
+    )
+    assert RecurrenceId.to_value("2025-05-11") == datetime.date(2025, 5, 11)
 
 
 def test_recurrence_id_ics_roundtrip_preserves_tzid_and_range() -> None:
@@ -1218,13 +1229,21 @@ def test_recurrence_id_ics_roundtrip_preserves_tzid_and_range() -> None:
                 recurrence_id=RecurrenceId(
                     "20250511T090000", tzinfo=ny, range=Range.THIS_AND_FUTURE
                 ),
-            )
+            ),
+            Event(
+                uid="rid-rt-2",
+                summary="Plain Override",
+                dtstart=datetime.date(2025, 5, 12),
+                dtend=datetime.date(2025, 5, 13),
+                recurrence_id=RecurrenceId("20250512"),
+            ),
         ]
     )
     ics = IcsCalendarStream.calendar_to_ics(cal)
     assert (
         "RECURRENCE-ID;TZID=America/New_York;RANGE=THISANDFUTURE:20250511T090000" in ics
     )
+    assert "RECURRENCE-ID:20250512" in ics
     parsed = IcsCalendarStream.calendar_from_ics(ics)
     parsed_rid = parsed.events[0].recurrence_id
     assert parsed_rid == "20250511T090000"
@@ -1242,8 +1261,13 @@ def test_recurrence_id_encode_omits_illegal_tzid() -> None:
     assert RecurrenceId.__encode_property_json__(date_rid) == "20250511"
 
 
-def test_recurrence_id_malformed_equals_without_colon() -> None:
-    """Malformed strings containing '=' without ':' do not crash parsing."""
+def test_recurrence_id_malformed_inline_params() -> None:
+    """Malformed strings with '=' or broken inline params do not crash parsing."""
     assert RecurrenceId.__parse_property_value__("foo=bar") == "foo=bar"
     with pytest.raises(ValueError):
         RecurrenceId.to_value("foo=bar")
+
+    broken = "bad=param;broken:20250511T090000"
+    assert RecurrenceId.__parse_property_value__(broken) == broken
+    with pytest.raises(ValueError, match="Unable to parse inline RECURRENCE-ID"):
+        RecurrenceId.to_value(broken)
