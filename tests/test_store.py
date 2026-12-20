@@ -958,37 +958,34 @@ def test_delete_event_parent_cascade_to_children(
 @pytest.mark.parametrize(
     "reltype",
     [
-        (RelationshipType.SIBBLING),
-        (RelationshipType.CHILD),
+        RelationshipType.SIBLING,
+        RelationshipType.CHILD,
+        RelationshipType.NEXT,
+        RelationshipType.FIRST,
     ],
 )
-def test_unsupported_event_reltype(
+def test_non_parent_event_reltype_accepted(
+    calendar: Calendar,
     store: EventStore,
     reltype: RelationshipType,
 ) -> None:
-    """Test that only PARENT relationships can be managed by the store."""
-
-    with pytest.raises(StoreError, match=r"Unsupported relationship type"):
-        store.add(
-            Event(
-                summary="Lookup website",
-                related_to=[RelatedTo(uid="mock-uid-1", reltype=reltype)],
-            )
-        )
-
-    event1 = store.add(
-        Event(
-            summary="Parent",
-        )
-    )
+    """Non-PARENT relationship types are accepted and do not cascade-delete."""
+    event1 = store.add(Event(summary="Peer"))
     event2 = store.add(
         Event(
-            summary="Future child",
+            summary="Linked",
+            related_to=[RelatedTo(uid=event1.uid, reltype=reltype)],
         )
     )
-    event2.related_to = [RelatedTo(uid=event1.uid, reltype=reltype)]
-    with pytest.raises(StoreError, match=r"Unsupported relationship type"):
-        store.edit(event2.uid, event2)
+    store.edit(
+        event2.uid,
+        Event(
+            summary="Linked Updated",
+            related_to=[RelatedTo(uid=event1.uid, reltype=reltype)],
+        ),
+    )
+    store.delete(event1.uid)
+    assert [e.uid for e in calendar.events] == [event2.uid]
 
 
 def test_add_and_delete_todo(
@@ -1240,37 +1237,34 @@ def test_delete_parent_todo_cascade_to_children(
 @pytest.mark.parametrize(
     "reltype",
     [
-        (RelationshipType.SIBBLING),
-        (RelationshipType.CHILD),
+        RelationshipType.SIBLING,
+        RelationshipType.CHILD,
+        RelationshipType.NEXT,
+        RelationshipType.FIRST,
     ],
 )
-def test_unsupported_todo_reltype(
+def test_non_parent_todo_reltype_accepted(
+    calendar: Calendar,
     todo_store: TodoStore,
     reltype: RelationshipType,
 ) -> None:
-    """Test that only PARENT relationships can be managed by the store."""
-
-    with pytest.raises(StoreError, match=r"Unsupported relationship type"):
-        todo_store.add(
-            Todo(
-                summary="Lookup website",
-                related_to=[RelatedTo(uid="mock-uid-1", reltype=reltype)],
-            )
-        )
-
-    todo1 = todo_store.add(
-        Todo(
-            summary="Parent",
-        )
-    )
+    """Non-PARENT relationship types are accepted on todos and do not cascade-delete."""
+    todo1 = todo_store.add(Todo(summary="Peer"))
     todo2 = todo_store.add(
         Todo(
-            summary="Future child",
+            summary="Linked",
+            related_to=[RelatedTo(uid=todo1.uid, reltype=reltype)],
         )
     )
-    todo2.related_to = [RelatedTo(uid=todo1.uid, reltype=reltype)]
-    with pytest.raises(StoreError, match=r"Unsupported relationship type"):
-        todo_store.edit(todo2.uid, todo2)
+    todo_store.edit(
+        todo2.uid,
+        Todo(
+            summary="Linked Updated",
+            related_to=[RelatedTo(uid=todo1.uid, reltype=reltype)],
+        ),
+    )
+    todo_store.delete(todo1.uid)
+    assert [t.uid for t in calendar.todos] == [todo2.uid]
 
 
 def test_recurring_todo_item_edit_series(
@@ -2322,10 +2316,7 @@ def test_edit_parent_and_partial_delete_preserve_children(
 
     # 1. Editing the parent series should NOT delete the child
     store.edit("parent-uid", Event(summary="Parent series (renamed)"))
-    # BROKEN: _apply_edit calls self.delete(), which unconditionally removes all
-    # RelatedTo(reltype=RelationshipType.PARENT) children from the calendar.
-    # assert any(e.uid == "child-uid" for e in calendar.events)
-    assert not any(e.uid == "child-uid" for e in calendar.events)
+    assert any(e.uid == "child-uid" for e in calendar.events)
     assert any(
         e.uid == "parent-uid" and e.summary == "Parent series (renamed)"
         for e in calendar.events
@@ -2333,10 +2324,7 @@ def test_edit_parent_and_partial_delete_preserve_children(
 
     # 2. Deleting a single occurrence should NOT delete the child
     store.delete("parent-uid", recurrence_id="20250502T090000")
-    # BROKEN: _apply_delete also unconditionally removes RelatedTo children even when
-    # only adding an EXDATE for a single recurrence instance (Range.NONE).
-    # assert any(e.uid == "child-uid" for e in calendar.events)
-    assert not any(e.uid == "child-uid" for e in calendar.events)
+    assert any(e.uid == "child-uid" for e in calendar.events)
 
     # 3. Deleting the parent series completely deletes the child
     store.delete("parent-uid")

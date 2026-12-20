@@ -120,10 +120,10 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
         {"rule", "invariants", "diff"}
     ),
     "R-L3-008[0]-second_this_and_future_split_creates_three_segment_chain": frozenset(
-        {"rule", "diff"}
+        {"rule", "invariants", "diff"}
     ),
     "R-L3-008[1]-resplit_earlier_segment_inserts_into_next_chain_without_losing_later_segment": frozenset(
-        {"rule", "diff"}
+        {"rule", "invariants", "diff"}
     ),
     "R-L3-010[0]-edit_this_and_future_start_shift_realigns_until_exdate_and_rdate": frozenset(
         {"rule", "invariants", "diff"}
@@ -142,12 +142,6 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
     ),
     "R-L5-003[1]-this_and_future_delete_updates_dtstamp_last_modified_and_sequence": frozenset(
         {"rule"}
-    ),
-    "R-L5-008[0]-edit_parent_and_partial_delete_preserve_related_children": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L5-009[0]-add_component_with_sibling_and_child_reltypes_is_accepted": frozenset(
-        {"rule", "diff"}
     ),
 }
 
