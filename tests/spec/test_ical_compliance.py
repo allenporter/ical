@@ -34,23 +34,14 @@ _VALID_CHECK_KINDS = frozenset({"rule", "invariants", "diff"})
 # Maps scenario_id -> failing check kinds ("rule", "invariants", "diff").
 # All entries are marked `xfail(strict=True)`: remove each entry as fixes land.
 KNOWN_FAILURES: dict[str, frozenset[str]] = {
-    "R-L1-001[0]-delete_rdate_and_first_instance_on_rrule_series": frozenset(
-        {"invariants", "diff"}
-    ),
     "R-L1-001[1]-delete_single_instance_on_rdate_only_component": frozenset(
         {"rule", "invariants", "diff"}
-    ),
-    "R-L1-002[0]-count_bounded_before_exdate_on_single_delete": frozenset(
-        {"invariants", "diff"}
     ),
     "R-L1-003[0]-this_and_future_delete_tzid_series_sets_utc_until": frozenset(
         {"rule", "invariants", "diff"}
     ),
-    "R-L1-004[0]-delete_single_instance_aligns_exdate_to_dtstart_tzinfo": frozenset(
-        {"invariants", "diff"}
-    ),
     "R-L1-005[0]-utc_series_override_replaces_master_instance_on_timeline": frozenset(
-        {"rule", "invariants"}
+        {"rule", "diff"}
     ),
     "R-L1-006[0]-re_edit_existing_tzid_override_with_naive_or_tzid_recurrence_id": frozenset(
         {"rule", "invariants", "diff"}
@@ -67,20 +58,14 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
     "R-L1-007[3]-whole_series_transition_from_tzid_to_floating_prunes_tzid_exdate_and_override": frozenset(
         {"rule", "invariants", "diff"}
     ),
-    "R-L2-001[0]-delete_single_unedited_instance_adds_exdate": frozenset(
-        {"invariants", "diff"}
-    ),
-    "R-L2-002[1]-delete_parsed_override_without_prior_master_exdate": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
     "R-L2-003[0]-single_instance_edit_summary_only_shifts_dtstart_and_dtend": frozenset(
-        {"rule", "invariants", "diff"}
+        {"rule", "diff"}
     ),
     "R-L2-004[0]-single_instance_override_clears_rrule_rdate_and_exdate": frozenset(
         {"rule", "invariants", "diff"}
     ),
     "R-L2-005[0]-single_instance_edit_replaces_occurrence_on_timeline": frozenset(
-        {"rule", "invariants"}
+        {"rule", "diff"}
     ),
     "R-L2-006[0]-re_edit_existing_override_updates_in_place": frozenset(
         {"rule", "invariants", "diff"}
@@ -89,7 +74,7 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
         {"rule", "invariants", "diff"}
     ),
     "R-L2-008[0]-reschedule_second_occurrence_before_first_occurrence_orders_timeline_by_dtstart_and_anchors_recurrence_id": frozenset(
-        {"rule", "invariants"}
+        {"rule", "diff"}
     ),
     "R-L3-001[0]-split_weekly_series_this_and_future_summary_change": frozenset(
         {"rule", "invariants", "diff"}
@@ -97,9 +82,7 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
     "R-L3-002[0]-edit_first_instance_this_and_future_tz_aware": frozenset(
         {"rule", "invariants"}
     ),
-    "R-L3-002[1]-delete_first_instance_this_and_future_tz_aware": frozenset(
-        {"rule", "invariants"}
-    ),
+    "R-L3-002[1]-delete_first_instance_this_and_future_tz_aware": frozenset({"rule"}),
     "R-L3-003[0]-delete_this_and_future_across_spring_forward_dst": frozenset(
         {"rule", "invariants", "diff"}
     ),
@@ -122,7 +105,7 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
         {"rule", "invariants", "diff"}
     ),
     "R-L3-006[0]-delete_this_and_future_at_previously_overridden_instance": frozenset(
-        {"rule", "invariants", "diff"}
+        {"rule"}
     ),
     "R-L3-006[1]-delete_this_and_future_purges_subsequent_standalone_override": frozenset(
         {"rule", "invariants", "diff"}
@@ -157,14 +140,8 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
     "R-L4-008[0]-whole_series_metadata_edit_master_only_leaves_override_unchanged": frozenset(
         {"rule", "invariants", "diff"}
     ),
-    "R-L5-002[0]-edit_increments_sequence_and_preserves_created_across_multiple_edits": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L5-003[0]-partial_delete_updates_dtstamp_and_last_modified": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
     "R-L5-003[1]-this_and_future_delete_updates_dtstamp_last_modified_and_sequence": frozenset(
-        {"rule", "invariants", "diff"}
+        {"rule"}
     ),
     "R-L5-008[0]-edit_parent_and_partial_delete_preserve_related_children": frozenset(
         {"rule", "invariants", "diff"}

@@ -2894,3 +2894,67 @@ def test_edit_rdate_only_series_keeps_exdate_of_dtstart(
         ("Renamed series", datetime.date(2026, 9, 24)),
         ("Renamed series", datetime.date(2026, 9, 26)),
     ]
+
+
+def test_edit_preserves_created_across_multiple_edits(calendar: Calendar) -> None:
+    """Multiple edits increment sequence while preserving original created timestamp."""
+    t0 = datetime.datetime(2025, 5, 1, 8, 0, tzinfo=datetime.timezone.utc)
+    t1 = datetime.datetime(2025, 5, 2, 8, 0, tzinfo=datetime.timezone.utc)
+    t2 = datetime.datetime(2025, 5, 3, 8, 0, tzinfo=datetime.timezone.utc)
+    store = EventStore(calendar, dtstamp_fn=lambda: t0)
+    added = store.add(
+        Event(
+            uid="evt-created",
+            summary="v0",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 10, 0),
+            dtstamp=t0,
+        )
+    )
+    assert added.created == t0
+    assert added.sequence == 0
+
+    store.edit("evt-created", Event(summary="v1", dtstamp=t1))
+    store.edit("evt-created", Event(summary="v2", dtstamp=t2))
+
+    event = calendar.events[0]
+    assert event.created == t0
+    assert event.dtstamp == t2
+    assert event.last_modified == t2
+    assert event.sequence == 2
+
+
+@pytest.mark.parametrize(
+    "recurrence_range",
+    [Range.NONE, Range.THIS_AND_FUTURE],
+    ids=["single_instance", "this_and_future"],
+)
+def test_partial_delete_updates_metadata_and_sequence(
+    calendar: Calendar,
+    recurrence_range: Range,
+) -> None:
+    """Partial deletes update dtstamp, last_modified, and increment sequence."""
+    t0 = datetime.datetime(2025, 5, 1, 8, 0, tzinfo=datetime.timezone.utc)
+    t1 = datetime.datetime(2025, 5, 2, 12, 0, tzinfo=datetime.timezone.utc)
+    store = EventStore(calendar, dtstamp_fn=lambda: t1)
+    store.add(
+        Event(
+            uid="rec-meta",
+            summary="Daily",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 10, 0),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            dtstamp=t0,
+        )
+    )
+
+    store.delete(
+        "rec-meta",
+        recurrence_id="20250502T090000",
+        recurrence_range=recurrence_range,
+    )
+
+    event = calendar.events[0]
+    assert event.dtstamp == t1
+    assert event.last_modified == t1
+    assert event.sequence == 1
