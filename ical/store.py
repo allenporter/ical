@@ -261,7 +261,7 @@ def _prepare_update(
             update["created"] = item.dtstamp
 
             # Adjust start and end time of the event
-            dtstart = _align_recurrence_id_value(recurrence_id, store_item.dtstart)
+            dtstart = RecurrenceId.to_value(recurrence_id)
             if item.dtstart:
                 dtstart = item.dtstart
             update["dtstart"] = dtstart

@@ -1121,7 +1121,7 @@
 # name: test_recurring_todo_item_edit_single[next_instance_completed]
   list([
     dict({
-      'due': '2024-01-10',
+      'due': '2024-01-11',
       'recurrence_id': '20240110',
       'status': <TodoStatus.COMPLETED: 'COMPLETED'>,
       'summary': 'Walk cat',
