@@ -175,6 +175,8 @@ def _match_item(
     uid: str,
     recurrence_id: str | None,
     ref_dtstart: datetime.datetime | datetime.date | None = None,
+    *,
+    include_exdates: bool = False,
 ) -> bool:
     """Return True if the item is an instance of a recurring event."""
     if item.uid != uid:
@@ -194,7 +196,12 @@ def _match_item(
         "Expanding item %s %s to look for match of %s", uid, item.dtstart, recurrence_id
     )
     dtstart = _align_recurrence_id_value(recurrence_id, item.dtstart)
-    for dt in cast(Any, item).as_rrule() or ():
+    rrule_iter = (
+        as_rrule(item.rrule, item.rdate, [], item.dtstart)
+        if include_exdates and item.dtstart is not None
+        else cast(Any, item).as_rrule()
+    )
+    for dt in rrule_iter or ():
         if isinstance(dt, datetime.datetime):
             if dt.date() > _MAX_SCAN_DATE:
                 _LOGGER.debug("Aborting scan, date %s is beyond max scan date", dt)
@@ -209,7 +216,11 @@ def _match_item(
 
 
 def _match_items(
-    items: list[_T], uid: str, recurrence_id: str | None
+    items: list[_T],
+    uid: str,
+    recurrence_id: str | None,
+    *,
+    include_exdates: bool = False,
 ) -> Generator[tuple[int, _T], None, None]:
     """Return items from the list that match the uid and recurrence_id."""
     ref_dtstart = next(
@@ -221,7 +232,13 @@ def _match_items(
         None,
     )
     for index, item in enumerate(items):
-        if _match_item(item, uid, recurrence_id, ref_dtstart):
+        if _match_item(
+            item,
+            uid,
+            recurrence_id,
+            ref_dtstart,
+            include_exdates=include_exdates,
+        ):
             yield index, item
 
 
@@ -379,6 +396,114 @@ def _is_override_valid_for_master(
     return False
 
 
+def _comparable_instant(
+    val: datetime.date | datetime.datetime,
+    tzinfo: datetime.tzinfo | None = None,
+) -> datetime.datetime:
+    """Normalize date/datetime for comparison, converting aware values to UTC."""
+    norm = normalize_datetime(val, tzinfo=tzinfo)
+    if norm.tzinfo is not None:
+        return norm.astimezone(datetime.timezone.utc)
+    return norm
+
+
+def _is_first_instance(
+    item: Event | Todo,
+    dtstart: datetime.date | datetime.datetime,
+    recurrence_id: str,
+) -> bool:
+    """Return True if recurrence_id matches the earliest candidate of item."""
+    target = _align_recurrence_id_value(recurrence_id, dtstart)
+    candidates = as_rrule(item.rrule, item.rdate, [], dtstart)
+    first = next(iter(candidates), None) if candidates is not None else None
+    tzinfo = dtstart.tzinfo if isinstance(dtstart, datetime.datetime) else None
+    return (
+        first is not None
+        and _temporal_class(target) == _temporal_class(dtstart)
+        and _comparable_instant(target, tzinfo) == _comparable_instant(first, tzinfo)
+    )
+
+
+def _compute_truncation_until(
+    split_dt: datetime.date | datetime.datetime,
+    dtstart: datetime.date | datetime.datetime,
+) -> datetime.date | datetime.datetime:
+    """Compute inclusive RFC 5545 UNTIL strictly before split_dt."""
+    if isinstance(split_dt, datetime.datetime):
+        if isinstance(dtstart, datetime.datetime) and dtstart.tzinfo is not None:
+            return split_dt.astimezone(datetime.timezone.utc) - datetime.timedelta(
+                seconds=1
+            )
+        return split_dt - datetime.timedelta(seconds=1)
+    return split_dt - datetime.timedelta(days=1)
+
+
+def _rdate_start(
+    val: datetime.date | datetime.datetime | Period,
+) -> datetime.date | datetime.datetime:
+    """Return the start date/datetime of an RDATE entry."""
+    return val.start if isinstance(val, Period) else val
+
+
+def _truncate_item_before(
+    store_item: Event | Todo,
+    dtstart: datetime.date | datetime.datetime,
+    split_dt: datetime.date | datetime.datetime,
+) -> None:
+    """Truncate a recurring item's RRULE, RDATE, and EXDATE strictly before split_dt."""
+    tzinfo = dtstart.tzinfo if isinstance(dtstart, datetime.datetime) else None
+    split_norm = _comparable_instant(split_dt, tzinfo)
+    if store_item.rrule is not None:
+        has_prior = False
+        has_future = False
+        for dt in as_rrule(store_item.rrule, [], [], dtstart) or ():
+            if _comparable_instant(dt, tzinfo) < split_norm:
+                has_prior = True
+            else:
+                has_future = True
+                break
+        if not has_prior:
+            store_item.rrule = None
+        elif has_future:
+            store_item.rrule.count = None
+            store_item.rrule.until = _compute_truncation_until(split_dt, dtstart)
+    if store_item.rdate:
+        store_item.rdate = [
+            rd
+            for rd in store_item.rdate
+            if _comparable_instant(_rdate_start(rd), tzinfo) < split_norm
+        ]
+    # If DTSTART itself is at or after the split point while earlier RDATEs
+    # survive, promote the earliest surviving RDATE to DTSTART so the deleted
+    # DTSTART does not remain on the timeline.
+    if _comparable_instant(dtstart, tzinfo) >= split_norm and store_item.rdate:
+        earliest_idx = min(
+            range(len(store_item.rdate)),
+            key=lambda i: _comparable_instant(
+                _rdate_start(store_item.rdate[i]), tzinfo
+            ),
+        )
+        promoted = store_item.rdate.pop(earliest_idx)
+        new_start = _rdate_start(promoted)
+        dur = store_item.computed_duration
+        store_item.dtstart = new_start
+        if isinstance(store_item, Event) and store_item.dtend:
+            store_item.dtend = new_start + dur
+        elif isinstance(store_item, Todo) and store_item.due:
+            store_item.due = new_start + dur
+        dtstart = new_start
+    if store_item.exdate:
+        if _is_recurring(store_item):
+            store_item.exdate = _prune_invalid_exdates(
+                store_item.exdate,
+                store_item.rrule,
+                store_item.rdate,
+                dtstart,
+            )
+        else:
+            store_item.exdate = []
+
+
 class GenericStore(Generic[_T]):
     """A store manages the lifecycle of items on a Calendar."""
 
@@ -467,8 +592,33 @@ class GenericStore(Generic[_T]):
         *,
         cascade: bool = True,
     ) -> None:
+        if recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE:
+            master = next(
+                (
+                    item
+                    for item in self._items
+                    if item.uid == uid
+                    and item.recurrence_id is None
+                    and _is_recurring(item)
+                    and item.dtstart is not None
+                ),
+                None,
+            )
+            if (
+                master is not None
+                and master.dtstart is not None
+                and _is_first_instance(master, master.dtstart, recurrence_id)
+            ):
+                recurrence_id = None
+
+        include_exdates = (
+            recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE
+        )
         items_to_delete: list[_T] = [
-            item for _, item in _match_items(self._items, uid, recurrence_id)
+            item
+            for _, item in _match_items(
+                self._items, uid, recurrence_id, include_exdates=include_exdates
+            )
         ]
         if not items_to_delete:
             raise self._exc(
@@ -477,6 +627,45 @@ class GenericStore(Generic[_T]):
 
         for store_item in items_to_delete:
             self._apply_delete(store_item, recurrence_id, recurrence_range)
+
+        if recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE:
+            truncated_master = next(
+                (item for item in items_to_delete if item.recurrence_id is None),
+                None,
+            )
+            if truncated_master is not None and truncated_master.dtstart is not None:
+                split_dt = _align_recurrence_id_value(
+                    recurrence_id, truncated_master.dtstart
+                )
+                tzinfo = (
+                    truncated_master.dtstart.tzinfo
+                    if isinstance(truncated_master.dtstart, datetime.datetime)
+                    else None
+                )
+                split_norm = _comparable_instant(split_dt, tzinfo)
+                future_overrides = [
+                    other
+                    for other in self._items
+                    if other.uid == uid
+                    and other.recurrence_id is not None
+                    and not _is_recurring(other)
+                    and _comparable_instant(
+                        _align_recurrence_id_value(
+                            other.recurrence_id, truncated_master.dtstart
+                        ),
+                        tzinfo,
+                    )
+                    >= split_norm
+                ]
+                for ov in future_overrides:
+                    self._items.remove(ov)
+                # Keep master recurring if a prior override still references it
+                # so the timeline suppresses master's DTSTART in favor of the override.
+                if not _is_recurring(truncated_master) and any(
+                    other.uid == uid and other.recurrence_id is not None
+                    for other in self._items
+                ):
+                    truncated_master.rdate = [truncated_master.dtstart]
 
         # Cascade-delete PARENT-related children only when the entire UID is removed.
         if cascade and not any(item.uid == uid for item in self._items):
@@ -509,33 +698,24 @@ class GenericStore(Generic[_T]):
         recurrence_id: str | None = None,
         recurrence_range: Range = Range.NONE,
     ) -> None:
+        # Deleting all instances in the series, a standalone override, or the
+        # first instance of a recurring segment with Range.THIS_AND_FUTURE.
         if (
-            recurrence_id
-            and recurrence_range == Range.THIS_AND_FUTURE
-            and RecurrenceId.to_value(recurrence_id) == store_item.dtstart
+            not recurrence_id
+            or not _is_recurring(store_item)
+            or not store_item.dtstart
+            or (
+                recurrence_range == Range.THIS_AND_FUTURE
+                and _is_first_instance(store_item, store_item.dtstart, recurrence_id)
+            )
         ):
-            # Deleting the first instance and all forward is the same as deleting the
-            # entire series so don't bother truncating.
-            recurrence_id = None
-
-        # Deleting all instances in the series
-        if not recurrence_id or not _is_recurring(store_item):
             self._items.remove(store_item)
             return
 
-        exdate = RecurrenceId.to_value(recurrence_id)
         if recurrence_range == Range.NONE:
             # A single recurrence instance is removed. Add an exclusion to
-            # to the event.
-            if (
-                isinstance(exdate, datetime.datetime)
-                and isinstance(store_item.dtstart, datetime.datetime)
-                and exdate.tzinfo is None
-                and store_item.dtstart.tzinfo is not None
-            ):
-                # No explicit TZID was carried by the recurrence_id, so align
-                # the exdate to the item's timezone for a correct comparison.
-                exdate = exdate.replace(tzinfo=store_item.dtstart.tzinfo)
+            # the event.
+            exdate = _align_recurrence_id_value(recurrence_id, store_item.dtstart)
             store_item.exdate.append(exdate)
             now = self._dtstamp_fn()
             store_item.dtstamp = now
@@ -545,20 +725,8 @@ class GenericStore(Generic[_T]):
             )
             return
 
-        # Assumes any recurrence deletion is valid, and that overwriting
-        # the "until" value will not produce more instances. UNTIL is
-        # inclusive so it can't include the specified exdate. FREQ=DAILY
-        # is the lowest frequency supported so subtracting one day is
-        # safe and works for both dates and datetimes.
-        if store_item.rrule is not None:
-            store_item.rrule.count = None
-            if (
-                isinstance(exdate, datetime.datetime)
-                and isinstance(store_item.dtstart, datetime.datetime)
-                and store_item.dtstart.tzinfo
-            ):
-                exdate = exdate.astimezone(datetime.timezone.utc)
-            store_item.rrule.until = exdate - datetime.timedelta(days=1)
+        split_dt = _align_recurrence_id_value(recurrence_id, store_item.dtstart)
+        _truncate_item_before(store_item, store_item.dtstart, split_dt)
         now = self._dtstamp_fn()
         store_item.dtstamp = now
         store_item.last_modified = now

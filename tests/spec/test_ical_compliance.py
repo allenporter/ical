@@ -34,21 +34,11 @@ _VALID_CHECK_KINDS = frozenset({"rule", "invariants", "diff"})
 # Maps scenario_id -> failing check kinds ("rule", "invariants", "diff").
 # All entries are marked `xfail(strict=True)`: remove each entry as fixes land.
 KNOWN_FAILURES: dict[str, frozenset[str]] = {
-    "R-L1-003[0]-this_and_future_delete_tzid_series_sets_utc_until": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
     "R-L3-001[0]-split_weekly_series_this_and_future_summary_change": frozenset(
         {"rule", "invariants", "diff"}
     ),
     "R-L3-002[0]-edit_first_instance_this_and_future_tz_aware": frozenset(
         {"rule", "invariants"}
-    ),
-    "R-L3-002[1]-delete_first_instance_this_and_future_tz_aware": frozenset({"rule"}),
-    "R-L3-003[0]-delete_this_and_future_across_spring_forward_dst": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L3-003[1]-delete_this_and_future_subdaily_hourly": frozenset(
-        {"rule", "invariants", "diff"}
     ),
     "R-L3-004[0]-edit_this_and_future_reschedule_later_time_preserves_count": frozenset(
         {"rule", "invariants", "diff"}
@@ -65,19 +55,7 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
     "R-L3-005[1]-edit_tz_aware_event_this_and_future_without_explicit_start": frozenset(
         {"rule", "invariants", "diff"}
     ),
-    "R-L3-006[0]-delete_this_and_future_at_previously_overridden_instance": frozenset(
-        {"rule"}
-    ),
-    "R-L3-006[1]-delete_this_and_future_purges_subsequent_standalone_override": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L3-006[2]-delete_this_and_future_at_overridden_instance_with_legacy_master_exdate": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
     "R-L3-006[4]-edit_this_and_future_discards_future_override_under_discard_mode": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L3-007[0]-delete_this_and_future_prunes_rdate_occurrences_at_or_after_split": frozenset(
         {"rule", "invariants", "diff"}
     ),
     "R-L3-008[0]-second_this_and_future_split_creates_three_segment_chain": frozenset(
@@ -91,9 +69,6 @@ KNOWN_FAILURES: dict[str, frozenset[str]] = {
     ),
     "R-L3-010[1]-edit_first_instance_this_and_future_start_shift_realigns_until_and_exdate": frozenset(
         {"rule", "diff"}
-    ),
-    "R-L5-003[1]-this_and_future_delete_updates_dtstamp_last_modified_and_sequence": frozenset(
-        {"rule"}
     ),
 }
 
