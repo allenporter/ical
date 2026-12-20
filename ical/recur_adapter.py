@@ -34,9 +34,10 @@ _DateOrDatetime = datetime.datetime | datetime.date
 def _recurrence_id_for(dt: _DateOrDatetime) -> RecurrenceId:
     """Compute the RecurrenceId for a recurrence date.
 
-    Preserves timezone metadata on the returned RecurrenceId. For ambiguous
-    DST fall-back ``fold=1`` occurrences, normalizes to UTC so the identifier
-    uniquely distinguishes ``fold=1`` from ``fold=0``.
+    Preserves timezone metadata on the returned RecurrenceId (its string value
+    remains the plain local timestamp while ``tzinfo`` is serialized as TZID).
+    For ambiguous DST fall-back ``fold=1`` occurrences, normalizes to UTC so
+    the identifier uniquely distinguishes ``fold=1`` from ``fold=0``.
     """
     if (
         isinstance(dt, datetime.datetime)
