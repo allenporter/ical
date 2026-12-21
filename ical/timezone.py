@@ -272,29 +272,19 @@ class Timezone(ComponentModel):
     def _observances(
         self,
     ) -> Iterable[tuple[datetime.datetime | datetime.date, _Transition]]:
-        return MergedIterable(self._std_observances() + self._dst_observances())
-
-    def _std_observances(
-        self,
-    ) -> list[Iterable[tuple[datetime.datetime | datetime.date, _Transition]]]:
-        return [
-            RecurIterable(
-                _ObservanceInfo(_ObservanceType.STANDARD, observance).get,
-                observance.as_ruleset(),
-            )
-            for observance in self.standard
-        ]
-
-    def _dst_observances(
-        self,
-    ) -> list[Iterable[tuple[datetime.datetime | datetime.date, _Transition]]]:
-        return [
-            RecurIterable(
-                _ObservanceInfo(_ObservanceType.DAYLIGHT, observance).get,
-                observance.as_ruleset(),
-            )
-            for observance in self.daylight
-        ]
+        return MergedIterable(
+            [
+                RecurIterable(
+                    _ObservanceInfo(obs_type, observance).get,
+                    observance.as_ruleset(),
+                )
+                for obs_type, group in (
+                    (_ObservanceType.STANDARD, self.standard),
+                    (_ObservanceType.DAYLIGHT, self.daylight),
+                )
+                for observance in group
+            ]
+        )
 
     def _timeline(self) -> CachedTransitionTimeline[_Transition]:
         """Return the lazily initialized UTC-ordered observance transition timeline."""

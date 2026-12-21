@@ -13,7 +13,6 @@ import datetime
 import logging
 import os
 import zoneinfo
-from dataclasses import dataclass
 from functools import cache
 from importlib import resources
 
@@ -21,7 +20,7 @@ from ical.parse_context import get_parse_context
 
 from . import extended_timezones
 from .model import TimezoneInfo
-from .tz_rule import Rule, RuleDate
+from .tz_rule import Rule, RuleDate, RuleOccurrence
 from .tzif import read_tzif
 
 __all__ = [
@@ -123,16 +122,6 @@ def _read_cache(key: str) -> TimezoneInfo:
 
 
 _ZERO = datetime.timedelta(0)
-_HOUR = datetime.timedelta(hours=1)
-
-
-@dataclass
-class TzInfoResult:
-    """Contains timezone information for a specific datetime."""
-
-    utcoffset: datetime.timedelta
-    tzname: str | None
-    dst: datetime.timedelta | None
 
 
 @cache
@@ -200,33 +189,40 @@ class TzInfo(datetime.tzinfo):
             return self._rule.dst.name
         return self._rule.std.name
 
+    def _dst_rule_parts(self) -> tuple[RuleOccurrence, RuleDate, RuleDate] | None:
+        """Return (dst, dst_start, dst_end) when the rule defines RuleDate DST transitions."""
+        if (
+            self._rule.dst
+            and isinstance(self._rule.dst_start, RuleDate)
+            and isinstance(self._rule.dst_end, RuleDate)
+        ):
+            return self._rule.dst, self._rule.dst_start, self._rule.dst_end
+        return None
+
     def dst(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
         """Return the daylight saving time (DST) adjustment, if applicable."""
         if dt is None:
             return None
-        if (
-            not self._rule.dst
-            or not isinstance(self._rule.dst_start, RuleDate)
-            or not isinstance(self._rule.dst_end, RuleDate)
-        ):
+        if (dst_parts := self._dst_rule_parts()) is None:
             return _ZERO
+        dst_rule, dst_start_rule, dst_end_rule = dst_parts
 
         dst_start = _get_rule_date_transition(
-            self._rule.dst_start.month,
-            self._rule.dst_start.day_of_week,
-            self._rule.dst_start.week_of_month,
-            self._rule.dst_start.time,
+            dst_start_rule.month,
+            dst_start_rule.day_of_week,
+            dst_start_rule.week_of_month,
+            dst_start_rule.time,
             dt.year,
         )
         dst_end = _get_rule_date_transition(
-            self._rule.dst_end.month,
-            self._rule.dst_end.day_of_week,
-            self._rule.dst_end.week_of_month,
-            self._rule.dst_end.time,
+            dst_end_rule.month,
+            dst_end_rule.day_of_week,
+            dst_end_rule.week_of_month,
+            dst_end_rule.time,
             dt.year,
         )
         dt_naive = dt.replace(tzinfo=None)
-        dst_offset = self._rule.dst.offset - self._rule.std.offset
+        dst_offset = dst_rule.offset - self._rule.std.offset
 
         # Apply PEP 495 fold disambiguation across gaps and folds:
         # fold=0 uses the pre-transition offset; fold=1 uses the post-transition offset.
@@ -255,15 +251,12 @@ class TzInfo(datetime.tzinfo):
             raise TypeError("fromutc() requires a datetime argument")
         if dt.tzinfo is not self:
             raise ValueError("dt.tzinfo is not self")
-        if (
-            not self._rule.dst
-            or not isinstance(self._rule.dst_start, RuleDate)
-            or not isinstance(self._rule.dst_end, RuleDate)
-        ):
+        if (dst_parts := self._dst_rule_parts()) is None:
             return (dt + self._rule.std.offset).replace(fold=0)
+        dst_rule = dst_parts[0]
 
-        off_first = max(self._rule.std.offset, self._rule.dst.offset)
-        off_second = min(self._rule.std.offset, self._rule.dst.offset)
+        off_first = max(self._rule.std.offset, dst_rule.offset)
+        off_second = min(self._rule.std.offset, dst_rule.offset)
         local_first = (dt + off_first).replace(fold=0)
         if self.utcoffset(local_first) == off_first:
             return local_first
