@@ -417,9 +417,7 @@ def _promote_earliest_rdate(
         range(len(surviving_rdates)),
         key=lambda i: comparable_instant(rdate_start(surviving_rdates[i]), tzinfo),
     )
-    remaining = [
-        rd for idx, rd in enumerate(surviving_rdates) if idx != earliest_idx
-    ]
+    remaining = [rd for idx, rd in enumerate(surviving_rdates) if idx != earliest_idx]
     new_start = rdate_start(surviving_rdates[earliest_idx])
     dur = store_item.computed_duration
     updates: dict[str, Any] = {"dtstart": new_start, "rdate": remaining}
