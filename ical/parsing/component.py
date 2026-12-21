@@ -43,6 +43,11 @@ class EncodeOptions:
 
     crlf: bool = False
 
+    @property
+    def sep(self) -> str:
+        """Return the line delimiter string (`\\r\\n` or `\\n`)."""
+        return "\r\n" if self.crlf else "\n"
+
 
 _DEFAULT_ENCODE_OPTIONS = EncodeOptions()
 
@@ -90,8 +95,7 @@ class ParsedComponent:
             [component.ics(options=opts) for component in self.components]
         )
         contentlines.append(f"{ATTR_END}:{name}")
-        sep = "\r\n" if opts.crlf else "\n"
-        return sep.join(contentlines)
+        return opts.sep.join(contentlines)
 
 
 _FOLD_CONTINUATION_LEN = FOLD_LEN - len(FOLD_INDENT.encode("utf-8"))
@@ -169,10 +173,9 @@ def encode_content(
     (`\\r\\n`), including a trailing CRLF on non-empty streams.
     """
     opts = options or _DEFAULT_ENCODE_OPTIONS
-    sep = "\r\n" if opts.crlf else "\n"
-    encoded = sep.join([component.ics(options=opts) for component in components])
+    encoded = opts.sep.join([component.ics(options=opts) for component in components])
     if opts.crlf and encoded:
-        return f"{encoded}\r\n"
+        return f"{encoded}{opts.sep}"
     return encoded
 
 
