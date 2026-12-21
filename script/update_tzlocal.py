@@ -16,7 +16,7 @@ print(f"Number of timezones: {len(TIMEZONES)}")
 
 available_timezones = zoneinfo.available_timezones()
 
-# Write the emoji characters to a new python file as a dictionary
+# Write the timezone mappings to a new python file as a dictionary
 with OUTPUT_FILE.open("w") as f:
     f.writelines(HEADER)
     f.write("EXTENDED_TIMEZONES = {\n")

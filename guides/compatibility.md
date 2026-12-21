@@ -67,16 +67,14 @@ As part of auditing this module (see [issue #637](https://github.com/allenporter
 * **Smart quotes and other Unicode text** — as long as the file is valid UTF-8, quotes, em-dashes, and similar characters in text fields parse without modification.
 * **`ORGANIZER`/`ATTENDEE` without a `mailto:` prefix, or with an empty value** — these are treated as opaque URI strings and are not required to have a `mailto:` prefix, so they parse successfully as-is.
 
-These are intentionally left undocumented as "fixups" since there is nothing to fix — flagging that distinction here so a future audit doesn't re-investigate the same ground.
-
 ## The `ical.compat` Design & PRODID Detection
 
 Instead of using a blanket "lenient mode" that disables all validation, `ical.compat` splits its fixups into two tiers inside `enable_compat_mode(ics)`:
 
 1. **Broadly safe fixups (always enabled in compat mode)**: Common, low-risk deviations seen across many generators (`same_day_dtend_compat`, `date_compat`, `duration_compat`, `duration_dtend_compat`, and `dtstart_dtend_compat`).
-2. **`PRODID`-scoped fixups**: Provider-specific or riskier relaxations that are only turned on when the calendar's `PRODID` header matches a known generator — `timezone_compat` for `Microsoft Exchange Server` and `dtstart_until_compat` for `Google Inc//Google Calendar`. This prevents a relaxation meant for one provider from masking genuine bugs in another.
+2. **`PRODID`-scoped fixups**: Provider-specific or riskier relaxations that are only turned on when the calendar's `PRODID` header matches a known generator — `timezone_compat` for `Microsoft Exchange Server` (`dtstart_until_compat` for `Google Inc//Google Calendar` is retained as a backwards-compatible no-op since `DATE` `UNTIL` coercion is now always on). This prevents a relaxation meant for one provider from masking genuine bugs in another.
 
-The compatibility layer relies on thread-safe context variables (`contextvars.ContextVar`) and a context manager (`contextlib.contextmanager`) to enable these fixups during parsing without modifying global state. This design ensures that parsing operations in asynchronous environments (like `asyncio`) remain safe and isolated.
+The compatibility layer stores active options in a thread- and async-safe `ParseContext` (`contextvars.ContextVar`) via a context manager (`contextlib.contextmanager`) to enable these fixups during parsing without modifying global state. This design ensures that parsing operations in asynchronous environments (like `asyncio`) remain safe and isolated.
 
 ## Usage: Strict Parsing vs Compatibility Mode
 

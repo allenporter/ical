@@ -128,7 +128,7 @@ class Journal(ComponentModel):
     extras: list[ExtraProperty] = Field(default_factory=list)
 
     def __init__(self, **data: Any) -> None:
-        """Initialize Event."""
+        """Initialize Journal."""
         if "start" in data:
             data["dtstart"] = data.pop("start")
         super().__init__(**data)
@@ -142,23 +142,23 @@ class Journal(ComponentModel):
 
     @property
     def start_datetime(self) -> datetime.datetime:
-        """Return the events start as a datetime."""
+        """Return the journal's start as a datetime."""
         return normalize_datetime(self.start).astimezone(tz=datetime.UTC)
 
     @property
     def computed_duration(self) -> datetime.timedelta:
-        """Return the event duration."""
+        """Return the journal duration."""
         if isinstance(self.dtstart, datetime.datetime):
             return _ONE_HOUR
         return _ONE_DAY
 
     @property
     def timespan(self) -> Timespan:
-        """Return a timespan representing the item start and due date."""
+        """Return a timespan representing the journal entry."""
         return self.timespan_of(local_timezone())
 
     def timespan_of(self, tzinfo: datetime.tzinfo) -> Timespan:
-        """Return a timespan representing the item start and due date."""
+        """Return a timespan representing the journal entry."""
         dtstart = (
             normalize_datetime(self.dtstart, tzinfo)
             if self.dtstart is not None
@@ -168,23 +168,23 @@ class Journal(ComponentModel):
 
     @property
     def recurring(self) -> bool:
-        """Return true if this Todo is recurring.
+        """Return true if this Journal is recurring.
 
-        A recurring event is typically evaluated specially on the list. The
-        data model has a single todo, but the timeline evaluates the recurrence
-        to expand and copy the event to multiple places on the timeline
+        A recurring journal is typically evaluated specially on the timeline. The
+        data model has a single journal, but the timeline evaluates the recurrence
+        to expand and copy the journal to multiple places on the timeline
         using `as_rrule`.
         """
         return bool(self.rrule or self.rdate)
 
     def as_rrule(self) -> Iterable[datetime.datetime | datetime.date] | None:
-        """Return an iterable containing the occurrences of a recurring todo.
+        """Return an iterable containing the occurrences of a recurring journal.
 
-        A recurring todo is typically evaluated specially on the todo list. The
-        data model has a single todo item, but the timeline evaluates the recurrence
-        to expand and copy the item to multiple places on the timeline.
+        A recurring journal is typically evaluated specially on the timeline. The
+        data model has a single journal entry, but the timeline evaluates the recurrence
+        to expand and copy the entry to multiple places on the timeline.
 
-        This is only valid for events where `recurring` is True.
+        This is only valid for journals where `recurring` is True.
         """
         return as_rrule(self.rrule, self.rdate, self.exdate, self.dtstart)
 

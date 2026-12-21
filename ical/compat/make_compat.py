@@ -1,7 +1,7 @@
-"""Compatibility layer for Office 365 and Exchange Server iCalendar files.
+"""Compatibility layer for non-conforming iCalendar files.
 
-This module provides a context manager that can allow invalid calendar files
-to be parsed.
+This module provides a context manager that relaxes strict RFC 5545 validation
+for known broken calendar generators.
 """
 
 import contextlib
@@ -15,7 +15,7 @@ from ical.parse_context import CompatOptions, with_compat_options
 _LOGGER = logging.getLogger(__name__)
 
 # Capture group that extracts the PRODID from the ics content.
-_PRODID_RE = r"PRODID:(?P<prodid>[^\r\n]+)"
+_PRODID_RE = re.compile(r"PRODID:(?P<prodid>[^\r\n]+)")
 
 _EXCHANGE_PRODID = "Microsoft Exchange Server"
 _GOOGLE_PRODID = "Google Inc//Google Calendar"
@@ -23,7 +23,7 @@ _GOOGLE_PRODID = "Google Inc//Google Calendar"
 
 def _get_prodid(ics: str) -> str | None:
     """Extract the PRODID from the iCalendar content."""
-    match = re.search(_PRODID_RE, ics)
+    match = _PRODID_RE.search(ics)
     if match:
         _LOGGER.debug("Extracted PRODID: %s", match)
         return match.group("prodid")
