@@ -57,7 +57,7 @@ def redact_ics(
     """Generate redacted ics file contents one line at a time."""
     if component_allowlist is None:
         component_allowlist = COMPONENT_ALLOWLIST
-    contentlines = ics.split("\n")
+    contentlines = ics.replace("\r\n", "\n").split("\n")
     for contentline in itertools.islice(contentlines, max_contentlines):
         if contentline:
             yield redact_contentline(contentline, component_allowlist)
