@@ -17,9 +17,10 @@
 - Prefer direct attribute access and accurate type annotations over defensive `getattr(...)` or unreachable fallback branches.
 - Use `Enum` rather than magic string tags for internal categories, and omit default parameter values on private helpers with only 1–2 call sites so each caller's intent is explicit.
 - Fix the underlying types or design rather than adding `# type: ignore`, `# pylint: disable`, or `# noqa` suppressions (especially `protected-access`).
+- Prefer pure helpers that return updates or new values rather than mutating domain objects or caller inputs in place; apply state changes explicitly at the caller boundary.
 - Prefer straightforward `if` statements over dense multi-line expressions, and extract small, single-purpose helpers when a method stacks multiple distinct phases.
 - Give non-obvious helpers and edge-case branches a brief docstring or comment explaining *why* they exist, and preserve still-valid rationale when refactoring or replacing old comments.
-- Before pushing, review the full diff for silent fallbacks, dead state, unreachable branches (for `codecov/patch`), or simplifiable APIs, and run `script/lint` (or available linters/formatters; if `ruff` is unavailable locally, check line wrapping and style manually).
+- Before pushing, review the full diff for silent fallbacks, dead state, unreachable branches (for `codecov/patch`), or simplifiable APIs, and run `script/lint` (run `script/bootstrap` first if dev tools are missing in a fresh worktree).
 
 ## 4. Write Focused, Self-Contained Tests
 - Every PR must include tests for its own changes in the matching test module named for the module under test (e.g., `foo.py` -> `test_foo.py`, rather than creating ad-hoc feature files like `test_foo_bar_baz.py`).
