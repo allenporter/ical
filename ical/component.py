@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import copy
 import datetime
-import json
 from functools import cache
 import logging
 from typing import TYPE_CHECKING, Any
@@ -256,13 +255,14 @@ class ComponentModel(BaseModel):
     def __encode_component_root__(self) -> ParsedComponent:
         """Encode the calendar stream as an rfc5545 iCalendar content."""
         # The overall data model hierarchy is created by pydantic and properties
-        # are encoded using the json encoders specific for each type. These are
-        # marshalled through as string values. There are then additional passes
-        # to get the data in to the right final format for ics encoding.
-        model_data = json.loads(
-            self.model_dump_json(
-                by_alias=True, exclude_none=True, context={"ics": True}
-            )
+        # are encoded using the json-mode encoders specific for each type. There
+        # are then additional passes to get the data into the right final format
+        # for ics encoding.
+        model_data = self.model_dump(
+            mode="json",
+            by_alias=True,
+            exclude_none=True,
+            context={"ics": True},
         )
         # The component name is ignored as we're really only encoding children components
         return self.__encode_component__(self.__class__.__name__, model_data)
