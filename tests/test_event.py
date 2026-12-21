@@ -800,3 +800,34 @@ END:VCALENDAR"""
     assert len(calendar.events) == 1
     assert calendar.events[0].status == expected
     assert f"STATUS:{expected.value}" in IcsCalendarStream.calendar_to_ics(calendar)
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        pytest.param(
+            datetime(2026, 3, 8, 1, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York")),
+            datetime(2026, 3, 8, 3, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York")),
+            timedelta(hours=1),
+            id="spring-forward-1h",
+        ),
+        pytest.param(
+            datetime(
+                2026, 11, 1, 1, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York"), fold=0
+            ),
+            datetime(
+                2026, 11, 1, 1, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York"), fold=1
+            ),
+            timedelta(hours=1),
+            id="fall-back-1h",
+        ),
+    ],
+)
+def test_event_computed_duration_across_dst(
+    start: datetime,
+    end: datetime,
+    expected: timedelta,
+) -> None:
+    """Event.computed_duration computes elapsed UTC duration across DST transitions."""
+    event = Event(summary="DST", dtstart=start, dtend=end)
+    assert event.computed_duration == expected

@@ -50,6 +50,7 @@ from .types import (
 )
 from .util import (
     dtstamp_factory,
+    elapsed_duration,
     normalize_datetime,
     parse_date_and_datetime,
     parse_date_and_datetime_list,
@@ -289,7 +290,7 @@ class Todo(ComponentModel):
             return self.duration
         if self.dtstart:
             assert self.end
-            return self.end - self.dtstart
+            return elapsed_duration(self.dtstart, self.end)
         return datetime.timedelta(days=1)
 
     def is_due(self, tzinfo: datetime.tzinfo | None = None) -> bool:

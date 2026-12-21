@@ -573,3 +573,14 @@ def test_todo_status_case_insensitive(raw_status: str, expected: TodoStatus) -> 
     """Test that Todo STATUS values are parsed case-insensitively per RFC 5545."""
     todo = Todo.model_validate({"status": raw_status})
     assert todo.status == expected
+
+
+def test_todo_computed_duration_across_dst() -> None:
+    """Todo.computed_duration computes elapsed UTC duration across DST transitions."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    todo = Todo(
+        summary="DST",
+        dtstart=datetime.datetime(2026, 3, 8, 1, 30, tzinfo=ny),
+        due=datetime.datetime(2026, 3, 8, 3, 30, tzinfo=ny),
+    )
+    assert todo.computed_duration == datetime.timedelta(hours=1)
