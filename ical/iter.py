@@ -230,9 +230,14 @@ class _DstGapConverter(Iterable[datetime.date | datetime.datetime]):
         """Yield occurrences with DST gaps shifted forward and dtstart fold=1 preserved."""
         for value in self._dt_iter:
             resolved = resolve_dst_gap(value)
+            # PEP 495: same-zone `==` compares wall clock and ignores `fold`, so
+            # this matches `dateutil.rrule`'s fold=0 output for `dtstart` and
+            # swaps back the explicit fold=1 instant without affecting future
+            # ambiguous fall-back days (which stay fold=0 per RFC 5545 §3.3.5).
             if (
                 self._dtstart_fold1 is not None
                 and isinstance(resolved, datetime.datetime)
+                and resolved.fold == 0
                 and resolved == self._dtstart_fold1
             ):
                 resolved = self._dtstart_fold1
