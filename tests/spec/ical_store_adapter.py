@@ -107,7 +107,7 @@ def _format_py_temporal(val: datetime.date | datetime.datetime) -> str:
         if val.tzinfo == datetime.timezone.utc or str(val.tzinfo) in ("UTC", "Etc/UTC"):
             return val.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         offset = val.strftime("%z")
-        offset_fmt = f"{offset[:3]}:{offset[3:]}" if len(offset) == 5 else ""
+        offset_fmt = f"{offset[:3]}:{offset[3:]}"
         # Bare fixed-offset datetime.timezone (non-UTC): emit offset without fake [TZID]
         if isinstance(val.tzinfo, datetime.timezone):
             return f"{val.strftime('%Y-%m-%dT%H:%M:%S')}{offset_fmt}"
@@ -286,13 +286,13 @@ def _register_initial_vtimezones(calendar: Calendar, item: Event | Todo) -> None
         values.append(item.dtend)
     elif isinstance(item, Todo):
         values.append(item.due)
-    for rd in item.rdate or ():
+    for rd in item.rdate:
         if isinstance(rd, Period):
             values.append(rd.start)
             values.append(rd.end)
         else:
             values.append(rd)
-    values.extend(item.exdate or ())
+    values.extend(item.exdate)
     if item.recurrence_id is not None:
         try:
             values.append(RecurrenceId.to_value(item.recurrence_id))
@@ -316,15 +316,15 @@ def _register_initial_vtimezones(calendar: Calendar, item: Event | Todo) -> None
 class IcalStoreBackend:
     """`StoreBackend` implementation backed by `ical.store.EventStore` and `TodoStore`."""
 
-    def __init__(self, initial_components: list[dict[str, Any]] | None = None) -> None:
+    def __init__(self, initial_components: list[dict[str, Any]]) -> None:
         self.calendar = Calendar()
         self._now: datetime.datetime = _to_py_temporal(DEFAULT_DTSTAMP, "dtstamp")  # type: ignore[assignment]
         self._event_store = EventStore(self.calendar, dtstamp_fn=lambda: self._now)
         self._todo_store = TodoStore(self.calendar, dtstamp_fn=lambda: self._now)
 
-        for raw in initial_components or []:
+        for raw in initial_components:
             if raw.get("type") == "VTIMEZONE":
-                tzid = raw.get("tz_id") or raw.get("tzid")
+                tzid = raw.get("tz_id")
                 if tzid and not any(t.tz_id == tzid for t in self.calendar.timezones):
                     self.calendar.timezones.append(Timezone.from_tzif(tzid))
                 continue
@@ -361,8 +361,8 @@ class IcalStoreBackend:
     def add(
         self,
         item: dict[str, Any],
-        default_type: str | None = None,
-        now: str = DEFAULT_DTSTAMP,
+        default_type: str | None,
+        now: str,
     ) -> dict[str, Any]:
         """Add an event or todo to the production store."""
         self._set_now(now)
