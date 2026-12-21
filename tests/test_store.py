@@ -3477,8 +3477,8 @@ def test_this_and_future_split_chain_and_resplit_middle(
         RelatedTo(uid="seg-1", reltype=RelationshipType.FIRST),
     ]
     assert by_uid["seg-2"].related_to == [
-        RelatedTo(uid="seg-3", reltype=RelationshipType.NEXT),
         RelatedTo(uid="seg-1", reltype=RelationshipType.FIRST),
+        RelatedTo(uid="seg-3", reltype=RelationshipType.NEXT),
     ]
     assert by_uid["seg-3"].related_to == [
         RelatedTo(uid="seg-1", reltype=RelationshipType.FIRST)

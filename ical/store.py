@@ -664,9 +664,7 @@ class GenericStore(Generic[_T]):
         if self._uid_fn is not None:
             candidate = self._uid_fn()
             if not candidate or candidate in existing:
-                raise self._exc(
-                    f"Split UID {candidate!r} is invalid or already exists"
-                )
+                raise self._exc(f"Split UID {candidate!r} is invalid or already exists")
             return candidate
         if item.uid and item.uid not in existing:
             return item.uid
