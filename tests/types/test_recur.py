@@ -1184,11 +1184,30 @@ def test_recur_validation_errors(kwargs: dict[str, Any], match: str) -> None:
         ("FREQ=MONTHLY;BYSETPOS=-367", "Setpos must be between -366 and 366"),
         ("FREQ=YEARLY;BYDAY=54MO", "Weekday occurrence must be between -53 and 53"),
         ("FREQ=YEARLY;BYDAY=-54MO", "Weekday occurrence must be between -53 and 53"),
+        ("FREQ=DAILY=EXTRA", "Input should be"),
     ],
 )
 def test_recur_from_rrule_validation_errors(rrule_str: str, match: str) -> None:
     """Test validations for recurrence rules parsed from strings."""
     with pytest.raises(ValidationError, match=match):
+        Recur.from_rrule(rrule_str)
+
+
+@pytest.mark.parametrize(
+    ("rrule_str", "match"),
+    [
+        ("INVALID", r"missing '=': INVALID"),
+        ("FREQ=DAILY;BADPART", r"missing '=': FREQ=DAILY;BADPART"),
+        (
+            "FREQ=WEEKLY;BYDAY=123",
+            r"Expected value to match BYDAY pattern: 123",
+        ),
+    ],
+    ids=["missing_equals", "second_part_missing_equals", "invalid_byday"],
+)
+def test_recur_from_rrule_malformed_errors(rrule_str: str, match: str) -> None:
+    """Test malformed RRULE string error reporting."""
+    with pytest.raises(ValueError, match=match):
         Recur.from_rrule(rrule_str)
 
 

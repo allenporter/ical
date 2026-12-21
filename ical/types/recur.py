@@ -692,28 +692,28 @@ class Recur(BaseModel):
         into dictionary.
         """
         if isinstance(prop, str):
-            value = prop
+            raw_value = prop
         elif not isinstance(prop, ParsedProperty):
             raise ValueError(f"Expected recurrence rule as ParsedProperty: {prop}")
         else:
-            value = prop.value
+            raw_value = prop.value
         result: RecurInputDict = {}
-        for part in value.split(";"):
+        for part in raw_value.split(";"):
             if "=" not in part:
                 raise ValueError(
-                    f"Recurrence rule had unexpected format missing '=': {prop.value}"
+                    f"Recurrence rule had unexpected format missing '=': {raw_value}"
                 )
-            key, value = part.split("=")
+            key, part_value = part.split("=", 1)
             key = key.lower()
             if key == "until":
                 new_value: datetime.datetime | datetime.date | None
                 try:
                     new_value = DateTimeEncoder.__parse_property_value__(
-                        ParsedProperty(name="ignored", value=value)
+                        ParsedProperty(name="ignored", value=part_value)
                     )
                 except ValueError:
                     new_value = DateEncoder.__parse_property_value__(
-                        ParsedProperty(name="ignored", value=value)
+                        ParsedProperty(name="ignored", value=part_value)
                     )
                 result[key] = new_value
             elif key in (
@@ -726,14 +726,14 @@ class Recur(BaseModel):
                 "byyearday",
                 "byweekno",
             ):
-                result[key] = value.split(",")
+                result[key] = part_value.split(",")
             elif key == "byday":
                 # Build inputs for WeekdayValue dataclass
                 results: list[dict[str, str]] = []
-                for weekday_str in value.split(","):
+                for weekday_str in part_value.split(","):
                     if not (match := WEEKDAY_REGEX.fullmatch(weekday_str)):
                         raise ValueError(
-                            f"Expected value to match UTC-OFFSET pattern: {weekday_str}"
+                            f"Expected value to match BYDAY pattern: {weekday_str}"
                         )
                     occurrence, weekday = match.groups()
                     weekday_result = {"weekday": weekday}
@@ -742,5 +742,5 @@ class Recur(BaseModel):
                     results.append(weekday_result)
                 result[key] = results
             else:
-                result[key] = value
+                result[key] = part_value
         return result
