@@ -3433,10 +3433,9 @@ def test_this_and_future_delete_fallback_dst_distinguishes_fold(
 
 def test_this_and_future_split_chain_and_resplit_middle(
     calendar: Calendar,
+    store: EventStore,
 ) -> None:
     """THIS_AND_FUTURE splits build and insert into a NEXT/FIRST UID chain."""
-    uids = iter(["seg-2", "seg-3", "seg-mid"])
-    store = EventStore(calendar, uid_fn=lambda: next(uids))
     store.add(
         Event(
             uid="seg-1",
@@ -3448,20 +3447,20 @@ def test_this_and_future_split_chain_and_resplit_middle(
     )
     store.edit(
         "seg-1",
-        Event(summary="Phase 2"),
+        Event(uid="seg-2", summary="Phase 2"),
         recurrence_id="20250504T090000",
         recurrence_range=Range.THIS_AND_FUTURE,
     )
     store.edit(
         "seg-2",
-        Event(summary="Phase 3"),
+        Event(uid="seg-3", summary="Phase 3"),
         recurrence_id="20250506T090000",
         recurrence_range=Range.THIS_AND_FUTURE,
     )
     # Re-split seg-1 at Day 2: inserts seg-mid between seg-1 and seg-2.
     store.edit(
         "seg-1",
-        Event(summary="Phase Mid"),
+        Event(uid="seg-mid", summary="Phase Mid"),
         recurrence_id="20250502T090000",
         recurrence_range=Range.THIS_AND_FUTURE,
     )
@@ -3493,11 +3492,11 @@ def test_this_and_future_split_chain_and_resplit_middle(
     ]
 
 
-def test_this_and_future_split_uid_validation_and_fallback(
+def test_this_and_future_split_rejects_colliding_uid(
     calendar: Calendar,
+    store: EventStore,
 ) -> None:
-    """Split rejects colliding uid_fn values and avoids colliding patch UIDs."""
-    store = EventStore(calendar, uid_fn=lambda: "orig-uid")
+    """Split rejects a patch UID that already exists on the calendar."""
     store.add(
         Event(
             uid="orig-uid",
@@ -3510,21 +3509,10 @@ def test_this_and_future_split_uid_validation_and_fallback(
     with pytest.raises(StoreError, match="already exists"):
         store.edit(
             "orig-uid",
-            Event(summary="Renamed"),
+            Event(uid="orig-uid", summary="Renamed"),
             recurrence_id="20250502T090000",
             recurrence_range=Range.THIS_AND_FUTURE,
         )
-
-    # Without uid_fn, passing a patch whose uid collides falls back to a fresh UID.
-    default_store = EventStore(calendar)
-    default_store.edit(
-        "orig-uid",
-        Event(uid="orig-uid", summary="Renamed"),
-        recurrence_id="20250502T090000",
-        recurrence_range=Range.THIS_AND_FUTURE,
-    )
-    assert len(calendar.events) == 2
-    assert len({e.uid for e in calendar.events}) == 2
 
 
 def test_this_and_future_split_partitions_rdate_and_exdate(
