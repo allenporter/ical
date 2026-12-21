@@ -624,42 +624,42 @@ def test_ics_timezone_info_prior_fallback_prefers_opposite_type() -> None:
     [
         pytest.param(
             "America/Los_Angeles",
-            datetime.datetime(2023, 3, 12, 8, 30, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2023, 3, 12, 8, 30, tzinfo=datetime.UTC),
             id="america_los_angeles_spring",
         ),
         pytest.param(
             "America/Los_Angeles",
-            datetime.datetime(2023, 11, 5, 7, 30, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2023, 11, 5, 7, 30, tzinfo=datetime.UTC),
             id="america_los_angeles_fall",
         ),
         pytest.param(
             "America/New_York",
-            datetime.datetime(2026, 3, 8, 6, 0, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 3, 8, 6, 0, tzinfo=datetime.UTC),
             id="america_new_york_spring",
         ),
         pytest.param(
             "America/New_York",
-            datetime.datetime(2026, 11, 1, 4, 30, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 11, 1, 4, 30, tzinfo=datetime.UTC),
             id="america_new_york_fall",
         ),
         pytest.param(
             "Australia/Sydney",
-            datetime.datetime(2024, 10, 5, 15, 0, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2024, 10, 5, 15, 0, tzinfo=datetime.UTC),
             id="australia_sydney_spring",
         ),
         pytest.param(
             "Australia/Sydney",
-            datetime.datetime(2024, 4, 6, 14, 30, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2024, 4, 6, 14, 30, tzinfo=datetime.UTC),
             id="australia_sydney_fall",
         ),
         pytest.param(
             "Australia/Lord_Howe",
-            datetime.datetime(2026, 10, 3, 14, 30, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 10, 3, 14, 30, tzinfo=datetime.UTC),
             id="australia_lord_howe_spring_30m",
         ),
         pytest.param(
             "Asia/Tokyo",
-            datetime.datetime(2023, 3, 12, 0, 0, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2023, 3, 12, 0, 0, tzinfo=datetime.UTC),
             id="asia_tokyo_fixed",
         ),
     ],
@@ -679,13 +679,13 @@ def test_ics_timezone_info_fromutc_parity_with_zoneinfo(
         assert local_ics.replace(tzinfo=None) == local_zi.replace(tzinfo=None)
         assert local_ics.fold == local_zi.fold
         assert local_ics.utcoffset() == local_zi.utcoffset()
-        assert local_ics.astimezone(datetime.timezone.utc) == utc_dt
+        assert local_ics.astimezone(datetime.UTC) == utc_dt
 
 
 def test_ics_timezone_info_fromutc_pre_onset() -> None:
     """Verify fromutc falls back to TZOFFSETFROM before the earliest transition."""
     ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
-    pre_utc = datetime.datetime(2010, 3, 14, 6, 30, tzinfo=datetime.timezone.utc)
+    pre_utc = datetime.datetime(2010, 3, 14, 6, 30, tzinfo=datetime.UTC)
     pre_local = pre_utc.astimezone(ics_tz)
     assert pre_local == datetime.datetime(2010, 3, 14, 1, 30, tzinfo=ics_tz, fold=0)
     assert pre_local.fold == 0
@@ -695,7 +695,7 @@ def test_ics_timezone_info_fromutc_spring_gap_roundtrip() -> None:
     """Verify a non-existent spring-forward gap resolves forward across UTC roundtrip."""
     ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
     gap = datetime.datetime(2026, 3, 8, 2, 30, tzinfo=ics_tz)
-    resolved = gap.astimezone(datetime.timezone.utc).astimezone(ics_tz)
+    resolved = gap.astimezone(datetime.UTC).astimezone(ics_tz)
     assert resolved == datetime.datetime(2026, 3, 8, 3, 30, tzinfo=ics_tz, fold=0)
     assert resolved.utcoffset() == datetime.timedelta(hours=-4)
 
@@ -704,7 +704,7 @@ def test_ics_timezone_info_fromutc_fallback_fold1_roundtrip() -> None:
     """Verify an ambiguous fall-back fold=1 datetime preserves fold=1 across UTC."""
     ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
     fold1 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ics_tz, fold=1)
-    rt_fold1 = fold1.astimezone(datetime.timezone.utc).astimezone(ics_tz)
+    rt_fold1 = fold1.astimezone(datetime.UTC).astimezone(ics_tz)
     assert rt_fold1.replace(tzinfo=None) == datetime.datetime(2026, 11, 1, 1, 30)
     assert rt_fold1.fold == 1
     assert rt_fold1.utcoffset() == datetime.timedelta(hours=-5)
@@ -721,6 +721,4 @@ def test_ics_timezone_info_fromutc_rejects_mismatched_tzinfo() -> None:
     """Verify fromutc raises ValueError when dt.tzinfo is not self."""
     ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
     with pytest.raises(ValueError, match="tzinfo"):
-        ics_tz.fromutc(
-            datetime.datetime(2026, 3, 8, 7, 30, tzinfo=datetime.timezone.utc)
-        )
+        ics_tz.fromutc(datetime.datetime(2026, 3, 8, 7, 30, tzinfo=datetime.UTC))
