@@ -281,7 +281,7 @@ def test_ical_serialized_edge_case_calendar_matches_abnf() -> None:
         )
     )
     ics = IcsCalendarStream.calendar_to_ics(cal)
-    violations = validate_ics_wire_format(ics, require_crlf=False, max_octets=None)
+    violations = validate_ics_wire_format(ics, require_crlf=False, max_octets=75)
     assert violations == []
 
 
@@ -304,10 +304,6 @@ def test_ical_encoder_emits_crlf_line_endings() -> None:
     assert violations == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 5545 §3.1 gap: ical encoder folds by char count rather than 75 UTF-8 octets",
-)
 def test_ical_encoder_folds_utf8_within_75_octets() -> None:
     """ical's serialized ICS output should fold multi-byte UTF-8 lines within 75 octets."""
     cal = Calendar()
