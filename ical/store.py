@@ -17,7 +17,6 @@ from typing import Any, Generic, TypeVar, cast
 
 from ._store_recur import (
     align_recurrence_id_value,
-    align_until_for_dtstart,
     aligned_recurrence_id,
     comparable_instant,
     ensure_timezone,
@@ -29,10 +28,9 @@ from ._store_recur import (
     parse_rid_with_default_tz,
     prune_invalid_exdates,
     rdate_start,
+    realign_schedule_for_dtstart,
     remaining_rrule_count,
     shift_end_or_due,
-    shift_schedule_for_dtstart_change,
-    temporal_class,
     truncate_item_before,
     tzinfo_of,
 )
@@ -476,20 +474,14 @@ class GenericStore(Generic[_T]):
         if "dtstart" in partial_update and partial_update["dtstart"] is not None:
             new_dtstart = partial_update["dtstart"]
             shift_end_or_due(store_item, new_dtstart, partial_update, update)
-            eff_rrule = update.get("rrule", store_item.rrule)
-            if (
-                isinstance(eff_rrule, Recur)
-                and store_item.dtstart is not None
-                and temporal_class(new_dtstart) != temporal_class(store_item.dtstart)
-            ):
-                update["rrule"] = align_until_for_dtstart(
-                    eff_rrule, store_item.dtstart, new_dtstart
-                )
-                if "exdate" not in partial_update and store_item.exdate:
-                    update["exdate"] = []
-            elif shift_from is not None:
-                shift_schedule_for_dtstart_change(
-                    shift_from, new_dtstart, store_item, partial_update, update
+            if store_item.dtstart is not None:
+                realign_schedule_for_dtstart(
+                    shift_from or store_item.dtstart,
+                    new_dtstart,
+                    store_item,
+                    partial_update,
+                    update,
+                    shift_same_class=shift_from is not None,
                 )
 
         new_item = cast(_T, store_item.copy_and_validate(update=update))
@@ -621,19 +613,14 @@ class GenericStore(Generic[_T]):
                     orig_slot = align_recurrence_id_value(
                         recurrence_id, store_item.dtstart
                     )
-                    eff_rrule = update.get("rrule", store_item.rrule)
-                    if isinstance(eff_rrule, Recur) and temporal_class(
-                        dtstart
-                    ) != temporal_class(orig_slot):
-                        update["rrule"] = align_until_for_dtstart(
-                            eff_rrule, orig_slot, dtstart
-                        )
-                        if "exdate" not in partial_update:
-                            update["exdate"] = []
-                    else:
-                        shift_schedule_for_dtstart_change(
-                            orig_slot, dtstart, store_item, partial_update, update
-                        )
+                    realign_schedule_for_dtstart(
+                        orig_slot,
+                        dtstart,
+                        store_item,
+                        partial_update,
+                        update,
+                        shift_same_class=True,
+                    )
 
         # Make a deep copy since truncation mutates store_item's recurrence rules.
         new_item = cast(_T, store_item.copy_and_validate(update=update))

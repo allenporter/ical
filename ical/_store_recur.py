@@ -156,7 +156,7 @@ def comparable_instant(
     return norm
 
 
-def align_until_for_dtstart(
+def _align_until_for_dtstart(
     rrule: Recur,
     old_dtstart: datetime.date | datetime.datetime | None,
     new_dtstart: datetime.date | datetime.datetime,
@@ -566,22 +566,32 @@ def _shift_rdate_wall_clock(
     return _shift_temporal_wall_clock(val, delta, old_tz, new_tz)
 
 
-def shift_schedule_for_dtstart_change(
+def realign_schedule_for_dtstart(
     old_slot: datetime.date | datetime.datetime,
     new_dtstart: datetime.date | datetime.datetime,
     store_item: Event | Todo,
     partial_update: dict[str, Any],
     update: dict[str, Any],
+    *,
+    shift_same_class: bool,
 ) -> None:
-    """Shift inherited UNTIL, RDATE, and EXDATE by the wall-clock DTSTART delta.
+    """Realign inherited UNTIL, RDATE, and EXDATE when DTSTART changes.
 
-    Applies to THIS_AND_FUTURE edits that move DTSTART within the same temporal
-    class without supplying an explicit RRULE, so synchronized UNTIL bounds and
-    existing exceptions stay aligned with the rescheduled occurrences.
+    - Across temporal classes (DATE / FLOATING / AWARE): coerce RRULE UNTIL to
+      the new temporal class and clear unpatched EXDATEs.
+    - Within the same temporal class (when shift_same_class=True, i.e.
+      THIS_AND_FUTURE edits without an explicit RRULE): shift inherited UNTIL,
+      RDATE, and EXDATE by the wall-clock delta and/or re-zone to the new tz.
     """
-    if "rrule" in partial_update or temporal_class(old_slot) != temporal_class(
-        new_dtstart
-    ):
+    eff_rrule = update.get("rrule", store_item.rrule)
+    if temporal_class(old_slot) != temporal_class(new_dtstart):
+        if isinstance(eff_rrule, Recur):
+            update["rrule"] = _align_until_for_dtstart(eff_rrule, old_slot, new_dtstart)
+            if "exdate" not in partial_update and store_item.exdate:
+                update["exdate"] = []
+        return
+
+    if not shift_same_class or "rrule" in partial_update:
         return
     delta = _wall_clock_delta(old_slot, new_dtstart)
     old_tz = tzinfo_of(old_slot)
@@ -589,7 +599,6 @@ def shift_schedule_for_dtstart_change(
     if not delta and old_tz == new_tz:
         return
 
-    eff_rrule = update.get("rrule", store_item.rrule)
     if isinstance(eff_rrule, Recur) and eff_rrule.until is not None:
         shifted_until = _shift_temporal_wall_clock(
             eff_rrule.until, delta, old_tz, new_tz
