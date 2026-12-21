@@ -17,6 +17,7 @@ def test_default_parse_context_disables_all_compat_options() -> None:
     assert ctx.compat == CompatOptions()
     assert not ctx.compat.allow_invalid_dates
     assert not ctx.compat.extended_timezones
+    assert not ctx.compat.exchange_midnight_recurrence_id
 
 
 def test_with_compat_options_composes_and_resets() -> None:

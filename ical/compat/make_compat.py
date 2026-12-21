@@ -51,6 +51,7 @@ def enable_compat_mode(ics: str) -> Generator[str]:
         dtstart_dtend=True,
         allow_invalid_timezones=is_exchange,
         extended_timezones=is_exchange,
+        exchange_midnight_recurrence_id=is_exchange,
         dtstart_until=is_google,
     )
     with with_compat_options(options):

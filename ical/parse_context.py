@@ -30,6 +30,7 @@ class CompatOptions:
     same_day_dtend: bool = False
     allow_invalid_timezones: bool = False
     extended_timezones: bool = False
+    exchange_midnight_recurrence_id: bool = False
 
     def merge(self, other: CompatOptions) -> CompatOptions:
         """Return a new CompatOptions with flags enabled in either instance."""
@@ -43,6 +44,8 @@ class CompatOptions:
             allow_invalid_timezones=self.allow_invalid_timezones
             or other.allow_invalid_timezones,
             extended_timezones=self.extended_timezones or other.extended_timezones,
+            exchange_midnight_recurrence_id=self.exchange_midnight_recurrence_id
+            or other.exchange_midnight_recurrence_id,
         )
 
 

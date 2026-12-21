@@ -11,25 +11,31 @@ from __future__ import annotations
 import datetime
 import logging
 from collections.abc import Iterable
-from typing import Annotated, Self
+from typing import TYPE_CHECKING, Annotated, Self
 
 from pydantic import BeforeValidator, ConfigDict, Field
 
 from .parsing.property import (
+    ParsedProperty,
     parse_contentlines,
 )
 from .parsing.component import ParsedComponent
 
-from .types.recur import Recur
+from .types.date_time import DateTimeEncoder
+from .types.recur import Frequency, Recur, RecurrenceId
 from .component import ComponentModel
 from .exceptions import CalendarParseError
-from .iter import RulesetIterable, build_rrule
+from .iter import RulesetIterable, build_rrule, resolve_dst_gap
 from .util import (
     parse_date_and_datetime,
     parse_date_and_datetime_list,
     parse_rdate_list,
+    to_utc,
 )
 from .types.period import Period
+
+if TYPE_CHECKING:
+    from .event import Event
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -104,3 +110,131 @@ class Recurrences(ComponentModel):
         validate_assignment=True,
         populate_by_name=True,
     )
+
+
+_SUBDAILY_FREQUENCIES = frozenset(
+    {Frequency.HOURLY, Frequency.MINUTELY, Frequency.SECONDLY}
+)
+
+
+def _same_timezone(
+    first: datetime.tzinfo | None, second: datetime.tzinfo | None
+) -> bool:
+    """Compare two tzinfo objects, matching custom VTIMEZONE wrappers by TZID."""
+    if first == second:
+        return True
+    if first is None or second is None:
+        return False
+    return str(first) == str(second)
+
+
+def _is_eligible_master(event: Event) -> bool:
+    """Return True if a recurring master can unambiguously supply a wall time.
+
+    Restrict inference to a timed master that occurs at most once per day (no
+    sub-daily frequency, no BYHOUR/BYMINUTE/BYSECOND, no RDATEs) and whose own
+    start time is not already midnight.
+    """
+    return (
+        isinstance(event.dtstart, datetime.datetime)
+        and event.dtstart.time() != datetime.time()
+        and event.rrule is not None
+        and event.rrule.freq not in _SUBDAILY_FREQUENCIES
+        and not event.rrule.by_hour
+        and not event.rrule.by_minute
+        and not event.rrule.by_second
+        and not event.rdate
+    )
+
+
+def _has_occurrence(
+    dtstart: datetime.datetime,
+    rrule: Recur,
+    exdate: list[datetime.datetime | datetime.date],
+    candidate: datetime.datetime,
+) -> bool:
+    """Return True if candidate matches an occurrence of the master series."""
+    ruleset = RulesetIterable(
+        dtstart,
+        [build_rrule(rrule, dtstart)],
+        [],
+        exdate,
+    )
+    is_aware = candidate.tzinfo is not None
+    target = to_utc(candidate) if is_aware else candidate
+    for occ in ruleset.iter_after(candidate):
+        if isinstance(occ, datetime.datetime):
+            current = to_utc(occ) if is_aware else occ
+            if current == target:
+                return True
+            if current > target:
+                return False
+    return False
+
+
+def normalize_recurrence_ids(events: list[Event]) -> None:
+    """Match midnight exceptions to an unambiguous timed occurrence that day.
+
+    Exchange published feeds can emit midnight rather than the original start
+    time in RECURRENCE-ID. Limit inference to a single daily-or-less-frequent
+    master with no extra recurrence dates. Never infer from the exception's
+    DTSTART: the exception may have moved to a different day or time.
+    """
+    # Scan events once to index recurring masters by UID and collect midnight
+    # exception candidates. Record every master (setting None for ineligible or
+    # duplicate masters) so UIDs with multiple masters are skipped as ambiguous.
+    masters: dict[str, Event | None] = {}
+    exceptions: list[tuple[Event, RecurrenceId]] = []
+    for event in events:
+        if event.rrule and not event.recurrence_id:
+            if event.uid in masters:
+                masters[event.uid] = None
+            else:
+                masters[event.uid] = event if _is_eligible_master(event) else None
+        elif (
+            event.recurrence_id is not None
+            and not event.rrule
+            and str(event.recurrence_id).endswith(("T000000", "T000000Z"))
+        ):
+            exceptions.append((event, event.recurrence_id))
+
+    if not exceptions:
+        return
+
+    # Rewrite midnight RECURRENCE-ID values on exception VEVENTs to the master's
+    # wall-clock time on that day when the series actually occurs then.
+    for event, recurrence_id in exceptions:
+        master = masters.get(event.uid)
+        if (
+            master is None
+            or not isinstance(master.dtstart, datetime.datetime)
+            or master.rrule is None
+        ):
+            continue
+        raw_id = str(recurrence_id)
+        try:
+            original = DateTimeEncoder.__parse_property_value__(
+                ParsedProperty(name="recurrence-id", value=raw_id)
+            )
+        except ValueError:
+            continue
+        if original.tzinfo is None and recurrence_id.tzinfo is not None:
+            original = original.replace(tzinfo=recurrence_id.tzinfo)
+        if not _same_timezone(original.tzinfo, master.dtstart.tzinfo):
+            continue
+        candidate = resolve_dst_gap(
+            original.replace(
+                hour=master.dtstart.hour,
+                minute=master.dtstart.minute,
+                second=master.dtstart.second,
+            )
+        )
+        # Verify this day is actually part of the series, including its bounds.
+        if not _has_occurrence(master.dtstart, master.rrule, master.exdate, candidate):
+            continue
+        suffix = "Z" if raw_id.endswith("Z") else ""
+        event.recurrence_id = RecurrenceId(
+            f"{candidate.strftime('%Y%m%dT%H%M%S')}{suffix}",
+            tzinfo=recurrence_id.tzinfo,
+            range=recurrence_id.range,
+        )
