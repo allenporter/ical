@@ -249,7 +249,6 @@ _KNOWN_MATRIX_PARAM_LOSS: dict[str, str] = {
     "vtodo-description-altrep": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
     "vjournal-summary-language": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
     "vjournal-description-altrep": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "valarm-trigger-related-end": "Alarm.trigger drops RELATED=END on round-trip (RFC 5545 §3.8.6.3)",
 }
 
 _MATRIX_PARAMS = [
