@@ -8,7 +8,7 @@ import pytest
 from syrupy import SnapshotAssertion
 
 from ical.exceptions import CalendarParseError
-from ical.parsing.component import encode_content, parse_content
+from ical.parsing.component import EncodeOptions, encode_content, parse_content
 
 TESTDATA_PATH = pathlib.Path("tests/parsing/testdata/valid/")
 TESTDATA_FILES = list(TESTDATA_PATH.glob("*.ics"))
@@ -156,3 +156,36 @@ def test_encode_folds_utf8_by_octet_limit(summary: str, expect_folded: bool) -> 
 
     reparsed = parse_content(encoded)
     assert reparsed[0].properties[0].value == summary
+
+
+def test_encode_content_crlf() -> None:
+    """Verify EncodeOptions(crlf=True) emits CRLF endings including folded/nested lines."""
+    summary = "🎉" * 30
+    ics_in = (
+        f"BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:{summary}\nEND:VEVENT\nEND:VCALENDAR"
+    )
+    components = parse_content(ics_in)
+
+    encoded = encode_content(components, options=EncodeOptions(crlf=True))
+    assert encoded.endswith("\r\n")
+    assert "\r\n " in encoded
+    stripped = encoded.replace("\r\n", "")
+    assert "\n" not in stripped
+    assert "\r" not in stripped
+    assert "\r\n\r\n" not in encoded
+    assert parse_content(encoded)[0].components[0].properties[0].value == summary
+
+
+def test_encode_content_crlf_empty() -> None:
+    """Verify EncodeOptions(crlf=True) on an empty list returns an empty string."""
+    assert encode_content([], options=EncodeOptions(crlf=True)) == ""
+
+
+def test_parsed_component_ics_crlf_no_trailing_delimiter() -> None:
+    """Verify ParsedComponent.ics(options=EncodeOptions(crlf=True)) omits trailing CRLF."""
+    opts = EncodeOptions(crlf=True)
+    empty_comp = parse_content("BEGIN:VEVENT\nEND:VEVENT")[0]
+    assert empty_comp.ics(options=opts) == "BEGIN:VEVENT\r\nEND:VEVENT"
+
+    populated = parse_content("BEGIN:VEVENT\nSUMMARY:Hello\nEND:VEVENT")[0]
+    assert populated.ics(options=opts) == "BEGIN:VEVENT\r\nSUMMARY:Hello\r\nEND:VEVENT"

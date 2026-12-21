@@ -31,6 +31,27 @@ FOLD_RE = re.compile(FOLD, flags=re.MULTILINE)
 LINES_RE = re.compile(r"\r?\n")
 
 
+@dataclass(frozen=True)
+class EncodeOptions:
+    """Options controlling RFC 5545 ICS serialization.
+
+    Attributes:
+        crlf: When `True`, emit RFC 5545 §3.1 CRLF (`\\r\\n`) line endings,
+            including a trailing CRLF on non-empty streams produced by
+            `encode_content`.
+    """
+
+    crlf: bool = False
+
+    @property
+    def sep(self) -> str:
+        """Return the line delimiter string (`\\r\\n` or `\\n`)."""
+        return "\r\n" if self.crlf else "\n"
+
+
+_DEFAULT_ENCODE_OPTIONS = EncodeOptions()
+
+
 @dataclass
 class ParsedComponent:
     """An rfc5545 component."""
@@ -53,8 +74,14 @@ class ParsedComponent:
             **result,
         }
 
-    def ics(self) -> str:
-        """Encode a component as rfc5545 text."""
+    def ics(self, *, options: EncodeOptions | None = None) -> str:
+        """Encode a component as rfc5545 text.
+
+        When `options.crlf` is `True`, joins lines with CRLF (`\\r\\n`) without
+        a trailing line break (trailing CRLF is appended at stream level by
+        `encode_content`).
+        """
+        opts = options or _DEFAULT_ENCODE_OPTIONS
         contentlines = []
         name = self.name.upper()
         contentlines.append(f"{ATTR_BEGIN}:{name}")
@@ -64,9 +91,11 @@ class ParsedComponent:
                 contentlines.append(line)
             else:
                 contentlines.extend(_fold(line))
-        contentlines.extend([component.ics() for component in self.components])
+        contentlines.extend(
+            [component.ics(options=opts) for component in self.components]
+        )
         contentlines.append(f"{ATTR_END}:{name}")
-        return "\n".join(contentlines)
+        return opts.sep.join(contentlines)
 
 
 _FOLD_CONTINUATION_LEN = FOLD_LEN - len(FOLD_INDENT.encode("utf-8"))
@@ -135,9 +164,19 @@ def parse_content(content: str) -> list[ParsedComponent]:
     return stack[0].components
 
 
-def encode_content(components: list[ParsedComponent]) -> str:
-    """Encode a set of parsed properties into content."""
-    return "\n".join([component.ics() for component in components])
+def encode_content(
+    components: list[ParsedComponent], *, options: EncodeOptions | None = None
+) -> str:
+    """Encode a set of parsed properties into content.
+
+    When `options.crlf` is `True`, lines are delimited with RFC 5545 §3.1 CRLF
+    (`\\r\\n`), including a trailing CRLF on non-empty streams.
+    """
+    opts = options or _DEFAULT_ENCODE_OPTIONS
+    parts = [component.ics(options=opts) for component in components]
+    if opts.crlf and parts:
+        parts.append("")
+    return opts.sep.join(parts)
 
 
 def unfolded_lines(content: str) -> Generator[str, None, None]:

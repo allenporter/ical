@@ -5,7 +5,7 @@ Applies the first-class ``WIRE`` invariants across:
    matrix (with a strict ``xfail`` burndown table for known parameter-loss bugs)
    and a TEXT-escaping matrix (``I-W-004``).
 2. All 46 golden ``.ics`` fixtures in ``tests/testdata/`` and
-   ``tests/examples/testdata/`` (``I-W-002`` through ``I-W-008``).
+   ``tests/examples/testdata/`` (``I-W-001`` through ``I-W-008``).
 3. ``Timezone.from_tzif`` generated ``VTIMEZONE`` blocks (``I-W-007``).
 4. All ``ICAL_POLICY``-compatible spec scenarios (``I-W-002`` through ``I-W-008``).
 5. A synthetic ``VALARM`` matrix covering ``DISPLAY``, ``EMAIL``, ``AUDIO``,
@@ -22,7 +22,7 @@ import zoneinfo
 import pytest
 
 from ical.calendar import Calendar
-from ical.calendar_stream import IcsCalendarStream
+from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.timezone import Timezone
 
 from .ical_bridge import execute_scenario_on_ical, ical_compatible_scenarios
@@ -31,6 +31,7 @@ from .invariant_registry import run_wire_check
 from .invariant_wire import WirePair
 
 _INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
+_INV_WIRE_ABNF = _INV_BY_ID["I-W-001"]
 _INV_PARAMS_PRESERVED = _INV_BY_ID["I-W-002"]
 _INV_ROUNDTRIP_IDEMPOTENT = _INV_BY_ID["I-W-003"]
 _INV_TEXT_ESCAPING = _INV_BY_ID["I-W-004"]
@@ -517,6 +518,21 @@ def test_wire_invariant_golden_fixtures_text_escaping(
         _INV_TEXT_ESCAPING,
         WirePair(ics_before=ics_in, ics_after=ics_out),
     )
+    assert not errors, errors
+
+
+@pytest.mark.parametrize(
+    "fixture_path",
+    _GOLDEN_FIXTURES,
+    ids=[str(p) for p in _GOLDEN_FIXTURES],
+)
+def test_wire_invariant_golden_fixtures_abnf_crlf(
+    fixture_path: pathlib.Path,
+) -> None:
+    """I-W-001: Serialized golden ICS fixtures with EncodeOptions(crlf=True) satisfy RFC 5545 §3.1."""
+    cal = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    errors = run_wire_check(_INV_WIRE_ABNF, WirePair(ics_after=ics_out))
     assert not errors, errors
 
 
