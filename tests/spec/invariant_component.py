@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import datetime
 import itertools
+import re
 from typing import Any
 
 from .invariant_common import (
@@ -260,6 +261,125 @@ def component_fields_well_formed(comp: Component, ctx: CheckContext) -> list[str
     return errors
 
 
+_VALID_FREQS = frozenset(
+    {"SECONDLY", "MINUTELY", "HOURLY", "DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
+)
+_BYDAY_ORDINAL_RE = re.compile(r"^[+-]?\d+")
+_BY_PARTS = frozenset(
+    {
+        "BYSECOND",
+        "BYMINUTE",
+        "BYHOUR",
+        "BYDAY",
+        "BYMONTHDAY",
+        "BYYEARDAY",
+        "BYWEEKNO",
+        "BYMONTH",
+    }
+)
+_EVENT_STATUSES = frozenset({"TENTATIVE", "CONFIRMED", "CANCELLED"})
+_TODO_STATUSES = frozenset({"NEEDS-ACTION", "COMPLETED", "IN-PROCESS", "CANCELLED"})
+_TRANSP_VALUES = frozenset({"OPAQUE", "TRANSPARENT"})
+
+
+def _duplicate_rrule_keys(raw: str) -> list[str]:
+    seen: set[str] = set()
+    dups: list[str] = []
+    for item in raw.split(";"):
+        if "=" not in item:
+            continue
+        key = item.split("=", 1)[0].strip().upper()
+        if key in seen and key not in dups:
+            dups.append(key)
+        seen.add(key)
+    return dups
+
+
+def rrule_parts_compatible(comp: Component, ctx: CheckContext) -> list[str]:
+    """RRULE parts obey RFC 5545 §3.3.10 FREQ/BYxxx/INTERVAL compatibility rules."""
+    del ctx
+    raw = comp.get("rrule")
+    if not raw or not isinstance(raw, str):
+        return []
+    errors = [
+        f"{label(comp)}: duplicate RRULE rule part {key}"
+        for key in _duplicate_rrule_keys(raw)
+    ]
+    parts = rrule_parts(raw)
+    freq = parts.get("FREQ", "").upper()
+    if freq not in _VALID_FREQS:
+        return [*errors, f"{label(comp)}: invalid RRULE FREQ {freq!r}"]
+    if "INTERVAL" in parts:
+        raw_int = parts["INTERVAL"]
+        if not (raw_int.isascii() and raw_int.isdigit()) or int(raw_int) < 1:
+            errors.append(
+                f"{label(comp)}: RRULE INTERVAL must be a positive integer, got {raw_int!r}"
+            )
+    if "BYWEEKNO" in parts and freq != "YEARLY":
+        errors.append(f"{label(comp)}: BYWEEKNO is only valid with FREQ=YEARLY")
+    if "BYYEARDAY" in parts and freq in ("DAILY", "WEEKLY", "MONTHLY"):
+        errors.append(f"{label(comp)}: BYYEARDAY is forbidden with FREQ={freq}")
+    if "BYMONTHDAY" in parts and freq == "WEEKLY":
+        errors.append(f"{label(comp)}: BYMONTHDAY is forbidden with FREQ=WEEKLY")
+    if "BYDAY" in parts:
+        has_ordinal = any(
+            _BYDAY_ORDINAL_RE.match(tok.strip()) for tok in parts["BYDAY"].split(",")
+        )
+        if has_ordinal and (
+            freq not in ("MONTHLY", "YEARLY")
+            or (freq == "YEARLY" and "BYWEEKNO" in parts)
+        ):
+            errors.append(
+                f"{label(comp)}: numeric BYDAY ordinal is forbidden with FREQ={freq}"
+                + (" and BYWEEKNO" if "BYWEEKNO" in parts else "")
+            )
+    if "BYSETPOS" in parts and not (_BY_PARTS & set(parts)):
+        errors.append(
+            f"{label(comp)}: BYSETPOS requires at least one other BYxxx rule part"
+        )
+    return errors
+
+
+def component_property_domains_valid(comp: Component, ctx: CheckContext) -> list[str]:
+    """STATUS, PRIORITY, PERCENT-COMPLETE, and TRANSP obey RFC 5545 §3.8.1 / §3.8.2.7."""
+    del ctx
+    errors: list[str] = []
+    comp_type = comp.get("type") or "VEVENT"
+    status = comp.get("status")
+    if status is not None:
+        allowed = _TODO_STATUSES if comp_type == "VTODO" else _EVENT_STATUSES
+        if not isinstance(status, str) or status.upper() not in allowed:
+            errors.append(f"{label(comp)}: invalid {comp_type} STATUS {status!r}")
+    priority = comp.get("priority")
+    if priority is not None and (
+        isinstance(priority, bool)
+        or not isinstance(priority, int)
+        or not (0 <= priority <= 9)
+    ):
+        errors.append(
+            f"{label(comp)}: PRIORITY must be an integer 0..9, got {priority!r}"
+        )
+    pct = comp.get("percent_complete")
+    if pct is not None:
+        if comp_type != "VTODO":
+            errors.append(
+                f"{label(comp)}: PERCENT-COMPLETE is only valid on VTODO, not {comp_type}"
+            )
+        elif isinstance(pct, bool) or not isinstance(pct, int) or not (0 <= pct <= 100):
+            errors.append(
+                f"{label(comp)}: PERCENT-COMPLETE must be an integer 0..100, got {pct!r}"
+            )
+    transp = comp.get("transp")
+    if transp is not None:
+        if comp_type != "VEVENT":
+            errors.append(
+                f"{label(comp)}: TRANSP is only valid on VEVENT, not {comp_type}"
+            )
+        elif not isinstance(transp, str) or transp.upper() not in _TRANSP_VALUES:
+            errors.append(f"{label(comp)}: invalid TRANSP {transp!r}")
+    return errors
+
+
 COMPONENT_CHECKS: dict[str, ComponentCheck] = {
     "uid_present": uid_present,
     "utc_timestamps": utc_timestamps,
@@ -273,4 +393,6 @@ COMPONENT_CHECKS: dict[str, ComponentCheck] = {
     "sequence_non_negative": sequence_non_negative,
     "exdate_rdate_align_with_dtstart": exdate_rdate_align_with_dtstart,
     "component_fields_well_formed": component_fields_well_formed,
+    "rrule_parts_compatible": rrule_parts_compatible,
+    "component_property_domains_valid": component_property_domains_valid,
 }
