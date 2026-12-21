@@ -907,6 +907,13 @@
       'summary': 'Wash car (Su)',
       'uid': 'mock-uid-2',
     }),
+    dict({
+      'due': '2024-01-14',
+      'recurrence_id': '20240113',
+      'status': <TodoStatus.NEEDS_ACTION: 'NEEDS-ACTION'>,
+      'summary': 'Wash car (Sa)',
+      'uid': 'mock-uid-1',
+    }),
   ])
 # ---
 # name: test_modify_todo_rrule_for_this_and_future[ics]
