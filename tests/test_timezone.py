@@ -722,3 +722,111 @@ def test_ics_timezone_info_fromutc_rejects_mismatched_tzinfo() -> None:
     ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
     with pytest.raises(ValueError, match="tzinfo"):
         ics_tz.fromutc(datetime.datetime(2026, 3, 8, 7, 30, tzinfo=datetime.UTC))
+
+
+_KNOWN_ZERO_DST_OFFSET_ZONES = frozenset({"Eire", "Europe/Dublin"})
+_KNOWN_ZERO_DST_OFFSET_FROM_ZONES = frozenset({"Atlantic/Azores"})
+# Probe far-future dates so every zone (including Morocco's Ramadan table) is in
+# its POSIX TZ footer regime rather than historical/table-only transitions.
+_VTIMEZONE_FIDELITY_SAMPLE_DATES = (
+    datetime.datetime(2090, 1, 15, 12, 0),
+    datetime.datetime(2090, 7, 15, 12, 0),
+)
+_ALL_IANA_ZONES = sorted(zoneinfo.available_timezones() - {"localtime"})
+
+
+@pytest.fixture(name="tzdata_zoneinfo", scope="module")
+def tzdata_zoneinfo_fixture() -> Generator[None, None, None]:
+    """Point stdlib ZoneInfo at the tzdata package (matching Timezone.from_tzif)."""
+    original_tzpath = zoneinfo.TZPATH
+    zoneinfo.reset_tzpath(())
+    zoneinfo.ZoneInfo.clear_cache()
+    try:
+        yield
+    finally:
+        zoneinfo.reset_tzpath(original_tzpath)
+        zoneinfo.ZoneInfo.clear_cache()
+
+
+_IANA_OFFSET_PARAMS = [
+    pytest.param(
+        tz_id,
+        id=tz_id,
+        marks=pytest.mark.xfail(
+            strict=True,
+            reason="Tracked in PR #727: timedelta(0) DST offset truthiness bug in from_tzif/tz_rule",
+        ),
+    )
+    if tz_id in _KNOWN_ZERO_DST_OFFSET_ZONES
+    else pytest.param(tz_id, id=tz_id)
+    for tz_id in _ALL_IANA_ZONES
+]
+_IANA_OBSERVANCE_PAIR_PARAMS = [
+    pytest.param(
+        tz_id,
+        id=tz_id,
+        marks=pytest.mark.xfail(
+            strict=True,
+            reason="Tracked in PR #727: timedelta(0) DST offset truthiness bug in from_tzif",
+        ),
+    )
+    if tz_id in _KNOWN_ZERO_DST_OFFSET_FROM_ZONES
+    else pytest.param(tz_id, id=tz_id)
+    for tz_id in _ALL_IANA_ZONES
+]
+
+
+@pytest.mark.parametrize("tz_id", _IANA_OFFSET_PARAMS)
+def test_from_tzif_vtimezone_offset_fidelity(
+    tz_id: str,
+    tzdata_zoneinfo: None,
+) -> None:
+    """Invariant: Timezone.from_tzif matches ZoneInfo utcoffset across every IANA zone."""
+    ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(tz_id))
+    zi = zoneinfo.ZoneInfo(tz_id)
+    mismatches = [
+        (probe, ics_tz.utcoffset(probe), zi.utcoffset(probe))
+        for dt in _VTIMEZONE_FIDELITY_SAMPLE_DATES
+        for fold in (0, 1)
+        if ics_tz.utcoffset(probe := dt.replace(fold=fold)) != zi.utcoffset(probe)
+    ]
+    assert mismatches == []
+
+
+@pytest.mark.parametrize("tz_id", _IANA_OBSERVANCE_PAIR_PARAMS)
+def test_from_tzif_vtimezone_observance_offset_consistency(tz_id: str) -> None:
+    """Invariant: STANDARD TZOFFSETFROM matches DAYLIGHT TZOFFSETTO across every IANA zone."""
+    vtz = Timezone.from_tzif(tz_id)
+    if vtz.standard and vtz.daylight:
+        assert (
+            vtz.standard[0].tz_offset_from.offset == vtz.daylight[0].tz_offset_to.offset
+        )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Timezone.from_tzif emits only the current POSIX TZ rule from 2010, omitting historical TZif transitions",
+)
+@pytest.mark.parametrize(
+    ("tz_id", "probe"),
+    [
+        pytest.param(
+            "America/Mexico_City",
+            datetime.datetime(2021, 7, 15, 12, 0),
+            id="mexico-city-pre-2022-dst",
+        ),
+        pytest.param(
+            "America/Sao_Paulo",
+            datetime.datetime(2018, 1, 15, 12, 0),
+            id="sao-paulo-pre-2019-dst",
+        ),
+    ],
+)
+def test_from_tzif_historical_transition_fidelity(
+    tz_id: str,
+    probe: datetime.datetime,
+) -> None:
+    """Historical dates after 2010 should match ZoneInfo before DST rule changes."""
+    ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(tz_id))
+    zi = zoneinfo.ZoneInfo(tz_id)
+    assert ics_tz.utcoffset(probe) == zi.utcoffset(probe)

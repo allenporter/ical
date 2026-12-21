@@ -13,8 +13,12 @@ from __future__ import annotations
 import datetime
 from collections import deque
 from typing import Any
+import zoneinfo
 
 import pytest
+
+from ical.calendar import Calendar
+from ical.timezone import IcsTimezoneInfo
 
 from .ical_bridge import (
     ICAL_ERROR_TYPES,
@@ -98,6 +102,56 @@ def test_ical_differential_timeline_and_roundtrip(
     assert rt_tl == oracle_tl, (
         f"{rule_id}[{idx}] ({name}) ICS round-trip timeline mismatch"
     )
+    tz_violations = _vtimezone_offset_violations(rt_cal, rt_tl)
+    assert not tz_violations, (
+        f"{rule_id}[{idx}] ({name}) VTIMEZONE fidelity violations: {tz_violations}"
+    )
+
+
+def _vtimezone_offset_violations(
+    cal: Calendar,
+    timeline: list[dict[str, Any]],
+) -> list[str]:
+    """Return RFC 5545 §3.6.5 offset mismatches between emitted VTIMEZONEs and ZoneInfo.
+
+    Calendar._propagate_timezones prefers native ZoneInfo over embedded VTIMEZONEs
+    on parse, so round-tripping through ical alone cannot detect broken VTIMEZONE
+    definitions. Evaluating IcsTimezoneInfo.from_timezone directly closes that gap.
+    """
+    available = zoneinfo.available_timezones()
+    violations: list[str] = []
+    vtz_map: dict[str, IcsTimezoneInfo] = {}
+    for vtz in cal.timezones:
+        if (
+            vtz.standard
+            and vtz.daylight
+            and vtz.standard[0].tz_offset_from.offset
+            != vtz.daylight[0].tz_offset_to.offset
+        ):
+            violations.append(
+                f"VTIMEZONE {vtz.tz_id!r} STD TZOFFSETFROM != DST TZOFFSETTO"
+            )
+        if vtz.tz_id in available:
+            vtz_map[vtz.tz_id] = IcsTimezoneInfo.from_timezone(vtz)
+
+    for occ in timeline:
+        for field in ("dtstart", "dtend", "due"):
+            raw = occ.get(field)
+            if not raw:
+                continue
+            pt = parse_temporal(raw, field)
+            if pt.kind != "TZID" or pt.tzid not in vtz_map:
+                continue
+            assert isinstance(pt.value, datetime.datetime)
+            local_dt = pt.value.replace(tzinfo=None)
+            ics_offset = vtz_map[pt.tzid].utcoffset(local_dt)
+            zi_offset = zoneinfo.ZoneInfo(pt.tzid).utcoffset(local_dt)
+            if ics_offset != zi_offset:
+                violations.append(
+                    f"VTIMEZONE {pt.tzid!r} on {field}={raw}: "
+                    f"VTIMEZONE={ics_offset} != ZoneInfo={zi_offset}"
+                )
+    return violations
 
 
 _BFS_SEEDS: dict[str, list[dict[str, Any]]] = {
