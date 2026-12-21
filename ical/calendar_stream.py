@@ -33,8 +33,6 @@ stream = await IcsCalendarStream.from_url("https://example.com/calendar.ics")
 
 """
 
-# ty: allow-any-generics
-
 from __future__ import annotations
 
 import base64
