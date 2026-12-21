@@ -54,7 +54,9 @@ class ParseContext:
     """Ambient options active while parsing an iCalendar stream."""
 
     compat: CompatOptions = field(default_factory=CompatOptions)
-    tzinfos: Mapping[str, datetime.tzinfo] = _EMPTY_TZINFOS
+    tzinfos: Mapping[str, datetime.tzinfo] = field(
+        default_factory=lambda: _EMPTY_TZINFOS
+    )
     default_tzinfo: datetime.tzinfo | None = None
 
 
