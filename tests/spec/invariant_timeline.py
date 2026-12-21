@@ -31,12 +31,15 @@ from .oracle_temporal import (
     compute_temporal_duration,
     expand_component_candidates,
     format_canonical_rid,
+    future_recurring_cutoff,
+    shift_this_and_future_temporal,
 )
 
 _SHAPE_KEYS = frozenset(
     {
         "uid",
         "recurrence_id",
+        "recurrence_id_range",
         "dtstart",
         "dtend",
         "due",
@@ -114,16 +117,83 @@ def _occurrence(
 
 
 def _expand_uid(uid: str, comps: list[Component], out: OccurrenceMap) -> None:
-    """Expand one UID's generators, then let overrides replace their slots."""
+    """Expand one UID's generators, then apply RANGE=THISANDFUTURE and single overrides."""
     generators = [c for c in comps if not is_override(c) and c.get("dtstart")]
     generators.sort(key=lambda c: c.get("recurrence_id") is not None)
     ref = try_parse(generators[0]["dtstart"], "dtstart") if generators else None
+    future_rec_bounds: list[tuple[Component, ParsedTemporal]] = [
+        (g, pt_fg)
+        for g in generators
+        if g.get("recurrence_id") is not None
+        and g.get("recurrence_id_range") == "THISANDFUTURE"
+        and (pt_fg := try_parse(g["recurrence_id"], "recurrence_id")) is not None
+    ]
+    slot_pts: dict[str, ParsedTemporal] = {}
     for gen in generators:
         dur = _duration(gen)
+        pt_gen = try_parse(gen["dtstart"], "dtstart")
+        cutoff = (
+            future_recurring_cutoff(gen, pt_gen, future_rec_bounds)
+            if pt_gen is not None
+            else None
+        )
         for rid, pt, _ in expand_component_candidates(gen, include_exdates=False):
+            if cutoff is not None and pt.dt_utc_or_naive >= cutoff:
+                continue
             out[(uid, rid)] = _occurrence(gen, pt, pt, dur)
+            slot_pts[rid] = pt
+
+    future_overrides = [
+        c
+        for c in comps
+        if is_override(c) and c.get("recurrence_id_range") == "THISANDFUTURE"
+    ]
+    if future_overrides:
+        indexed_future: list[
+            tuple[datetime.datetime, int, int, ParsedTemporal, Component]
+        ] = []
+        for idx, ov in enumerate(future_overrides):
+            if not ov.get("dtstart"):
+                raise StoreError(
+                    f"override {ov.get('recurrence_id')!r} missing dtstart"
+                )
+            pt_rid = try_parse(ov["recurrence_id"], "recurrence_id")
+            if pt_rid is None:
+                raise StoreError(f"unparsable override {ov.get('recurrence_id')!r}")
+            if ref is not None and ref.is_date == pt_rid.is_date:
+                pt_rid = align_rid_to_master(ov["recurrence_id"], ref)
+            indexed_future.append(
+                (
+                    pt_rid.dt_utc_or_naive,
+                    int(ov.get("sequence") or 0),
+                    idx,
+                    pt_rid,
+                    ov,
+                )
+            )
+        indexed_future.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
+        for bound_instant, _, _, pt_bound, ov in indexed_future:
+            pt_start = try_parse(ov["dtstart"], "dtstart")
+            if pt_start is None:
+                raise StoreError(f"unparsable override {ov.get('recurrence_id')!r}")
+            ov_dur = _duration(ov)
+            matched_any = False
+            for rid, pt_slot in list(slot_pts.items()):
+                if pt_slot.is_date != pt_bound.is_date:
+                    continue
+                if pt_slot.dt_utc_or_naive >= bound_instant:
+                    matched_any = True
+                    shifted = shift_this_and_future_temporal(
+                        pt_slot, pt_bound, pt_start
+                    )
+                    out[(uid, rid)] = _occurrence(ov, pt_slot, shifted, ov_dur)
+            if not matched_any and not generators:
+                out[(uid, format_canonical_rid(pt_bound))] = _occurrence(
+                    ov, pt_bound, pt_start, ov_dur
+                )
+
     for ov in comps:
-        if not is_override(ov):
+        if not is_override(ov) or ov.get("recurrence_id_range") == "THISANDFUTURE":
             continue
         if not ov.get("dtstart"):
             raise StoreError(f"override {ov.get('recurrence_id')!r} missing dtstart")

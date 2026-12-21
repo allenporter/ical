@@ -40,18 +40,39 @@ from .reference_oracle import ReferenceStore
 from .scenario_runner import dispatch_scenario_operation
 
 COMPATIBLE_SCENARIOS = ical_compatible_scenarios()
+# Strict xfail burndown for known timeline expansion gaps in ical.
+_KNOWN_TIMELINE_XFAILS: dict[str, str] = {
+    "R-L3-011": "ical does not yet expand RECURRENCE-ID;RANGE=THISANDFUTURE overrides",
+}
 SCENARIO_PARAMS = [
     pytest.param(rule_id, idx, name, scen, id=f"{rule_id}[{idx}]-{name}")
+    for rule_id, idx, name, scen in COMPATIBLE_SCENARIOS
+]
+TIMELINE_SCENARIO_PARAMS = [
+    pytest.param(
+        rule_id,
+        idx,
+        name,
+        scen,
+        id=f"{rule_id}[{idx}]-{name}",
+        marks=(
+            [pytest.mark.xfail(strict=True, reason=_KNOWN_TIMELINE_XFAILS[rule_id])]
+            if rule_id in _KNOWN_TIMELINE_XFAILS
+            else []
+        ),
+    )
     for rule_id, idx, name, scen in COMPATIBLE_SCENARIOS
 ]
 
 
 def test_ical_compatible_scenarios_discovered() -> None:
     """Ensure ICAL_POLICY selects the expected compatible rule scenarios."""
-    assert len(COMPATIBLE_SCENARIOS) == 63
+    assert len(COMPATIBLE_SCENARIOS) == 70
 
 
-@pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
+@pytest.mark.parametrize(
+    ("rule_id", "idx", "name", "scenario"), TIMELINE_SCENARIO_PARAMS
+)
 def test_ical_rule_scenarios(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
 ) -> None:
@@ -71,7 +92,7 @@ def test_ical_rule_scenarios(
 def test_ical_invariants_on_scenarios(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
 ) -> None:
-    """Assert all 29 I-* state and transition invariants on live IcalStoreBackend."""
+    """Assert all I-* state and transition invariants on live IcalStoreBackend."""
     store = make_checked_ical_store(
         scenario.get("initial_components", []),
         legacy_input=bool(scenario.get("legacy_input")),
@@ -87,7 +108,9 @@ def test_ical_invariants_on_scenarios(
     )
 
 
-@pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
+@pytest.mark.parametrize(
+    ("rule_id", "idx", "name", "scenario"), TIMELINE_SCENARIO_PARAMS
+)
 def test_ical_differential_timeline_and_roundtrip(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
 ) -> None:

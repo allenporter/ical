@@ -28,6 +28,7 @@ CORE_COMPONENT_KEYS = frozenset(
         "type",
         "uid",
         "recurrence_id",
+        "recurrence_id_range",
         "summary",
         "dtstart",
         "dtend",
@@ -244,6 +245,9 @@ def canonicalize_component(
         {"uid": str(rel["uid"]), "reltype": str(rel.get("reltype") or "PARENT")}
         for rel in (src.get("related_to") or [])
     ]
+    _validate_recurrence_id_range(src)
+    if src.get("recurrence_id_range") == "THISANDFUTURE":
+        out["recurrence_id_range"] = "THISANDFUTURE"
     for k, v in src.items():
         if k not in CORE_COMPONENT_KEYS:
             out[k] = copy.deepcopy(v)
@@ -303,6 +307,7 @@ def apply_patch_fields_in_place(comp: dict[str, Any], patch: dict[str, Any]) -> 
         "dtstamp",
         "uid",
         "recurrence_id",
+        "recurrence_id_range",
         "sequence",
         "created",
         "last_modified",
@@ -354,6 +359,21 @@ def _validate_end_and_duration(
                 )
 
 
+def _validate_recurrence_id_range(comp: dict[str, Any]) -> None:
+    """Enforce I-C-015: recurrence_id_range requires RECURRENCE-ID and must be THISANDFUTURE."""
+    raw_range = comp.get("recurrence_id_range")
+    if raw_range is None or raw_range == "NONE":
+        return
+    if not comp.get("recurrence_id"):
+        raise StoreError(
+            f"recurrence_id_range {raw_range!r} requires RECURRENCE-ID (I-C-015)"
+        )
+    if raw_range != "THISANDFUTURE":
+        raise StoreError(
+            f"Invalid recurrence_id_range {raw_range!r}; only 'THISANDFUTURE' is allowed (I-C-015)"
+        )
+
+
 def validate_component_state(
     comp: dict[str, Any], *, allow_legacy: bool = False
 ) -> None:
@@ -361,6 +381,7 @@ def validate_component_state(
     if comp.get("type") not in ("VEVENT", "VTODO"):
         raise StoreError(f"Unsupported component type: {comp.get('type')!r}")
     _validate_sequence_value(comp.get("sequence"))
+    _validate_recurrence_id_range(comp)
     validate_related_to(comp)
     for utc_field in ("dtstamp", "created", "last_modified", "completed"):
         canonical_utc_timestamp(comp.get(utc_field), utc_field)

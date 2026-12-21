@@ -81,12 +81,22 @@ def parse_dt_for_ical(
     return None if raw is None else parse_temporal(raw, field_name).value
 
 
-def parse_rid_for_ical(raw: str | None) -> RecurrenceId | None:
-    """Parse a spec recurrence_id string into an ical RecurrenceId preserving TZID."""
+def parse_rid_for_ical(
+    raw: str | None,
+    recurrence_range: str | None = None,
+) -> RecurrenceId | None:
+    """Parse a spec recurrence_id string into an ical RecurrenceId preserving TZID and RANGE."""
     if raw is None:
         return None
     pt = parse_temporal(raw, "recurrence_id")
-    return RecurrenceId.__parse_property_value__(pt.value)
+    rid = RecurrenceId.__parse_property_value__(pt.value)
+    if recurrence_range is not None:
+        return RecurrenceId(
+            str(rid),
+            tzinfo=rid.tzinfo,
+            range=parse_range_for_ical(recurrence_range),
+        )
+    return rid
 
 
 def parse_rrule_for_ical(raw: str | None) -> Recur | None:
@@ -142,7 +152,17 @@ def dict_to_ical_component(  # pylint: disable=too-many-branches
             kwargs[str_key] = comp[str_key]
 
     if "recurrence_id" in comp:
-        kwargs["recurrence_id"] = parse_rid_for_ical(comp["recurrence_id"])
+        if comp["recurrence_id"] is None and comp.get("recurrence_id_range") not in (
+            None,
+            "NONE",
+        ):
+            raise ValueError(
+                f"recurrence_id_range {comp['recurrence_id_range']!r} requires recurrence_id"
+            )
+        kwargs["recurrence_id"] = parse_rid_for_ical(
+            comp["recurrence_id"],
+            recurrence_range=comp.get("recurrence_id_range"),
+        )
 
     for dt_key in (
         "dtstart",
@@ -285,6 +305,12 @@ def serialize_ical_component(
         "duration": dur_val,
     }
     if not timeline:
+        if comp.recurrence_id is not None and comp.recurrence_id.range != Range.NONE:
+            out["recurrence_id_range"] = (
+                comp.recurrence_id.range.value
+                if isinstance(comp.recurrence_id.range, Range)
+                else str(comp.recurrence_id.range)
+            )
         out["rrule"] = format_ical_rrule(comp.rrule)
         out["rdate"] = [
             format_ical_dt(it.start if isinstance(it, Period) else it)
