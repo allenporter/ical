@@ -866,3 +866,53 @@ def test_ruleset_iterable_resolves_spring_forward_dst_gap() -> None:
         "2026-03-08T03:45:00-04:00",
         "2026-03-09T02:30:00-04:00",
     ]
+
+
+def test_subdaily_rrule_expands_physical_intervals_across_dst_fallback() -> None:
+    """Pure FREQ=HOURLY expands in physical UTC intervals across DST fall-back."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    dtstart = datetime.datetime(2026, 11, 1, 0, 30, tzinfo=ny)
+    recur = Recur.from_rrule("FREQ=HOURLY;COUNT=4")
+    occurrences = list(iter_mod.as_rrule(recur, [], [], dtstart) or ())
+    assert [
+        (dt.isoformat(), dt.fold)
+        for dt in occurrences
+        if isinstance(dt, datetime.datetime)
+    ] == [
+        ("2026-11-01T00:30:00-04:00", 0),
+        ("2026-11-01T01:30:00-04:00", 0),
+        ("2026-11-01T01:30:00-05:00", 1),
+        ("2026-11-01T02:30:00-05:00", 0),
+    ]
+
+
+def test_subdaily_rrule_expands_physical_intervals_across_dst_spring_forward() -> None:
+    """Pure FREQ=HOURLY expands in physical UTC intervals across spring-forward."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    dtstart = datetime.datetime(2026, 3, 8, 0, 30, tzinfo=ny)
+    recur = Recur.from_rrule("FREQ=HOURLY;COUNT=4")
+    occurrences = list(iter_mod.as_rrule(recur, [], [], dtstart) or ())
+    assert [
+        dt.isoformat() for dt in occurrences if isinstance(dt, datetime.datetime)
+    ] == [
+        "2026-03-08T00:30:00-05:00",
+        "2026-03-08T01:30:00-05:00",
+        "2026-03-08T03:30:00-04:00",
+        "2026-03-08T04:30:00-04:00",
+    ]
+
+
+def test_subdaily_rrule_with_byhour_uses_wall_clock() -> None:
+    """FREQ=HOURLY with BYHOUR remains wall-clock anchored rather than UTC-stepped."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    dtstart = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny)
+    recur = Recur.from_rrule("FREQ=HOURLY;BYHOUR=1,2;COUNT=2")
+    occurrences = list(iter_mod.as_rrule(recur, [], [], dtstart) or ())
+    assert [
+        (dt.isoformat(), dt.fold)
+        for dt in occurrences
+        if isinstance(dt, datetime.datetime)
+    ] == [
+        ("2026-11-01T01:30:00-04:00", 0),
+        ("2026-11-01T02:30:00-05:00", 0),
+    ]

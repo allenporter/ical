@@ -18,7 +18,6 @@ from .iter import (
     SpanOrderedItem,
     LazySortableItem,
     SortableItem,
-    resolve_dst_gap,
 )
 from .types.recur import RecurrenceId
 from .types.period import Period
@@ -178,10 +177,19 @@ class RecurAdapter(Generic[ItemType]):
         dtend: _DateOrDatetime
         if period:
             dtend = period.end_value
+        elif self._duration:
+            if (
+                isinstance(dtstart, datetime.datetime)
+                and dtstart.tzinfo is not None
+                and dtstart.utcoffset() is not None
+            ):
+                dtend = (dtstart.astimezone(datetime.UTC) + self._duration).astimezone(
+                    dtstart.tzinfo
+                )
+            else:
+                dtend = dtstart + self._duration
         else:
-            dtend = (
-                resolve_dst_gap(dtstart + self._duration) if self._duration else dtstart
-            )
+            dtend = dtstart
 
         def build() -> ItemType:
             recurrence_id = _recurrence_id_for(dtstart)
