@@ -28,7 +28,7 @@ def dtstamp_factory() -> datetime.datetime:
 
 def uid_factory() -> str:
     """Factory method for new uids to facilitate mocking."""
-    return str(uuid.uuid1())
+    return str(uuid.uuid4())
 
 
 def prodid_factory() -> str:
