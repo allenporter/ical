@@ -1108,3 +1108,39 @@ END:VCALENDAR"""
     # 3. Serialization preserves the original UTC UNTIL value.
     serialized = IcsCalendarStream.calendar_to_ics(calendar)
     assert f"UNTIL={until_utc}" in serialized
+
+
+def test_observance_requires_dtstart() -> None:
+    """Observance requires dtstart per RFC 5545 §3.6.5."""
+    with pytest.raises(
+        CalendarParseError, match="OBSERVANCE component: Field required"
+    ) as exc_info:
+        Observance.model_validate(
+            {
+                "tzoffsetfrom": UtcOffset(datetime.timedelta(hours=-5)),
+                "tzoffsetto": UtcOffset(datetime.timedelta(hours=-4)),
+            }
+        )
+    assert exc_info.value.detailed_error is not None
+    assert "dtstart" in exc_info.value.detailed_error
+
+
+def test_observance_missing_dtstart_in_ics_raises() -> None:
+    """Parsing a VTIMEZONE STANDARD block without DTSTART raises CalendarParseError."""
+    ics_content = """BEGIN:VCALENDAR
+PRODID:-//Test//EN
+VERSION:2.0
+BEGIN:VTIMEZONE
+TZID:Custom/MissingStart
+BEGIN:STANDARD
+TZOFFSETFROM:-0400
+TZOFFSETTO:-0500
+END:STANDARD
+END:VTIMEZONE
+END:VCALENDAR"""
+    with pytest.raises(
+        CalendarParseError, match="OBSERVANCE component: Field required"
+    ) as exc_info:
+        IcsCalendarStream.calendar_from_ics(ics_content)
+    assert exc_info.value.detailed_error is not None
+    assert "dtstart" in exc_info.value.detailed_error

@@ -69,7 +69,7 @@ class Observance(ComponentModel):
     """A sub-component with properties for a set of timezone observances."""
 
     # Has an alias of 'start'
-    dtstart: datetime.datetime | None = Field(default=None)
+    dtstart: datetime.datetime
     """The first onset datetime (local time) for the observance."""
 
     tz_offset_to: UtcOffset = Field(alias="tzoffsetto")
@@ -107,7 +107,6 @@ class Observance(ComponentModel):
     @property
     def start_datetime(self) -> datetime.datetime:
         """Return the start of the observance."""
-        assert self.dtstart is not None
         return self.dtstart
 
     def as_ruleset(self) -> Iterable[datetime.datetime | datetime.date]:

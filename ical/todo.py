@@ -270,8 +270,7 @@ class Todo(ComponentModel):
 
         if self.due:
             return self.due
-        if self.duration is not None:
-            assert self.dtstart is not None
+        if self.duration is not None and self.dtstart is not None:
             return add_elapsed_duration(self.dtstart, self.duration)
         if type(self.dtstart) is datetime.date:
             return self.dtstart + datetime.timedelta(days=1)
@@ -288,9 +287,8 @@ class Todo(ComponentModel):
         and the result is zero."""
         if self.duration is not None:
             return self.duration
-        if self.dtstart:
-            assert self.end
-            return elapsed_duration(self.dtstart, self.end)
+        if self.dtstart is not None and (end := self.end) is not None:
+            return elapsed_duration(self.dtstart, end)
         return datetime.timedelta(days=1)
 
     def is_due(self, tzinfo: datetime.tzinfo | None = None) -> bool:
