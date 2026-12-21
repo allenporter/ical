@@ -4,9 +4,6 @@ Runs all spec scenarios compatible with `ICAL_POLICY` against `IcalStoreBackend`
 1. Rule scenario vector compliance (`expected_components`, `expected_timeline`).
 2. All 29 `I-*` state and transition invariants via `CheckedStore(store_factory=IcalStoreBackend)`.
 3. Differential timeline & `.ics` round-trip parity against `ReferenceStore(policy=ICAL_POLICY)`.
-
-Known `ical/store.py` gaps are tracked in `KNOWN_FAILURES` with `xfail(strict=True)`.
-Whenever a fix lands, pytest fails with `XPASS(strict)` until the entry is removed.
 """
 
 # pylint: disable=line-too-long
@@ -28,46 +25,10 @@ from .ical_bridge import (
 from .scenario_runner import dispatch_scenario_operation
 
 COMPATIBLE_SCENARIOS = ical_compatible_scenarios()
-_VALID_CHECK_KINDS = frozenset({"rule", "invariants", "diff"})
-
-# Burndown list of known `ical/store.py` compliance gaps.
-# Maps scenario_id -> failing check kinds ("rule", "invariants", "diff").
-# All entries are marked `xfail(strict=True)`: remove each entry as fixes land.
-KNOWN_FAILURES: dict[str, frozenset[str]] = {
-    "R-L3-004[0]-edit_this_and_future_reschedule_later_time_preserves_count": frozenset(
-        {"rule", "diff"}
-    ),
-    "R-L3-004[1]-edit_this_and_future_with_prior_exdate_and_rdate_counts_rrule_candidates_only": frozenset(
-        {"rule", "diff"}
-    ),
-    "R-L3-004[2]-edit_this_and_future_with_explicit_rrule_count_preserves_new_count": frozenset(
-        {"rule", "diff"}
-    ),
-    "R-L3-010[0]-edit_this_and_future_start_shift_realigns_until_exdate_and_rdate": frozenset(
-        {"rule", "diff"}
-    ),
-    "R-L3-010[1]-edit_first_instance_this_and_future_start_shift_realigns_until_and_exdate": frozenset(
-        {"rule", "diff"}
-    ),
-}
-
-
-def _scenario_params(check_kind: str) -> list[Any]:
-    params: list[Any] = []
-    for rule_id, idx, name, scen in COMPATIBLE_SCENARIOS:
-        sid = f"{rule_id}[{idx}]-{name}"
-        marks = (
-            [
-                pytest.mark.xfail(
-                    strict=True,
-                    reason=f"Known ical/store.py compliance gap ({check_kind}): {sid}",
-                )
-            ]
-            if check_kind in KNOWN_FAILURES.get(sid, ())
-            else []
-        )
-        params.append(pytest.param(rule_id, idx, name, scen, id=sid, marks=marks))
-    return params
+SCENARIO_PARAMS = [
+    pytest.param(rule_id, idx, name, scen, id=f"{rule_id}[{idx}]-{name}")
+    for rule_id, idx, name, scen in COMPATIBLE_SCENARIOS
+]
 
 
 def test_ical_compatible_scenarios_discovered() -> None:
@@ -75,19 +36,7 @@ def test_ical_compatible_scenarios_discovered() -> None:
     assert len(COMPATIBLE_SCENARIOS) == 59
 
 
-def test_known_failures_has_no_stale_entries() -> None:
-    """Ensure every entry in KNOWN_FAILURES references a valid scenario and check kind."""
-    valid_ids = {f"{r}[{i}]-{n}" for r, i, n, _ in COMPATIBLE_SCENARIOS}
-    stale = set(KNOWN_FAILURES) - valid_ids
-    assert not stale, f"Stale KNOWN_FAILURES entries: {sorted(stale)}"
-    for sid, kinds in KNOWN_FAILURES.items():
-        assert kinds, f"Empty check-kind set in KNOWN_FAILURES for {sid}"
-        assert kinds <= _VALID_CHECK_KINDS, f"Invalid check kinds for {sid}: {kinds}"
-
-
-@pytest.mark.parametrize(
-    ("rule_id", "idx", "name", "scenario"), _scenario_params("rule")
-)
+@pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
 def test_ical_rule_scenarios(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
 ) -> None:
@@ -103,9 +52,7 @@ def test_ical_rule_scenarios(
         )
 
 
-@pytest.mark.parametrize(
-    ("rule_id", "idx", "name", "scenario"), _scenario_params("invariants")
-)
+@pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
 def test_ical_invariants_on_scenarios(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
 ) -> None:
@@ -125,9 +72,7 @@ def test_ical_invariants_on_scenarios(
     )
 
 
-@pytest.mark.parametrize(
-    ("rule_id", "idx", "name", "scenario"), _scenario_params("diff")
-)
+@pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
 def test_ical_differential_timeline_and_roundtrip(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
 ) -> None:

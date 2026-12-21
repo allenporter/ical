@@ -435,6 +435,12 @@
       'summary': 'Team meeting',
       'uid': 'mock-uid-2',
     }),
+    dict({
+      'dtstart': '2022-10-03T09:00:00',
+      'recurrence_id': '20221003T090000',
+      'summary': 'Team meeting',
+      'uid': 'mock-uid-2',
+    }),
   ])
 # ---
 # name: test_edit_recurrence_rule_this_and_future_all_day_first_instance
@@ -928,7 +934,7 @@
   DTSTART;VALUE=DATE:20240121
   DUE;VALUE=DATE:20240122
   RELATED-TO;RELTYPE=FIRST:mock-uid-1
-  RRULE:FREQ=WEEKLY;COUNT=8;BYDAY=SU
+  RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=SU
   SEQUENCE:0
   STATUS:NEEDS-ACTION
   SUMMARY:Wash car (Su)

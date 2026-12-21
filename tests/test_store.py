@@ -25,7 +25,7 @@ from ical.todo import Todo
 from ical.store import EventStore, TodoStore, StoreError, TodoStoreError
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.types.recur import Range, Recur, RecurrenceId
-from ical.types import RelationshipType, RelatedTo
+from ical.types import Period, RelationshipType, RelatedTo
 
 TZ = zoneinfo.ZoneInfo("America/Los_Angeles")
 
@@ -2410,17 +2410,10 @@ def test_this_and_future_timezone_aware(
         recurrence_range=Range.THIS_AND_FUTURE,
     )
     events = list(calendar.timeline)
-    # BROKEN (edit COUNT bug; delete UNTIL & NEW_UID split are fixed):
-    # _apply_edit compares ruleset occurrences against new dtstart (11:00) instead of
-    # the original time (09:00), decrementing COUNT twice (3 -> 1) and dropping May 7.
-    # assert [e.dtstart for e in events] == [
-    #     datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ),
-    #     datetime.datetime(2025, 5, 6, 11, 0, tzinfo=NY_TZ),
-    #     datetime.datetime(2025, 5, 7, 11, 0, tzinfo=NY_TZ),
-    # ]
     assert [e.dtstart for e in events] == [
         datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ),
         datetime.datetime(2025, 5, 6, 11, 0, tzinfo=NY_TZ),
+        datetime.datetime(2025, 5, 7, 11, 0, tzinfo=NY_TZ),
     ]
 
     bad_tz = datetime.timezone(datetime.timedelta(hours=3))
@@ -3676,4 +3669,244 @@ def test_this_and_future_split_at_post_rrule_rdate_clears_dead_rrule(
         ("Standup", datetime.datetime(2025, 5, 2, 9, 0)),
         ("Follow-up", datetime.datetime(2025, 5, 5, 9, 0)),
         ("Follow-up", datetime.datetime(2025, 5, 6, 9, 0)),
+    ]
+
+
+def test_this_and_future_split_preserves_explicit_count(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Explicit COUNT in a THIS_AND_FUTURE patch is not decremented by prior slots."""
+    store.add(
+        Event(
+            uid="explicit-count",
+            summary="Daily",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+
+    store.edit(
+        "explicit-count",
+        Event(summary="Weekly", rrule=Recur.from_rrule("FREQ=WEEKLY;COUNT=3")),
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    forked = next(e for e in calendar.events if e.uid != "explicit-count")
+    assert forked.rrule == Recur.from_rrule("FREQ=WEEKLY;COUNT=3")
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == [
+        ("Daily", datetime.datetime(2025, 5, 1, 9, 0)),
+        ("Daily", datetime.datetime(2025, 5, 2, 9, 0)),
+        ("Weekly", datetime.datetime(2025, 5, 3, 9, 0)),
+        ("Weekly", datetime.datetime(2025, 5, 10, 9, 0)),
+        ("Weekly", datetime.datetime(2025, 5, 17, 9, 0)),
+    ]
+
+
+def test_this_and_future_shift_realigns_until_exdate_and_rdate_all_day(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Shifting an all-day series with THIS_AND_FUTURE shifts UNTIL, EXDATE, RDATE."""
+    store.add(
+        Event(
+            uid="all-day-shift",
+            summary="Sprint",
+            dtstart=datetime.date(2025, 5, 1),
+            dtend=datetime.date(2025, 5, 2),
+            rrule=Recur.from_rrule("FREQ=DAILY;UNTIL=20250504"),
+            rdate=[datetime.date(2025, 5, 6)],
+            exdate=[datetime.date(2025, 5, 3)],
+        )
+    )
+
+    store.edit(
+        "all-day-shift",
+        Event(dtstart=datetime.date(2025, 5, 3)),
+        recurrence_id="20250502",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    forked = next(e for e in calendar.events if e.uid != "all-day-shift")
+    assert forked.rrule == Recur.from_rrule("FREQ=DAILY;UNTIL=20250505")
+    assert forked.rdate == [datetime.date(2025, 5, 7)]
+    assert forked.exdate == [datetime.date(2025, 5, 4)]
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.date(2025, 5, 1),
+        datetime.date(2025, 5, 3),
+        datetime.date(2025, 5, 5),
+        datetime.date(2025, 5, 7),
+    ]
+
+
+def test_this_and_future_shift_realigns_tz_aware_until_exdate_rdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Shifting a TZ-aware series with THIS_AND_FUTURE realigns UNTIL/EXDATE/RDATE."""
+    store.add(
+        Event(
+            uid="tz-shift",
+            summary="Morning sync",
+            dtstart=datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2025, 5, 5, 9, 30, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;UNTIL=20250508T130000Z"),
+            rdate=[datetime.datetime(2025, 5, 10, 9, 0, tzinfo=NY_TZ)],
+            exdate=[datetime.datetime(2025, 5, 7, 9, 0, tzinfo=NY_TZ)],
+        )
+    )
+
+    store.edit(
+        "tz-shift",
+        Event(
+            summary="Late sync",
+            dtstart=datetime.datetime(2025, 5, 6, 11, 0, tzinfo=NY_TZ),
+        ),
+        recurrence_id="20250506T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    forked = next(e for e in calendar.events if e.uid != "tz-shift")
+    assert forked.rrule == Recur.from_rrule("FREQ=DAILY;UNTIL=20250508T150000Z")
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == [
+        ("Morning sync", datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ)),
+        ("Late sync", datetime.datetime(2025, 5, 6, 11, 0, tzinfo=NY_TZ)),
+        ("Late sync", datetime.datetime(2025, 5, 8, 11, 0, tzinfo=NY_TZ)),
+        ("Late sync", datetime.datetime(2025, 5, 10, 11, 0, tzinfo=NY_TZ)),
+    ]
+
+
+def test_first_instance_this_and_future_shift_realigns_until_and_exdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """First-instance THIS_AND_FUTURE shift realigns UNTIL and EXDATE in place."""
+    store.add(
+        Event(
+            uid="first-shift",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;UNTIL=20250503T090000"),
+            exdate=[datetime.datetime(2025, 5, 2, 9, 0)],
+        )
+    )
+
+    store.edit(
+        "first-shift",
+        Event(dtstart=datetime.datetime(2025, 5, 1, 11, 0)),
+        recurrence_id="20250501T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert len(calendar.events) == 1
+    assert calendar.events[0].rrule == Recur.from_rrule(
+        "FREQ=DAILY;UNTIL=20250503T110000"
+    )
+    assert calendar.events[0].exdate == [datetime.datetime(2025, 5, 2, 11, 0)]
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.datetime(2025, 5, 1, 11, 0),
+        datetime.datetime(2025, 5, 3, 11, 0),
+    ]
+
+
+def test_this_and_future_timezone_change_same_wall_clock_realigns_until(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Changing timezone at same wall-clock time realigns UNTIL, EXDATE, and RDATE."""
+    store.add(
+        Event(
+            uid="tz-rezoning",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2025, 5, 5, 9, 30, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;UNTIL=20250508T130000Z"),
+            exdate=[datetime.datetime(2025, 5, 7, 9, 0, tzinfo=NY_TZ)],
+        )
+    )
+
+    store.edit(
+        "tz-rezoning",
+        Event(dtstart=datetime.datetime(2025, 5, 6, 9, 0, tzinfo=TZ)),
+        recurrence_id="20250506T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    forked = next(e for e in calendar.events if e.uid != "tz-rezoning")
+    assert forked.rrule == Recur.from_rrule("FREQ=DAILY;UNTIL=20250508T160000Z")
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ),
+        datetime.datetime(2025, 5, 6, 9, 0, tzinfo=TZ),
+        datetime.datetime(2025, 5, 8, 9, 0, tzinfo=TZ),
+    ]
+
+
+def test_this_and_future_aware_to_floating_realigns_until(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """THIS_AND_FUTURE edit from aware to floating realigns UNTIL and clears EXDATE."""
+    store.add(
+        Event(
+            uid="a2f-split",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;UNTIL=20250503T130000Z"),
+            exdate=[datetime.datetime(2025, 5, 3, 9, 0, tzinfo=NY_TZ)],
+        )
+    )
+
+    store.edit(
+        "a2f-split",
+        Event(
+            dtstart=datetime.datetime(2025, 5, 2, 9, 0),
+            dtend=datetime.datetime(2025, 5, 2, 9, 30),
+        ),
+        recurrence_id="20250502T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    forked = next(e for e in calendar.events if e.uid != "a2f-split")
+    assert forked.rrule == Recur.from_rrule("FREQ=DAILY;UNTIL=20250503T090000")
+    assert forked.exdate == []
+
+
+def test_this_and_future_shift_preserves_period_rdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Shifting a series preserves Period RDATE start and end."""
+    store.add(
+        Event(
+            uid="period-shift",
+            summary="Sync",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            rdate=[
+                Period(
+                    start=datetime.datetime(2025, 5, 5, 9, 0),
+                    end=datetime.datetime(2025, 5, 5, 11, 0),
+                )
+            ],
+        )
+    )
+
+    store.edit(
+        "period-shift",
+        Event(dtstart=datetime.datetime(2025, 5, 2, 11, 0)),
+        recurrence_id="20250502T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    forked = next(e for e in calendar.events if e.uid != "period-shift")
+    assert forked.rdate == [
+        Period(
+            start=datetime.datetime(2025, 5, 5, 11, 0),
+            end=datetime.datetime(2025, 5, 5, 13, 0),
+        )
     ]
