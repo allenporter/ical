@@ -250,9 +250,9 @@ def test_ical_serialized_spec_scenarios_match_abnf(
     backend, _comps, _tl = execute_scenario_on_ical(scenario)
     ics = IcsCalendarStream.calendar_to_ics(backend.calendar)
     violations = validate_ics_wire_format(ics, require_crlf=False, max_octets=None)
-    assert (
-        violations == []
-    ), f"{rule_id}[{idx}] ({name}) ABNF/structure violations: {violations}"
+    assert violations == [], (
+        f"{rule_id}[{idx}] ({name}) ABNF/structure violations: {violations}"
+    )
 
 
 def test_ical_serialized_edge_case_calendar_matches_abnf() -> None:
