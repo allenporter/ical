@@ -454,10 +454,13 @@ def test_calendar_to_ics_crlf_option() -> None:
     assert reparsed.events[0].summary == "CRLF test"
 
 
-def test_calendar_stream_ics_crlf_multi_and_empty() -> None:
-    """Verify multi-calendar and empty CalendarStream.ics(crlf=True) outputs."""
+def test_calendar_stream_ics_crlf_empty() -> None:
+    """Verify empty CalendarStream.ics(crlf=True) returns an empty string."""
     assert CalendarStream().ics(crlf=True) == ""
 
+
+def test_calendar_stream_ics_crlf_multi_calendar() -> None:
+    """Verify multi-calendar CalendarStream.ics(crlf=True) joins with single CRLFs."""
     stream = CalendarStream(vcalendar=[Calendar(), Calendar()])
     crlf_ics = stream.ics(crlf=True)
     assert crlf_ics.endswith("\r\n")

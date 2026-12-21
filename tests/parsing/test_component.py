@@ -179,3 +179,12 @@ def test_encode_content_crlf() -> None:
 def test_encode_content_crlf_empty() -> None:
     """Verify crlf=True on an empty component list returns an empty string."""
     assert encode_content([], crlf=True) == ""
+
+
+def test_parsed_component_ics_crlf_no_trailing_delimiter() -> None:
+    """Verify ParsedComponent.ics(crlf=True) joins with CRLF without a trailing CRLF."""
+    empty_comp = parse_content("BEGIN:VEVENT\nEND:VEVENT")[0]
+    assert empty_comp.ics(crlf=True) == "BEGIN:VEVENT\r\nEND:VEVENT"
+
+    populated = parse_content("BEGIN:VEVENT\nSUMMARY:Hello\nEND:VEVENT")[0]
+    assert populated.ics(crlf=True) == "BEGIN:VEVENT\r\nSUMMARY:Hello\r\nEND:VEVENT"

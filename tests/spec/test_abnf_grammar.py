@@ -285,12 +285,32 @@ def test_ical_serialized_edge_case_calendar_matches_abnf() -> None:
     assert violations == []
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="RFC 5545 §3.1 gap: default ical encoder emits LF; opt-in via crlf=True",
+)
 def test_ical_encoder_emits_crlf_line_endings() -> None:
-    """ical's serialized ICS output emits RFC 5545 §3.1 CRLF delimiters when crlf=True."""
+    """Default ical serialized ICS output does not yet emit RFC 5545 §3.1 CRLF."""
     cal = Calendar()
     cal.events.append(
         Event(
             summary="CRLF check",
+            dtstart=datetime.date(2025, 5, 1),
+            dtend=datetime.date(2025, 5, 2),
+        )
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    violations = validate_ics_wire_format(ics, require_crlf=True, max_octets=75)
+    assert violations == []
+
+
+def test_ical_encoder_crlf_option_emits_rfc5545_wire_format() -> None:
+    """ical's serialized ICS with crlf=True satisfies CRLF and 75-octet UTF-8 folding."""
+    cal = Calendar()
+    cal.events.append(
+        Event(
+            summary="CRLF check " + "🎉" * 30,
+            description="Line 1\nLine 2; with, comma and \\backslash",
             dtstart=datetime.date(2025, 5, 1),
             dtend=datetime.date(2025, 5, 2),
         )
