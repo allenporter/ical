@@ -156,3 +156,26 @@ def test_encode_folds_utf8_by_octet_limit(summary: str, expect_folded: bool) -> 
 
     reparsed = parse_content(encoded)
     assert reparsed[0].properties[0].value == summary
+
+
+def test_encode_content_crlf() -> None:
+    """Verify crlf=True emits RFC 5545 CRLF line endings including folded and nested lines."""
+    summary = "🎉" * 30
+    ics_in = (
+        f"BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:{summary}\nEND:VEVENT\nEND:VCALENDAR"
+    )
+    components = parse_content(ics_in)
+
+    encoded = encode_content(components, crlf=True)
+    assert encoded.endswith("\r\n")
+    assert "\r\n " in encoded
+    stripped = encoded.replace("\r\n", "")
+    assert "\n" not in stripped
+    assert "\r" not in stripped
+    assert "\r\n\r\n" not in encoded
+    assert parse_content(encoded)[0].components[0].properties[0].value == summary
+
+
+def test_encode_content_crlf_empty() -> None:
+    """Verify crlf=True on an empty component list returns an empty string."""
+    assert encode_content([], crlf=True) == ""

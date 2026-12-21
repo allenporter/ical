@@ -53,8 +53,12 @@ class ParsedComponent:
             **result,
         }
 
-    def ics(self) -> str:
-        """Encode a component as rfc5545 text."""
+    def ics(self, *, crlf: bool = False) -> str:
+        """Encode a component as rfc5545 text.
+
+        When `crlf=True`, joins lines with CRLF (`\\r\\n`) without a trailing
+        line break (trailing CRLF is appended at stream level by `encode_content`).
+        """
         contentlines = []
         name = self.name.upper()
         contentlines.append(f"{ATTR_BEGIN}:{name}")
@@ -64,9 +68,10 @@ class ParsedComponent:
                 contentlines.append(line)
             else:
                 contentlines.extend(_fold(line))
-        contentlines.extend([component.ics() for component in self.components])
+        contentlines.extend([component.ics(crlf=crlf) for component in self.components])
         contentlines.append(f"{ATTR_END}:{name}")
-        return "\n".join(contentlines)
+        sep = "\r\n" if crlf else "\n"
+        return sep.join(contentlines)
 
 
 _FOLD_CONTINUATION_LEN = FOLD_LEN - len(FOLD_INDENT.encode("utf-8"))
@@ -135,9 +140,17 @@ def parse_content(content: str) -> list[ParsedComponent]:
     return stack[0].components
 
 
-def encode_content(components: list[ParsedComponent]) -> str:
-    """Encode a set of parsed properties into content."""
-    return "\n".join([component.ics() for component in components])
+def encode_content(components: list[ParsedComponent], *, crlf: bool = False) -> str:
+    """Encode a set of parsed properties into content.
+
+    When `crlf=True`, lines are delimited with RFC 5545 §3.1 CRLF (`\\r\\n`),
+    including a trailing CRLF on non-empty streams.
+    """
+    sep = "\r\n" if crlf else "\n"
+    encoded = sep.join([component.ics(crlf=crlf) for component in components])
+    if crlf and encoded:
+        return f"{encoded}\r\n"
+    return encoded
 
 
 def unfolded_lines(content: str) -> Generator[str, None, None]:

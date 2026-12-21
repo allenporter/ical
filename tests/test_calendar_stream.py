@@ -2,6 +2,7 @@
 
 import base64
 from collections.abc import Awaitable, Callable, Generator
+import datetime
 import itertools
 import json
 import sys
@@ -15,8 +16,10 @@ from aiohttp.test_utils import TestClient
 import pytest
 from syrupy import SnapshotAssertion
 
-from ical.exceptions import CalendarFetchError, CalendarParseError
+from ical.calendar import Calendar
 from ical.calendar_stream import CalendarStream, IcsCalendarStream
+from ical.event import Event
+from ical.exceptions import CalendarFetchError, CalendarParseError
 from ical.store import TodoStore
 
 MAX_ITERATIONS = 30
@@ -427,3 +430,37 @@ async def test_from_url_basic_auth_fallback_encoding(
             username="bad:user",
             password=AUTH_PASSWORD,
         )
+
+
+def test_calendar_to_ics_crlf_option() -> None:
+    """Verify crlf=True emits CRLF delimiters while default remains LF."""
+    calendar = Calendar()
+    calendar.events.append(
+        Event(
+            summary="CRLF test",
+            dtstart=datetime.date(2025, 5, 1),
+            dtend=datetime.date(2025, 5, 2),
+        )
+    )
+
+    default_ics = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "\r\n" not in default_ics
+
+    crlf_ics = IcsCalendarStream.calendar_to_ics(calendar, crlf=True)
+    assert crlf_ics.endswith("\r\n")
+    assert "\n" not in crlf_ics.replace("\r\n", "")
+    assert crlf_ics == default_ics.replace("\n", "\r\n") + "\r\n"
+    reparsed = IcsCalendarStream.calendar_from_ics(crlf_ics)
+    assert reparsed.events[0].summary == "CRLF test"
+
+
+def test_calendar_stream_ics_crlf_multi_and_empty() -> None:
+    """Verify multi-calendar and empty CalendarStream.ics(crlf=True) outputs."""
+    assert CalendarStream().ics(crlf=True) == ""
+
+    stream = CalendarStream(vcalendar=[Calendar(), Calendar()])
+    crlf_ics = stream.ics(crlf=True)
+    assert crlf_ics.endswith("\r\n")
+    assert "END:VCALENDAR\r\nBEGIN:VCALENDAR\r\n" in crlf_ics
+    assert "\r\n\r\n" not in crlf_ics
+    assert len(CalendarStream.from_ics(crlf_ics).calendars) == 2

@@ -157,9 +157,13 @@ class CalendarStream(ComponentModel):
                 content = await _fetch(owned_session)
         return cls.from_ics(content)
 
-    def ics(self) -> str:
-        """Encode the calendar stream as an rfc5545 iCalendar Stream content."""
-        return encode_content(self.__encode_component_root__().components)
+    def ics(self, *, crlf: bool = False) -> str:
+        """Encode the calendar stream as an rfc5545 iCalendar Stream content.
+
+        When `crlf=True`, emits RFC 5545 §3.1 CRLF (`\\r\\n`) line endings,
+        including a trailing CRLF on non-empty streams.
+        """
+        return encode_content(self.__encode_component_root__().components, crlf=crlf)
 
 
 class IcsCalendarStream(CalendarStream):
@@ -203,10 +207,14 @@ class IcsCalendarStream(CalendarStream):
         raise CalendarParseError("Calendar Stream had more than one calendar")
 
     @classmethod
-    def calendar_to_ics(cls, calendar: Calendar) -> str:
-        """Serialize a calendar as an ICS stream."""
+    def calendar_to_ics(cls, calendar: Calendar, *, crlf: bool = False) -> str:
+        """Serialize a calendar as an ICS stream.
+
+        When `crlf=True`, emits RFC 5545 §3.1 CRLF (`\\r\\n`) line endings,
+        including a trailing CRLF.
+        """
         stream = cls(vcalendar=[calendar])
-        return stream.ics()
+        return stream.ics(crlf=crlf)
 
     model_config = ConfigDict(
         validate_assignment=True,
