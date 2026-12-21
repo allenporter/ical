@@ -92,6 +92,9 @@ class Alarm(ComponentModel):
             raise ValueError(f"Description value is required for action {action}")
         return self
 
+    # TODO: Simplify once ComponentModel encodes directly from Python field values
+    # instead of a 2-pass JSON round-trip (which erases datetime vs timedelta types
+    # and prevents encoders from seeing the property name).
     @classmethod
     def __encode_component__(
         cls, name: str, model_data: dict[str, Any]
