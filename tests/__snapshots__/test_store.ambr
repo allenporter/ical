@@ -847,6 +847,13 @@
 # name: test_modify_todo_rrule_for_this_and_future[2024-01-05]
   list([
     dict({
+      'due': '2024-01-22',
+      'recurrence_id': '20240121',
+      'status': <TodoStatus.NEEDS_ACTION: 'NEEDS-ACTION'>,
+      'summary': 'Wash car (Su)',
+      'uid': 'mock-uid-2',
+    }),
+    dict({
       'due': '2024-01-07',
       'recurrence_id': '20240106',
       'status': <TodoStatus.NEEDS_ACTION: 'NEEDS-ACTION'>,
@@ -858,6 +865,13 @@
 # name: test_modify_todo_rrule_for_this_and_future[2024-01-12]
   list([
     dict({
+      'due': '2024-01-22',
+      'recurrence_id': '20240121',
+      'status': <TodoStatus.NEEDS_ACTION: 'NEEDS-ACTION'>,
+      'summary': 'Wash car (Su)',
+      'uid': 'mock-uid-2',
+    }),
+    dict({
       'due': '2024-01-07',
       'recurrence_id': '20240106',
       'status': <TodoStatus.NEEDS_ACTION: 'NEEDS-ACTION'>,
@@ -868,6 +882,13 @@
 # ---
 # name: test_modify_todo_rrule_for_this_and_future[2024-01-19]
   list([
+    dict({
+      'due': '2024-01-22',
+      'recurrence_id': '20240121',
+      'status': <TodoStatus.NEEDS_ACTION: 'NEEDS-ACTION'>,
+      'summary': 'Wash car (Su)',
+      'uid': 'mock-uid-2',
+    }),
     dict({
       'due': '2024-01-14',
       'recurrence_id': '20240113',
