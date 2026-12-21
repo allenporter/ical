@@ -56,6 +56,7 @@ from .types import (
 )
 from .util import (
     dtstamp_factory,
+    elapsed_duration,
     normalize_datetime,
     parse_date_and_datetime,
     parse_date_and_datetime_list,
@@ -339,7 +340,7 @@ class Event(ComponentModel):
         """Return the event duration."""
         if self.duration is not None:
             return self.duration
-        return self.end - self.start
+        return elapsed_duration(self.start, self.end)
 
     @property
     def timespan(self) -> Timespan:

@@ -226,22 +226,6 @@ def _align_until_for_dtstart(
     return rrule.model_copy(update={"until": new_until})
 
 
-def _elapsed_duration(
-    store_item: Event | Todo,
-    end: datetime.datetime | datetime.date,
-) -> datetime.timedelta:
-    """Return elapsed duration, using UTC instants for aware datetimes across DST."""
-    start = store_item.dtstart
-    if (
-        isinstance(start, datetime.datetime)
-        and isinstance(end, datetime.datetime)
-        and start.tzinfo is not None
-        and end.tzinfo is not None
-    ):
-        return end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC)
-    return store_item.computed_duration
-
-
 def _add_elapsed_duration(
     dtstart: datetime.datetime | datetime.date,
     duration: datetime.timedelta,
@@ -264,16 +248,14 @@ def shift_end_or_due(
         and "dtend" not in partial_update
         and "duration" not in partial_update
     ):
-        duration = _elapsed_duration(store_item, store_item.dtend)
-        return {"dtend": _add_elapsed_duration(dtstart, duration)}
+        return {"dtend": _add_elapsed_duration(dtstart, store_item.computed_duration)}
     if (
         isinstance(store_item, Todo)
         and store_item.due
         and "due" not in partial_update
         and "duration" not in partial_update
     ):
-        duration = _elapsed_duration(store_item, store_item.due)
-        return {"due": _add_elapsed_duration(dtstart, duration)}
+        return {"due": _add_elapsed_duration(dtstart, store_item.computed_duration)}
     return {}
 
 

@@ -68,6 +68,27 @@ def to_utc(value: datetime.datetime) -> datetime.datetime:
     return value.astimezone(datetime.UTC)
 
 
+def elapsed_duration(
+    start: datetime.date | datetime.datetime,
+    end: datetime.date | datetime.datetime,
+) -> datetime.timedelta:
+    """Return elapsed duration between start and end, honoring DST transitions.
+
+    Python's ``end - start`` uses wall-clock arithmetic when both datetimes
+    share the same ``tzinfo``, which drifts by the DST offset across spring-
+    forward and fall-back transitions. Converting aware datetimes to UTC
+    computes the exact elapsed duration.
+    """
+    if (
+        isinstance(start, datetime.datetime)
+        and isinstance(end, datetime.datetime)
+        and start.tzinfo is not None
+        and end.tzinfo is not None
+    ):
+        return end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC)
+    return end - start
+
+
 @overload
 def parse_date_and_datetime(value: None) -> None: ...
 
