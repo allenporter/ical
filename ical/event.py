@@ -58,12 +58,13 @@ from .util import (
     parse_date_and_datetime,
     parse_date_and_datetime_list,
     parse_rdate_list,
+    to_utc,
     uid_factory,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
-__all__ = ["Event", "EventStatus"]
+__all__ = ["AlarmTrigger", "Event", "EventStatus"]
 
 
 class EventStatus(CaseInsensitiveEnum):
@@ -368,7 +369,7 @@ class Event(ComponentModel):
         for alarm in self.alarm:
             times = alarm.trigger_times(self.start, self.end)
             triggers.extend(AlarmTrigger(time=time, alarm=alarm) for time in times)
-        triggers.sort(key=lambda trigger: trigger.time)
+        triggers.sort(key=lambda trigger: to_utc(trigger.time))
         return triggers
 
     @property

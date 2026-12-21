@@ -1,13 +1,8 @@
 """Alarm information for calendar components."""
 
 import datetime
-<<<<<<< HEAD
-from typing import Any, Self
-=======
-import enum
 import logging
-from typing import Any, Optional, Self, Union
->>>>>>> 6a7ce9f (fix(alarm): do not reject a calendar over an unknown RELATED value)
+from typing import Any, Self
 
 from pydantic import Field, model_validator
 
@@ -15,7 +10,7 @@ from .component import ComponentModel
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .types import Attachment, CalAddress, CaseInsensitiveEnum, ExtraProperty
-from .util import normalize_datetime
+from .util import normalize_datetime, to_utc
 
 
 __all__ = ["Alarm", "Action", "Related"]
@@ -138,7 +133,8 @@ class Alarm(ComponentModel):
         for prop in component.properties:
             if prop.name != "trigger":
                 continue
-            if not prop.value.lstrip("+-").startswith("P") and not any(
+            is_duration = prop.value.lstrip("+-").startswith("P")
+            if not is_duration and not any(
                 p.name == "VALUE" for p in prop.params or ()
             ):
                 # RFC 5545 §3.8.6.3: TRIGGER defaults to DURATION, so absolute
@@ -148,7 +144,8 @@ class Alarm(ComponentModel):
                     *(prop.params or ()),
                 ]
             if (
-                related
+                is_duration
+                and related
                 and str(related).upper() != Related.START
                 and not any(p.name == _RELATED for p in prop.params or ())
             ):
@@ -239,12 +236,18 @@ class Alarm(ComponentModel):
                 anchor = dtend
             else:
                 anchor = dtstart
-            first = normalize_datetime(anchor) + self.trigger
+            anchor_dt = normalize_datetime(anchor)
+            first = (to_utc(anchor_dt) + self.trigger).astimezone(anchor_dt.tzinfo)
 
         times = [first]
         if self.repeat and self.duration:
-            times.extend(first + self.duration * (i + 1) for i in range(self.repeat))
+            first_utc = to_utc(first)
+            times.extend(
+                (first_utc + self.duration * (i + 1)).astimezone(first.tzinfo)
+                for i in range(self.repeat)
+            )
         # A negative DURATION is malformed but readable, and would otherwise
-        # contradict the ordering promised above.
-        times.sort()
+        # contradict the ordering promised above. Sort by UTC instant so
+        # PEP 495 fall-back fold=0/fold=1 times order chronologically.
+        times.sort(key=to_utc)
         return times

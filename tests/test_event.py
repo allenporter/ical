@@ -869,8 +869,8 @@ def test_event_end_from_duration_across_dst(
     assert event.end.fold == expected_fold
 
 
-_ALARM_START = datetime(2025, 7, 15, 14, 0, tzinfo=timezone.utc)
-_ALARM_END = datetime(2025, 7, 15, 15, 0, tzinfo=timezone.utc)
+_ALARM_START = datetime(2025, 7, 15, 14, 0, tzinfo=UTC)
+_ALARM_END = datetime(2025, 7, 15, 15, 0, tzinfo=UTC)
 
 _ALARM_ICS = """BEGIN:VCALENDAR
 PRODID:-//example//example//EN
@@ -912,8 +912,8 @@ def test_alarm_trigger_times_sorts_across_alarms() -> None:
     triggers = event.alarm_trigger_times()
 
     assert [trigger.time for trigger in triggers] == [
-        datetime(2025, 7, 15, 12, 0, tzinfo=timezone.utc),
-        datetime(2025, 7, 15, 13, 45, tzinfo=timezone.utc),
+        datetime(2025, 7, 15, 12, 0, tzinfo=UTC),
+        datetime(2025, 7, 15, 13, 45, tzinfo=UTC),
     ]
     assert all(trigger.alarm in event.alarm for trigger in triggers)
 
@@ -936,7 +936,7 @@ def test_alarm_trigger_times_always_has_an_end_to_resolve_against() -> None:
     )
 
     assert event.alarm_trigger_times()[0].time == datetime(
-        2025, 7, 15, 13, 55, tzinfo=timezone.utc
+        2025, 7, 15, 13, 55, tzinfo=UTC
     )
 
 
@@ -965,14 +965,14 @@ def test_alarm_trigger_times_for_each_occurrence() -> None:
     times = [
         trigger.time
         for event in calendar.timeline.included(
-            datetime(2025, 7, 14, tzinfo=timezone.utc),
-            datetime(2025, 7, 20, tzinfo=timezone.utc),
+            datetime(2025, 7, 14, tzinfo=UTC),
+            datetime(2025, 7, 20, tzinfo=UTC),
         )
         for trigger in event.alarm_trigger_times()
     ]
 
     assert times == [
-        datetime(2025, 7, 15, 14, 55, tzinfo=timezone.utc),
-        datetime(2025, 7, 16, 14, 55, tzinfo=timezone.utc),
-        datetime(2025, 7, 17, 14, 55, tzinfo=timezone.utc),
+        datetime(2025, 7, 15, 14, 55, tzinfo=UTC),
+        datetime(2025, 7, 16, 14, 55, tzinfo=UTC),
+        datetime(2025, 7, 17, 14, 55, tzinfo=UTC),
     ]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
+import zoneinfo
 
 import pytest
 
@@ -158,7 +159,7 @@ def test_absolute_trigger_emits_value_datetime() -> None:
     assert roundtripped.events[0].alarm[1].trigger == datetime.timedelta(minutes=-15)
 
 
-_UTC = datetime.timezone.utc
+_UTC = datetime.UTC
 _START = datetime.datetime(2025, 7, 15, 14, 0, tzinfo=_UTC)
 _END = datetime.datetime(2025, 7, 15, 15, 0, tzinfo=_UTC)
 
@@ -385,3 +386,61 @@ def test_trigger_times_for_an_alarm_on_a_todo() -> None:
         datetime.datetime(2025, 7, 16, 8, 30, tzinfo=_UTC)
     ]
     assert "TRIGGER;RELATED=END:-PT30M" in IcsCalendarStream.calendar_to_ics(calendar)
+
+
+def test_trigger_times_across_dst_spring_forward() -> None:
+    """Relative triggers use physical UTC elapsed time across DST spring-forward."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    # 03:00 EDT is immediately after the 02:00->03:00 spring-forward gap.
+    # 15 minutes earlier in physical time is 01:45 EST, not non-existent 02:45.
+    start = datetime.datetime(2026, 3, 8, 3, 0, tzinfo=ny)
+    alarm = Alarm(action="AUDIO", trigger=datetime.timedelta(minutes=-15))
+    times = alarm.trigger_times(start)
+    assert len(times) == 1
+    assert times[0].isoformat() == "2026-03-08T01:45:00-05:00"
+
+
+def test_trigger_times_sorted_by_utc_across_dst_fallback() -> None:
+    """Negative-duration repetitions across DST fall-back sort by physical UTC instant."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    # 01:15 EST (fold=1, 06:15Z); -30m lands on 01:45 EDT (fold=0, 05:45Z).
+    # Wall-clock comparison would wrongly put 01:15 before 01:45.
+    start = datetime.datetime(2026, 11, 1, 1, 15, tzinfo=ny, fold=1)
+    alarm = Alarm(
+        action="AUDIO",
+        trigger=datetime.timedelta(0),
+        repeat=1,
+        duration=datetime.timedelta(minutes=-30),
+    )
+    times = alarm.trigger_times(start)
+    assert [t.isoformat() for t in times] == [
+        "2026-11-01T01:45:00-04:00",
+        "2026-11-01T01:15:00-05:00",
+    ]
+
+
+def test_absolute_trigger_omits_related_param_on_serialization() -> None:
+    """RFC 5545 §3.8.6.3: RELATED is never emitted on absolute DATE-TIME triggers."""
+    cal = Calendar(
+        events=[
+            Event(
+                uid="abs-no-rel",
+                summary="Meeting",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                alarm=[
+                    Alarm(
+                        action="DISPLAY",
+                        description="Absolute",
+                        trigger=datetime.datetime(
+                            2025, 5, 1, 8, 45, tzinfo=datetime.UTC
+                        ),
+                        trigger_related=Related.END,
+                    )
+                ],
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "TRIGGER;VALUE=DATE-TIME:20250501T084500Z" in ics
+    assert "RELATED=END" not in ics
