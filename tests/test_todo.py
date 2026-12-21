@@ -596,3 +596,10 @@ def test_todo_end_from_duration_across_dst() -> None:
     )
     assert isinstance(todo.end, datetime.datetime)
     assert todo.end.isoformat() == "2026-03-08T03:30:00-04:00"
+
+
+def test_todo_end_and_computed_duration_without_dtstart() -> None:
+    """Todo.end and computed_duration handle missing dtstart without assert."""
+    todo = Todo.model_construct(duration=datetime.timedelta(hours=1))
+    assert todo.end is None
+    assert todo.computed_duration == datetime.timedelta(hours=1)

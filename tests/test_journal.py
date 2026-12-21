@@ -142,3 +142,10 @@ def test_journal_without_dtstart_timespan() -> None:
     assert ts.duration == datetime.timedelta(days=1)
     timeline = generic_timeline([journal], datetime.UTC)
     assert list(timeline) == [journal]
+
+
+def test_journal_start_without_dtstart_raises() -> None:
+    """Test that Journal.start raises AttributeError when dtstart is not set."""
+    journal = Journal(summary="Note without start")
+    with pytest.raises(AttributeError, match="dtstart is not set"):
+        _ = journal.start

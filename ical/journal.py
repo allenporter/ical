@@ -135,8 +135,9 @@ class Journal(ComponentModel):
 
     @property
     def start(self) -> datetime.datetime | datetime.date:
-        """Return the start time for the event."""
-        assert self.dtstart is not None
+        """Return the start time for the journal."""
+        if self.dtstart is None:
+            raise AttributeError("Journal.start accessed when dtstart is not set")
         return self.dtstart
 
     @property
