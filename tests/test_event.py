@@ -723,26 +723,21 @@ def test_rfc7986_event_properties() -> None:
 
     # Verify serialization
     output_ics = IcsCalendarStream.calendar_to_ics(calendar)
-    unfolded_ics = output_ics.replace("\n ", "")
-    assert "COLOR:blue" in unfolded_ics
+    assert "COLOR:blue" in output_ics
     assert (
         "IMAGE;DISPLAY=THUMBNAIL;FMTTYPE=image/jpeg:http://example.com/event.jpg"
-        in unfolded_ics
+        in output_ics
         or "IMAGE;FMTTYPE=image/jpeg;DISPLAY=THUMBNAIL:http://example.com/event.jpg"
-        in unfolded_ics
+        in output_ics
     )
+    assert "IMAGE;DISPLAY=x-custom-display:http://example.com/custom.jpg" in output_ics
     assert (
-        "IMAGE;DISPLAY=x-custom-display:http://example.com/custom.jpg" in unfolded_ics
-    )
-    assert (
-        "CONFERENCE;VALUE=URI;FEATURE=AUDIO,VIDEO;LABEL=Zoom Meeting:https://zoom.us/j/123456"
-        in unfolded_ics
-        or "CONFERENCE;VALUE=URI;LABEL=Zoom Meeting;FEATURE=AUDIO,VIDEO:https://zoom.us/j/123456"
-        in unfolded_ics
+        "CONFERENCE;VALUE=URI;FEATURE=AUDIO,VIDEO;LABEL=Zoom \n Meeting:https://zoom.us/j/123456"
+        in output_ics
     )
     assert (
         "CONFERENCE;VALUE=URI;FEATURE=x-custom-feature:https://custom-conf.com"
-        in unfolded_ics
+        in output_ics
     )
 
 
