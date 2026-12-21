@@ -3910,3 +3910,132 @@ def test_this_and_future_shift_preserves_period_rdate(
             end=datetime.datetime(2025, 5, 5, 13, 0),
         )
     ]
+
+
+def test_first_instance_this_and_future_discards_overrides(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """First-instance THIS_AND_FUTURE edit discards existing standalone overrides."""
+    store.add(
+        Event(
+            uid="first-taf-discard",
+            summary="Base",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 10, 0),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+    store.edit(
+        "first-taf-discard",
+        Event(summary="Day 1 Custom", dtstart=datetime.datetime(2025, 5, 1, 11, 0)),
+        recurrence_id="20250501T090000",
+    )
+
+    store.edit(
+        "first-taf-discard",
+        Event(summary="Updated Series"),
+        recurrence_id="20250501T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert len(calendar.events) == 1
+    assert [(e.dtstart, e.summary) for e in calendar.timeline] == [
+        (datetime.datetime(2025, 5, 1, 9, 0), "Updated Series"),
+        (datetime.datetime(2025, 5, 2, 9, 0), "Updated Series"),
+        (datetime.datetime(2025, 5, 3, 9, 0), "Updated Series"),
+    ]
+
+
+def test_first_instance_this_and_future_strips_legacy_dual_exdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """First-instance THIS_AND_FUTURE strips legacy EXDATEs of discarded overrides."""
+    calendar.events.append(
+        Event(
+            uid="first-taf-legacy",
+            summary="Base",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 10, 0),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            exdate=[datetime.datetime(2025, 5, 2, 9, 0)],
+        )
+    )
+    calendar.events.append(
+        Event(
+            uid="first-taf-legacy",
+            recurrence_id="20250502T090000",
+            summary="Legacy Day 2",
+            dtstart=datetime.datetime(2025, 5, 2, 11, 0),
+            dtend=datetime.datetime(2025, 5, 2, 12, 0),
+        )
+    )
+
+    store.edit(
+        "first-taf-legacy",
+        Event(summary="Updated Series"),
+        recurrence_id="20250501T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert len(calendar.events) == 1
+    assert calendar.events[0].exdate == []
+    assert [(e.dtstart, e.summary) for e in calendar.timeline] == [
+        (datetime.datetime(2025, 5, 1, 9, 0), "Updated Series"),
+        (datetime.datetime(2025, 5, 2, 9, 0), "Updated Series"),
+        (datetime.datetime(2025, 5, 3, 9, 0), "Updated Series"),
+    ]
+
+
+def test_this_and_future_split_across_spring_forward_dst_preserves_elapsed_duration(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Splitting across spring-forward DST keeps 1h elapsed duration (no gap time)."""
+    store.add(
+        Event(
+            uid="dst-split",
+            summary="DST Series",
+            dtstart=datetime.datetime(2026, 3, 7, 1, 30, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 3, 7, 2, 30, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+
+    store.edit(
+        "dst-split",
+        Event(summary="Split Segment"),
+        recurrence_id="20260308T013000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    forked = next(e for e in calendar.events if e.uid != "dst-split")
+    assert forked.dtstart == datetime.datetime(2026, 3, 8, 1, 30, tzinfo=NY_TZ)
+    assert isinstance(forked.dtend, datetime.datetime)
+    assert forked.dtend == datetime.datetime(2026, 3, 8, 3, 30, tzinfo=NY_TZ)
+    assert forked.dtend.utcoffset() == datetime.timedelta(hours=-4)
+
+    assert forked.uid is not None
+    store.edit(
+        forked.uid,
+        Event(dtstart=datetime.datetime(2026, 3, 8, 3, 30, tzinfo=NY_TZ)),
+    )
+
+    shifted = next(e for e in calendar.events if e.uid == forked.uid)
+    assert shifted.dtstart == datetime.datetime(2026, 3, 8, 3, 30, tzinfo=NY_TZ)
+    assert shifted.dtend == datetime.datetime(2026, 3, 8, 4, 30, tzinfo=NY_TZ)
+    assert [(e.dtstart, e.dtend) for e in calendar.timeline] == [
+        (
+            datetime.datetime(2026, 3, 7, 1, 30, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 7, 2, 30, tzinfo=NY_TZ),
+        ),
+        (
+            datetime.datetime(2026, 3, 8, 3, 30, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 8, 4, 30, tzinfo=NY_TZ),
+        ),
+        (
+            datetime.datetime(2026, 3, 9, 3, 30, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 9, 4, 30, tzinfo=NY_TZ),
+        ),
+    ]
