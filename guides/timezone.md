@@ -119,22 +119,22 @@ To resolve this, **RFC 5545 (Section 3.3.5) explicitly defines a resolution poli
 
 `ical` is designed to be fully compliant with this RFC 5545 resolution mandate across its timezone backends:
 
-- **Standard `ZoneInfo`**: Delegates to Python's standard library **PEP 495** implementation. Constructing a datetime without `fold` (e.g. `datetime(2026, 11, 1, 1, 30, tzinfo=ZoneInfo("America/New_York"))`) defaults to `fold=0` (the first occurrence, EDT), matching RFC 5545, while `fold=1` resolves to the second occurrence (EST).
-- **Custom `tzinfo` (`IcsTimezoneInfo`)**: If you implement a custom `datetime.tzinfo` for `VTIMEZONE` rules, implementing `utcoffset()` alone is not enough — you must honor `dt.fold` in `utcoffset()` (defaulting to `fold=0` for RFC 5545 compliance) **and** override `fromutc()` so UTC-to-local conversions (`astimezone()`) set `fold=1` on the second occurrence of an ambiguous hour.
+- **Standard `ZoneInfo`**: Uses Python's PEP 495 behavior directly. A datetime constructed without `fold` defaults to `fold=0` (the first occurrence, EDT), which matches RFC 5545, while `fold=1` resolves to the second occurrence (EST).
+- **Custom `tzinfo` (`IcsTimezoneInfo`)**: When implementing a custom `datetime.tzinfo` for `VTIMEZONE` rules, `utcoffset()` needs to honor `dt.fold` (defaulting to `fold=0`), and `fromutc()` also needs to be overridden so converting from UTC back to local time sets `fold=1` on the second occurrence of a repeated hour.
 
-#### Three PEP 495 Traps Every Calendar Developer Hits
+#### Python `datetime` Gotchas Around DST
 
-Even with `ZoneInfo` or a PEP 495-compliant `tzinfo`, Python's datetime model has subtle behaviors around DST transitions that routinely cause silent bugs:
+Python's PEP 495 design has a few behaviors that catch calendar code off guard during DST transitions:
 
-1. **Same-zone `==` ignores `fold`:** In Python, two aware datetimes sharing the same `tzinfo` compare by wall-clock time only — `datetime(2026, 11, 1, 1, 30, fold=0, tzinfo=ny) == datetime(2026, 11, 1, 1, 30, fold=1, tzinfo=ny)` evaluates to `True`, and they have the same `hash()`. Putting local datetimes in a `set` or `dict` (for deduplication, `EXDATE` matching, or `RECURRENCE-ID` lookups) will silently collapse the two 1:30 AM occurrences into one. Always compare or key aware datetimes by their UTC instant (`dt.astimezone(datetime.UTC)`).
-2. **Same-zone arithmetic is wall-clock, not elapsed time:** Python's `end - start` and `start + duration` deliberately ignore DST offsets when both datetimes share the same `tzinfo`. Across spring-forward, `2026-03-08 03:30 EDT - 2026-03-08 01:30 EST` evaluates to `2 hours` even though only `1 hour` elapsed, and `2026-03-08 01:30 EST + timedelta(hours=1)` lands on the non-existent `02:30` gap. Whenever you need physical elapsed duration — such as computing an event's length or adding a `DURATION` — convert to UTC, do the arithmetic, and convert back (`elapsed_duration` and `add_elapsed_duration` in `ical/util.py`).
-3. **Spring-forward gaps don't exist on the clock:** On spring-forward night, a wall time like `2026-03-08 02:30` in `America/New_York` never occurs. You can detect a gap in Python by checking whether `dt.replace(fold=1).utcoffset() > dt.replace(fold=0).utcoffset()`. Under **RFC 5545 Section 3.3.5**, a recurrence instance landing in a gap must be shifted forward by the **actual size of the transition** (not a hardcoded 1 hour — e.g. `Australia/Lord_Howe` jumps 30 minutes, shifting `02:15` to `02:45`, while `America/New_York` shifts `02:30` to `03:30 EDT`). `ical` applies this shift automatically during recurrence expansion (`resolve_dst_gap` in `ical/iter.py`).
+- **Equality ignores `fold` within the same zone.** Comparing two aware datetimes that share the same `tzinfo` only checks their wall-clock fields, so the two 1:30 AM occurrences on fall-back night compare equal (`==`) and have the same `hash()`. Putting local datetimes into a `set` or `dict` for deduplication, `EXDATE` checks, or `RECURRENCE-ID` lookups will silently collapse them into one. Compare or key aware datetimes by their UTC instant instead.
+- **Same-zone arithmetic uses wall-clock time, not elapsed time.** Subtracting `end - start` or adding `start + duration` on datetimes in the same timezone ignores DST offset changes. Across spring-forward, `03:30 EDT - 01:30 EST` comes out to 2 hours instead of 1, and `01:30 EST + timedelta(hours=1)` lands on the non-existent 2:30 AM gap. Whenever you need real elapsed time, convert to UTC before subtracting or adding, then convert back.
+- **Spring-forward gaps don't exist on the clock.** On spring-forward night, a time like 2:30 AM in `America/New_York` never happens. You can spot a gap in Python when `dt.replace(fold=1).utcoffset() > dt.replace(fold=0).utcoffset()`. RFC 5545 Section 3.3.5 says to shift a recurrence that lands in a gap forward by the size of the transition (which is not always 1 hour; `Australia/Lord_Howe` jumps 30 minutes, so 2:15 shifts to 2:45).
 
 #### Serializing Ambiguous `fold=1` Times
 
-Because RFC 5545 `TZID` properties have no `fold` parameter, serializing `2026-11-01 01:30-05:00` (`fold=1`) as `DTSTART;TZID=America/New_York:20261101T013000` is lossy: any compliant parser will read it back as `fold=0`, shifting the event an hour earlier.
+Because RFC 5545 `TZID` properties have no `fold` parameter, writing `2026-11-01 01:30-05:00` (`fold=1`) as `DTSTART;TZID=America/New_York:20261101T013000` loses the fold: any compliant parser will read it back as `fold=0`, an hour earlier.
 
-If your code serializes `fold=1` datetimes to `.ics`, you must detect ambiguous `fold=1` values (`dt.fold == 1` and `dt.replace(fold=0).utcoffset() != dt.utcoffset()`) and write them in UTC instead. `ical`'s `DateTimeEncoder` does this automatically so `.ics` round-trips never silently lose `fold=1`:
+To preserve the exact instant across `.ics` round-trips, ambiguous `fold=1` datetimes have to be written in UTC instead. `ical` detects this automatically during serialization (`dt.fold == 1` with a different offset than `fold=0`) and emits UTC:
 
 ```python
 import datetime
@@ -152,7 +152,7 @@ When serialized, this writes an unambiguous UTC timestamp:
 DTSTART:20261101T063000Z
 ```
 
-Converting to UTC explicitly with `.astimezone(datetime.UTC)` before creating the event remains good practice when you want UTC throughout your application, and produces the same wire output.
+Converting to UTC yourself with `.astimezone(datetime.UTC)` before creating the event produces the same output and is still a good habit if you want UTC throughout your application.
 
 ---
 
