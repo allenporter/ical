@@ -7,11 +7,21 @@ from pydantic import Field, model_validator
 
 from .component import ComponentModel
 from .parsing.component import ParsedComponent
-from .parsing.property import ParsedPropertyParameter
+from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .types import Attachment, CalAddress, CaseInsensitiveEnum, ExtraProperty
 
 
-__all__ = ["Alarm", "Action"]
+__all__ = ["Alarm", "Action", "TriggerRelated"]
+
+
+class TriggerRelated(CaseInsensitiveEnum):
+    """Relationship of a relative alarm trigger to component start or end (RFC 5545 §3.8.6.3)."""
+
+    START = "START"
+    """Trigger duration is relative to the start of the associated component."""
+
+    END = "END"
+    """Trigger duration is relative to the end of the associated component."""
 
 
 class Action(CaseInsensitiveEnum):
@@ -47,6 +57,9 @@ class Alarm(ComponentModel):
     trigger: datetime.timedelta | datetime.datetime
     """May be either a relative time or absolute time."""
 
+    trigger_related: TriggerRelated | None = None
+    """Whether a relative duration trigger is related to START or END (RFC 5545 §3.8.6.3)."""
+
     duration: datetime.timedelta | None = None
     """A duration in time for the alarm.
 
@@ -81,6 +94,34 @@ class Alarm(ComponentModel):
 
     extras: list[ExtraProperty] = Field(default_factory=list)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _extract_trigger_related(cls, values: Any) -> Any:
+        """Extract TRIGGER;RELATED parameter from ParsedProperty before field parsing."""
+        if not isinstance(values, dict) or "trigger_related" in values:
+            return values
+        trigger_props = values.get("trigger")
+        if (
+            isinstance(trigger_props, list)
+            and len(trigger_props) == 1
+            and isinstance(trigger_props[0], ParsedProperty)
+            and (related := trigger_props[0].get_parameter("RELATED"))
+            and related.values
+        ):
+            return {**values, "trigger_related": related.values[0]}
+        return values
+
+    @model_validator(mode="after")
+    def _validate_trigger_related(self) -> Self:
+        """Validate that trigger_related is only set for relative duration triggers."""
+        if self.trigger_related is not None and not isinstance(
+            self.trigger, datetime.timedelta
+        ):
+            raise ValueError(
+                "trigger_related is only valid for relative duration triggers"
+            )
+        return self
+
     @model_validator(mode="after")
     def parse_display_required_fields(self) -> Self:
         """Validate required fields for display actions."""
@@ -98,19 +139,34 @@ class Alarm(ComponentModel):
     def __encode_component__(
         cls, name: str, model_data: dict[str, Any]
     ) -> ParsedComponent:
-        """Encode alarm component, adding VALUE=DATE-TIME for absolute triggers."""
-        component = super().__encode_component__(name, model_data)
+        """Encode alarm component, adding VALUE=DATE-TIME and RELATED on TRIGGER."""
+        trigger_related = model_data.get("trigger_related")
+        filtered_data = (
+            {k: v for k, v in model_data.items() if k != "trigger_related"}
+            if "trigger_related" in model_data
+            else model_data
+        )
+        component = super().__encode_component__(name, filtered_data)
         for prop in component.properties:
-            if (
-                prop.name == "trigger"
-                and not prop.value.lstrip("+-").startswith("P")
-                and not any(p.name == "VALUE" for p in prop.params or ())
+            if prop.name != "trigger":
+                continue
+            if not prop.value.lstrip("+-").startswith("P") and not any(
+                p.name == "VALUE" for p in prop.params or ()
             ):
                 # RFC 5545 §3.8.6.3: TRIGGER defaults to DURATION, so absolute
                 # DATE-TIME triggers must specify VALUE=DATE-TIME.
                 prop.params = [
                     ParsedPropertyParameter(name="VALUE", values=["DATE-TIME"]),
                     *(prop.params or ()),
+                ]
+            if trigger_related is not None and not any(
+                p.name == "RELATED" for p in prop.params or ()
+            ):
+                prop.params = [
+                    *(prop.params or ()),
+                    ParsedPropertyParameter(
+                        name="RELATED", values=[str(trigger_related)]
+                    ),
                 ]
         return component
 

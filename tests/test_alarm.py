@@ -6,7 +6,7 @@ import datetime
 
 import pytest
 
-from ical.alarm import Alarm
+from ical.alarm import Alarm, TriggerRelated
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
@@ -155,3 +155,57 @@ def test_absolute_trigger_emits_value_datetime() -> None:
         2025, 5, 1, 8, 45, tzinfo=datetime.UTC
     )
     assert roundtripped.events[0].alarm[1].trigger == datetime.timedelta(minutes=-15)
+
+
+@pytest.mark.parametrize(
+    ("related_param", "expected"),
+    [
+        pytest.param("END", TriggerRelated.END, id="related-end"),
+        pytest.param("START", TriggerRelated.START, id="related-start"),
+        pytest.param("end", TriggerRelated.END, id="related-lowercase"),
+    ],
+)
+def test_trigger_related_roundtrip(
+    related_param: str, expected: TriggerRelated
+) -> None:
+    """TRIGGER;RELATED=START|END survives ICS parse and serialization."""
+    ics_in = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:alarm-rel\r\n"
+        "DTSTAMP:20250501T090000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "DTEND:20250501T100000Z\r\n"
+        "SUMMARY:Meeting\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:DISPLAY\r\n"
+        "DESCRIPTION:Wrap up\r\n"
+        f"TRIGGER;RELATED={related_param}:PT15M\r\n"
+        "END:VALARM\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics_in)
+    alarm = cal.events[0].alarm[0]
+    assert alarm.trigger == datetime.timedelta(minutes=15)
+    assert alarm.trigger_related == expected
+
+    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    assert f"TRIGGER;RELATED={expected.value}:PT15M" in ics_out
+    assert "TRIGGER-RELATED" not in ics_out
+
+
+def test_trigger_related_rejected_for_absolute_trigger() -> None:
+    """RFC 5545 §3.8.6.3: RELATED is only valid for relative duration triggers."""
+    with pytest.raises(
+        CalendarParseError,
+        match="trigger_related is only valid for relative duration triggers",
+    ):
+        Alarm(
+            action="DISPLAY",
+            description="Invalid",
+            trigger=datetime.datetime(2025, 5, 1, 8, 45, tzinfo=datetime.UTC),
+            trigger_related=TriggerRelated.END,
+        )
