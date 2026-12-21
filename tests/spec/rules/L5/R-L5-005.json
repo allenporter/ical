@@ -74,6 +74,76 @@
           "dtstart": "2025-01-15T10:00:00+00:00[Europe/London]"
         }
       ]
+    },
+    {
+      "name": "add_event_with_dtend_and_exdate_timezones_registers_vtimezones",
+      "description": "Adding a UTC recurring event with DTEND and EXDATE in distinct IANA timezones registers VTIMEZONE components for all referenced TZIDs per RFC 5545 Section 3.2.19.",
+      "initial_components": [],
+      "operation": {
+        "op": "add",
+        "item": {
+          "uid": "multi-tz-recur-1",
+          "summary": "Multi-TZ Sync",
+          "dtstart": "2025-05-01T13:00:00Z",
+          "dtend": "2025-05-01T10:00:00-04:00[America/New_York]",
+          "rrule": "FREQ=DAILY;COUNT=3",
+          "exdate": [
+            "2025-05-02T14:00:00+01:00[Europe/London]"
+          ]
+        }
+      },
+      "expected_components": [
+        {
+          "type": "VTIMEZONE",
+          "tz_id": "America/New_York"
+        },
+        {
+          "type": "VTIMEZONE",
+          "tz_id": "Europe/London"
+        },
+        {
+          "type": "VEVENT",
+          "uid": "multi-tz-recur-1",
+          "summary": "Multi-TZ Sync",
+          "dtstart": "2025-05-01T13:00:00Z",
+          "dtend": "2025-05-01T10:00:00-04:00[America/New_York]",
+          "rrule": "FREQ=DAILY;COUNT=3",
+          "exdate": [
+            "2025-05-02T14:00:00+01:00[Europe/London]"
+          ]
+        }
+      ],
+      "expected_timeline": [
+        {
+          "uid": "multi-tz-recur-1",
+          "recurrence_id": "20250501T130000Z",
+          "summary": "Multi-TZ Sync",
+          "dtstart": "2025-05-01T13:00:00Z"
+        },
+        {
+          "uid": "multi-tz-recur-1",
+          "recurrence_id": "20250503T130000Z",
+          "summary": "Multi-TZ Sync",
+          "dtstart": "2025-05-03T13:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "rejected_mixed_timezone_add_leaves_calendar_unchanged",
+      "description": "Adding an event whose dtstart has a valid IANA timezone but dtend has an unresolvable fixed-offset timezone is rejected atomically without leaking a VTIMEZONE.",
+      "initial_components": [],
+      "operation": {
+        "op": "add",
+        "item": {
+          "uid": "mixed-tz-reject-1",
+          "summary": "Mixed TZ",
+          "dtstart": "TZID=America/New_York:20250501T090000",
+          "dtend": "2025-05-01T10:00:00-05:00"
+        },
+        "expect_error": true
+      },
+      "expected_components": [],
+      "expected_timeline": []
     }
   ],
   "audit_status": "ADVERSARIALLY_VETTED",

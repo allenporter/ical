@@ -427,13 +427,19 @@ class IcalStoreBackend:
         if "dtstamp" not in item_dict:
             item_dict["dtstamp"] = now_eff
         comp_obj = dict_to_ical_component(item_dict, is_todo=is_todo)
+        input_before = comp_obj.model_dump()
         dtstamp_fn = _make_dtstamp_fn(now_eff)
-        if isinstance(comp_obj, Todo):
-            added: Event | Todo = TodoStore(self.calendar, dtstamp_fn=dtstamp_fn).add(
-                comp_obj
+        try:
+            if isinstance(comp_obj, Todo):
+                added: Event | Todo = TodoStore(
+                    self.calendar, dtstamp_fn=dtstamp_fn
+                ).add(comp_obj)
+            else:
+                added = EventStore(self.calendar, dtstamp_fn=dtstamp_fn).add(comp_obj)
+        finally:
+            assert comp_obj.model_dump() == input_before, (
+                "Store.add mutated caller's input component in place"
             )
-        else:
-            added = EventStore(self.calendar, dtstamp_fn=dtstamp_fn).add(comp_obj)
         return serialize_ical_component(added)
 
     def edit(  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -454,22 +460,28 @@ class IcalStoreBackend:
         if new_uid is not None:
             patch_dict["uid"] = new_uid
         patch_obj = dict_to_ical_component(patch_dict, is_todo=is_todo, for_patch=True)
+        patch_before = patch_obj.model_dump()
         dtstamp_fn = _make_dtstamp_fn(now_eff)
         rid = parse_rid_for_ical(recurrence_id)
         rec_range = parse_range_for_ical(recurrence_range)
-        if isinstance(patch_obj, Todo):
-            TodoStore(self.calendar, dtstamp_fn=dtstamp_fn).edit(
-                uid=uid,
-                item=patch_obj,
-                recurrence_id=rid,
-                recurrence_range=rec_range,
-            )
-        else:
-            EventStore(self.calendar, dtstamp_fn=dtstamp_fn).edit(
-                uid=uid,
-                item=patch_obj,
-                recurrence_id=rid,
-                recurrence_range=rec_range,
+        try:
+            if isinstance(patch_obj, Todo):
+                TodoStore(self.calendar, dtstamp_fn=dtstamp_fn).edit(
+                    uid=uid,
+                    item=patch_obj,
+                    recurrence_id=rid,
+                    recurrence_range=rec_range,
+                )
+            else:
+                EventStore(self.calendar, dtstamp_fn=dtstamp_fn).edit(
+                    uid=uid,
+                    item=patch_obj,
+                    recurrence_id=rid,
+                    recurrence_range=rec_range,
+                )
+        finally:
+            assert patch_obj.model_dump() == patch_before, (
+                "Store.edit mutated caller's input patch in place"
             )
 
     def delete(

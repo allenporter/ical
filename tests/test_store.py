@@ -20,7 +20,13 @@ from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.todo import Todo
-from ical.store import EventStore, TodoStore, StoreError, TodoStoreError
+from ical.store import (
+    EventStore,
+    EventStoreError,
+    StoreError,
+    TodoStore,
+    TodoStoreError,
+)
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.types.recur import Range, Recur, RecurrenceId
 from ical.types import Period, RelationshipType, RelatedTo
@@ -4111,3 +4117,52 @@ def test_this_and_future_shift_exdate_into_spring_forward_dst_gap(
         "2026-03-09T02:30:00-04:00",
         "2026-03-10T02:30:00-04:00",
     ]
+
+
+def test_failed_add_does_not_leak_vtimezone(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """A failed add() with an unresolvable dtend timezone leaves calendar.timezones intact."""
+    fixed_tz = datetime.timezone(datetime.timedelta(hours=-5))
+    with pytest.raises(EventStoreError, match="No timezone information available"):
+        store.add(
+            Event(
+                uid="atomic-tz-add",
+                summary="Mixed TZ",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=NY_TZ),
+                dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=fixed_tz),
+            )
+        )
+    assert calendar.events == []
+    assert calendar.timezones == []
+
+
+def test_add_registers_vtimezones_for_rdate_and_exdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """add() registers VTIMEZONEs for TZIDs referenced on RDATE and EXDATE."""
+    london_tz = zoneinfo.ZoneInfo("Europe/London")
+    store.add(
+        Event(
+            uid="rdate-exdate-tz",
+            summary="Multi-TZ",
+            dtstart=datetime.datetime(2025, 5, 1, 13, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2025, 5, 1, 14, 0, tzinfo=datetime.UTC),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            rdate=[datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ)],
+            exdate=[datetime.datetime(2025, 5, 2, 14, 0, tzinfo=london_tz)],
+        )
+    )
+    assert {tz.tz_id for tz in calendar.timezones} == {
+        "America/New_York",
+        "Europe/London",
+    }
+    roundtripped = IcsCalendarStream.calendar_from_ics(
+        IcsCalendarStream.calendar_to_ics(calendar)
+    )
+    assert {tz.tz_id for tz in roundtripped.timezones} == {
+        "America/New_York",
+        "Europe/London",
+    }

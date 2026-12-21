@@ -18,8 +18,8 @@ from typing import Any, Generic, TypeVar, cast
 from ._store_recur import (
     align_recurrence_id_value,
     aligned_recurrence_id,
+    collect_missing_timezones,
     comparable_instant,
-    ensure_timezone,
     is_first_instance,
     is_override_valid_for_master,
     is_recurring,
@@ -126,26 +126,25 @@ class GenericStore(Generic[_T]):
         self._items[idx] = updated
         return updated
 
-    def _finalize_item(self, new_item: _T) -> _T:
-        """Register needed VTIMEZONEs and return new_item with valid EXDATEs."""
-        self._ensure_timezone(new_item.dtstart)
-        if isinstance(new_item, Event) and new_item.dtend:
-            self._ensure_timezone(new_item.dtend)
-        elif isinstance(new_item, Todo) and new_item.due:
-            self._ensure_timezone(new_item.due)
-
-        if not new_item.exdate:
-            return new_item
-        pruned = (
-            prune_invalid_exdates(
-                new_item.exdate, new_item.rrule, new_item.rdate, new_item.dtstart
+    def _finalize_item(self, new_item: _T) -> tuple[_T, list[Timezone]]:
+        """Prune invalid EXDATEs and resolve needed VTIMEZONEs without mutating state."""
+        final_item = new_item
+        if new_item.exdate:
+            pruned = (
+                prune_invalid_exdates(
+                    new_item.exdate, new_item.rrule, new_item.rdate, new_item.dtstart
+                )
+                if is_recurring(new_item)
+                else []
             )
-            if is_recurring(new_item)
-            else []
+            if pruned != new_item.exdate:
+                final_item = cast(
+                    _T, new_item.copy_and_validate(update={"exdate": pruned})
+                )
+        new_timezones = collect_missing_timezones(
+            final_item, self._timezones, self._exc
         )
-        if pruned == new_item.exdate:
-            return new_item
-        return cast(_T, new_item.copy_and_validate(update={"exdate": pruned}))
+        return final_item, new_timezones
 
     def _resolve_split_uid(self, item: _T) -> str:
         """Return a unique UID for a newly forked THIS_AND_FUTURE segment."""
@@ -183,11 +182,8 @@ class GenericStore(Generic[_T]):
         new_item = cast(_T, item.copy_and_validate(update=update))
 
         _LOGGER.debug("Adding item: %s", new_item)
-        self._ensure_timezone(new_item.dtstart)
-        if isinstance(new_item, Event) and new_item.dtend:
-            self._ensure_timezone(new_item.dtend)
-        elif isinstance(new_item, Todo) and new_item.due:
-            self._ensure_timezone(new_item.due)
+        new_timezones = collect_missing_timezones(new_item, self._timezones, self._exc)
+        self._timezones.extend(new_timezones)
         self._items.append(new_item)
         return new_item
 
@@ -531,9 +527,10 @@ class GenericStore(Generic[_T]):
                     )
                 )
 
-        new_item = self._finalize_item(
+        new_item, new_timezones = self._finalize_item(
             cast(_T, store_item.copy_and_validate(update=update))
         )
+        self._timezones.extend(new_timezones)
         self._items[store_index] = new_item
         if store_item.recurrence_id is None:
             # First-instance THIS_AND_FUTURE discards all standalone overrides
@@ -592,9 +589,10 @@ class GenericStore(Generic[_T]):
                 f"Can't update single instance with rrule (rrule={item.rrule})"
             )
 
-        new_item = self._finalize_item(
+        new_item, new_timezones = self._finalize_item(
             cast(_T, store_item.copy_and_validate(update=update))
         )
+        self._timezones.extend(new_timezones)
         if store_item.recurrence_id is not None and not is_recurring(store_item):
             self._items[store_index] = new_item
         else:
@@ -690,7 +688,7 @@ class GenericStore(Generic[_T]):
                     )
                     update["rrule"] = eff_rrule.model_copy(update={"count": new_count})
 
-        new_item = self._finalize_item(
+        new_item, new_timezones = self._finalize_item(
             cast(_T, store_item.copy_and_validate(update=update))
         )
         truncated_master = self._delete(
@@ -714,15 +712,8 @@ class GenericStore(Generic[_T]):
             if truncated_master is not None
             else min(store_index, len(self._items))
         )
+        self._timezones.extend(new_timezones)
         self._items.insert(insert_index, new_item)
-
-    def _ensure_timezone(
-        self, dtvalue: datetime.datetime | datetime.date | None
-    ) -> None:
-        if (
-            new_timezone := ensure_timezone(dtvalue, self._timezones, self._exc)
-        ) is not None:
-            self._timezones.append(new_timezone)
 
 
 class EventStore(GenericStore[Event]):

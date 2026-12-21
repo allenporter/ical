@@ -40,7 +40,7 @@ SCENARIO_PARAMS = [
 
 def test_ical_compatible_scenarios_discovered() -> None:
     """Ensure ICAL_POLICY selects the expected compatible rule scenarios."""
-    assert len(COMPATIBLE_SCENARIOS) == 61
+    assert len(COMPATIBLE_SCENARIOS) == 63
 
 
 @pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
@@ -257,6 +257,39 @@ def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
                 ),
             )
         )
+        first_pt = parse_temporal(occs[0]["dtstart"], "dtstart")
+        if first_pt.kind in ("UTC", "TZID"):
+            end_field = "due" if occs[0].get("due") is not None else "dtend"
+            # Explore cross-timezone RDATE registration (I-K-006) and atomic
+            # rejection when a valid IANA dtstart pairs with a fixed-offset end (I-T-008).
+            actions.append(
+                (
+                    "edit",
+                    (
+                        uid,
+                        {
+                            "rdate": ["TZID=Europe/London:20260410T150000"],
+                            "summary": f"TzRdate-{step}",
+                        },
+                        None,
+                        None,
+                    ),
+                )
+            )
+            actions.append(
+                (
+                    "edit",
+                    (
+                        uid,
+                        {
+                            "dtstart": "TZID=Europe/Berlin:20260401T090000",
+                            end_field: "2026-04-01T10:00:00+02:00",
+                        },
+                        None,
+                        None,
+                    ),
+                )
+            )
         if len(occs) > 1:
             actions.append(
                 (
