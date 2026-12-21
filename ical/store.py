@@ -449,7 +449,12 @@ def _compute_truncation_until(
     split_dt: datetime.date | datetime.datetime,
     dtstart: datetime.date | datetime.datetime,
 ) -> datetime.date | datetime.datetime:
-    """Compute inclusive RFC 5545 UNTIL strictly before split_dt."""
+    """Compute inclusive RFC 5545 UNTIL strictly before split_dt.
+
+    UNTIL is inclusive, so it must fall strictly before split_dt: subtract 1
+    second for datetimes (in UTC when DTSTART is timezone-aware) and 1 day for
+    all-day DATE values (subtracting 1 second from datetime.date is a no-op).
+    """
     if isinstance(split_dt, datetime.datetime):
         if isinstance(dtstart, datetime.datetime) and dtstart.tzinfo is not None:
             return split_dt.astimezone(datetime.timezone.utc) - datetime.timedelta(
