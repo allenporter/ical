@@ -480,14 +480,16 @@ def _all_aware(
     return all(_is_aware(dt) for dt in dates)
 
 
-def _to_utc_checked(dt: datetime.datetime | datetime.date) -> datetime.datetime:
-    """Convert an aware datetime to UTC, raising TypeError for incomparable values."""
+def _to_utc_pair(
+    dt: datetime.datetime | datetime.date,
+) -> tuple[datetime.datetime, datetime.datetime]:
+    """Return ``(utc_instant, dt)`` for an aware datetime, raising TypeError otherwise."""
     if not isinstance(dt, datetime.datetime) or dt.tzinfo is None:
         raise TypeError(
             f"can't compare {type(dt).__name__} ({dt!r}) with timezone-aware datetime"
         )
     try:
-        return to_utc(dt)
+        return (to_utc(dt), dt)
     except ValueError as err:
         raise TypeError(str(err)) from err
 
@@ -500,7 +502,7 @@ class _InstantMergedRuleset(Iterable[datetime.datetime]):
 
     def __init__(
         self,
-        rules: Iterable[datetime.datetime],
+        rules: Sequence[Iterable[datetime.datetime | datetime.date]],
         dates: Sequence[datetime.datetime],
         exdates: Sequence[datetime.datetime],
     ) -> None:
@@ -509,14 +511,19 @@ class _InstantMergedRuleset(Iterable[datetime.datetime]):
         self._exdates = exdates
 
     def __iter__(self) -> Iterator[datetime.datetime]:
-        """Merge explicit dates with the lazy RRULE stream by UTC instant."""
+        """Merge rule streams and explicit dates by UTC instant."""
         # dateutil.rruleset compares same-zone datetimes by wall time, ignoring
         # fold. Compare in UTC but yield the original values to preserve their zones.
         excluded = {to_utc(dt) for dt in self._exdates}
-        rule_pairs = ((_to_utc_checked(dt), dt) for dt in self._rules)
-        date_pairs = sorted(((to_utc(dt), dt) for dt in self._dates), key=_INSTANT_KEY)
+        streams: list[Iterable[tuple[datetime.datetime, datetime.datetime]]] = [
+            (_to_utc_pair(dt) for dt in rule) for rule in self._rules
+        ]
+        if self._dates:
+            streams.append(
+                sorted(((to_utc(dt), dt) for dt in self._dates), key=_INSTANT_KEY)
+            )
         previous: datetime.datetime | None = None
-        for instant, dt in heapq.merge(rule_pairs, date_pairs, key=_INSTANT_KEY):
+        for instant, dt in heapq.merge(*streams, key=_INSTANT_KEY):
             if instant != previous and instant not in excluded:
                 yield dt
             previous = instant
@@ -574,9 +581,6 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
 
     def _ruleset(self) -> Iterable[datetime.datetime | datetime.date]:
         """Combine rule occurrences with explicit dates and exclusions."""
-        ruleset = rrule.rruleset()
-        for rule in self._rrule:
-            ruleset.rrule(self._converter(rule))  # ty: ignore[invalid-argument-type]
         dates = [
             rdate.start if isinstance(rdate, Period) else rdate for rdate in self._rdate
         ]
@@ -597,15 +601,15 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
             and _all_aware(dates)
             and _all_aware(self._exdate)
         ):
-            # dateutil.rruleset deduplicates same-zone datetimes ignoring PEP 495
-            # fold, which drops fold=1 occurrences from pure sub-daily DST rules.
-            # When using _UtcToZoneIterable, iterate directly rather than via rruleset.
-            if len(self._rrule) == 1 and isinstance(self._rrule[0], _UtcToZoneIterable):
-                rules_iter: Iterable[datetime.datetime] = self._rrule[0]
-            else:
-                rules_iter = ruleset
-            return _InstantMergedRuleset(rules_iter, dates, self._exdate)
+            return _InstantMergedRuleset(
+                [self._converter(rule) for rule in self._rrule],
+                dates,
+                self._exdate,
+            )
 
+        ruleset = rrule.rruleset()
+        for rule in self._rrule:
+            ruleset.rrule(self._converter(rule))  # ty: ignore[invalid-argument-type]
         for rdate in dates:
             ruleset.rdate(self._defloat(rdate))  # ty: ignore[invalid-argument-type]
         for exdate in self._exdate:
