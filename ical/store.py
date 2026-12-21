@@ -789,7 +789,9 @@ class GenericStore(Generic[_T]):
             for ov in self._future_overrides(uid, dtstart, recurrence_id)
             if ov.recurrence_id is not None
         }
-        return [ex for ex in exdates if _comparable_instant(ex, tzinfo) not in discarded]
+        return [
+            ex for ex in exdates if _comparable_instant(ex, tzinfo) not in discarded
+        ]
 
     def _delete(
         self,
