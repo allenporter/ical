@@ -78,9 +78,17 @@ class DateTimeEncoder:
         """Encode an ICS value during json serialization."""
         if value.tzinfo is None:
             return value.strftime("%Y%m%dT%H%M%S")
-        # Does not yet handle timezones and encoding property parameters
         if value.tzinfo == datetime.UTC:
             return value.strftime("%Y%m%dT%H%M%SZ")
+        # RFC 5545 §3.3.5 has no fold parameter: a TZID local time during a DST
+        # fall-back repeat always decodes as fold=0. Encode ambiguous fold=1
+        # datetimes as UTC so the instant survives ICS serialization losslessly.
+        if (
+            value.fold == 1
+            and (offset := value.utcoffset()) is not None
+            and value.replace(fold=0).utcoffset() != offset
+        ):
+            return value.astimezone(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
         return {
             ATTR_VALUE: value.strftime("%Y%m%dT%H%M%S"),
             TZID: str(value.tzinfo),  # Timezone key

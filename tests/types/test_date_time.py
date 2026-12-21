@@ -216,3 +216,21 @@ def test_datetime_encoder_utc_zero_offset_named_timezone() -> None:
 
     utc_dt = datetime.datetime(2025, 1, 15, 10, 0, 0, tzinfo=datetime.UTC)
     assert DateTimeEncoder.__encode_property_json__(utc_dt) == "20250115T100000Z"
+
+
+def test_datetime_encoder_ambiguous_fold1_encodes_as_utc() -> None:
+    """Ambiguous fall-back fold=1 datetimes encode as UTC to preserve the instant."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    fold0 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=0)
+    fold1 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
+    unambiguous_fold1 = datetime.datetime(2026, 11, 2, 1, 30, tzinfo=ny, fold=1)
+
+    assert DateTimeEncoder.__encode_property_json__(fold0) == {
+        "VALUE": "20261101T013000",
+        "TZID": "America/New_York",
+    }
+    assert DateTimeEncoder.__encode_property_json__(fold1) == "20261101T063000Z"
+    assert DateTimeEncoder.__encode_property_json__(unambiguous_fold1) == {
+        "VALUE": "20261102T013000",
+        "TZID": "America/New_York",
+    }
