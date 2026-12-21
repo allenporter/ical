@@ -173,10 +173,10 @@ def encode_content(
     (`\\r\\n`), including a trailing CRLF on non-empty streams.
     """
     opts = options or _DEFAULT_ENCODE_OPTIONS
-    encoded = opts.sep.join([component.ics(options=opts) for component in components])
-    if opts.crlf and encoded:
-        return f"{encoded}{opts.sep}"
-    return encoded
+    parts = [component.ics(options=opts) for component in components]
+    if opts.crlf and parts:
+        parts.append("")
+    return opts.sep.join(parts)
 
 
 def unfolded_lines(content: str) -> Generator[str, None, None]:
