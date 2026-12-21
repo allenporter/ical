@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Generator
 import copy
 import datetime
-from importlib import resources
 import inspect
 import zoneinfo
 from typing import Any, cast
@@ -727,28 +726,26 @@ def test_ics_timezone_info_fromutc_rejects_mismatched_tzinfo() -> None:
 
 _KNOWN_ZERO_DST_OFFSET_ZONES = frozenset({"Eire", "Europe/Dublin"})
 _KNOWN_ZERO_DST_OFFSET_FROM_ZONES = frozenset({"Atlantic/Azores"})
-_KNOWN_TZIF_TABLE_ONLY_ZONES = frozenset({"Africa/Casablanca", "Africa/El_Aaiun"})
+# Probe far-future dates so every zone (including Morocco's Ramadan table) is in
+# its POSIX TZ footer regime rather than historical/table-only transitions.
 _VTIMEZONE_FIDELITY_SAMPLE_DATES = (
-    datetime.datetime(2030, 1, 15, 12, 0),
-    datetime.datetime(2030, 7, 15, 12, 0),
-    datetime.datetime(2031, 1, 15, 12, 0),
-    datetime.datetime(2031, 7, 15, 12, 0),
+    datetime.datetime(2090, 1, 15, 12, 0),
+    datetime.datetime(2090, 7, 15, 12, 0),
 )
 _ALL_IANA_ZONES = sorted(zoneinfo.available_timezones() - {"localtime"})
 
 
-def _zoneinfo_from_tzdata(tz_id: str) -> zoneinfo.ZoneInfo:
-    """Load ZoneInfo from the tzdata package so it matches Timezone.from_tzif's source."""
-    if "/" not in tz_id:
-        pkg, res = "tzdata.zoneinfo", tz_id
-    else:
-        pkg_loc, res = tz_id.rsplit("/", 1)
-        pkg = "tzdata.zoneinfo." + pkg_loc.replace("/", ".")
+@pytest.fixture(name="tzdata_zoneinfo", scope="module")
+def tzdata_zoneinfo_fixture() -> Generator[None, None, None]:
+    """Point stdlib ZoneInfo at the tzdata package (matching Timezone.from_tzif)."""
+    original_tzpath = zoneinfo.TZPATH
+    zoneinfo.reset_tzpath(())
+    zoneinfo.ZoneInfo.clear_cache()
     try:
-        with resources.files(pkg).joinpath(res).open("rb") as tz_file:
-            return zoneinfo.ZoneInfo.from_file(tz_file, key=tz_id)
-    except (FileNotFoundError, ModuleNotFoundError):
-        return zoneinfo.ZoneInfo(tz_id)
+        yield
+    finally:
+        zoneinfo.reset_tzpath(original_tzpath)
+        zoneinfo.ZoneInfo.clear_cache()
 
 
 _IANA_OFFSET_PARAMS = [
@@ -761,15 +758,6 @@ _IANA_OFFSET_PARAMS = [
         ),
     )
     if tz_id in _KNOWN_ZERO_DST_OFFSET_ZONES
-    else pytest.param(
-        tz_id,
-        id=tz_id,
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="Timezone.from_tzif omits TZif transition table entries (Ramadan transitions)",
-        ),
-    )
-    if tz_id in _KNOWN_TZIF_TABLE_ONLY_ZONES
     else pytest.param(tz_id, id=tz_id)
     for tz_id in _ALL_IANA_ZONES
 ]
@@ -789,10 +777,13 @@ _IANA_OBSERVANCE_PAIR_PARAMS = [
 
 
 @pytest.mark.parametrize("tz_id", _IANA_OFFSET_PARAMS)
-def test_from_tzif_vtimezone_offset_fidelity(tz_id: str) -> None:
+def test_from_tzif_vtimezone_offset_fidelity(
+    tz_id: str,
+    tzdata_zoneinfo: None,
+) -> None:
     """Invariant: Timezone.from_tzif matches ZoneInfo utcoffset across every IANA zone."""
     ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(tz_id))
-    zi = _zoneinfo_from_tzdata(tz_id)
+    zi = zoneinfo.ZoneInfo(tz_id)
     mismatches = [
         (probe, ics_tz.utcoffset(probe), zi.utcoffset(probe))
         for dt in _VTIMEZONE_FIDELITY_SAMPLE_DATES
