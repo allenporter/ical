@@ -12,7 +12,6 @@ import dataclasses
 from typing import (
     Annotated,
     Any,
-    Protocol,
     TypeVar,
     Union,
     get_args,
@@ -55,30 +54,6 @@ EXPAND_REPEATED_VALUES = {
     "resources",
     "freebusy",
 }
-
-
-class DataType(Protocol):
-    """Defines the protocol implemented by data types in this library.
-
-    The methods defined in this protocol are all optional.
-    """
-
-    @classmethod
-    def __property_type__(cls) -> type:
-        """Defines the python type to match, if different from the type itself."""
-
-    @classmethod
-    def __parse_property_value__(cls, prop: ParsedProperty) -> type:
-        """Parse the specified property value as a python type."""
-
-    @classmethod
-    def __encode_property__(cls, value: Any) -> ParsedProperty | None:
-        """Encode the property from the object model to a ParsedProperty."""
-        return ParsedProperty(name="", value=value)
-
-    @classmethod
-    def __encode_property_json__(cls, value: Any) -> str | dict[str, str]:
-        """Encode the property during pydantic serialization to object model."""
 
 
 class Registry:
@@ -253,7 +228,7 @@ class Registry:
             if encode_property_json := getattr(func, "__encode_property_json__", None):
                 self._encode_property_json[data_type] = encode_property_json
             if disable_value_param:
-                self._disable_value_param |= set({data_type})
+                self._disable_value_param.add(data_type)
             if parse_order:
                 self._parse_order[data_type] = parse_order
             return func
@@ -289,24 +264,20 @@ def encode_model_property_params(
     return params or None
 
 
-def serialize_field(self: BaseModel, value: Any, info: SerializationInfo) -> Any:
-    if not info.context or not info.context.get("ics"):
-        return value
-    if isinstance(value, list):
-        res = []
-        for val in value:
-            for base in val.__class__.__mro__[:-1]:
-                if (func := DATA_TYPE.encode_property_json.get(base)) is not None:
-                    res.append(func(val))
-                    break
-            else:
-                res.append(val)
-        return res
-
+def _serialize_value(value: Any) -> Any:
+    """Serialize a single value using the first matching MRO JSON encoder."""
     for base in value.__class__.__mro__[:-1]:
         if (func := DATA_TYPE.encode_property_json.get(base)) is not None:
             return func(value)
     return value
+
+
+def serialize_field(self: BaseModel, value: Any, info: SerializationInfo) -> Any:
+    if not info.context or not info.context.get("ics"):
+        return value
+    if isinstance(value, list):
+        return [_serialize_value(val) for val in value]
+    return _serialize_value(value)
 
 
 def _split_unescaped(value: str, delimiter: str) -> list[str]:
@@ -348,50 +319,37 @@ def _expand_repeated_property(value: list[ParsedProperty]) -> list[ParsedPropert
     return result
 
 
-def get_field_type_info(annotation: Any) -> FieldTypeInfo:
-    """Get information about the field type."""
-    return _get_field_type_info(annotation)
+def _unwrap_optional(annotation: Any) -> tuple[Any, bool]:
+    """Strip ``Annotated`` and ``None`` from a type annotation."""
+    is_optional = False
+    while True:
+        while get_origin(annotation) is Annotated:
+            annotation = get_args(annotation)[0]
+        if get_origin(annotation) in (Union, UnionType):
+            union_args = get_args(annotation)
+            valid_args = [arg for arg in union_args if arg is not NoneType]
+            if len(valid_args) < len(union_args):
+                is_optional = True
+            if len(valid_args) == 1:
+                annotation = valid_args[0]
+                continue
+            if is_optional and valid_args:
+                annotation = reduce(operator.or_, valid_args)
+        break
+    return annotation, is_optional
 
 
 @cache
-def _get_field_type_info(annotation: Any) -> FieldTypeInfo:
+def get_field_type_info(annotation: Any) -> FieldTypeInfo:
     """Get information about the field type."""
-    is_optional = False
-    while get_origin(annotation) is Annotated:
-        annotation = get_args(annotation)[0]
-
-    if get_origin(annotation) in (Union, UnionType):
-        union_args = get_args(annotation)
-        # Filter None out of the Union
-        valid_args = [arg for arg in union_args if arg is not NoneType]
-        if len(valid_args) < len(union_args):
-            is_optional = True
-        if len(valid_args) == 1:
-            annotation = valid_args[0]
-        elif is_optional:
-            annotation = reduce(operator.or_, valid_args)
+    annotation, is_optional = _unwrap_optional(annotation)
 
     is_repeated = get_origin(annotation) is list
     if is_repeated:
         if not (list_args := get_args(annotation)):
             raise ValueError(f"Unable to determine args of type: {annotation}")
-        annotation = list_args[0]
-
-    # Handle the case where the list item type is also Optional or Annotated
-    while get_origin(annotation) is Annotated:
-        annotation = get_args(annotation)[0]
-
-    if get_origin(annotation) in (Union, UnionType):
-        union_args = get_args(annotation)
-        valid_args = [arg for arg in union_args if arg is not NoneType]
-        if len(valid_args) < len(union_args):
-            is_optional = True
-        if not valid_args:
-            raise ValueError(f"Unable to determine args of type: {annotation}")
-        if len(valid_args) == 1:
-            annotation = valid_args[0]
-        elif is_optional:
-            annotation = reduce(operator.or_, valid_args)
+        annotation, item_optional = _unwrap_optional(list_args[0])
+        is_optional = is_optional or item_optional
 
     return FieldTypeInfo(
         annotation=annotation,

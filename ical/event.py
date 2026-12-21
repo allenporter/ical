@@ -445,17 +445,6 @@ class Event(ComponentModel):
         """
         return as_rrule(self.rrule, self.rdate, self.exdate, self.dtstart)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _inspect_date_types(cls, values: dict[str, Any]) -> dict[str, Any]:
-        """Debug the date and date/time values of the event."""
-        dtstart = values.get("dtstart")
-        dtend = values.get("dtend")
-        if not dtstart or not dtend:
-            return values
-        _LOGGER.debug("Found initial values dtstart=%s, dtend=%s", dtstart, dtend)
-        return values
-
     _validate_until_dtstart = model_validator(mode="after")(validate_until_dtstart)
     _validate_recurrence_dates = model_validator(mode="after")(
         validate_recurrence_dates

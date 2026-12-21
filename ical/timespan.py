@@ -47,11 +47,9 @@ class Timespan:
         """Initialize a Timespan from timezone-aware start and end datetimes."""
         self._start = start
         self._end = end
-        if self._start.tzinfo is None:
+        if start.tzinfo is None:
             raise ValueError(f"Start time did not have a timezone: {self._start}")
-        if self._end.tzinfo is None:
-            raise ValueError(f"End time did not have a timezone: {self._end}")
-        self._tzinfo = self._start.tzinfo
+        self._tzinfo = start.tzinfo
         try:
             self._start_utc = to_utc(start)
         except ValueError as err:
@@ -64,7 +62,7 @@ class Timespan:
             raise ValueError(f"End time did not have a timezone: {self._end}") from err
 
     @classmethod
-    def of(  # pylint: disable=invalid-name]
+    def of(  # pylint: disable=invalid-name
         cls,
         start: datetime.date | datetime.datetime,
         end: datetime.date | datetime.datetime,
