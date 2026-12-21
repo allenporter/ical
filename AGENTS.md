@@ -13,13 +13,17 @@
 
 ## 3. Prefer Minimal, Idiomatic Changes
 - Keep diffs tight: avoid reformatting unrelated docstrings or comments, and avoid adding speculative behavior or formats that neither the specification nor callers require.
+- Check existing docstrings, public contracts, and internal helpers before adding new constructor hooks, wrapper flags, or `if/else` shims (e.g., reuse `item.uid` or `as_rrule` directly rather than inventing parallel options).
 - Prefer direct attribute access and accurate type annotations over defensive `getattr(...)` or unreachable fallback branches.
+- Use `Enum` rather than magic string tags for internal categories, and omit default parameter values on private helpers with only 1–2 call sites so each caller's intent is explicit.
 - Fix the underlying types or design rather than adding `# type: ignore`, `# pylint: disable`, or `# noqa` suppressions (especially `protected-access`).
-- Prefer straightforward `if` statements over dense multi-line expressions.
-- Before pushing, review the full diff for silent fallbacks, dead state, or simplifiable APIs, and run `script/lint` (or available linters/formatters; if `ruff` is unavailable locally, check line wrapping and style manually).
+- Prefer straightforward `if` statements over dense multi-line expressions, and extract small, single-purpose helpers when a method stacks multiple distinct phases.
+- Give non-obvious helpers and edge-case branches a brief docstring or comment explaining *why* they exist, and preserve still-valid rationale when refactoring or replacing old comments.
+- Before pushing, review the full diff for silent fallbacks, dead state, unreachable branches (for `codecov/patch`), or simplifiable APIs, and run `script/lint` (or available linters/formatters; if `ruff` is unavailable locally, check line wrapping and style manually).
 
 ## 4. Write Focused, Self-Contained Tests
 - Every PR must include tests for its own changes in the matching test module named for the module under test (e.g., `foo.py` -> `test_foo.py`, rather than creating ad-hoc feature files like `test_foo_bar_baz.py`).
 - Keep each test method minimal and focused on a single behavior; avoid test methods that bundle multiple separable scenarios.
+- Assert end-to-end observable outcomes (e.g., `calendar.timeline` or serialized output) in addition to internal fields so behavioral regressions aren't masked.
 - Use `@pytest.mark.parametrize` (with readable IDs) where appropriate for input variants and matrices instead of looping inside a single test method.
 - Never couple tests to a temporary unfixed bug in the codebase; trigger expected errors via permanent API/spec errors or explicit mocks.
