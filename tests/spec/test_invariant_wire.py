@@ -22,7 +22,7 @@ import zoneinfo
 import pytest
 
 from ical.calendar import Calendar
-from ical.calendar_stream import IcsCalendarStream
+from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.timezone import Timezone
 
 from .ical_bridge import execute_scenario_on_ical, ical_compatible_scenarios
@@ -529,9 +529,9 @@ def test_wire_invariant_golden_fixtures_text_escaping(
 def test_wire_invariant_golden_fixtures_abnf_crlf(
     fixture_path: pathlib.Path,
 ) -> None:
-    """I-W-001: Serialized golden ICS fixtures with crlf=True satisfy RFC 5545 §3.1 wire format."""
+    """I-W-001: Serialized golden ICS fixtures with EncodeOptions(crlf=True) satisfy RFC 5545 §3.1."""
     cal = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
-    ics_out = IcsCalendarStream.calendar_to_ics(cal, crlf=True)
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
     errors = run_wire_check(_INV_WIRE_ABNF, WirePair(ics_after=ics_out))
     assert not errors, errors
 

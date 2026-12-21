@@ -17,7 +17,7 @@ import pytest
 from syrupy import SnapshotAssertion
 
 from ical.calendar import Calendar
-from ical.calendar_stream import CalendarStream, IcsCalendarStream
+from ical.calendar_stream import CalendarStream, EncodeOptions, IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarFetchError, CalendarParseError
 from ical.store import TodoStore
@@ -433,7 +433,7 @@ async def test_from_url_basic_auth_fallback_encoding(
 
 
 def test_calendar_to_ics_crlf_option() -> None:
-    """Verify crlf=True emits CRLF delimiters while default remains LF."""
+    """Verify EncodeOptions(crlf=True) emits CRLF delimiters while default remains LF."""
     calendar = Calendar()
     calendar.events.append(
         Event(
@@ -446,7 +446,9 @@ def test_calendar_to_ics_crlf_option() -> None:
     default_ics = IcsCalendarStream.calendar_to_ics(calendar)
     assert "\r\n" not in default_ics
 
-    crlf_ics = IcsCalendarStream.calendar_to_ics(calendar, crlf=True)
+    crlf_ics = IcsCalendarStream.calendar_to_ics(
+        calendar, options=EncodeOptions(crlf=True)
+    )
     assert crlf_ics.endswith("\r\n")
     assert "\n" not in crlf_ics.replace("\r\n", "")
     assert crlf_ics == default_ics.replace("\n", "\r\n") + "\r\n"
@@ -455,14 +457,14 @@ def test_calendar_to_ics_crlf_option() -> None:
 
 
 def test_calendar_stream_ics_crlf_empty() -> None:
-    """Verify empty CalendarStream.ics(crlf=True) returns an empty string."""
-    assert CalendarStream().ics(crlf=True) == ""
+    """Verify empty CalendarStream.ics(options=EncodeOptions(crlf=True)) returns empty."""
+    assert CalendarStream().ics(options=EncodeOptions(crlf=True)) == ""
 
 
 def test_calendar_stream_ics_crlf_multi_calendar() -> None:
-    """Verify multi-calendar CalendarStream.ics(crlf=True) joins with single CRLFs."""
+    """Verify multi-calendar CalendarStream.ics with crlf=True joins with single CRLFs."""
     stream = CalendarStream(vcalendar=[Calendar(), Calendar()])
-    crlf_ics = stream.ics(crlf=True)
+    crlf_ics = stream.ics(options=EncodeOptions(crlf=True))
     assert crlf_ics.endswith("\r\n")
     assert "END:VCALENDAR\r\nBEGIN:VCALENDAR\r\n" in crlf_ics
     assert "\r\n\r\n" not in crlf_ics

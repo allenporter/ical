@@ -43,7 +43,7 @@ from pydantic import Field
 
 from .calendar import Calendar
 from .component import ComponentModel
-from .parsing.component import encode_content, parse_content
+from .parsing.component import EncodeOptions, encode_content, parse_content
 from .exceptions import CalendarFetchError, CalendarParseError
 from pydantic import ConfigDict
 
@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-__all__ = ["CalendarStream", "IcsCalendarStream"]
+__all__ = ["CalendarStream", "EncodeOptions", "IcsCalendarStream"]
 
 _ASYNC_EXTRA_ERROR = (
     "The aiohttp library is required for async URL fetching. Install it "
@@ -157,13 +157,15 @@ class CalendarStream(ComponentModel):
                 content = await _fetch(owned_session)
         return cls.from_ics(content)
 
-    def ics(self, *, crlf: bool = False) -> str:
+    def ics(self, *, options: EncodeOptions | None = None) -> str:
         """Encode the calendar stream as an rfc5545 iCalendar Stream content.
 
-        When `crlf=True`, emits RFC 5545 §3.1 CRLF (`\\r\\n`) line endings,
-        including a trailing CRLF on non-empty streams.
+        Pass `options=EncodeOptions(crlf=True)` to emit RFC 5545 §3.1 CRLF
+        (`\\r\\n`) line endings, including a trailing CRLF on non-empty streams.
         """
-        return encode_content(self.__encode_component_root__().components, crlf=crlf)
+        return encode_content(
+            self.__encode_component_root__().components, options=options
+        )
 
 
 class IcsCalendarStream(CalendarStream):
@@ -207,14 +209,16 @@ class IcsCalendarStream(CalendarStream):
         raise CalendarParseError("Calendar Stream had more than one calendar")
 
     @classmethod
-    def calendar_to_ics(cls, calendar: Calendar, *, crlf: bool = False) -> str:
+    def calendar_to_ics(
+        cls, calendar: Calendar, *, options: EncodeOptions | None = None
+    ) -> str:
         """Serialize a calendar as an ICS stream.
 
-        When `crlf=True`, emits RFC 5545 §3.1 CRLF (`\\r\\n`) line endings,
-        including a trailing CRLF.
+        Pass `options=EncodeOptions(crlf=True)` to emit RFC 5545 §3.1 CRLF
+        (`\\r\\n`) line endings, including a trailing CRLF.
         """
         stream = cls(vcalendar=[calendar])
-        return stream.ics(crlf=crlf)
+        return stream.ics(options=options)
 
     model_config = ConfigDict(
         validate_assignment=True,
