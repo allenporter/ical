@@ -313,9 +313,11 @@ def test_ical_encoder_crlf_option_emits_rfc5545_wire_format() -> None:
             description="Line 1\nLine 2; with, comma and \\backslash",
             dtstart=datetime.date(2025, 5, 1),
             dtend=datetime.date(2025, 5, 2),
+            attendees=[CalAddress(uri="mailto:a@b.com", common_name="Foo\r\nBar\rBaz")],
         )
     )
     ics = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    assert "CN=Foo^nBar^nBaz" in ics
     violations = validate_ics_wire_format(ics, require_crlf=True, max_octets=75)
     assert violations == []
 
