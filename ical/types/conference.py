@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ical.parsing.property import ParsedProperty
+from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
 from .const import ExtensibleEnum
 from .data_types import DATA_TYPE, encode_model_property_params
@@ -49,10 +49,14 @@ class Conference(BaseModel):
     @classmethod
     def __encode_property__(cls, model_data: dict[str, Any]) -> ParsedProperty:
         """Encode the property."""
+        # RFC 7986 §5.11: CONFERENCE has no default value type; VALUE=URI is required.
+        params = [ParsedPropertyParameter(name="VALUE", values=["URI"])]
+        if extra_params := encode_model_property_params(cls.model_fields, model_data):
+            params.extend(extra_params)
         return ParsedProperty(
             name="",
             value=str(model_data.pop("value")),
-            params=encode_model_property_params(cls.model_fields, model_data),
+            params=params,
         )
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)

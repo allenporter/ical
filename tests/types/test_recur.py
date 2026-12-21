@@ -1234,7 +1234,7 @@ def test_recurrence_id_ics_roundtrip_preserves_tzid_and_range() -> None:
     assert (
         "RECURRENCE-ID;TZID=America/New_York;RANGE=THISANDFUTURE:20250511T090000" in ics
     )
-    assert "RECURRENCE-ID:20250512" in ics
+    assert "RECURRENCE-ID;VALUE=DATE:20250512" in ics
     parsed = IcsCalendarStream.calendar_from_ics(ics)
     parsed_rid = parsed.events[0].recurrence_id
     assert parsed_rid == "20250511T090000"

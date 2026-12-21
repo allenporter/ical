@@ -50,6 +50,8 @@ def test_conference_value_uri() -> None:
     event = calendar.events[0]
     assert len(event.conference) == 1
     assert event.conference[0].uri == Uri("https://zoom.us/j/1234567890")
+    serialized = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "CONFERENCE;VALUE=URI:https://zoom.us/j/1234567890" in serialized
 
 
 def test_rfc7986_canonical_examples() -> None:

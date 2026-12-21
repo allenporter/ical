@@ -501,9 +501,9 @@ def test_rfc7986_todo_properties() -> None:
         or "IMAGE;DISPLAY=FULLSIZE:http://example.com/todo.jpg" in output_ics
     )
     assert (
-        "CONFERENCE;FEATURE=CHAT;LABEL=Slack Channel:https://slack.com/123"
+        "CONFERENCE;VALUE=URI;FEATURE=CHAT;LABEL=Slack Channel:https://slack.com/123"
         in output_ics
-        or "CONFERENCE;LABEL=Slack Channel;FEATURE=CHAT:https://slack.com/123"
+        or "CONFERENCE;VALUE=URI;LABEL=Slack Channel;FEATURE=CHAT:https://slack.com/123"
         in output_ics
     )
 

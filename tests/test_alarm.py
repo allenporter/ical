@@ -7,6 +7,9 @@ import datetime
 import pytest
 
 from ical.alarm import Alarm
+from ical.calendar import Calendar
+from ical.calendar_stream import IcsCalendarStream
+from ical.event import Event
 from ical.exceptions import CalendarParseError
 
 
@@ -116,3 +119,39 @@ def test_email_required_fields() -> None:
     assert alarm.action == "DISPLAY"
     assert alarm.summary == "Email summary"
     assert alarm.description == "Email description"
+
+
+def test_absolute_trigger_emits_value_datetime() -> None:
+    """Absolute DATE-TIME triggers emit VALUE=DATE-TIME (RFC 5545 §3.8.6.3)."""
+    cal = Calendar(
+        events=[
+            Event(
+                uid="alarm-abs",
+                summary="Meeting",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                alarm=[
+                    Alarm(
+                        action="DISPLAY",
+                        description="Absolute reminder",
+                        trigger=datetime.datetime(
+                            2025, 5, 1, 8, 45, tzinfo=datetime.UTC
+                        ),
+                    ),
+                    Alarm(
+                        action="DISPLAY",
+                        description="Relative reminder",
+                        trigger=datetime.timedelta(minutes=-15),
+                    ),
+                ],
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "TRIGGER;VALUE=DATE-TIME:20250501T084500Z" in ics
+    assert "TRIGGER:-PT15M" in ics
+    roundtripped = IcsCalendarStream.calendar_from_ics(ics)
+    assert roundtripped.events[0].alarm[0].trigger == datetime.datetime(
+        2025, 5, 1, 8, 45, tzinfo=datetime.UTC
+    )
+    assert roundtripped.events[0].alarm[1].trigger == datetime.timedelta(minutes=-15)

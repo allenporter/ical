@@ -60,7 +60,7 @@ from ical.tzif import timezoneinfo
 
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE, serialize_field
-from .date import DateEncoder
+from .date import DATE_REGEX, DateEncoder
 from .date_time import DateTimeEncoder
 
 _LOGGER = logging.getLogger(__name__)
@@ -273,19 +273,25 @@ class RecurrenceId(str):
 
     @classmethod
     def __encode_property__(cls, value: str | dict[str, Any]) -> ParsedProperty:
-        """Encode a RecurrenceId into a ParsedProperty with TZID/RANGE parameters."""
-        if isinstance(value, str):
-            return ParsedProperty(name="", value=value)
+        """Encode a RecurrenceId into a ParsedProperty with VALUE/TZID/RANGE parameters."""
         params: list[ParsedPropertyParameter] = []
-        if tzid := value.get("TZID"):
-            params.append(ParsedPropertyParameter(name="TZID", values=[str(tzid)]))
-        if range_val := value.get("RANGE"):
-            params.append(
-                ParsedPropertyParameter(name="RANGE", values=[str(range_val)])
-            )
+        if isinstance(value, str):
+            raw_val = value
+        else:
+            raw_val = str(value["VALUE"])
+            if tzid := value.get("TZID"):
+                params.append(ParsedPropertyParameter(name="TZID", values=[str(tzid)]))
+            if range_val := value.get("RANGE"):
+                params.append(
+                    ParsedPropertyParameter(name="RANGE", values=[str(range_val)])
+                )
+        # RFC 5545 §3.8.4.4: RECURRENCE-ID defaults to DATE-TIME, so DATE values
+        # must specify VALUE=DATE.
+        if DATE_REGEX.fullmatch(raw_val):
+            params.insert(0, ParsedPropertyParameter(name="VALUE", values=["DATE"]))
         return ParsedProperty(
             name="",
-            value=str(value["VALUE"]),
+            value=raw_val,
             params=params or None,
         )
 

@@ -1,11 +1,13 @@
 """Alarm information for calendar components."""
 
 import datetime
-from typing import Self
+from typing import Any, Self
 
 from pydantic import Field, field_serializer, model_validator
 
 from .component import ComponentModel
+from .parsing.component import ParsedComponent
+from .parsing.property import ParsedPropertyParameter
 from .types import Attachment, CalAddress, CaseInsensitiveEnum, ExtraProperty
 from .types.data_types import serialize_field
 
@@ -89,6 +91,29 @@ class Alarm(ComponentModel):
         if self.description is None:
             raise ValueError(f"Description value is required for action {action}")
         return self
+
+    # TODO: Simplify once ComponentModel encodes directly from Python field values
+    # instead of a 2-pass JSON round-trip (which erases datetime vs timedelta types
+    # and prevents encoders from seeing the property name).
+    @classmethod
+    def __encode_component__(
+        cls, name: str, model_data: dict[str, Any]
+    ) -> ParsedComponent:
+        """Encode alarm component, adding VALUE=DATE-TIME for absolute triggers."""
+        component = super().__encode_component__(name, model_data)
+        for prop in component.properties:
+            if (
+                prop.name == "trigger"
+                and not prop.value.lstrip("+-").startswith("P")
+                and not any(p.name == "VALUE" for p in prop.params or ())
+            ):
+                # RFC 5545 §3.8.6.3: TRIGGER defaults to DURATION, so absolute
+                # DATE-TIME triggers must specify VALUE=DATE-TIME.
+                prop.params = [
+                    ParsedPropertyParameter(name="VALUE", values=["DATE-TIME"]),
+                    *(prop.params or ()),
+                ]
+        return component
 
     @model_validator(mode="after")
     def parse_email_required_fields(self) -> Self:
