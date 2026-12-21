@@ -29,6 +29,7 @@ from ._store_recur import (
     prune_invalid_exdates,
     rdate_start,
     realign_schedule_for_dtstart,
+    reanchor_first_instance_dtstart,
     remaining_rrule_count,
     shift_end_or_due,
     truncate_item_before,
@@ -509,16 +510,20 @@ class GenericStore(Generic[_T]):
             )
         if "dtstart" in partial_update and partial_update["dtstart"] is not None:
             new_dtstart = partial_update["dtstart"]
+            if (
+                first_instance_rid is not None
+                and store_item.dtstart is not None
+                and "rrule" not in partial_update
+            ):
+                new_dtstart = reanchor_first_instance_dtstart(
+                    first_instance_rid, store_item.dtstart, new_dtstart
+                )
+                update["dtstart"] = new_dtstart
             update.update(shift_end_or_due(store_item, new_dtstart, partial_update))
             if store_item.dtstart is not None:
-                old_slot = (
-                    align_recurrence_id_value(first_instance_rid, store_item.dtstart)
-                    if first_instance_rid is not None
-                    else store_item.dtstart
-                )
                 update.update(
                     realign_schedule_for_dtstart(
-                        old_slot,
+                        store_item.dtstart,
                         new_dtstart,
                         store_item,
                         partial_update,

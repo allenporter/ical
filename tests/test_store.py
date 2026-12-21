@@ -4287,3 +4287,43 @@ def test_whole_series_shift_prunes_fold0_exdate_when_only_fold1_remains() -> Non
         "2026-11-01T02:30:00-05:00",
         "2026-11-02T02:30:00-05:00",
     ]
+
+
+def test_first_instance_this_and_future_shift_on_pre_dtstart_rdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Shifting a first-instance RDATE before DTSTART shifts DTSTART by the same delta."""
+    store.add(
+        Event(
+            uid="pre-rdate",
+            summary="Series",
+            dtstart=datetime.datetime(2026, 10, 31, 1, 30, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 10, 31, 2, 30, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            rdate=[datetime.datetime(2026, 4, 10, 10, 0, tzinfo=NY_TZ)],
+        )
+    )
+
+    store.edit(
+        "pre-rdate",
+        Event(
+            dtstart=datetime.datetime(2026, 4, 10, 11, 0, tzinfo=NY_TZ),
+            summary="Shifted",
+        ),
+        recurrence_id="20260410T100000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert calendar.events[0].dtstart == datetime.datetime(
+        2026, 10, 31, 2, 30, tzinfo=NY_TZ
+    )
+    assert [
+        e.dtstart.isoformat()
+        for e in calendar.timeline
+        if isinstance(e.dtstart, datetime.datetime)
+    ] == [
+        "2026-04-10T11:00:00-04:00",
+        "2026-10-31T02:30:00-04:00",
+        "2026-11-01T02:30:00-05:00",
+    ]

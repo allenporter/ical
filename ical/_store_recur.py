@@ -489,12 +489,18 @@ def _promote_earliest_rdate(
     )
     remaining = [rd for idx, rd in enumerate(surviving_rdates) if idx != earliest_idx]
     new_start = rdate_start(surviving_rdates[earliest_idx])
+    if (
+        isinstance(new_start, datetime.datetime)
+        and new_start.tzinfo is not None
+        and tzinfo is not None
+    ):
+        new_start = new_start.astimezone(tzinfo)
     dur = store_item.computed_duration
     updates: dict[str, Any] = {"dtstart": new_start, "rdate": remaining}
     if isinstance(store_item, Event) and store_item.dtend:
-        updates["dtend"] = new_start + dur
+        updates["dtend"] = _add_elapsed_duration(new_start, dur)
     elif isinstance(store_item, Todo) and store_item.due:
-        updates["due"] = new_start + dur
+        updates["due"] = _add_elapsed_duration(new_start, dur)
     return new_start, remaining, updates
 
 
@@ -657,6 +663,28 @@ def _shift_rdate_wall_clock(
             updates["end"] = _shift_temporal_wall_clock(val.end, delta, old_tz, new_tz)
         return val.model_copy(update=updates)
     return _shift_temporal_wall_clock(val, delta, old_tz, new_tz)
+
+
+def reanchor_first_instance_dtstart(
+    first_instance_rid: str,
+    store_dtstart: datetime.date | datetime.datetime,
+    patch_dtstart: datetime.date | datetime.datetime,
+) -> datetime.date | datetime.datetime:
+    """Re-anchor a first-instance THIS_AND_FUTURE shift when an RDATE precedes DTSTART.
+
+    When the earliest occurrence is an RDATE before DTSTART, shifting that first
+    slot by ``delta`` shifts DTSTART by the same wall-clock ``delta`` rather
+    than pulling DTSTART back to the RDATE's date.
+    """
+    old_slot = align_recurrence_id_value(first_instance_rid, store_dtstart)
+    if temporal_class(patch_dtstart) != temporal_class(store_dtstart) or _same_temporal(
+        old_slot, store_dtstart
+    ):
+        return patch_dtstart
+    delta = _wall_clock_delta(old_slot, patch_dtstart)
+    return _shift_temporal_wall_clock(
+        store_dtstart, delta, tzinfo_of(store_dtstart), tzinfo_of(patch_dtstart)
+    )
 
 
 def realign_schedule_for_dtstart(
