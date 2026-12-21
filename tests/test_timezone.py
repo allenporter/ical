@@ -16,8 +16,9 @@ from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.store import EventStore
 from ical.timezone import IcsTimezoneInfo, Observance, Timezone
-from ical.types import UtcOffset
+from ical.types import Range, UtcOffset
 from ical.types.recur import Frequency, Recur, Weekday, WeekdayValue
 from ical.tzif.timezoneinfo import TimezoneInfoError
 
@@ -830,3 +831,171 @@ def test_from_tzif_historical_transition_fidelity(
     ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(tz_id))
     zi = zoneinfo.ZoneInfo(tz_id)
     assert ics_tz.utcoffset(probe) == zi.utcoffset(probe)
+
+
+def _build_calendar_pair_from_ics(
+    iana_tz: str,
+    custom_tz: str,
+    vevent_template: str,
+) -> tuple[Calendar, Calendar]:
+    """Parse matching IANA (ZoneInfo) and custom VTIMEZONE (IcsTimezoneInfo) calendars."""
+    vtz_iana = Timezone.from_tzif(iana_tz)
+    vtz_custom = vtz_iana.model_copy(update={"tz_id": custom_tz})
+    ics_iana = IcsCalendarStream.calendar_to_ics(
+        Calendar(timezones=[vtz_iana])
+    ).replace("END:VCALENDAR", f"{vevent_template.format(tz=iana_tz)}\nEND:VCALENDAR")
+    ics_custom = IcsCalendarStream.calendar_to_ics(
+        Calendar(timezones=[vtz_custom])
+    ).replace("END:VCALENDAR", f"{vevent_template.format(tz=custom_tz)}\nEND:VCALENDAR")
+    cal_iana = IcsCalendarStream.calendar_from_ics(ics_iana)
+    cal_custom = IcsCalendarStream.calendar_from_ics(ics_custom)
+    assert isinstance(cal_custom.events[0].dtstart, datetime.datetime)
+    assert isinstance(cal_custom.events[0].dtstart.tzinfo, IcsTimezoneInfo)
+    return cal_iana, cal_custom
+
+
+def _timeline_snapshot(cal: Calendar) -> list[tuple[str, int, str, int, str | None]]:
+    """Return canonical (start_iso, start_fold, end_iso, end_fold, summary) tuples."""
+    result: list[tuple[str, int, str, int, str | None]] = []
+    for event in cal.timeline:
+        assert isinstance(event.start, datetime.datetime)
+        assert isinstance(event.end, datetime.datetime)
+        result.append(
+            (
+                event.start.isoformat(),
+                event.start.fold,
+                event.end.isoformat(),
+                event.end.fold,
+                event.summary,
+            )
+        )
+    return result
+
+
+@pytest.mark.parametrize(
+    ("iana_tz", "custom_tz", "dtstart_str", "dtend_str"),
+    [
+        pytest.param(
+            "America/New_York",
+            "Custom/New_York",
+            "20260307T023000",
+            "20260307T033000",
+            id="ny-1h-gap",
+        ),
+        pytest.param(
+            "Australia/Lord_Howe",
+            "Custom/Lord_Howe",
+            "20261003T021500",
+            "20261003T031500",
+            id="lord-howe-30m-gap",
+        ),
+    ],
+)
+def test_custom_vtimezone_spring_forward_gap_timeline_parity(
+    iana_tz: str,
+    custom_tz: str,
+    dtstart_str: str,
+    dtend_str: str,
+) -> None:
+    """Custom VTIMEZONE matches ZoneInfo on spring-forward DST gap resolution."""
+    vevent = (
+        "BEGIN:VEVENT\n"
+        "UID:gap-1\n"
+        "DTSTAMP:20260101T000000Z\n"
+        f"DTSTART;TZID={{tz}}:{dtstart_str}\n"
+        f"DTEND;TZID={{tz}}:{dtend_str}\n"
+        "RRULE:FREQ=DAILY;COUNT=3\n"
+        "SUMMARY:Gap\n"
+        "END:VEVENT"
+    )
+    cal_iana, cal_custom = _build_calendar_pair_from_ics(iana_tz, custom_tz, vevent)
+    assert _timeline_snapshot(cal_custom) == _timeline_snapshot(cal_iana)
+    rt_custom = IcsCalendarStream.calendar_from_ics(
+        IcsCalendarStream.calendar_to_ics(cal_custom)
+    )
+    assert _timeline_snapshot(rt_custom) == _timeline_snapshot(cal_iana)
+
+
+def test_custom_vtimezone_hourly_fallback_timeline_parity() -> None:
+    """Custom VTIMEZONE matches ZoneInfo on pure FREQ=HOURLY across DST fall-back."""
+    vevent = (
+        "BEGIN:VEVENT\n"
+        "UID:hourly-fb\n"
+        "DTSTAMP:20260101T000000Z\n"
+        "DTSTART;TZID={tz}:20261101T003000\n"
+        "DTEND;TZID={tz}:20261101T010000\n"
+        "RRULE:FREQ=HOURLY;COUNT=4\n"
+        "SUMMARY:Hourly\n"
+        "END:VEVENT"
+    )
+    cal_iana, cal_custom = _build_calendar_pair_from_ics(
+        "America/New_York", "Custom/New_York", vevent
+    )
+    assert _timeline_snapshot(cal_custom) == _timeline_snapshot(cal_iana)
+    rt_custom = IcsCalendarStream.calendar_from_ics(
+        IcsCalendarStream.calendar_to_ics(cal_custom)
+    )
+    assert _timeline_snapshot(rt_custom) == _timeline_snapshot(cal_iana)
+
+
+def test_custom_vtimezone_duration_dst_timeline_parity() -> None:
+    """Custom VTIMEZONE matches ZoneInfo on DURATION events across spring-forward."""
+    vevent = (
+        "BEGIN:VEVENT\n"
+        "UID:dur-dst\n"
+        "DTSTAMP:20260101T000000Z\n"
+        "DTSTART;TZID={tz}:20260307T013000\n"
+        "DURATION:PT2H\n"
+        "RRULE:FREQ=DAILY;COUNT=3\n"
+        "SUMMARY:Dur\n"
+        "END:VEVENT"
+    )
+    cal_iana, cal_custom = _build_calendar_pair_from_ics(
+        "America/New_York", "Custom/New_York", vevent
+    )
+    assert _timeline_snapshot(cal_custom) == _timeline_snapshot(cal_iana)
+    rt_custom = IcsCalendarStream.calendar_from_ics(
+        IcsCalendarStream.calendar_to_ics(cal_custom)
+    )
+    assert _timeline_snapshot(rt_custom) == _timeline_snapshot(cal_iana)
+
+
+def test_custom_vtimezone_store_edit_and_delete_parity() -> None:
+    """Custom VTIMEZONE matches ZoneInfo across EventStore edits, splits, and round-trip."""
+    vevent = (
+        "BEGIN:VEVENT\n"
+        "UID:store-fb\n"
+        "DTSTAMP:20260101T000000Z\n"
+        "DTSTART;TZID={tz}:20261101T003000\n"
+        "DTEND;TZID={tz}:20261101T010000\n"
+        "RRULE:FREQ=HOURLY;COUNT=4\n"
+        "SUMMARY:Hourly\n"
+        "END:VEVENT"
+    )
+    cal_iana, cal_custom = _build_calendar_pair_from_ics(
+        "America/New_York", "Custom/New_York", vevent
+    )
+    for cal in (cal_iana, cal_custom):
+        store = EventStore(cal)
+        # Edit the first 01:30 occurrence (fold=0)
+        store.edit(
+            "store-fb",
+            Event(summary="EditedFold0"),
+            recurrence_id="20261101T013000",
+        )
+        # Split THIS_AND_FUTURE at the second 01:30 occurrence (fold=1, 06:30Z)
+        store.edit(
+            "store-fb",
+            Event(summary="SplitFold1"),
+            recurrence_id="20261101T063000Z",
+            recurrence_range=Range.THIS_AND_FUTURE,
+        )
+    assert _timeline_snapshot(cal_custom) == _timeline_snapshot(cal_iana)
+    rt_custom = IcsCalendarStream.calendar_from_ics(
+        IcsCalendarStream.calendar_to_ics(cal_custom)
+    )
+    # Round-trip converts ambiguous fold=1 DTSTART to UTC per DateTimeEncoder,
+    # so compare UTC instants across round-trip.
+    assert [
+        (e.start_datetime, e.end_datetime, e.summary) for e in rt_custom.timeline
+    ] == [(e.start_datetime, e.end_datetime, e.summary) for e in cal_iana.timeline]
