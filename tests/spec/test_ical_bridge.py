@@ -125,6 +125,24 @@ def test_canary_fixed_offset_datetime_is_not_mislabeled_as_tzid() -> None:
     assert "[" not in formatted
 
 
+def test_canary_nonexistent_dst_gap_datetime_is_not_masked() -> None:
+    """format_ical_dt must NOT silently fold a non-existent DST gap time forward."""
+    ny = ZoneInfo("America/New_York")
+    gap_dt = datetime.datetime(2026, 3, 8, 2, 30, tzinfo=ny)
+    assert format_ical_dt(gap_dt) == "2026-03-08T02:30:00-05:00[America/New_York]"
+
+    ev = Event.model_construct(
+        uid="broken-gap-1",
+        summary="Gap End",
+        dtstart=datetime.datetime(2026, 3, 8, 1, 30, tzinfo=ny),
+        dtend=gap_dt,
+        dtstamp=datetime.datetime(2026, 3, 1, 0, 0, tzinfo=datetime.UTC),
+    )
+    comp_dict = serialize_ical_component(ev)
+    violations = check_state(ALL_INVARIANTS, [comp_dict])
+    assert any("I-C-012" in v for v in violations), violations
+
+
 def test_canary_error_types_do_not_swallow_value_error() -> None:
     """ICAL_ERROR_TYPES must only contain ical StoreError, never bare ValueError."""
     assert (IcalStoreError,) == ICAL_ERROR_TYPES
