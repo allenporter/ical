@@ -6,7 +6,7 @@ import datetime
 import logging
 import re
 from typing import Any
-from ical.compat.date_compat import is_allow_invalid_dates_enabled
+from ical.parse_context import get_parse_context
 
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
@@ -29,7 +29,11 @@ class DateEncoder:
     def __parse_property_value__(cls, prop: ParsedProperty) -> datetime.date:
         """Parse a rfc5545 into a datetime.date."""
         val = prop.value
-        if len(val) > 8 and "T" in val and is_allow_invalid_dates_enabled():
+        if (
+            len(val) > 8
+            and "T" in val
+            and get_parse_context().compat.allow_invalid_dates
+        ):
             _LOGGER.debug("Stripping time suffix from DATE value: %s", prop.value)
             val = val.split("T")[0]
 

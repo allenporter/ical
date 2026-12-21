@@ -2,38 +2,29 @@
 
 from collections.abc import Generator
 import contextlib
-import contextvars
 
-
-_invalid_timezones = contextvars.ContextVar("invalid_timezones", default=False)
-_extended_timezones = contextvars.ContextVar("extended_timezones", default=False)
+from ical.parse_context import CompatOptions, get_parse_context, with_compat_options
 
 
 @contextlib.contextmanager
 def enable_extended_timezones() -> Generator[None]:
     """Context manager to allow extended timezones in iCalendar files."""
-    token = _extended_timezones.set(True)
-    try:
+    with with_compat_options(CompatOptions(extended_timezones=True)):
         yield
-    finally:
-        _extended_timezones.reset(token)
 
 
 def is_extended_timezones_enabled() -> bool:
     """Check if extended timezones are enabled."""
-    return _extended_timezones.get()
+    return get_parse_context().compat.extended_timezones
 
 
 @contextlib.contextmanager
 def enable_allow_invalid_timezones() -> Generator[None]:
     """Context manager to allow invalid timezones in iCalendar files."""
-    token = _invalid_timezones.set(True)
-    try:
+    with with_compat_options(CompatOptions(allow_invalid_timezones=True)):
         yield
-    finally:
-        _invalid_timezones.reset(token)
 
 
 def is_allow_invalid_timezones_enabled() -> bool:
     """Check if allowing invalid timezones is enabled."""
-    return _invalid_timezones.get()
+    return get_parse_context().compat.allow_invalid_timezones

@@ -2,21 +2,17 @@
 
 from collections.abc import Generator
 import contextlib
-import contextvars
 
-_duration_compat = contextvars.ContextVar("duration_compat", default=False)
+from ical.parse_context import CompatOptions, get_parse_context, with_compat_options
 
 
 @contextlib.contextmanager
 def enable_duration_compat() -> Generator[None]:
     """Context manager to allow non-conforming duration formats in iCalendar files."""
-    token = _duration_compat.set(True)
-    try:
+    with with_compat_options(CompatOptions(duration=True)):
         yield
-    finally:
-        _duration_compat.reset(token)
 
 
 def is_duration_compat_enabled() -> bool:
     """Check if non-conforming duration compatibility is enabled."""
-    return _duration_compat.get()
+    return get_parse_context().compat.duration
