@@ -1109,9 +1109,12 @@ class GenericStore(Generic[_T]):
         )
         if store_item in self._items and split_uid is not None:
             _link_split_segments(store_item, new_item, split_uid)
-            self._items.insert(self._items.index(store_item), new_item)
-        else:
-            self._items.insert(min(store_index, len(self._items)), new_item)
+        insert_index = (
+            self._items.index(store_item)
+            if store_item in self._items
+            else min(store_index, len(self._items))
+        )
+        self._items.insert(insert_index, new_item)
 
     def _ensure_timezone(
         self, dtvalue: datetime.datetime | datetime.date | None
