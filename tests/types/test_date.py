@@ -2,14 +2,12 @@
 
 import datetime
 
-from pydantic import field_serializer
 import pytest
 
 from ical.exceptions import CalendarParseError
 from ical.component import ComponentModel
 from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
-from ical.types.data_types import serialize_field
 from ical.types.date import DateEncoder
 
 
@@ -75,7 +73,6 @@ def test_date_encoder() -> None:
         """Model under test."""
 
         d: datetime.date
-        serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
     model = TestModel(d=datetime.date(2022, 7, 24))
     assert model.__encode_component_root__() == ParsedComponent(

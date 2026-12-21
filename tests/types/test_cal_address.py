@@ -1,19 +1,14 @@
 """Tests for RELATED-TO data types."""
 
-from pydantic import field_serializer
-
 from ical.component import ComponentModel
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.types import CalAddress, CalendarUserType, ParticipationStatus, Role
-from ical.types.data_types import serialize_field
 
 
 class FakeModel(ComponentModel):
     """Model under test."""
 
     example: CalAddress
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
 
 def test_caladdress_role() -> None:

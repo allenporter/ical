@@ -5,7 +5,14 @@ import datetime
 import logging
 from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializationInfo,
+    field_serializer,
+    model_validator,
+)
 
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
@@ -210,4 +217,8 @@ class Period(BaseModel):
         )
 
     model_config = ConfigDict(populate_by_name=True)
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
+
+    @field_serializer("*")
+    def _serialize_fields(self, value: Any, info: SerializationInfo) -> Any:
+        """Serialize fields using registered ICS property encoders."""
+        return serialize_field(self, value, info)

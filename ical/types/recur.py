@@ -48,6 +48,7 @@ from pydantic import (
     ConfigDict,
     Field,
     GetCoreSchemaHandler,
+    SerializationInfo,
     field_serializer,
     field_validator,
 )
@@ -617,7 +618,11 @@ class Recur(BaseModel):
     model_config = ConfigDict(
         validate_assignment=True, populate_by_name=True, extra="allow"
     )
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
+
+    @field_serializer("*")
+    def _serialize_fields(self, value: Any, info: SerializationInfo) -> Any:
+        """Serialize fields using registered ICS property encoders."""
+        return serialize_field(self, value, info)
 
     @classmethod
     def _as_rrule_str(cls, data: dict[str, Any]) -> str:

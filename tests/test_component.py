@@ -1,6 +1,5 @@
 """Tests for component encoding and decoding."""
 
-from pydantic import field_serializer
 import pytest
 import datetime
 import logging
@@ -14,7 +13,6 @@ from ical.exceptions import CalendarParseError
 from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.types import Frequency, Period, Recur
-from ical.types.data_types import serialize_field
 
 
 def test_encode_component() -> None:
@@ -34,8 +32,6 @@ def test_encode_component() -> None:
         some_component: list[OtherComponent]
         single_component: OtherComponent
         dt: datetime.datetime
-
-        serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
     model = TestModel.model_validate(
         {

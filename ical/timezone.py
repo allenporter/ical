@@ -24,12 +24,10 @@ from pydantic import (
     BeforeValidator,
     Field,
     PrivateAttr,
-    field_serializer,
     field_validator,
     model_validator,
 )
 
-from ical.types.data_types import serialize_field
 
 from .component import ComponentModel
 from .iter import (
@@ -128,8 +126,6 @@ class Observance(ComponentModel):
         if value.utcoffset() is not None:
             raise ValueError(f"Start time must be in local time format: {value}")
         return value
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
 
 class _ObservanceType(enum.StrEnum):
@@ -385,8 +381,6 @@ class Timezone(ComponentModel):
         if not standard and not daylight:
             raise ValueError("At least one standard or daylight definition is required")
         return self
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
 
 class IcsTimezoneInfo(datetime.tzinfo):

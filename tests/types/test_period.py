@@ -3,7 +3,7 @@
 import datetime
 import zoneinfo
 
-from pydantic import ValidationError, field_serializer
+from pydantic import ValidationError
 import pytest
 from ical.exceptions import CalendarParseError
 
@@ -12,15 +12,12 @@ from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.types import Period
 from ical.types.period import FreeBusyType
-from ical.types.data_types import serialize_field
 
 
 class FakeModel(ComponentModel):
     """Model under test."""
 
     example: Period
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
 
 def test_period() -> None:

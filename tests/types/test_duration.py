@@ -2,21 +2,17 @@
 
 import datetime
 
-from pydantic import field_serializer
 import pytest
 
 from ical.component import ComponentModel
 from ical.exceptions import CalendarParseError
 from ical.parsing.property import ParsedProperty
-from ical.types.data_types import serialize_field
 
 
 class FakeModel(ComponentModel):
     """Model under test."""
 
     duration: datetime.timedelta
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
 
 @pytest.mark.parametrize(

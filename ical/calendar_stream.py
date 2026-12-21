@@ -39,12 +39,11 @@ import base64
 import logging
 from typing import TYPE_CHECKING
 
-from pydantic import Field, field_serializer
+from pydantic import Field
 
 from .calendar import Calendar
 from .component import ComponentModel
 from .parsing.component import encode_content, parse_content
-from .types.data_types import serialize_field
 from .exceptions import CalendarFetchError, CalendarParseError
 from pydantic import ConfigDict
 
@@ -213,4 +212,3 @@ class IcsCalendarStream(CalendarStream):
         validate_assignment=True,
         populate_by_name=True,
     )
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]

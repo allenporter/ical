@@ -3,19 +3,16 @@
 from __future__ import annotations
 
 import pytest
-from pydantic import Field, ValidationError, field_serializer
+from pydantic import Field, ValidationError
 
 from ical.component import ComponentModel
 from ical.types import Image, Display, Uri
-from ical.types.data_types import serialize_field
 
 
 class FakeImageModel(ComponentModel):
     """Model under test for Image."""
 
     image: list[Image] = Field(default_factory=list)
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
 
 def test_image_parse_non_dict_error() -> None:

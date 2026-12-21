@@ -1,7 +1,7 @@
 """Tests for ATTACH data types."""
 
 import base64
-from pydantic import Field, ValidationError, field_serializer
+from pydantic import Field, ValidationError
 import pytest
 
 from ical.component import ComponentModel
@@ -9,15 +9,12 @@ from ical.exceptions import CalendarParseError
 from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.types import Attachment, Uri
-from ical.types.data_types import serialize_field
 
 
 class FakeModel(ComponentModel):
     """Model under test."""
 
     attach: list[Attachment] = Field(default_factory=list)
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
 
 def test_uri_attachment() -> None:
