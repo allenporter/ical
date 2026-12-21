@@ -606,6 +606,8 @@ class GenericStore(Generic[_T]):
                 ),
                 None,
             )
+            # Deleting the first instance and all future instances is equivalent
+            # to deleting the entire series (master and all standalone overrides).
             if (
                 master is not None
                 and master.dtstart is not None
@@ -630,6 +632,8 @@ class GenericStore(Generic[_T]):
         for store_item in items_to_delete:
             self._apply_delete(store_item, recurrence_id, recurrence_range)
 
+        # After truncating a master series with THIS_AND_FUTURE, reconcile any
+        # standalone single-instance overrides for the same UID.
         if recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE:
             truncated_master = next(
                 (item for item in items_to_delete if item.recurrence_id is None),
@@ -644,6 +648,9 @@ class GenericStore(Generic[_T]):
                 split_norm = _comparable_instant(
                     RecurrenceId.to_value(recurrence_id), tzinfo
                 )
+                # Remove standalone overrides whose RECURRENCE-ID is at or after
+                # the split point (they aren't matched by _match_items when their
+                # RECURRENCE-ID is strictly after recurrence_id).
                 future_overrides = [
                     other
                     for other in self._items
