@@ -4,17 +4,21 @@ Runs all spec scenarios compatible with `ICAL_POLICY` against `IcalStoreBackend`
 1. Rule scenario vector compliance (`expected_components`, `expected_timeline`).
 2. All 29 `I-*` state and transition invariants via `CheckedStore(store_factory=IcalStoreBackend)`.
 3. Differential timeline & `.ics` round-trip parity against `ReferenceStore(policy=ICAL_POLICY)`.
+4. Bounded BFS multi-step model checking against `ReferenceStore(policy=ICAL_POLICY)`.
 """
 
 # pylint: disable=line-too-long
 from __future__ import annotations
 
+import datetime
+from collections import deque
 from typing import Any
 
 import pytest
 
 from .ical_bridge import (
     ICAL_ERROR_TYPES,
+    ICAL_POLICY,
     execute_scenario_on_both,
     execute_scenario_on_ical,
     expand_ical_timeline,
@@ -22,6 +26,9 @@ from .ical_bridge import (
     make_checked_ical_store,
     serialize_ical_calendar,
 )
+from .oracle_policy import StoreError
+from .oracle_temporal import format_temporal_like, parse_temporal, shift_wall_clock
+from .reference_oracle import ReferenceStore
 from .scenario_runner import dispatch_scenario_operation
 
 COMPATIBLE_SCENARIOS = ical_compatible_scenarios()
@@ -91,3 +98,337 @@ def test_ical_differential_timeline_and_roundtrip(
     assert rt_tl == oracle_tl, (
         f"{rule_id}[{idx}] ({name}) ICS round-trip timeline mismatch"
     )
+
+
+_BFS_SEEDS: dict[str, list[dict[str, Any]]] = {
+    "floating_rrule_rdate_exdate": [
+        {
+            "type": "VEVENT",
+            "uid": "e1",
+            "dtstart": "2026-04-01T10:00:00",
+            "dtend": "2026-04-01T11:00:00",
+            "summary": "Base",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "rdate": ["2026-04-06T10:00:00"],
+            "exdate": ["2026-04-02T10:00:00"],
+            "sequence": 0,
+        },
+    ],
+    "ny_dst_spring_forward": [
+        {
+            "type": "VEVENT",
+            "uid": "dst1",
+            "dtstart": "2026-03-07T01:30:00-05:00[America/New_York]",
+            "dtend": "2026-03-07T02:30:00-05:00[America/New_York]",
+            "summary": "DST",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "sequence": 0,
+        },
+    ],
+    "all_day_count": [
+        {
+            "type": "VEVENT",
+            "uid": "ad1",
+            "dtstart": "2026-04-01",
+            "dtend": "2026-04-02",
+            "summary": "AllDay",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "sequence": 0,
+        },
+    ],
+    "todo_recurring": [
+        {
+            "type": "VTODO",
+            "uid": "t1",
+            "dtstart": "2026-04-01T09:00:00Z",
+            "due": "2026-04-01T10:00:00Z",
+            "summary": "Task",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "sequence": 0,
+        },
+    ],
+    "parent_child": [
+        {
+            "type": "VEVENT",
+            "uid": "p1",
+            "dtstart": "2026-04-01T10:00:00Z",
+            "dtend": "2026-04-01T11:00:00Z",
+            "summary": "Parent",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "sequence": 0,
+        },
+        {
+            "type": "VEVENT",
+            "uid": "c1",
+            "dtstart": "2026-04-01T12:00:00Z",
+            "dtend": "2026-04-01T13:00:00Z",
+            "summary": "Child",
+            "related_to": [{"uid": "p1", "reltype": "PARENT"}],
+            "sequence": 0,
+        },
+    ],
+}
+
+_BfsAction = tuple[str, tuple[Any, ...]]
+
+
+def _shift_temporal(val: str, hours: int) -> str:
+    """Shift a canonical temporal string by days (for DATE) or hours."""
+    pt = parse_temporal(val, "dtstart")
+    delta = (
+        datetime.timedelta(days=1) if pt.is_date else datetime.timedelta(hours=hours)
+    )
+    return format_temporal_like(shift_wall_clock(pt.value, delta), pt)
+
+
+def _store_uids(store: Any) -> set[str]:
+    """Return the set of non-empty component UIDs in a store."""
+    return {c["uid"] for c in store.components if c.get("uid")}
+
+
+def _timeline_key(
+    store: Any, uid_reverse_map: dict[str, str]
+) -> list[tuple[str, str, str, str, str, str]]:
+    """Return a canonical, UID-mapped timeline key for differential comparison."""
+    return sorted(
+        (
+            uid_reverse_map.get(occ["uid"], occ["uid"]),
+            occ.get("recurrence_id") or "",
+            occ["dtstart"],
+            occ.get("dtend") or "",
+            occ.get("due") or "",
+            occ.get("summary") or "",
+        )
+        for occ in store.expand_timeline()
+    )
+
+
+def _bfs_state_sig(store: ReferenceStore) -> tuple[Any, ...]:
+    """Return a hashable state signature for BFS deduplication."""
+    return tuple(
+        sorted(
+            (
+                c.get("type", "VEVENT"),
+                c.get("uid") or "",
+                c.get("recurrence_id") or "",
+                c.get("dtstart") or "",
+                c.get("dtend") or "",
+                c.get("due") or "",
+                c.get("summary") or "",
+                c.get("rrule") or "",
+                tuple(c.get("rdate", [])),
+                tuple(c.get("exdate", [])),
+                tuple(
+                    sorted(
+                        (r["uid"], r.get("reltype", "PARENT"))
+                        for r in c.get("related_to", [])
+                    )
+                ),
+            )
+            for c in store.components
+            if c.get("type") != "VTIMEZONE"
+        )
+    )
+
+
+def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
+    """Generate deterministic representative actions for each UID in oracle."""
+    actions: list[_BfsAction] = []
+    by_uid: dict[str, list[dict[str, Any]]] = {}
+    for occ in oracle.expand_timeline():
+        by_uid.setdefault(occ["uid"], []).append(occ)
+
+    for uid, occs in sorted(by_uid.items()):
+        picks = [occs[0]]
+        if len(occs) > 1:
+            picks.append(occs[1])
+
+        # Shift by +2h so America/New_York 01:30 jumps cleanly over the 02:00-03:00
+        # spring-forward gap to 03:30-04:00.
+        shifted_all = _shift_temporal(occs[0]["dtstart"], hours=2)
+        actions.append(
+            (
+                "edit",
+                (
+                    uid,
+                    {"dtstart": shifted_all, "summary": f"AllShift-{step}"},
+                    None,
+                    None,
+                ),
+            )
+        )
+        if len(occs) > 1:
+            actions.append(
+                (
+                    "edit",
+                    (
+                        uid,
+                        {
+                            "rrule": "FREQ=DAILY;INTERVAL=2;COUNT=3",
+                            "summary": f"RRule-{step}",
+                        },
+                        None,
+                        None,
+                    ),
+                )
+            )
+        actions.append(("delete", (uid, None, None)))
+
+        for occ in picks:
+            rid = occ.get("recurrence_id") or occ["dtstart"]
+            shifted_occ = _shift_temporal(occ["dtstart"], hours=2)
+            actions.append(
+                (
+                    "edit",
+                    (
+                        uid,
+                        {"dtstart": shifted_occ, "summary": f"OneShift-{step}"},
+                        rid,
+                        "NONE",
+                    ),
+                )
+            )
+            actions.append(
+                (
+                    "edit",
+                    (
+                        uid,
+                        {"dtstart": shifted_occ, "summary": f"TafShift-{step}"},
+                        rid,
+                        "THIS_AND_FUTURE",
+                    ),
+                )
+            )
+            if len(occs) > 1:
+                actions.append(
+                    (
+                        "edit",
+                        (
+                            uid,
+                            {
+                                "rrule": "FREQ=DAILY;COUNT=2",
+                                "summary": f"TafRRule-{step}",
+                            },
+                            rid,
+                            "THIS_AND_FUTURE",
+                        ),
+                    )
+                )
+            actions.append(("delete", (uid, rid, "NONE")))
+            actions.append(("delete", (uid, rid, "THIS_AND_FUTURE")))
+
+    return actions
+
+
+def _apply_bfs_action(
+    store: Any,
+    action: _BfsAction,
+    err_types: tuple[type[Exception], ...],
+    uid_map: dict[str, str],
+) -> tuple[bool, str | None]:
+    """Apply one BFS action to oracle or IcalStoreBackend, catching expected errors."""
+    op, args = action
+    try:
+        if op == "edit":
+            uid, patch, rid, rng = args
+            store.edit(
+                uid_map.get(uid, uid),
+                dict(patch),
+                recurrence_id=rid,
+                recurrence_range=rng,
+            )
+        else:
+            uid, rid, rng = args
+            store.delete(
+                uid_map.get(uid, uid),
+                recurrence_id=rid,
+                recurrence_range=rng,
+            )
+        return True, None
+    except err_types as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+def _replay_and_check_trace(
+    seed_name: str,
+    seed: list[dict[str, Any]],
+    trace: list[_BfsAction],
+) -> ReferenceStore | None:
+    """Replay trace on both stores, asserting invariants, error parity, and timeline.
+
+    Returns the resulting ReferenceStore if the trace succeeded, or None if both
+    stores rejected the final operation.
+    """
+    oracle = ReferenceStore(seed, policy=ICAL_POLICY)
+    backend = make_checked_ical_store(seed, strict=False)
+    o_to_b: dict[str, str] = {}
+    b_to_o: dict[str, str] = {}
+
+    for step_idx, step_action in enumerate(trace):
+        o_uids_before = _store_uids(oracle)
+        b_uids_before = _store_uids(backend)
+        o_ok, o_err = _apply_bfs_action(oracle, step_action, (StoreError,), {})
+        b_ok, b_err = _apply_bfs_action(backend, step_action, ICAL_ERROR_TYPES, o_to_b)
+        prefix = trace[: step_idx + 1]
+        assert not backend.violations, (
+            f"{seed_name} step {step_idx + 1} trace={prefix} "
+            f"invariant violations: {backend.violations}"
+        )
+        assert o_ok == b_ok, (
+            f"{seed_name} step {step_idx + 1} trace={prefix} "
+            f"error mismatch: oracle=({o_ok}, {o_err}) ical=({b_ok}, {b_err})"
+        )
+        if not o_ok:
+            return None
+
+        o_new = _store_uids(oracle) - o_uids_before
+        b_new = _store_uids(backend) - b_uids_before
+        if len(o_new) == 1 and len(b_new) == 1:
+            oracle_uid = next(iter(o_new))
+            backend_uid = next(iter(b_new))
+            o_to_b[oracle_uid] = backend_uid
+            b_to_o[backend_uid] = oracle_uid
+
+    assert _timeline_key(backend, b_to_o) == _timeline_key(oracle, {}), (
+        f"{seed_name} trace={trace} timeline mismatch"
+    )
+    return oracle
+
+
+@pytest.mark.parametrize(
+    ("seed_name", "seed"),
+    list(_BFS_SEEDS.items()),
+    ids=list(_BFS_SEEDS.keys()),
+)
+def test_ical_bfs_bounded_model_check(
+    seed_name: str, seed: list[dict[str, Any]]
+) -> None:
+    """Explore multi-step sequences via BFS, checking invariants and parity."""
+    max_depth = 3
+    max_states = 15
+    queue: deque[list[_BfsAction]] = deque([[]])
+    visited: set[tuple[Any, ...]] = set()
+    states_explored = 0
+
+    while queue and states_explored < max_states:
+        trace = queue.popleft()
+        oracle = ReferenceStore(seed, policy=ICAL_POLICY)
+        for step_action in trace:
+            _apply_bfs_action(oracle, step_action, (StoreError,), {})
+
+        sig = _bfs_state_sig(oracle)
+        if sig in visited:
+            continue
+        visited.add(sig)
+        states_explored += 1
+
+        if len(trace) >= max_depth:
+            continue
+
+        for action in _bfs_actions(oracle, len(trace) + 1):
+            new_trace = [*trace, action]
+            next_oracle = _replay_and_check_trace(seed_name, seed, new_trace)
+            if next_oracle is not None and _bfs_state_sig(next_oracle) not in visited:
+                queue.append(new_trace)
+
+    assert states_explored == max_states
