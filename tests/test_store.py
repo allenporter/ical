@@ -4501,24 +4501,28 @@ def test_edit_mismatched_temporal_class_recurrence_id_on_unbounded_date_rule(
         )
 
 
-def test_edit_far_future_recurrence_id_hits_scan_iteration_cap(
+def test_edit_far_future_recurrence_id_enforces_max_scan_date_after_iterations(
     store: EventStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Far-future recurrence_id on an unbounded rule aborts at the iteration cap."""
-    monkeypatch.setattr("ical._store_recur._MAX_SCAN_ITERATIONS", 10)
+    """Far-future recurrence_id enforces rolling max scan date once iteration threshold is hit."""
+    monkeypatch.setattr("ical._store_recur._MAX_SCAN_ITERATIONS", 5)
+    monkeypatch.setattr("ical._store_recur._MAX_SCAN_DAYS", 30)
+    today = datetime.date.today()
+    start = datetime.datetime.combine(today, datetime.time(10, 0), tzinfo=datetime.UTC)
     store.add(
         Event(
             uid="far-future-cap",
             summary="Daily",
-            dtstart=datetime.datetime(2026, 4, 1, 10, 0, tzinfo=datetime.UTC),
-            dtend=datetime.datetime(2026, 4, 1, 11, 0, tzinfo=datetime.UTC),
+            dtstart=start,
+            dtend=start + datetime.timedelta(hours=1),
             rrule=Recur.from_rrule("FREQ=DAILY"),
         )
     )
+    far_future = (start + datetime.timedelta(days=60)).strftime("%Y%m%dT%H%M%SZ")
     with pytest.raises(EventStoreError, match="No existing item with uid"):
         store.edit(
             "far-future-cap",
             Event(summary="Updated"),
-            recurrence_id="20260601T100000Z",
+            recurrence_id=far_future,
         )

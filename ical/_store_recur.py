@@ -21,9 +21,11 @@ _LOGGER = logging.getLogger(__name__)
 
 _T = TypeVar("_T", bound="Event | Todo")
 
-# Cap recurrence expansion scans so a far-future non-matching recurrence_id on
-# a high-frequency unbounded rule (e.g. FREQ=MINUTELY) cannot hang indefinitely.
-_MAX_SCAN_ITERATIONS = 50_000
+# After scanning this many occurrences, enforce a rolling max scan date so
+# far-future non-matching recurrence_ids cannot scan indefinitely while
+# low-frequency rules (e.g. FREQ=YEARLY) remain unrestricted.
+_MAX_SCAN_ITERATIONS = 10_000
+_MAX_SCAN_DAYS = 365 * 100
 
 
 class TemporalClass(Enum):
@@ -280,14 +282,21 @@ def _match_item(
         [] if include_exdates else item.exdate,
         item.dtstart,
     )
+    max_scan_date: datetime.date | None = None
     for idx, dt in enumerate(rrule_iter or ()):
         if idx >= _MAX_SCAN_ITERATIONS:
-            _LOGGER.debug(
-                "Aborting scan after %s iterations looking for %s",
-                _MAX_SCAN_ITERATIONS,
-                recurrence_id,
-            )
-            break
+            if max_scan_date is None:
+                max_scan_date = datetime.date.today() + datetime.timedelta(
+                    days=_MAX_SCAN_DAYS
+                )
+            dt_date = dt.date() if isinstance(dt, datetime.datetime) else dt
+            if dt_date > max_scan_date:
+                _LOGGER.debug(
+                    "Aborting scan, date %s is beyond max scan date %s",
+                    dt,
+                    max_scan_date,
+                )
+                break
         if temporal_class(dt) == target_class:
             dt_instant = comparable_instant(dt)
             if dt_instant == target_instant:
