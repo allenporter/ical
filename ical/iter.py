@@ -224,7 +224,13 @@ _SUBDAILY_FREQS = frozenset({Frequency.HOURLY, Frequency.MINUTELY, Frequency.SEC
 
 
 def _is_pure_subdaily(rule: Recur) -> bool:
-    """Return True if rule repeats at fixed physical sub-daily intervals."""
+    """Return True if rule repeats at fixed physical sub-daily intervals.
+
+    ``dateutil.rrule`` steps in wall-clock time, which skips ``fold=1`` across
+    DST fall-back (2h gap) and collides across spring-forward (dropping a
+    ``COUNT`` slot). Pure sub-daily rules without wall-clock ``BYHOUR``/
+    ``BYMINUTE``/``BYSECOND`` constraints must step in physical UTC instead.
+    """
     return (
         rule.freq in _SUBDAILY_FREQS
         and not rule.by_hour
@@ -254,7 +260,12 @@ class _UtcToZoneIterable(Iterable[datetime.datetime]):
 def build_rrule(
     rule: Recur, dtstart: datetime.datetime | datetime.date
 ) -> Iterable[datetime.datetime | datetime.date]:
-    """Build a recurrence iterable, using UTC for pure sub-daily DST rules."""
+    """Build a recurrence iterable, using UTC for pure sub-daily DST rules.
+
+    Wraps ``Recur.as_rrule`` for internal ``RulesetIterable`` callers so the
+    public ``Recur.as_rrule`` method keeps its ``dateutil.rrule.rrule`` return
+    type while pure sub-daily DST rules still expand in physical UTC intervals.
+    """
     if (
         isinstance(dtstart, datetime.datetime)
         and dtstart.tzinfo is not None
