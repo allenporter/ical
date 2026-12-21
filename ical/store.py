@@ -475,6 +475,9 @@ def _truncate_rrule_before(
 ) -> None:
     """Cap store_item.rrule strictly before split_dt.
 
+    Used during THIS_AND_FUTURE deletes so the recurrence rule stops generating
+    occurrences at or after split_dt without producing an invalid rule or
+    needlessly rewriting rules that already ended earlier:
     - If no RRULE occurrence falls before split_dt (e.g., only an earlier RDATE
       survives), clear RRULE rather than writing an invalid UNTIL < DTSTART.
     - If RRULE crosses split_dt, replace COUNT with UNTIL just before split_dt.
@@ -521,7 +524,15 @@ def _truncate_item_before(
     dtstart: datetime.date | datetime.datetime,
     split_dt: datetime.date | datetime.datetime,
 ) -> None:
-    """Truncate a recurring item's RRULE, RDATE, and EXDATE strictly before split_dt."""
+    """Truncate a recurring item's RRULE, RDATE, and EXDATE strictly before split_dt.
+
+    Called by THIS_AND_FUTURE deletes (and splits) to cut a series off at
+    split_dt while keeping every earlier occurrence intact. Because a series
+    can combine RRULE, RDATEs (even before DTSTART), and EXDATEs, truncating
+    requires capping the RRULE, dropping RDATEs at/after split_dt, promoting
+    any surviving earlier RDATE if DTSTART itself was removed, and pruning
+    EXDATEs that no longer refer to surviving occurrences.
+    """
     tzinfo = dtstart.tzinfo if isinstance(dtstart, datetime.datetime) else None
     split_norm = _comparable_instant(split_dt, tzinfo)
 
