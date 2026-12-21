@@ -100,10 +100,10 @@ def assert_rfc_invariants(store: ReferenceStore, label: str) -> list[dict[str, A
 
 
 def test_scenario_count_and_rule_count() -> None:
-    """Ensure all 47 rules and their scenarios are discovered."""
+    """Ensure all 48 rules and their scenarios are discovered."""
     rule_files = list(RULES_DIR.rglob("*.json"))
-    assert len(rule_files) == 47
-    assert len(ALL_SCENARIOS) == 71
+    assert len(rule_files) == 48
+    assert len(ALL_SCENARIOS) == 78
 
 
 @pytest.mark.parametrize(
@@ -486,5 +486,5 @@ def test_clean_room_and_full_rule_citation_coverage() -> None:
         )
 
     num_rules, citation_errors = verify_path(RULES_DIR)
-    assert num_rules == 47
+    assert num_rules == 48
     assert not citation_errors

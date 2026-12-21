@@ -1,0 +1,515 @@
+{
+  "id": "R-L3-011",
+  "title": "RECURRENCE-ID;RANGE=THISANDFUTURE Read-Only Timeline Expansion",
+  "layer": "L3_THIS_AND_FUTURE_SPLIT",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.2.13",
+      "line_start": 1322,
+      "line_end": 1332,
+      "verbatim_quote": "If this parameter is not specified on an allowed property, then the default range is the single instance specified by the recurrence identifier value of the property.  The parameter value can only be \"THISANDFUTURE\" to indicate a range defined by the recurrence identifier and all subsequent instances."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.4.4",
+      "line_start": 6426,
+      "line_end": 6438,
+      "verbatim_quote": "The \"RANGE\" parameter is used to specify the effective range of recurrence instances from the instance specified by the \"RECURRENCE-ID\" property value.  The value for the range parameter can only be \"THISANDFUTURE\" to indicate a range defined by the given recurrence instance and all subsequent instances. Subsequent instances are determined by their \"RECURRENCE-ID\" value and not their current scheduled start time.  Subsequent instances defined in separate components are not impacted by the given recurrence instance.  When the given recurrence instance is rescheduled, all subsequent instances are also rescheduled by the same time difference.  For instance, if the given recurrence instance is rescheduled to start 2 hours later, then all subsequent instances are also rescheduled 2 hours later."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.4.4",
+      "line_start": 6448,
+      "line_end": 6450,
+      "verbatim_quote": "Similarly, if the duration of the given recurrence instance is modified, then all subsequence instances are also modified to have this same duration."
+    }
+  ],
+  "rationale": "RFC 5545 Sections 3.2.13 and 3.8.4.4 define how an imported calendar component carrying `RECURRENCE-ID;RANGE=THISANDFUTURE` overrides the named recurrence instance and all subsequent instances of the same UID: (1) subsequent instances are selected by their original `RECURRENCE-ID` slot rather than rescheduled start time; (2) when the override shifts `DTSTART` by a time delta or changes duration, every subsequent overridden instance is shifted by the same delta and adopts the new duration while keeping its own original `RECURRENCE-ID`; (3) subsequent instances defined in separate standalone override components (`Range.NONE`) are NOT impacted by the `RANGE=THISANDFUTURE` component; (4) multiple `RANGE=THISANDFUTURE` components slice the series sequentially in chronological boundary order; and (5) if an imported legacy component carries both `RECURRENCE-ID;RANGE=THISANDFUTURE` and its own `RRULE`/`RDATE`, it truncates the master before its boundary and expands its own recurrence set.",
+  "store_implication": "During read-only timeline expansion of a calendar containing a component with `RECURRENCE-ID;RANGE=THISANDFUTURE`: (1) every generated master occurrence whose original `RECURRENCE-ID` slot is at or after the `THISANDFUTURE` boundary adopts the override's properties, duration, and `DTSTART` shift while retaining its original unshifted `RECURRENCE-ID`; (2) separate single-instance override components (`Range.NONE`) at or after the boundary are not overwritten or shifted by the `THISANDFUTURE` override; (3) shifting occurrences earlier must still produce a chronologically ordered timeline; (4) wall-clock time shifts on TZID-aware series preserve local wall time across DST transitions; and (5) a legacy recurring `RECURRENCE-ID;RANGE=THISANDFUTURE` component carrying `RRULE`/`RDATE` truncates the prior master before its boundary.",
+  "edge_cases_and_counterexamples": [
+    "Shifting a daily 09:00Z series by +2h from May 3 with `RECURRENCE-ID;RANGE=THISANDFUTURE:20250503T090000Z` and `DTSTART:20250503T110000Z`: May 4 and May 5 must also shift to 11:00Z while keeping `recurrence_id` values `20250504T090000Z` and `20250505T090000Z`.",
+    "A separate single-instance override on May 4 (`RECURRENCE-ID:20250504T090000Z`, `DTSTART:20250504T150000Z`) alongside a `RANGE=THISANDFUTURE` override starting May 3: May 4 must stay at 15:00Z with the single override's summary, unaffected by the `THISANDFUTURE` override.",
+    "Shifting a `RANGE=THISANDFUTURE` override earlier by 2 days so shifted occurrences interleave with prior master occurrences: the expanded timeline must still be chronologically sorted."
+  ],
+  "scenarios": [
+    {
+      "name": "this_and_future_shifts_subsequent_occurrences_preserving_recurrence_id",
+      "description": "A RANGE=THISANDFUTURE override shifts start time by +2h and changes duration from 1h to 1.5h for the named instance and all subsequent instances while preserving each instance's original RECURRENCE-ID.",
+      "initial_components": [
+        {
+          "type": "VEVENT",
+          "uid": "taf-shift-1",
+          "recurrence_id": null,
+          "summary": "Original",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=4",
+          "sequence": 0
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-shift-1",
+          "recurrence_id": "20250503T090000Z",
+          "recurrence_id_range": "THISANDFUTURE",
+          "summary": "Updated",
+          "dtstart": "2025-05-03T11:00:00Z",
+          "dtend": "2025-05-03T12:30:00Z",
+          "sequence": 1
+        }
+      ],
+      "operation": {
+        "op": "expand"
+      },
+      "expected_components": null,
+      "expected_timeline": [
+        {
+          "uid": "taf-shift-1",
+          "recurrence_id": "20250501T090000Z",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "summary": "Original"
+        },
+        {
+          "uid": "taf-shift-1",
+          "recurrence_id": "20250502T090000Z",
+          "dtstart": "2025-05-02T09:00:00Z",
+          "dtend": "2025-05-02T10:00:00Z",
+          "summary": "Original"
+        },
+        {
+          "uid": "taf-shift-1",
+          "recurrence_id": "20250503T090000Z",
+          "dtstart": "2025-05-03T11:00:00Z",
+          "dtend": "2025-05-03T12:30:00Z",
+          "summary": "Updated"
+        },
+        {
+          "uid": "taf-shift-1",
+          "recurrence_id": "20250504T090000Z",
+          "dtstart": "2025-05-04T11:00:00Z",
+          "dtend": "2025-05-04T12:30:00Z",
+          "summary": "Updated"
+        }
+      ]
+    },
+    {
+      "name": "this_and_future_does_not_impact_separate_single_override",
+      "description": "A separate single-instance override after the THISANDFUTURE boundary is not modified or shifted by the RANGE=THISANDFUTURE component.",
+      "initial_components": [
+        {
+          "type": "VEVENT",
+          "uid": "taf-single-1",
+          "recurrence_id": null,
+          "summary": "Master",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=5",
+          "sequence": 0
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-single-1",
+          "recurrence_id": "20250503T090000Z",
+          "recurrence_id_range": "THISANDFUTURE",
+          "summary": "Future",
+          "dtstart": "2025-05-03T11:00:00Z",
+          "dtend": "2025-05-03T12:00:00Z",
+          "sequence": 1
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-single-1",
+          "recurrence_id": "20250504T090000Z",
+          "summary": "Special May 4",
+          "dtstart": "2025-05-04T15:00:00Z",
+          "dtend": "2025-05-04T16:00:00Z",
+          "sequence": 1
+        }
+      ],
+      "operation": {
+        "op": "expand"
+      },
+      "expected_components": null,
+      "expected_timeline": [
+        {
+          "uid": "taf-single-1",
+          "recurrence_id": "20250501T090000Z",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "summary": "Master"
+        },
+        {
+          "uid": "taf-single-1",
+          "recurrence_id": "20250502T090000Z",
+          "dtstart": "2025-05-02T09:00:00Z",
+          "dtend": "2025-05-02T10:00:00Z",
+          "summary": "Master"
+        },
+        {
+          "uid": "taf-single-1",
+          "recurrence_id": "20250503T090000Z",
+          "dtstart": "2025-05-03T11:00:00Z",
+          "dtend": "2025-05-03T12:00:00Z",
+          "summary": "Future"
+        },
+        {
+          "uid": "taf-single-1",
+          "recurrence_id": "20250504T090000Z",
+          "dtstart": "2025-05-04T15:00:00Z",
+          "dtend": "2025-05-04T16:00:00Z",
+          "summary": "Special May 4"
+        },
+        {
+          "uid": "taf-single-1",
+          "recurrence_id": "20250505T090000Z",
+          "dtstart": "2025-05-05T11:00:00Z",
+          "dtend": "2025-05-05T12:00:00Z",
+          "summary": "Future"
+        }
+      ]
+    },
+    {
+      "name": "this_and_future_chained_overrides_slice_sequentially",
+      "description": "Two RANGE=THISANDFUTURE overrides slice the series sequentially into three ranges.",
+      "initial_components": [
+        {
+          "type": "VEVENT",
+          "uid": "taf-chain-1",
+          "recurrence_id": null,
+          "summary": "Master",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=6",
+          "sequence": 0
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-chain-1",
+          "recurrence_id": "20250503T090000Z",
+          "recurrence_id_range": "THISANDFUTURE",
+          "summary": "Phase 1",
+          "dtstart": "2025-05-03T11:00:00Z",
+          "dtend": "2025-05-03T12:00:00Z",
+          "sequence": 1
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-chain-1",
+          "recurrence_id": "20250505T090000Z",
+          "recurrence_id_range": "THISANDFUTURE",
+          "summary": "Phase 2",
+          "dtstart": "2025-05-05T14:00:00Z",
+          "dtend": "2025-05-05T15:00:00Z",
+          "sequence": 2
+        }
+      ],
+      "operation": {
+        "op": "expand"
+      },
+      "expected_components": null,
+      "expected_timeline": [
+        {
+          "uid": "taf-chain-1",
+          "recurrence_id": "20250501T090000Z",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "summary": "Master"
+        },
+        {
+          "uid": "taf-chain-1",
+          "recurrence_id": "20250502T090000Z",
+          "dtstart": "2025-05-02T09:00:00Z",
+          "dtend": "2025-05-02T10:00:00Z",
+          "summary": "Master"
+        },
+        {
+          "uid": "taf-chain-1",
+          "recurrence_id": "20250503T090000Z",
+          "dtstart": "2025-05-03T11:00:00Z",
+          "dtend": "2025-05-03T12:00:00Z",
+          "summary": "Phase 1"
+        },
+        {
+          "uid": "taf-chain-1",
+          "recurrence_id": "20250504T090000Z",
+          "dtstart": "2025-05-04T11:00:00Z",
+          "dtend": "2025-05-04T12:00:00Z",
+          "summary": "Phase 1"
+        },
+        {
+          "uid": "taf-chain-1",
+          "recurrence_id": "20250505T090000Z",
+          "dtstart": "2025-05-05T14:00:00Z",
+          "dtend": "2025-05-05T15:00:00Z",
+          "summary": "Phase 2"
+        },
+        {
+          "uid": "taf-chain-1",
+          "recurrence_id": "20250506T090000Z",
+          "dtstart": "2025-05-06T14:00:00Z",
+          "dtend": "2025-05-06T15:00:00Z",
+          "summary": "Phase 2"
+        }
+      ]
+    },
+    {
+      "name": "this_and_future_shifted_earlier_orders_chronologically",
+      "description": "Shifting a RANGE=THISANDFUTURE override earlier interleaves with prior master occurrences and yields a chronologically ordered timeline.",
+      "initial_components": [
+        {
+          "type": "VEVENT",
+          "uid": "taf-earlier-1",
+          "recurrence_id": null,
+          "summary": "Master",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T09:30:00Z",
+          "rrule": "FREQ=DAILY;COUNT=5",
+          "sequence": 0
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-earlier-1",
+          "recurrence_id": "20250504T090000Z",
+          "recurrence_id_range": "THISANDFUTURE",
+          "summary": "Earlier",
+          "dtstart": "2025-05-02T08:00:00Z",
+          "dtend": "2025-05-02T08:30:00Z",
+          "sequence": 1
+        }
+      ],
+      "operation": {
+        "op": "expand"
+      },
+      "expected_components": null,
+      "expected_timeline": [
+        {
+          "uid": "taf-earlier-1",
+          "recurrence_id": "20250501T090000Z",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T09:30:00Z",
+          "summary": "Master"
+        },
+        {
+          "uid": "taf-earlier-1",
+          "recurrence_id": "20250504T090000Z",
+          "dtstart": "2025-05-02T08:00:00Z",
+          "dtend": "2025-05-02T08:30:00Z",
+          "summary": "Earlier"
+        },
+        {
+          "uid": "taf-earlier-1",
+          "recurrence_id": "20250502T090000Z",
+          "dtstart": "2025-05-02T09:00:00Z",
+          "dtend": "2025-05-02T09:30:00Z",
+          "summary": "Master"
+        },
+        {
+          "uid": "taf-earlier-1",
+          "recurrence_id": "20250505T090000Z",
+          "dtstart": "2025-05-03T08:00:00Z",
+          "dtend": "2025-05-03T08:30:00Z",
+          "summary": "Earlier"
+        },
+        {
+          "uid": "taf-earlier-1",
+          "recurrence_id": "20250503T090000Z",
+          "dtstart": "2025-05-03T09:00:00Z",
+          "dtend": "2025-05-03T09:30:00Z",
+          "summary": "Master"
+        }
+      ]
+    },
+    {
+      "name": "this_and_future_with_own_rrule_truncates_master",
+      "description": "A legacy recurring RANGE=THISANDFUTURE component truncates the prior master before its boundary and expands its own RRULE.",
+      "legacy_input": true,
+      "initial_components": [
+        {
+          "type": "VEVENT",
+          "uid": "taf-rrule-1",
+          "recurrence_id": null,
+          "summary": "Master",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=5",
+          "sequence": 0
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-rrule-1",
+          "recurrence_id": "20250503T090000Z",
+          "recurrence_id_range": "THISANDFUTURE",
+          "summary": "New Rule",
+          "dtstart": "2025-05-03T11:00:00Z",
+          "dtend": "2025-05-03T12:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=2;INTERVAL=2",
+          "sequence": 1
+        }
+      ],
+      "operation": {
+        "op": "expand"
+      },
+      "expected_components": null,
+      "expected_timeline": [
+        {
+          "uid": "taf-rrule-1",
+          "recurrence_id": "20250501T090000Z",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "summary": "Master"
+        },
+        {
+          "uid": "taf-rrule-1",
+          "recurrence_id": "20250502T090000Z",
+          "dtstart": "2025-05-02T09:00:00Z",
+          "dtend": "2025-05-02T10:00:00Z",
+          "summary": "Master"
+        },
+        {
+          "uid": "taf-rrule-1",
+          "recurrence_id": "20250503T110000Z",
+          "dtstart": "2025-05-03T11:00:00Z",
+          "dtend": "2025-05-03T12:00:00Z",
+          "summary": "New Rule"
+        },
+        {
+          "uid": "taf-rrule-1",
+          "recurrence_id": "20250505T110000Z",
+          "dtstart": "2025-05-05T11:00:00Z",
+          "dtend": "2025-05-05T12:00:00Z",
+          "summary": "New Rule"
+        }
+      ]
+    },
+    {
+      "name": "this_and_future_tzid_preserves_wall_time_across_dst",
+      "description": "A TZID-aware RANGE=THISANDFUTURE override in America/New_York (negative UTC offset) matches its own slot and preserves local wall-clock time across spring-forward DST.",
+      "initial_components": [
+        {
+          "type": "VTIMEZONE",
+          "tz_id": "America/New_York"
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-ny-dst",
+          "recurrence_id": null,
+          "summary": "Daily",
+          "dtstart": "2026-03-06T09:00:00-05:00[America/New_York]",
+          "dtend": "2026-03-06T10:00:00-05:00[America/New_York]",
+          "rrule": "FREQ=DAILY;COUNT=4",
+          "sequence": 0
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-ny-dst",
+          "recurrence_id": "TZID=America/New_York:20260307T090000",
+          "recurrence_id_range": "THISANDFUTURE",
+          "summary": "Shifted",
+          "dtstart": "2026-03-07T11:00:00-05:00[America/New_York]",
+          "dtend": "2026-03-07T12:00:00-05:00[America/New_York]",
+          "sequence": 1
+        }
+      ],
+      "operation": {
+        "op": "expand"
+      },
+      "expected_components": null,
+      "expected_timeline": [
+        {
+          "uid": "taf-ny-dst",
+          "recurrence_id": "20260306T090000",
+          "dtstart": "2026-03-06T09:00:00-05:00[America/New_York]",
+          "dtend": "2026-03-06T10:00:00-05:00[America/New_York]",
+          "summary": "Daily"
+        },
+        {
+          "uid": "taf-ny-dst",
+          "recurrence_id": "20260307T090000",
+          "dtstart": "2026-03-07T11:00:00-05:00[America/New_York]",
+          "dtend": "2026-03-07T12:00:00-05:00[America/New_York]",
+          "summary": "Shifted"
+        },
+        {
+          "uid": "taf-ny-dst",
+          "recurrence_id": "20260308T090000",
+          "dtstart": "2026-03-08T11:00:00-04:00[America/New_York]",
+          "dtend": "2026-03-08T12:00:00-04:00[America/New_York]",
+          "summary": "Shifted"
+        },
+        {
+          "uid": "taf-ny-dst",
+          "recurrence_id": "20260309T090000",
+          "dtstart": "2026-03-09T11:00:00-04:00[America/New_York]",
+          "dtend": "2026-03-09T12:00:00-04:00[America/New_York]",
+          "summary": "Shifted"
+        }
+      ]
+    },
+    {
+      "name": "this_and_future_all_day_date_shift",
+      "description": "An all-day DATE RANGE=THISANDFUTURE override shifts subsequent DATE occurrences by +1 day while preserving original DATE RECURRENCE-IDs.",
+      "initial_components": [
+        {
+          "type": "VEVENT",
+          "uid": "taf-date-1",
+          "recurrence_id": null,
+          "summary": "All Day",
+          "dtstart": "2025-05-01",
+          "dtend": "2025-05-02",
+          "rrule": "FREQ=DAILY;COUNT=4",
+          "sequence": 0
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-date-1",
+          "recurrence_id": "20250503",
+          "recurrence_id_range": "THISANDFUTURE",
+          "summary": "Shifted Day",
+          "dtstart": "2025-05-04",
+          "dtend": "2025-05-05",
+          "sequence": 1
+        }
+      ],
+      "operation": {
+        "op": "expand"
+      },
+      "expected_components": null,
+      "expected_timeline": [
+        {
+          "uid": "taf-date-1",
+          "recurrence_id": "20250501",
+          "dtstart": "2025-05-01",
+          "dtend": "2025-05-02",
+          "summary": "All Day"
+        },
+        {
+          "uid": "taf-date-1",
+          "recurrence_id": "20250502",
+          "dtstart": "2025-05-02",
+          "dtend": "2025-05-03",
+          "summary": "All Day"
+        },
+        {
+          "uid": "taf-date-1",
+          "recurrence_id": "20250503",
+          "dtstart": "2025-05-04",
+          "dtend": "2025-05-05",
+          "summary": "Shifted Day"
+        },
+        {
+          "uid": "taf-date-1",
+          "recurrence_id": "20250504",
+          "dtstart": "2025-05-05",
+          "dtend": "2025-05-06",
+          "summary": "Shifted Day"
+        }
+      ]
+    }
+  ],
+  "audit_status": "ADVERSARIALLY_VETTED",
+  "audit_notes": [
+    "Verified all RFC 5545 Sections 3.2.13 and 3.8.4.4 citations against rfc5545.txt."
+  ]
+}

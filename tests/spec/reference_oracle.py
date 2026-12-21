@@ -38,9 +38,11 @@ from .oracle_temporal import (
     expand_component_candidates,
     format_canonical_rid,
     format_temporal_like,
+    future_recurring_cutoff,
     parse_temporal,
     replace_rrule_count,
     replace_rrule_until,
+    shift_this_and_future_temporal,
 )
 
 __all__ = [
@@ -365,30 +367,56 @@ class ReferenceStore(OracleEditMixin):
         bool,
     ]:
         """Expand recurring segments and apply standalone overrides for a single UID."""
-        recurring_comps = [
+        recurring_comps = sorted(
+            (
+                c
+                for c in u_comps
+                if c.get("rrule") or c.get("rdate") or c.get("recurrence_id") is None
+            ),
+            key=lambda c: c.get("recurrence_id") is not None,
+        )
+        future_overrides = [
             c
             for c in u_comps
-            if c.get("rrule") or c.get("rdate") or c.get("recurrence_id") is None
+            if c.get("recurrence_id") is not None
+            and c.get("recurrence_id_range") == "THISANDFUTURE"
+            and not c.get("rrule")
+            and not c.get("rdate")
+        ]
+        future_recurring = [
+            c
+            for c in u_comps
+            if c.get("recurrence_id") is not None
+            and c.get("recurrence_id_range") == "THISANDFUTURE"
+            and (c.get("rrule") or c.get("rdate"))
         ]
         standalone_overrides = [
             c
             for c in u_comps
             if c.get("recurrence_id") is not None
+            and c.get("recurrence_id_range") != "THISANDFUTURE"
             and not c.get("rrule")
             and not c.get("rdate")
         ]
         is_recurring_series = bool(
             any(c.get("rrule") or c.get("rdate") for c in u_comps)
             or standalone_overrides
+            or future_overrides
         )
         expanded_map: dict[
             str, tuple[ParsedTemporal, datetime.timedelta | None, dict[str, Any]]
         ] = {}
+        slot_pts: dict[str, ParsedTemporal] = {}
         seg_candidates: list[tuple[ParsedTemporal, set[str]]] = []
+        future_rec_bounds: list[tuple[dict[str, Any], ParsedTemporal]] = [
+            (fc, parse_temporal(fc["recurrence_id"], "recurrence_id"))
+            for fc in future_recurring
+        ]
         for rc in recurring_comps:
             if not rc.get("dtstart"):
                 continue
             pt_rc = parse_temporal(rc["dtstart"], "dtstart")
+            rc_cutoff = future_recurring_cutoff(rc, pt_rc, future_rec_bounds)
             cand_rids = {
                 rid
                 for rid, _, _ in expand_component_candidates(rc, include_exdates=True)
@@ -397,7 +425,55 @@ class ReferenceStore(OracleEditMixin):
             for rid_str, pt_occ, dur in expand_component_candidates(
                 rc, include_exdates=False
             ):
+                if rc_cutoff is not None and pt_occ.dt_utc_or_naive >= rc_cutoff:
+                    continue
                 expanded_map[rid_str] = (pt_occ, dur, rc)
+                slot_pts[rid_str] = pt_occ
+
+        # Apply RANGE=THISANDFUTURE overrides (R-L3-011) in chronological boundary
+        # order (higher sequence / later component wins ties), shifting all subsequent
+        # generated occurrences while leaving separate standalone overrides intact.
+        if future_overrides:
+            ref_pt = seg_candidates[0][0] if seg_candidates else None
+            indexed_future: list[
+                tuple[datetime.datetime, int, int, ParsedTemporal, dict[str, Any]]
+            ] = []
+            for idx, ov in enumerate(future_overrides):
+                pt_raw = parse_temporal(ov["recurrence_id"], "recurrence_id")
+                pt_bound = (
+                    align_rid_to_master(ov["recurrence_id"], ref_pt)
+                    if ref_pt is not None and pt_raw.is_date == ref_pt.is_date
+                    else pt_raw
+                )
+                indexed_future.append(
+                    (
+                        pt_bound.dt_utc_or_naive,
+                        int(ov.get("sequence") or 0),
+                        idx,
+                        pt_bound,
+                        ov,
+                    )
+                )
+            indexed_future.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
+            for bound_instant, _, _, pt_bound, ov in indexed_future:
+                pt_ov_start = parse_temporal(ov["dtstart"], "dtstart")
+                ov_dur = self._compute_duration(ov)
+                matched_any = False
+                for rid_str, pt_slot in list(slot_pts.items()):
+                    if pt_slot.is_date != pt_bound.is_date:
+                        continue
+                    if pt_slot.dt_utc_or_naive >= bound_instant:
+                        matched_any = True
+                        shifted = shift_this_and_future_temporal(
+                            pt_slot, pt_bound, pt_ov_start
+                        )
+                        expanded_map[rid_str] = (shifted, ov_dur, ov)
+                if not matched_any and not recurring_comps:
+                    expanded_map[format_canonical_rid(pt_bound)] = (
+                        pt_ov_start,
+                        ov_dur,
+                        ov,
+                    )
 
         for ov in standalone_overrides:
             pt_ov_raw = parse_temporal(ov["recurrence_id"], "recurrence_id")

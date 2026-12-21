@@ -380,6 +380,24 @@ def component_property_domains_valid(comp: Component, ctx: CheckContext) -> list
     return errors
 
 
+def recurrence_id_range_valid(comp: Component, ctx: CheckContext) -> list[str]:
+    """RECURRENCE-ID RANGE parameter is only THISANDFUTURE and requires RECURRENCE-ID."""
+    del ctx
+    raw_range = comp.get("recurrence_id_range")
+    if raw_range is None or raw_range == "NONE":
+        return []
+    errors: list[str] = []
+    if not comp.get("recurrence_id"):
+        errors.append(
+            f"{label(comp)}: recurrence_id_range {raw_range!r} requires recurrence_id"
+        )
+    if raw_range != "THISANDFUTURE":
+        errors.append(
+            f"{label(comp)}: invalid recurrence_id_range {raw_range!r} (only 'THISANDFUTURE' is allowed)"
+        )
+    return errors
+
+
 COMPONENT_CHECKS: dict[str, ComponentCheck] = {
     "uid_present": uid_present,
     "utc_timestamps": utc_timestamps,
@@ -395,4 +413,5 @@ COMPONENT_CHECKS: dict[str, ComponentCheck] = {
     "component_fields_well_formed": component_fields_well_formed,
     "rrule_parts_compatible": rrule_parts_compatible,
     "component_property_domains_valid": component_property_domains_valid,
+    "recurrence_id_range_valid": recurrence_id_range_valid,
 }

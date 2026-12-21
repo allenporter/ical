@@ -71,7 +71,7 @@ def _examples(positive: bool) -> list[Any]:
 
 def test_invariant_definitions_verify() -> None:
     """All invariants validate, cite correctly, are clean-room and cover the registry."""
-    assert len(ALL_INVARIANTS) == 40
+    assert len(ALL_INVARIANTS) == 41
     assert not verify_invariants(ALL_INVARIANTS, REGISTRY_SCOPES)
 
 
@@ -313,3 +313,166 @@ def test_checked_store_supports_pluggable_store_factory() -> None:
     store.delete("ext-1", "20250503T090000Z", "NONE")
     assert not store.violations
     assert len(store.components) == 2
+
+
+def test_expand_occurrences_this_and_future_rfc5545_lifecycle() -> None:
+    """Verify RFC 5545 §3.8.4.4 RANGE=THISANDFUTURE laws in clean-room expansion."""
+    comps: list[dict[str, Any]] = [
+        {
+            "type": "VEVENT",
+            "uid": "rfc-taf",
+            "summary": "Master",
+            "dtstart": "2025-05-01T09:00:00Z",
+            "dtend": "2025-05-01T10:00:00Z",
+            "rrule": "FREQ=DAILY;COUNT=6",
+            "sequence": 0,
+        },
+        {
+            "type": "VEVENT",
+            "uid": "rfc-taf",
+            "recurrence_id": "20250503T090000Z",
+            "recurrence_id_range": "THISANDFUTURE",
+            "summary": "Phase 1",
+            "dtstart": "2025-05-03T11:00:00Z",
+            "dtend": "2025-05-03T12:30:00Z",
+            "sequence": 1,
+        },
+        {
+            "type": "VEVENT",
+            "uid": "rfc-taf",
+            "recurrence_id": "20250504T090000Z",
+            "summary": "Separate Override",
+            "dtstart": "2025-05-04T15:00:00Z",
+            "dtend": "2025-05-04T16:00:00Z",
+            "sequence": 1,
+        },
+        {
+            "type": "VEVENT",
+            "uid": "rfc-taf",
+            "recurrence_id": "20250505T090000Z",
+            "recurrence_id_range": "THISANDFUTURE",
+            "summary": "Phase 2",
+            "status": "CANCELLED",
+            "dtstart": "2025-05-05T14:00:00Z",
+            "dtend": "2025-05-05T14:30:00Z",
+            "sequence": 2,
+        },
+    ]
+    occs = expand_occurrences(comps)
+    # All 6 slots keep their original unshifted RECURRENCE-ID keys.
+    assert sorted(occs) == [("rfc-taf", f"2025050{d}T090000Z") for d in range(1, 7)]
+    # Prior occurrences (May 1-2) are untouched.
+    assert occs[("rfc-taf", "20250502T090000Z")].start.hour == 9
+    assert ("summary", "'Master'") in occs[("rfc-taf", "20250502T090000Z")].content
+    # Phase 1 (May 3) shifts +2h and adopts 90m duration.
+    may3 = occs[("rfc-taf", "20250503T090000Z")]
+    assert may3.start.hour == 11
+    assert may3.end is not None and (may3.end - may3.start).total_seconds() == 5400
+    assert ("summary", "'Phase 1'") in may3.content
+    # Separate Range.NONE override (May 4) is unaffected by THISANDFUTURE.
+    may4 = occs[("rfc-taf", "20250504T090000Z")]
+    assert may4.start.hour == 15
+    assert ("summary", "'Separate Override'") in may4.content
+    # Phase 2 (May 5-6) shifts relative to original 09:00Z (not stacking +2h) and propagates STATUS.
+    may6 = occs[("rfc-taf", "20250506T090000Z")]
+    assert may6.start.hour == 14
+    assert may6.end is not None and (may6.end - may6.start).total_seconds() == 1800
+    assert ("summary", "'Phase 2'") in may6.content
+    assert ("status", "'CANCELLED'") in may6.content
+
+
+def test_this_and_future_dst_gap_chained_legacy_and_range_validation() -> None:
+    """Verify DST gap folding, chained legacy recurring segments, and I-C-015 rejection."""
+    # Spring-forward DST gap: shifting 01:30 + 1h on 2026-03-08 (America/New_York)
+    # lands on non-existent 02:30 and must fold forward to 03:30 EDT cleanly.
+    gap_comps: list[dict[str, Any]] = [
+        {"type": "VTIMEZONE", "tz_id": "America/New_York"},
+        {
+            "type": "VEVENT",
+            "uid": "dst-gap-taf",
+            "summary": "Early",
+            "dtstart": "2026-03-06T01:30:00-05:00[America/New_York]",
+            "dtend": "2026-03-06T02:00:00-05:00[America/New_York]",
+            "rrule": "FREQ=DAILY;COUNT=4",
+        },
+        {
+            "type": "VEVENT",
+            "uid": "dst-gap-taf",
+            "recurrence_id": "TZID=America/New_York:20260307T013000",
+            "recurrence_id_range": "THISANDFUTURE",
+            "summary": "Shifted",
+            "dtstart": "2026-03-07T02:30:00-05:00[America/New_York]",
+            "dtend": "2026-03-07T03:00:00-05:00[America/New_York]",
+        },
+    ]
+    gap_occs = expand_occurrences(gap_comps)
+    # 03:30 EDT (-04:00) == 07:30 UTC
+    assert gap_occs[("dst-gap-taf", "20260308T013000")].start.hour == 7
+    assert gap_occs[("dst-gap-taf", "20260308T013000")].start.minute == 30
+
+    # Chained legacy recurring THISANDFUTURE segments: F1 (May 4) must NOT wipe out F2 (May 7).
+    chained_legacy: list[dict[str, Any]] = [
+        {
+            "type": "VEVENT",
+            "uid": "legacy-chain",
+            "summary": "Master",
+            "dtstart": "2025-05-01T09:00:00Z",
+            "dtend": "2025-05-01T10:00:00Z",
+            "rrule": "FREQ=DAILY;COUNT=9",
+        },
+        {
+            "type": "VEVENT",
+            "uid": "legacy-chain",
+            "recurrence_id": "20250504T090000Z",
+            "recurrence_id_range": "THISANDFUTURE",
+            "summary": "F1",
+            "dtstart": "2025-05-04T10:00:00Z",
+            "dtend": "2025-05-04T11:00:00Z",
+            "rrule": "FREQ=DAILY;COUNT=6",
+        },
+        {
+            "type": "VEVENT",
+            "uid": "legacy-chain",
+            "recurrence_id": "20250507T090000Z",
+            "recurrence_id_range": "THISANDFUTURE",
+            "summary": "F2",
+            "dtstart": "2025-05-07T12:00:00Z",
+            "dtend": "2025-05-07T13:00:00Z",
+            "rrule": "FREQ=DAILY;COUNT=2",
+        },
+    ]
+    legacy_occs = expand_occurrences(chained_legacy)
+    assert ("summary", "'F1'") in legacy_occs[
+        ("legacy-chain", "20250505T100000Z")
+    ].content
+    assert ("summary", "'F2'") in legacy_occs[
+        ("legacy-chain", "20250507T120000Z")
+    ].content
+    assert ("summary", "'F2'") in legacy_occs[
+        ("legacy-chain", "20250508T120000Z")
+    ].content
+
+    # ReferenceStore rejects invalid recurrence_id_range instead of silently dropping it.
+    store = ReferenceStore()
+    with pytest.raises(StoreError, match="I-C-015"):
+        store.add(
+            {
+                "uid": "bad-range-1",
+                "summary": "Bad",
+                "dtstart": "2025-05-01T09:00:00Z",
+                "dtend": "2025-05-01T10:00:00Z",
+                "recurrence_id": None,
+                "recurrence_id_range": "THISANDFUTURE",
+            }
+        )
+    with pytest.raises(StoreError, match="I-C-015"):
+        store.add(
+            {
+                "uid": "bad-range-2",
+                "summary": "Bad",
+                "dtstart": "2025-05-01T09:00:00Z",
+                "dtend": "2025-05-01T10:00:00Z",
+                "recurrence_id": "20250501T090000Z",
+                "recurrence_id_range": "THISANDPRIOR",
+            }
+        )

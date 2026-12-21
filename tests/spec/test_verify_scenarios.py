@@ -22,7 +22,9 @@ from .oracle_temporal import (
     compute_temporal_duration,
     expand_component_candidates,
     format_canonical_rid,
+    future_recurring_cutoff,
     parse_temporal as _raw_parse_temporal,
+    shift_this_and_future_temporal,
 )
 from .schema import (
     RULES_DIR,
@@ -300,27 +302,52 @@ def _verify_uid_reconstructed_timeline(
 ) -> list[str]:
     """Reconstruct occurrences for one UID and verify against its expected_timeline items."""
     errors: list[str] = []
-    recurring_comps = [
+    recurring_comps = sorted(
+        (
+            c
+            for c in u_comps
+            if c.get("rrule") or c.get("rdate") or c.get("recurrence_id") is None
+        ),
+        key=lambda c: c.get("recurrence_id") is not None,
+    )
+    future_overrides = [
         c
         for c in u_comps
-        if c.get("rrule") or c.get("rdate") or c.get("recurrence_id") is None
+        if c.get("recurrence_id") is not None
+        and c.get("recurrence_id_range") == "THISANDFUTURE"
+        and not c.get("rrule")
+        and not c.get("rdate")
+    ]
+    future_recurring = [
+        c
+        for c in u_comps
+        if c.get("recurrence_id") is not None
+        and c.get("recurrence_id_range") == "THISANDFUTURE"
+        and (c.get("rrule") or c.get("rdate"))
     ]
     standalone_overrides = [
         c
         for c in u_comps
         if c.get("recurrence_id") is not None
+        and c.get("recurrence_id_range") != "THISANDFUTURE"
         and not c.get("rrule")
         and not c.get("rdate")
     ]
     expanded_map: dict[
         str, tuple[ParsedTemporal, datetime.timedelta | None, dict[str, Any]]
     ] = {}
+    slot_pts: dict[str, ParsedTemporal] = {}
     candidate_rids_by_seg: list[tuple[ParsedTemporal, set[str]]] = []
+    future_rec_bounds = [
+        (fc, _raw_parse_temporal(fc["recurrence_id"], "recurrence_id"))
+        for fc in future_recurring
+    ]
     for rc in recurring_comps:
         if not rc.get("dtstart"):
             continue
+        pt_rc = _raw_parse_temporal(rc["dtstart"], "dtstart")
+        rc_cutoff = future_recurring_cutoff(rc, pt_rc, future_rec_bounds)
         if rc.get("rrule") or rc.get("rdate"):
-            pt_rc = _raw_parse_temporal(rc["dtstart"], "dtstart")
             cand_set = {
                 rid
                 for rid, _, _ in expand_component_candidates(rc, include_exdates=True)
@@ -329,7 +356,50 @@ def _verify_uid_reconstructed_timeline(
         occs, exp_errs = expand_master_occurrences(rc)
         errors.extend(f"{prefix} {e}" for e in exp_errs)
         for rid_str, pt_occ, dur in occs:
+            if rc_cutoff is not None and pt_occ.dt_utc_or_naive >= rc_cutoff:
+                continue
             expanded_map[rid_str] = (pt_occ, dur, rc)
+            slot_pts[rid_str] = pt_occ
+
+    if future_overrides:
+        ref_pt = candidate_rids_by_seg[0][0] if candidate_rids_by_seg else None
+        indexed_future = []
+        for idx, ov in enumerate(future_overrides):
+            pt_raw = _raw_parse_temporal(ov["recurrence_id"], "recurrence_id")
+            pt_bound = (
+                align_rid_to_master(ov["recurrence_id"], ref_pt)
+                if ref_pt is not None and pt_raw.is_date == ref_pt.is_date
+                else pt_raw
+            )
+            indexed_future.append(
+                (
+                    pt_bound.dt_utc_or_naive,
+                    int(ov.get("sequence") or 0),
+                    idx,
+                    pt_bound,
+                    ov,
+                )
+            )
+        indexed_future.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
+        for bound_instant, _, _, pt_bound, ov in indexed_future:
+            pt_ov_start = _raw_parse_temporal(ov["dtstart"], "dtstart")
+            ov_dur = _override_duration(ov, pt_ov_start)
+            matched_any = False
+            for rid_str, pt_slot in list(slot_pts.items()):
+                if pt_slot.is_date != pt_bound.is_date:
+                    continue
+                if pt_slot.dt_utc_or_naive >= bound_instant:
+                    matched_any = True
+                    shifted = shift_this_and_future_temporal(
+                        pt_slot, pt_bound, pt_ov_start
+                    )
+                    expanded_map[rid_str] = (shifted, ov_dur, ov)
+            if not matched_any and not recurring_comps:
+                expanded_map[format_canonical_rid(pt_bound)] = (
+                    pt_ov_start,
+                    ov_dur,
+                    ov,
+                )
 
     for ov in standalone_overrides:
         pt_rid, _ = parse_temporal(ov["recurrence_id"], "override.recurrence_id")
@@ -441,9 +511,9 @@ ALL_SCENARIOS = load_all_scenarios()
 
 
 def test_rule_directory_completeness() -> None:
-    """Verify that all 47 rules exist with unique IDs and zero citation/clean-room errors."""
+    """Verify that all 48 rules exist with unique IDs and zero citation/clean-room errors."""
     count, errors = verify_path(RULES_DIR)
-    assert count == 47
+    assert count == 48
     assert not errors
 
 

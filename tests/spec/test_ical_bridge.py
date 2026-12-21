@@ -17,14 +17,17 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from ical.calendar import Calendar
+from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import StoreError as IcalStoreError
 from ical.todo import Todo
 from ical.types import Frequency, Recur
+from ical.types.recur import RecurrenceId
 
 from .ical_bridge import (
     ICAL_ERROR_TYPES,
     IcalStoreBackend,
+    dict_to_ical_component,
     execute_scenario_on_both,
     expand_ical_timeline,
     format_ical_dt,
@@ -203,3 +206,47 @@ def test_failed_delete_does_not_mutate_calendar() -> None:
     with pytest.raises(IcalStoreError):
         backend.delete("does-not-exist")
     assert backend.components == []
+
+
+def test_recurrence_id_range_round_trip() -> None:
+    """recurrence_id_range=THISANDFUTURE survives dict -> Event -> ICS -> dict round-trip."""
+    comp_dict = {
+        "type": "VEVENT",
+        "uid": "rt-taf-1",
+        "recurrence_id": "20250503T090000Z",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "Future",
+        "dtstart": "2025-05-03T11:00:00Z",
+        "dtend": "2025-05-03T12:00:00Z",
+        "dtstamp": "2025-05-01T00:00:00Z",
+        "sequence": 1,
+    }
+    event = dict_to_ical_component(comp_dict, is_todo=False)
+    assert isinstance(event, Event)
+    cal = Calendar(events=[event])
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "RECURRENCE-ID;RANGE=THISANDFUTURE:20250503T090000Z" in ics
+    rt_cal = IcsCalendarStream.calendar_from_ics(ics)
+    serialized = serialize_ical_calendar(rt_cal)
+    assert len(serialized) == 1
+    assert serialized[0]["recurrence_id"] == "20250503T090000Z"
+    assert serialized[0]["recurrence_id_range"] == "THISANDFUTURE"
+
+
+def test_canary_invalid_recurrence_id_range_trips_invariant() -> None:
+    """serialize_ical_component preserves non-NONE range verbatim so I-C-015 catches it."""
+    bad_rid = RecurrenceId.__new__(RecurrenceId, "20250503T090000Z")
+    bad_rid.tzinfo = datetime.UTC
+    bad_rid.__dict__["range"] = "THISANDPRIOR"
+    ev = Event(
+        uid="canary-bad-range",
+        summary="Bad Range",
+        dtstart=datetime.datetime(2025, 5, 3, 11, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 3, 12, 0, tzinfo=datetime.UTC),
+        dtstamp=datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC),
+        recurrence_id=bad_rid,
+    )
+    comp = serialize_ical_component(ev)
+    assert comp["recurrence_id_range"] == "THISANDPRIOR"
+    errs = check_state(ALL_INVARIANTS, [comp])
+    assert any("[I-C-015]" in err for err in errs)

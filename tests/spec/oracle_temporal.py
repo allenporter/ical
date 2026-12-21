@@ -300,3 +300,92 @@ def expand_component_candidates(
 
     sorted_occs = sorted(occurrence_rids.items(), key=lambda kv: kv[1].dt_utc_or_naive)
     return [(rid, pt, duration) for rid, pt in sorted_occs]
+
+
+def shift_this_and_future_temporal(
+    pt_slot: ParsedTemporal,
+    pt_bound: ParsedTemporal,
+    pt_ov_start: ParsedTemporal,
+) -> ParsedTemporal:
+    """Shift an occurrence slot by a RANGE=THISANDFUTURE override's delta (R-L3-011).
+
+    Preserves local wall-clock time across DST transitions using
+    ``attach_zone_preserving_fold`` (folding spring-forward gaps forward and
+    retaining ``fold=1`` on the override's own ambiguous fall-back slot).
+    """
+    if pt_slot.is_date and pt_bound.is_date and pt_ov_start.is_date:
+        assert isinstance(pt_slot.value, datetime.date)
+        assert isinstance(pt_bound.value, datetime.date)
+        assert isinstance(pt_ov_start.value, datetime.date)
+        delta = pt_ov_start.value - pt_bound.value
+        return parse_temporal((pt_slot.value + delta).isoformat(), "dtstart")
+    if (
+        isinstance(pt_slot.value, datetime.datetime)
+        and isinstance(pt_bound.value, datetime.datetime)
+        and isinstance(pt_ov_start.value, datetime.datetime)
+    ):
+        if pt_ov_start.value.tzinfo is not None:
+            tz = pt_ov_start.value.tzinfo
+            if pt_bound.value.tzinfo is not None:
+                bound_in_tz = pt_bound.value.astimezone(tz)
+            elif isinstance(tz, ZoneInfo):
+                bound_in_tz = attach_zone_preserving_fold(pt_bound.value, tz)
+            else:
+                bound_in_tz = pt_bound.value.replace(tzinfo=tz)
+
+            if pt_slot.value.tzinfo is not None:
+                slot_in_tz = pt_slot.value.astimezone(tz)
+            elif isinstance(tz, ZoneInfo):
+                slot_in_tz = attach_zone_preserving_fold(pt_slot.value, tz)
+            else:
+                slot_in_tz = pt_slot.value.replace(tzinfo=tz)
+
+            wall_delta = pt_ov_start.value.replace(tzinfo=None) - bound_in_tz.replace(
+                tzinfo=None
+            )
+            shifted_naive = slot_in_tz.replace(tzinfo=None) + wall_delta
+            if isinstance(tz, ZoneInfo):
+                fold = (
+                    pt_ov_start.value.fold
+                    if pt_slot.dt_utc_or_naive == pt_bound.dt_utc_or_naive
+                    else slot_in_tz.fold
+                )
+                shifted_dt = attach_zone_preserving_fold(shifted_naive, tz, fold=fold)
+                assert pt_ov_start.tzid is not None
+                return parse_temporal(
+                    f"{shifted_dt.isoformat()}[{pt_ov_start.tzid}]", "dtstart"
+                )
+            shifted_dt = shifted_naive.replace(tzinfo=datetime.UTC)
+            return parse_temporal(shifted_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), "dtstart")
+        wall_delta = pt_ov_start.value - pt_bound.value.replace(tzinfo=None)
+        shifted_val = shift_wall_clock(pt_slot.value, wall_delta)
+        return parse_temporal(format_temporal_like(shifted_val, pt_slot), "dtstart")
+    raise StoreError(
+        f"Mismatched value types in RANGE=THISANDFUTURE shift: "
+        f"slot={pt_slot.kind}, bound={pt_bound.kind}, start={pt_ov_start.kind}"
+    )
+
+
+def future_recurring_cutoff(
+    rc: dict[str, Any],
+    pt_rc: ParsedTemporal,
+    future_rec_bounds: list[tuple[dict[str, Any], ParsedTemporal]],
+) -> datetime.datetime | None:
+    """Return the earliest strictly-later legacy recurring THISANDFUTURE bound for ``rc``."""
+    rc_own_instant: datetime.datetime | None = None
+    if rc.get("recurrence_id") is not None:
+        pt_own = parse_temporal(rc["recurrence_id"], "recurrence_id")
+        if pt_own.is_date == pt_rc.is_date:
+            rc_own_instant = align_rid_to_master(
+                rc["recurrence_id"], pt_rc
+            ).dt_utc_or_naive
+    cutoff: datetime.datetime | None = None
+    for fc, pt_fc in future_rec_bounds:
+        if fc is rc or pt_fc.is_date != pt_rc.is_date:
+            continue
+        aligned = align_rid_to_master(fc["recurrence_id"], pt_rc).dt_utc_or_naive
+        if rc_own_instant is not None and aligned <= rc_own_instant:
+            continue
+        if cutoff is None or aligned < cutoff:
+            cutoff = aligned
+    return cutoff
