@@ -358,6 +358,25 @@ class Timezone(ComponentModel):
             return prior
         return first.info if value >= first.local_onset else None
 
+    def fromutc_offset_and_fold(
+        self, utc_naive: datetime.datetime
+    ) -> tuple[datetime.timedelta, int]:
+        """Return ``(utc_offset, fold)`` for a naive UTC timestamp."""
+        timeline = self._timeline()
+        transition = timeline.active_at(utc_naive)
+        if transition is None:
+            first = next(iter(timeline), None)
+            offset = (
+                first.info.observance.tz_offset_from.offset
+                if first is not None
+                else _ZERO
+            )
+            return offset, 0
+        offset = transition.info.observance.tz_offset_to.offset
+        delta = transition.info.offset_delta
+        fold = 1 if delta < _ZERO and utc_naive + offset < transition.local_onset else 0
+        return offset, fold
+
     @model_validator(mode="after")
     def parse_required_timezoneinfo(self) -> Self:
         """Require at least one standard or daylight definition."""
@@ -419,6 +438,17 @@ class IcsTimezoneInfo(datetime.tzinfo):
         ):
             return _ZERO
         return obs.offset_delta
+
+    def fromutc(self, dt: datetime.datetime) -> datetime.datetime:
+        """Convert a datetime with UTC wall fields and ``tzinfo=self`` to local time."""
+        if not isinstance(dt, datetime.datetime):
+            raise TypeError("fromutc() requires a datetime argument")
+        if dt.tzinfo is not self:
+            raise ValueError("dt.tzinfo is not self")
+        offset, fold = self._timezone.fromutc_offset_and_fold(
+            dt.replace(tzinfo=None, fold=0)
+        )
+        return (dt + offset).replace(fold=fold)
 
     def _get_observance(self, value: datetime.datetime) -> _ObservanceInfo | None:
         return self._timezone.get_observance(value.replace(tzinfo=None))
