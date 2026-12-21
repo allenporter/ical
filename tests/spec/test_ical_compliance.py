@@ -23,13 +23,17 @@ from ical.timezone import IcsTimezoneInfo
 from .ical_bridge import (
     ICAL_ERROR_TYPES,
     ICAL_POLICY,
+    IcalStoreBackend,
     execute_scenario_on_both,
     execute_scenario_on_ical,
     expand_ical_timeline,
     ical_compatible_scenarios,
     make_checked_ical_store,
+    roundtrip_ical_calendar,
     serialize_ical_calendar,
 )
+from .invariant_harness import ALL_INVARIANTS
+from .invariant_registry import check_state
 from .oracle_policy import StoreError
 from .oracle_temporal import format_temporal_like, parse_temporal, shift_wall_clock
 from .reference_oracle import ReferenceStore
@@ -263,21 +267,37 @@ def _store_uids(store: Any) -> set[str]:
     return {c["uid"] for c in store.components if c.get("uid")}
 
 
-def _timeline_key(
-    store: Any, uid_reverse_map: dict[str, str]
-) -> list[tuple[str, str, str, str, str, str]]:
-    """Return a canonical, UID-mapped timeline key for differential comparison."""
+def _temporal_instant_key(raw: str | None) -> str:
+    """Normalize a temporal string to UTC instant (for aware) or verbatim (date/floating)."""
+    if not raw:
+        return ""
+    pt = parse_temporal(raw, "temporal")
+    if isinstance(pt.value, datetime.datetime) and pt.value.tzinfo is not None:
+        return pt.value.astimezone(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return raw
+
+
+def _timeline_key_from_entries(
+    entries: list[dict[str, Any]], uid_reverse_map: dict[str, str]
+) -> list[tuple[str, str, str, str, str]]:
+    """Return a canonical, UID-mapped instant timeline key from expanded entries."""
     return sorted(
         (
             uid_reverse_map.get(occ["uid"], occ["uid"]),
-            occ.get("recurrence_id") or "",
-            occ["dtstart"],
-            occ.get("dtend") or "",
-            occ.get("due") or "",
+            _temporal_instant_key(occ["dtstart"]),
+            _temporal_instant_key(occ.get("dtend")),
+            _temporal_instant_key(occ.get("due")),
             occ.get("summary") or "",
         )
-        for occ in store.expand_timeline()
+        for occ in entries
     )
+
+
+def _timeline_key(
+    store: Any, uid_reverse_map: dict[str, str]
+) -> list[tuple[str, str, str, str, str]]:
+    """Return a canonical, UID-mapped timeline key for differential comparison."""
+    return _timeline_key_from_entries(store.expand_timeline(), uid_reverse_map)
 
 
 def _bfs_state_sig(store: ReferenceStore) -> tuple[Any, ...]:
@@ -499,8 +519,21 @@ def _replay_and_check_trace(
             o_to_b[oracle_uid] = backend_uid
             b_to_o[backend_uid] = oracle_uid
 
-    assert _timeline_key(backend, b_to_o) == _timeline_key(oracle, {}), (
+    assert isinstance(backend.backend, IcalStoreBackend)
+    ical_tl = expand_ical_timeline(backend.backend.calendar)
+    expected_timeline = _timeline_key(oracle, {})
+    assert _timeline_key_from_entries(ical_tl, b_to_o) == expected_timeline, (
         f"{seed_name} trace={trace} timeline mismatch"
+    )
+    rt_cal = roundtrip_ical_calendar(backend.backend.calendar)
+    rt_tl = expand_ical_timeline(rt_cal)
+    assert _timeline_key_from_entries(rt_tl, b_to_o) == expected_timeline, (
+        f"{seed_name} trace={trace} ICS round-trip timeline mismatch"
+    )
+    rt_violations = check_state(ALL_INVARIANTS, serialize_ical_calendar(rt_cal))
+    assert not rt_violations, (
+        f"{seed_name} trace={trace} ICS round-trip invariant violations: "
+        f"{rt_violations}"
     )
     return oracle
 

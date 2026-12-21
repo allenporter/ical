@@ -112,6 +112,11 @@ class CheckedStore(ReferenceStore):
         self.violations: list[str] = []
         self._report(check_state(ALL_INVARIANTS, self._current_state(), self._ctx()))
 
+    @property
+    def backend(self) -> StoreBackend | None:
+        """Return the underlying custom StoreBackend, if any."""
+        return self._backend
+
     def _current_state(self) -> list[Component]:
         if self._backend is not None:
             self.components = self._backend.components

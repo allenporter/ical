@@ -208,16 +208,35 @@ def resolve_dst_gap(
 
 
 class _DstGapConverter(Iterable[datetime.date | datetime.datetime]):
-    """An iterable that resolves spring-forward DST gap times per RFC 5545 §3.3.5."""
+    """Resolve spring-forward DST gaps and preserve an explicit dtstart fold=1.
 
-    def __init__(self, dt_iter: Iterable[datetime.date | datetime.datetime]):
+    ``dateutil.rrule`` drops ``dtstart.fold=1`` when ``dtstart`` falls in an
+    ambiguous DST fall-back hour, emitting the first occurrence an hour early
+    with ``fold=0``. Restoring ``dtstart_fold1`` on that wall-clock match
+    preserves ``dtstart``'s exact instant while leaving future ambiguous
+    fall-back occurrences at ``fold=0`` per RFC 5545 §3.3.5.
+    """
+
+    def __init__(
+        self,
+        dt_iter: Iterable[datetime.date | datetime.datetime],
+        dtstart_fold1: datetime.datetime | None,
+    ):
         """Initialize _DstGapConverter."""
         self._dt_iter = dt_iter
+        self._dtstart_fold1 = dtstart_fold1
 
     def __iter__(self) -> Iterator[datetime.date | datetime.datetime]:
-        """Yield occurrences with spring-forward DST gap times shifted forward."""
+        """Yield occurrences with DST gaps shifted forward and dtstart fold=1 preserved."""
         for value in self._dt_iter:
-            yield resolve_dst_gap(value)
+            resolved = resolve_dst_gap(value)
+            if (
+                self._dtstart_fold1 is not None
+                and isinstance(resolved, datetime.datetime)
+                and resolved == self._dtstart_fold1
+            ):
+                resolved = self._dtstart_fold1
+            yield resolved
 
 
 _SUBDAILY_FREQS = frozenset({Frequency.HOURLY, Frequency.MINUTELY, Frequency.SECONDLY})
@@ -568,7 +587,8 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
         elif dtstart.tzinfo is not None and not isinstance(
             dtstart.tzinfo, datetime.timezone
         ):
-            self._converter = _DstGapConverter
+            dtstart_fold1 = dtstart if dtstart.fold == 1 else None
+            self._converter = lambda x: _DstGapConverter(x, dtstart_fold1)
         else:
             self._converter = lambda x: x
         if (
