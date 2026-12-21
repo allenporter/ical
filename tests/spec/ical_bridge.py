@@ -26,10 +26,11 @@ from ical.store import EventStore, TodoStore
 from ical.timezone import Timezone
 from ical.todo import Todo, TodoStatus
 from ical.types import Period, Range, Recur, RecurrenceId, RelatedTo, RelationshipType
+from ical.types.duration import DurationEncoder
 
 from .invariant_harness import CheckedStore
 from .oracle_canonical import DEFAULT_DTSTAMP
-from .oracle_duration import canonical_duration_str, parse_rfc5545_duration
+from .oracle_duration import parse_rfc5545_duration
 from .oracle_policy import (
     ParentDeleteCascadeMode,
     PolicyConfig,
@@ -156,7 +157,7 @@ def dict_to_ical_component(  # pylint: disable=too-many-branches
     if "duration" in comp:
         raw_dur = comp["duration"]
         kwargs["duration"] = (
-            None if raw_dur is None else parse_rfc5545_duration(raw_dur)
+            None if raw_dur is None else parse_rfc5545_duration(raw_dur).delta
         )
 
     if is_todo and "status" in comp:
@@ -253,12 +254,26 @@ def serialize_ical_component(
     """Serialize an ical Event or Todo into a canonical spec dictionary."""
     if isinstance(comp, Todo):
         end_key = "due"
-        end_val = format_ical_dt(comp.due)
+        if (
+            timeline
+            and comp.due is None
+            and comp.dtstart is not None
+            and comp.duration is not None
+        ):
+            end_val = format_ical_dt(comp.dtstart + comp.duration)
+        else:
+            end_val = format_ical_dt(comp.due)
     else:
         end_key = "dtend"
-        end_val = format_ical_dt(comp.dtend)
+        end_val = format_ical_dt(
+            comp.end
+            if (timeline and comp.dtend is None and comp.duration is not None)
+            else comp.dtend
+        )
     dur_val = (
-        canonical_duration_str(comp.duration) if comp.duration is not None else None
+        DurationEncoder.__encode_property_json__(comp.duration)
+        if comp.duration is not None
+        else None
     )
     out: dict[str, Any] = {
         "type": "VTODO" if isinstance(comp, Todo) else "VEVENT",

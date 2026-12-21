@@ -217,6 +217,17 @@ _BFS_SEEDS: dict[str, list[dict[str, Any]]] = {
             "sequence": 0,
         },
     ],
+    "duration_dst_recurring": [
+        {
+            "type": "VEVENT",
+            "uid": "dur1",
+            "dtstart": "2026-03-07T01:30:00-05:00[America/New_York]",
+            "duration": "PT1H",
+            "summary": "DurDST",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "sequence": 0,
+        },
+    ],
     "todo_recurring": [
         {
             "type": "VTODO",
@@ -311,6 +322,7 @@ def _bfs_state_sig(store: ReferenceStore) -> tuple[Any, ...]:
                 c.get("dtstart") or "",
                 c.get("dtend") or "",
                 c.get("due") or "",
+                c.get("duration") or "",
                 c.get("summary") or "",
                 c.get("rrule") or "",
                 tuple(c.get("rdate", [])),
@@ -355,10 +367,91 @@ def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
             )
         )
         first_pt = parse_temporal(occs[0]["dtstart"], "dtstart")
+        first_date = (
+            first_pt.value.date()
+            if isinstance(first_pt.value, datetime.datetime)
+            else first_pt.value
+        )
+        next_date = first_date + datetime.timedelta(days=1)
+        first_date_str = first_date.isoformat()
+        next_date_str = next_date.isoformat()
+        ny_start_str = format_temporal_like(
+            datetime.datetime.combine(
+                first_date,
+                datetime.time(10, 0),
+                tzinfo=zoneinfo.ZoneInfo("America/New_York"),
+            ),
+            parse_temporal("2026-04-01T10:00:00-04:00[America/New_York]", "dtstart"),
+        )
+        ny_end_str = format_temporal_like(
+            datetime.datetime.combine(
+                first_date,
+                datetime.time(11, 0),
+                tzinfo=zoneinfo.ZoneInfo("America/New_York"),
+            ),
+            parse_temporal("2026-04-01T11:00:00-04:00[America/New_York]", "dtend"),
+        )
+        is_todo = occs[0].get("type") == "VTODO"
+        end_field = "due" if is_todo else "dtend"
+        dur_patch = "P2D" if first_pt.is_date else "PT2H"
+        dur_edit: dict[str, Any] = {"duration": dur_patch, "summary": f"Dur-{step}"}
+        if is_todo:
+            # RFC 5545 §3.6.2: VTODO DURATION requires DTSTART on the model.
+            dur_edit["dtstart"] = occs[0]["dtstart"]
+        actions.append(("edit", (uid, dur_edit, None, None)))
+        if first_pt.is_date:
+            # Transition DATE -> TZID DATE-TIME.
+            actions.append(
+                (
+                    "edit",
+                    (
+                        uid,
+                        {
+                            "dtstart": ny_start_str,
+                            end_field: ny_end_str,
+                            "summary": f"ToTzid-{step}",
+                        },
+                        None,
+                        None,
+                    ),
+                )
+            )
+        elif first_pt.kind == "FLOATING":
+            # Transition FLOATING -> TZID and FLOATING -> DATE.
+            actions.append(
+                (
+                    "edit",
+                    (
+                        uid,
+                        {
+                            "dtstart": ny_start_str,
+                            end_field: ny_end_str,
+                            "summary": f"ToTzid-{step}",
+                        },
+                        None,
+                        None,
+                    ),
+                )
+            )
+            actions.append(
+                (
+                    "edit",
+                    (
+                        uid,
+                        {
+                            "dtstart": first_date_str,
+                            end_field: next_date_str,
+                            "summary": f"ToDate-{step}",
+                        },
+                        None,
+                        None,
+                    ),
+                )
+            )
         if first_pt.kind in ("UTC", "TZID"):
-            end_field = "due" if occs[0].get("due") is not None else "dtend"
-            # Explore cross-timezone RDATE registration (I-K-006) and atomic
-            # rejection when a valid IANA dtstart pairs with a fixed-offset end (I-T-008).
+            # Explore cross-timezone RDATE registration (I-K-006), atomic
+            # rejection when a valid IANA dtstart pairs with a fixed-offset end (I-T-008),
+            # and temporal-class transitions TZID/UTC -> DATE and -> FLOATING.
             actions.append(
                 (
                     "edit",
@@ -387,6 +480,36 @@ def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
                     ),
                 )
             )
+            actions.append(
+                (
+                    "edit",
+                    (
+                        uid,
+                        {
+                            "dtstart": first_date_str,
+                            end_field: next_date_str,
+                            "summary": f"ToDate-{step}",
+                        },
+                        None,
+                        None,
+                    ),
+                )
+            )
+            actions.append(
+                (
+                    "edit",
+                    (
+                        uid,
+                        {
+                            "dtstart": f"{first_date_str}T10:00:00",
+                            end_field: f"{first_date_str}T11:00:00",
+                            "summary": f"ToFloat-{step}",
+                        },
+                        None,
+                        None,
+                    ),
+                )
+            )
         if len(occs) > 1:
             actions.append(
                 (
@@ -396,6 +519,20 @@ def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
                         {
                             "rrule": "FREQ=DAILY;INTERVAL=2;COUNT=3",
                             "summary": f"RRule-{step}",
+                        },
+                        None,
+                        None,
+                    ),
+                )
+            )
+            actions.append(
+                (
+                    "edit",
+                    (
+                        uid,
+                        {
+                            "exdate": [occs[1]["dtstart"]],
+                            "summary": f"Exdate-{step}",
                         },
                         None,
                         None,
