@@ -224,12 +224,16 @@ _SUBDAILY_FREQS = frozenset({Frequency.HOURLY, Frequency.MINUTELY, Frequency.SEC
 
 
 def _is_pure_subdaily(rule: Recur) -> bool:
-    """Return True if rule repeats at fixed physical sub-daily intervals.
+    """Return True if rule repeats every N hours, minutes, or seconds.
 
-    ``dateutil.rrule`` steps in wall-clock time, which skips ``fold=1`` across
-    DST fall-back (2h gap) and collides across spring-forward (dropping a
-    ``COUNT`` slot). Pure sub-daily rules without wall-clock ``BYHOUR``/
-    ``BYMINUTE``/``BYSECOND`` constraints must step in physical UTC instead.
+    Used to decide whether to expand a rule in UTC rather than local wall-clock
+    time. ``dateutil.rrule`` steps in local wall time, which works for daily or
+    weekly rules (where "09:00 every day" should stay at 09:00 after a DST
+    shift), but breaks for "every N hours/minutes/seconds" rules: on a
+    fall-back day it skips the repeated hour (a 2-hour gap), and on a
+    spring-forward day it collides on the skipped hour and drops an occurrence.
+    Rules with explicit ``BYHOUR``, ``BYMINUTE``, or ``BYSECOND`` parts are
+    pinned to wall-clock times and excluded.
     """
     return (
         rule.freq in _SUBDAILY_FREQS
@@ -260,11 +264,13 @@ class _UtcToZoneIterable(Iterable[datetime.datetime]):
 def build_rrule(
     rule: Recur, dtstart: datetime.datetime | datetime.date
 ) -> Iterable[datetime.datetime | datetime.date]:
-    """Build a recurrence iterable, using UTC for pure sub-daily DST rules.
+    """Build a recurrence iterable, stepping in UTC for pure sub-daily DST rules.
 
-    Wraps ``Recur.as_rrule`` for internal ``RulesetIterable`` callers so the
-    public ``Recur.as_rrule`` method keeps its ``dateutil.rrule.rrule`` return
-    type while pure sub-daily DST rules still expand in physical UTC intervals.
+    ``Recur.as_rrule`` is a public method that must keep returning a
+    ``dateutil.rrule.rrule`` object, which cannot step in UTC and convert back
+    to a local timezone on its own. Internal callers that feed
+    ``RulesetIterable`` use this helper instead so pure sub-daily DST rules
+    step in UTC and convert each occurrence back to ``dtstart``'s timezone.
     """
     if (
         isinstance(dtstart, datetime.datetime)
