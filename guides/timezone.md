@@ -119,35 +119,40 @@ To resolve this, **RFC 5545 (Section 3.3.5) explicitly defines a resolution poli
 
 `ical` is designed to be fully compliant with this RFC 5545 resolution mandate across its timezone backends:
 
-- **Standard `ZoneInfo`**: For events parsed using standard IANA timezones, `ical` delegates to the standard library `ZoneInfo` wrapper. `ZoneInfo` resolves local time lookups using Python's **PEP 495** standard behavior. By default, constructing a datetime without specifying the `fold` attribute (e.g. `datetime(2026, 11, 1, 1, 30, tzinfo=ZoneInfo("America/New_York"))`) defaults to `fold=0` (the first occurrence, which is EDT), perfectly matching the RFC mandate. If a developer manually creates a datetime with `fold=1`, Python's `ZoneInfo` resolves it correctly to the second occurrence (EST).
-- **Custom `IcsTimezoneInfo`**: For custom timezone rules resolved via parsed `VTIMEZONE` transitions, `IcsTimezoneInfo` performs a binary search (`bisect_right`) on the timeline of transition onsets. Because standard Python naive datetime comparisons (used in `bisect_right`) ignore the PEP 495 `fold` attribute, this lookup **always defaults to the pre-transition (daylight saving) offset** for overlapping local times, resolving to the first occurrence in compliance with the RFC.
+- **Standard `ZoneInfo`**: Uses Python's PEP 495 behavior directly. A datetime constructed without `fold` defaults to `fold=0` (the first occurrence, EDT), which matches RFC 5545, while `fold=1` resolves to the second occurrence (EST).
+- **Custom `tzinfo` (`IcsTimezoneInfo`)**: When implementing a custom `datetime.tzinfo` for `VTIMEZONE` rules, `utcoffset()` needs to honor `dt.fold` (defaulting to `fold=0`), and `fromutc()` also needs to be overridden so converting from UTC back to local time sets `fold=1` on the second occurrence of a repeated hour.
 
-#### Best Practices for Unambiguous Calendars
+#### Python `datetime` Gotchas Around DST
 
-Because serialized iCalendar streams cannot natively encode transition offsets or fold markers on individual timezone-aware datetime fields, the best practice to ensure absolute, unambiguous precision during transition windows is to **convert local datetimes to UTC before creating calendar events.**
+Python's PEP 495 design has a few behaviors that catch calendar code off guard during DST transitions:
 
-In Python, this is done by specifying standard timezone objects (like standard library `ZoneInfo`) with the `fold` attribute to disambiguate the transition local time, and then calling `.astimezone(datetime.timezone.utc)` to obtain an unambiguous UTC value:
+- **Equality ignores `fold` within the same zone.** Comparing two aware datetimes that share the same `tzinfo` only checks their wall-clock fields, so the two 1:30 AM occurrences on fall-back night compare equal (`==`) and have the same `hash()`. Putting local datetimes into a `set` or `dict` for deduplication, `EXDATE` checks, or `RECURRENCE-ID` lookups will silently collapse them into one. Compare or key aware datetimes by their UTC instant instead.
+- **Same-zone arithmetic uses wall-clock time, not elapsed time.** Subtracting `end - start` or adding `start + duration` on datetimes in the same timezone ignores DST offset changes. Across spring-forward, `03:30 EDT - 01:30 EST` comes out to 2 hours instead of 1, and `01:30 EST + timedelta(hours=1)` lands on the non-existent 2:30 AM gap. Whenever you need real elapsed time, convert to UTC before subtracting or adding, then convert back.
+- **Spring-forward gaps don't exist on the clock.** On spring-forward night, a time like 2:30 AM in `America/New_York` never happens. You can spot a gap in Python when `dt.replace(fold=1).utcoffset() > dt.replace(fold=0).utcoffset()`. RFC 5545 Section 3.3.5 says to shift a recurrence that lands in a gap forward by the size of the transition (which is not always 1 hour; `Australia/Lord_Howe` jumps 30 minutes, so 2:15 shifts to 2:45).
+
+#### Serializing Ambiguous `fold=1` Times
+
+Because RFC 5545 `TZID` properties have no `fold` parameter, writing `2026-11-01 01:30-05:00` (`fold=1`) as `DTSTART;TZID=America/New_York:20261101T013000` loses the fold: any compliant parser will read it back as `fold=0`, an hour earlier.
+
+To preserve the exact instant across `.ics` round-trips, ambiguous `fold=1` datetimes have to be written in UTC instead. `ical` detects this automatically during serialization (`dt.fold == 1` with a different offset than `fold=0`) and emits UTC:
 
 ```python
 import datetime
 from zoneinfo import ZoneInfo
 from ical.event import Event
 
-# Create local time at the second occurrence of 1:30 AM (EST, fold=1)
+# Second occurrence of 1:30 AM (EST, fold=1)
 dt_local = datetime.datetime(2026, 11, 1, 1, 30, fold=1, tzinfo=ZoneInfo("America/New_York"))
-
-# Convert to UTC to ensure it is unambiguous when serialized
-dt_utc = dt_local.astimezone(datetime.timezone.utc)
-
-# Create the event using the UTC datetime
-event = Event(summary="Unambiguous Transition Meeting", start=dt_utc)
+event = Event(summary="Unambiguous Transition Meeting", start=dt_local)
 ```
 
-When serialized, `ical` writes this using the UTC format:
+When serialized, this writes an unambiguous UTC timestamp:
+
 ```ics
 DTSTART:20261101T063000Z
 ```
-This UTC representation contains no DST transitions and is interpreted identically by all standard-compliant calendar engines.
+
+Converting to UTC yourself with `.astimezone(datetime.UTC)` before creating the event produces the same output and is still a good habit if you want UTC throughout your application.
 
 ---
 
