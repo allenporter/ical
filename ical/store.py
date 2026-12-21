@@ -738,17 +738,16 @@ class GenericStore(Generic[_T]):
             None,
         )
 
-    def _purge_future_overrides(
+    def _future_overrides(
         self,
         uid: str,
-        master: _T,
         dtstart: datetime.date | datetime.datetime,
         recurrence_id: str,
-    ) -> None:
-        """Remove standalone overrides at/after recurrence_id and keep master valid."""
+    ) -> list[_T]:
+        """Return standalone overrides for uid with RECURRENCE-ID at/after split."""
         tzinfo = dtstart.tzinfo if isinstance(dtstart, datetime.datetime) else None
         split_norm = _comparable_instant(RecurrenceId.to_value(recurrence_id), tzinfo)
-        future_overrides = [
+        return [
             other
             for other in self._items
             if other.uid == uid
@@ -757,7 +756,16 @@ class GenericStore(Generic[_T]):
             and _comparable_instant(RecurrenceId.to_value(other.recurrence_id), tzinfo)
             >= split_norm
         ]
-        for ov in future_overrides:
+
+    def _purge_future_overrides(
+        self,
+        uid: str,
+        master: _T,
+        dtstart: datetime.date | datetime.datetime,
+        recurrence_id: str,
+    ) -> None:
+        """Remove standalone overrides at/after recurrence_id and keep master valid."""
+        for ov in self._future_overrides(uid, dtstart, recurrence_id):
             self._items.remove(ov)
         # Keep master recurring if a prior override still references it so the
         # timeline suppresses master's DTSTART in favor of the override.
@@ -766,6 +774,22 @@ class GenericStore(Generic[_T]):
             for other in self._items
         ):
             master.rdate = [dtstart]
+
+    def _strip_discarded_override_exdates(
+        self,
+        uid: str,
+        dtstart: datetime.date | datetime.datetime,
+        recurrence_id: str,
+        exdates: list[datetime.date | datetime.datetime],
+    ) -> list[datetime.date | datetime.datetime]:
+        """Drop legacy dual-EXDATEs for overrides that THIS_AND_FUTURE will discard."""
+        tzinfo = dtstart.tzinfo if isinstance(dtstart, datetime.datetime) else None
+        discarded = {
+            _comparable_instant(RecurrenceId.to_value(ov.recurrence_id), tzinfo)
+            for ov in self._future_overrides(uid, dtstart, recurrence_id)
+            if ov.recurrence_id is not None
+        }
+        return [ex for ex in exdates if _comparable_instant(ex, tzinfo) not in discarded]
 
     def _delete(
         self,
@@ -991,37 +1015,13 @@ class GenericStore(Generic[_T]):
             split_uid is not None
             and recurrence_id is not None
             and update.get("exdate")
+            and store_item.uid is not None
             and store_item.dtstart is not None
             and "exdate" not in item.model_fields_set
         ):
-            # Strip legacy dual-EXDATE entries whose companion overrides at/after
-            # the split point will be discarded, so those occurrences aren't lost.
-            tzinfo = (
-                store_item.dtstart.tzinfo
-                if isinstance(store_item.dtstart, datetime.datetime)
-                else None
+            update["exdate"] = self._strip_discarded_override_exdates(
+                store_item.uid, store_item.dtstart, recurrence_id, update["exdate"]
             )
-            split_norm = _comparable_instant(
-                _parse_rid_with_default_tz(recurrence_id, store_item.dtstart),
-                tzinfo,
-            )
-            discarded_ov_instants = {
-                _comparable_instant(RecurrenceId.to_value(other.recurrence_id), tzinfo)
-                for other in self._items
-                if other.uid == store_item.uid
-                and other.recurrence_id is not None
-                and not _is_recurring(other)
-                and _comparable_instant(
-                    RecurrenceId.to_value(other.recurrence_id), tzinfo
-                )
-                >= split_norm
-            }
-            if discarded_ov_instants:
-                update["exdate"] = [
-                    ex
-                    for ex in update["exdate"]
-                    if _comparable_instant(ex, tzinfo) not in discarded_ov_instants
-                ]
         if recurrence_id and recurrence_range == Range.NONE:
             # Changing the recurrence rule of a single item in the middle of the series
             # is not allowed. It is allowed to convert a single instance item to recurring.
