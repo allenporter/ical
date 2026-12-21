@@ -71,7 +71,7 @@ def _examples(positive: bool) -> list[Any]:
 
 def test_invariant_definitions_verify() -> None:
     """All invariants validate, cite correctly, are clean-room and cover the registry."""
-    assert len(ALL_INVARIANTS) == 32
+    assert len(ALL_INVARIANTS) == 35
     assert not verify_invariants(ALL_INVARIANTS, REGISTRY_SCOPES)
 
 

@@ -1,12 +1,12 @@
-"""Wire-format & ICS round-trip invariant sweeps (`I-W-001`, `I-W-002`, `I-W-003`).
+"""Wire-format & ICS round-trip invariant sweeps (`I-W-001` through `I-W-006`).
 
 Applies the first-class ``WIRE`` invariants across:
-1. A spec-derived RFC 5545 / RFC 7986 component x property x parameter matrix
-   (with a strict ``xfail`` burndown table for known parameter-loss bugs).
+1. A spec-derived RFC 5545 / RFC 6868 / RFC 7986 component x property x parameter
+   matrix (with a strict ``xfail`` burndown table for known parameter-loss bugs)
+   and a TEXT-escaping matrix (``I-W-004``).
 2. All 46 golden ``.ics`` fixtures in ``tests/testdata/`` and
-   ``tests/examples/testdata/`` (both ``I-W-002`` parameter conservation and
-   ``I-W-003`` round-trip idempotence).
-3. All ``ICAL_POLICY``-compatible spec scenarios (``I-W-002`` + ``I-W-003``).
+   ``tests/examples/testdata/`` (``I-W-002`` through ``I-W-006``).
+3. All ``ICAL_POLICY``-compatible spec scenarios (``I-W-002`` through ``I-W-006``).
 """
 
 from __future__ import annotations
@@ -26,6 +26,9 @@ from .invariant_wire import WirePair
 _INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
 _INV_PARAMS_PRESERVED = _INV_BY_ID["I-W-002"]
 _INV_ROUNDTRIP_IDEMPOTENT = _INV_BY_ID["I-W-003"]
+_INV_TEXT_ESCAPING = _INV_BY_ID["I-W-004"]
+_INV_CALENDAR_NESTING = _INV_BY_ID["I-W-005"]
+_INV_NO_DST_GAP = _INV_BY_ID["I-W-006"]
 
 
 def _wrap_component(component: str, body_lines: list[str], extra: str = "") -> str:
@@ -231,6 +234,15 @@ _PARAM_MATRIX_CASES: list[tuple[str, str]] = [
         "vevent-xprop-xparam",
         _wrap_vevent(["SUMMARY:Meeting", "X-CUSTOM;X-FOO=bar:val"]),
     ),
+    (
+        "vevent-attendee-rfc6868-caret",
+        _wrap_vevent(
+            [
+                "SUMMARY:Meeting",
+                'ATTENDEE;CN="O^\'Brien^nLine2^^":mailto:ob@example.com',
+            ]
+        ),
+    ),
 ]
 
 # Strict xfail burndown table for known I-W-002 parameter-loss bugs.
@@ -376,7 +388,7 @@ def test_wire_invariant_golden_fixtures_idempotent(
 def test_wire_invariants_on_spec_scenarios(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
 ) -> None:
-    """I-W-002 + I-W-003 hold on serialized ICS round-trips for all spec scenarios."""
+    """I-W-002 through I-W-006 hold on serialized ICS round-trips for all spec scenarios."""
     backend, _comps, _tl = execute_scenario_on_ical(scenario)
     ics1 = IcsCalendarStream.calendar_to_ics(backend.calendar)
     cal2 = IcsCalendarStream.calendar_from_ics(ics1)
@@ -386,3 +398,140 @@ def test_wire_invariants_on_spec_scenarios(
     assert not param_errors, f"{rule_id}[{idx}] ({name}) I-W-002: {param_errors}"
     idemp_errors = run_wire_check(_INV_ROUNDTRIP_IDEMPOTENT, pair)
     assert not idemp_errors, f"{rule_id}[{idx}] ({name}) I-W-003: {idemp_errors}"
+    text_errors = run_wire_check(_INV_TEXT_ESCAPING, pair)
+    assert not text_errors, f"{rule_id}[{idx}] ({name}) I-W-004: {text_errors}"
+    nesting_errors = run_wire_check(_INV_CALENDAR_NESTING, WirePair(ics_after=ics1))
+    assert not nesting_errors, f"{rule_id}[{idx}] ({name}) I-W-005: {nesting_errors}"
+    dst_errors = run_wire_check(_INV_NO_DST_GAP, WirePair(ics_after=ics1))
+    assert not dst_errors, f"{rule_id}[{idx}] ({name}) I-W-006: {dst_errors}"
+
+
+_TEXT_ESCAPE_CASES: list[tuple[str, str]] = [
+    (
+        "scalar-text-all-escapes",
+        _wrap_vevent(
+            [
+                r"SUMMARY:A\, B\; C\\D\nLine2",
+                r"DESCRIPTION:Line1\NLine2\,x\;y\\z",
+                r"LOCATION:Room 1\, Floor 2\; Bldg\\A",
+                r"COMMENT:Note\, with\; escapes\\and\nnewline",
+                r"CONTACT:Doe\, Jane\; ext\\42",
+            ]
+        ),
+    ),
+    (
+        "list-text-escaped-commas-and-semicolons",
+        _wrap_vevent(
+            [
+                "SUMMARY:Tagged",
+                r"CATEGORIES:Work\, Inc.,Urgent\;High,Path\\Dir",
+                r"RESOURCES:Room A\, West,Projector\;HD",
+            ]
+        ),
+    ),
+    (
+        "backslash-edge-cases-and-list-delimiter",
+        _wrap_vevent(
+            [
+                r"SUMMARY:Literal\\nNewlineAndTrail\\",
+                r"CATEGORIES:foo\\,bar,baz\\;qux",
+                r"RESOURCES:res\\,two",
+            ]
+        ),
+    ),
+    (
+        "vtodo-and-valarm-text-escapes",
+        _wrap_component(
+            "VTODO",
+            [
+                r"SUMMARY:Task\, 1\; Path\\A\nLine2",
+                r"DESCRIPTION:Detail\, with\; escapes\\",
+                r"CATEGORIES:Home\, Office,Urgent\;Now",
+            ],
+            extra=(
+                "BEGIN:VALARM\r\n"
+                "ACTION:EMAIL\r\n"
+                r"SUMMARY:Alarm\, Sum\; \\n" + "\r\n"
+                r"DESCRIPTION:Alarm\, Desc\; \\n" + "\r\n"
+                "TRIGGER:-PT15M\r\n"
+                "ATTENDEE:mailto:a@example.com\r\n"
+                "END:VALARM\r\n"
+            ),
+        ),
+    ),
+    (
+        "vjournal-text-escapes",
+        _wrap_component(
+            "VJOURNAL",
+            [
+                r"SUMMARY:Journal\, Entry\; \\n",
+                r"DESCRIPTION:Line1\NLine2\,x\;y\\z",
+                r"CATEGORIES:Notes\, Daily,Work\;Log",
+            ],
+        ),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "ics_in",
+    [pytest.param(ics, id=case_id) for case_id, ics in _TEXT_ESCAPE_CASES],
+)
+def test_wire_invariant_text_escaping_matrix(ics_in: str) -> None:
+    """I-W-004: TEXT escaping and logical unescaped values survive ICS round-trip."""
+    cal = IcsCalendarStream.calendar_from_ics(ics_in)
+    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    errors = run_wire_check(
+        _INV_TEXT_ESCAPING,
+        WirePair(ics_before=ics_in, ics_after=ics_out),
+    )
+    assert not errors, errors
+
+
+@pytest.mark.parametrize(
+    "fixture_path",
+    _GOLDEN_FIXTURES,
+    ids=[str(p) for p in _GOLDEN_FIXTURES],
+)
+def test_wire_invariant_golden_fixtures_text_escaping(
+    fixture_path: pathlib.Path,
+) -> None:
+    """I-W-004: Golden ICS fixtures preserve valid RFC 5545 TEXT escaping on round-trip."""
+    ics_in = fixture_path.read_text("utf-8")
+    cal = IcsCalendarStream.calendar_from_ics(ics_in)
+    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    errors = run_wire_check(
+        _INV_TEXT_ESCAPING,
+        WirePair(ics_before=ics_in, ics_after=ics_out),
+    )
+    assert not errors, errors
+
+
+@pytest.mark.parametrize(
+    "fixture_path",
+    _GOLDEN_FIXTURES,
+    ids=[str(p) for p in _GOLDEN_FIXTURES],
+)
+def test_wire_invariant_golden_fixtures_calendar_nesting(
+    fixture_path: pathlib.Path,
+) -> None:
+    """I-W-005: Serialized golden ICS fixtures have valid VCALENDAR headers and nesting."""
+    cal = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
+    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    errors = run_wire_check(_INV_CALENDAR_NESTING, WirePair(ics_after=ics_out))
+    assert not errors, errors
+
+
+@pytest.mark.parametrize(
+    "fixture_path",
+    _GOLDEN_FIXTURES,
+    ids=[str(p) for p in _GOLDEN_FIXTURES],
+)
+def test_wire_invariant_golden_fixtures_no_dst_gap(
+    fixture_path: pathlib.Path,
+) -> None:
+    """I-W-006: Serialized golden ICS fixtures emit no spring-forward DST gap times."""
+    cal = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
+    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    errors = run_wire_check(_INV_NO_DST_GAP, WirePair(ics_after=ics_out))
+    assert not errors, errors

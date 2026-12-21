@@ -1,0 +1,68 @@
+{
+  "id": "I-W-005",
+  "title": "VCALENDAR Required Properties and Component Nesting Conform to RFC 5545",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.4",
+      "line_start": 2890,
+      "line_end": 2895,
+      "verbatim_quote": "calprops   = *(\n           ;\n           ; The following are REQUIRED,\n           ; but MUST NOT occur more than once.\n           ;\n           prodid / version /"
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.6",
+      "line_start": 2918,
+      "line_end": 2919,
+      "verbatim_quote": "component  = 1*(eventc / todoc / journalc / freebusyc /\n             timezonec / iana-comp / x-comp)"
+    }
+  ],
+  "statement": "Every serialized ICS stream wraps its body in VCALENDAR with exactly one non-empty PRODID and VERSION:2.0, and nests sub-components only where RFC 5545 Section 3.6 permits (VALARM only inside VEVENT/VTODO; STANDARD/DAYLIGHT only inside VTIMEZONE).",
+  "rationale": "Missing PRODID/VERSION or misplaced sub-components (such as top-level VALARM or STANDARD outside VTIMEZONE) produce structurally invalid iCalendar streams rejected by strict RFC 5545 clients.",
+  "check": "wire_calendar_structure_and_nesting",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valid_vcalendar_with_nested_valarm",
+      "description": "VCALENDAR with PRODID, VERSION:2.0, and VALARM nested inside VEVENT.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:s1\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Hi\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "missing_prodid",
+      "description": "VCALENDAR missing required PRODID.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:s1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "valarm_directly_under_vcalendar",
+      "description": "VALARM nested directly inside VCALENDAR instead of VEVENT/VTODO.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nEND:VALARM\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unclosed_vcalendar",
+      "description": "Unclosed VCALENDAR missing END:VCALENDAR.",
+      "ics_after": "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s1\r\nEND:VEVENT\r\n"
+    },
+    {
+      "name": "mismatched_end_tag",
+      "description": "BEGIN:VEVENT closed by END:VALARM.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:s1\r\nEND:VALARM\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "standard_nested_inside_vevent",
+      "description": "STANDARD sub-component is only allowed inside VTIMEZONE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:s1\r\nBEGIN:STANDARD\r\nEND:STANDARD\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "valarm_nested_inside_x_component",
+      "description": "VALARM is only allowed inside VEVENT/VTODO, not inside extension X-* components.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:X-CUSTOM\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nEND:VALARM\r\nEND:X-CUSTOM\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "audit_notes": [
+    "Empty VCALENDAR objects (zero sub-components) are intentionally permitted to match real-world CalDAV and library serialization of empty calendars, even though RFC 5545 Section 3.6 ABNF specifies 1*component."
+  ]
+}

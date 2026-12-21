@@ -1,0 +1,44 @@
+{
+  "id": "I-W-006",
+  "title": "Serialized TZID DATE-TIME Values Do Not Land in Spring-Forward DST Gaps",
+  "scope": "WIRE",
+  "authority": "STORE_POLICY",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.5",
+      "line_start": 1927,
+      "line_end": 1932,
+      "verbatim_quote": "If the local time described does not occur (when changing from standard to daylight time), the DATE-TIME value is interpreted using the UTC offset before the gap in local times.  Thus, TZID=America/New_York:20070311T023000 indicates March 11, 2007 at 3:30 A.M. EDT (UTC-04:00), one hour after 1:30 A.M. EST (UTC-05:00)."
+    }
+  ],
+  "statement": "Every serialized TZID-qualified DATE-TIME property on VEVENT, VTODO, or VJOURNAL whose TZID names an IANA time zone represents an existing local wall-clock time and never lands inside a non-existent spring-forward DST gap.",
+  "rationale": "Emitting a non-existent local wall-clock time such as America/New_York 20260308T023000 forces downstream parsers to guess gap-resolution semantics and can collapse event durations or misalign recurrence overrides.",
+  "check": "wire_tzid_datetimes_valid_no_dst_gap",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valid_post_gap_local_time",
+      "description": "03:30 EDT on spring-forward Sunday is a valid existing local time.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:dst1\r\nDTSTART;TZID=America/New_York:20260308T033000\r\nDTEND;TZID=America/New_York:20260308T043000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "valid_fallback_ambiguous_local_time",
+      "description": "01:30 on fall-back Sunday exists in America/New_York and must not false-positive.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:dst-fb\r\nDTSTART;TZID=America/New_York:20261101T013000\r\nDTEND;TZID=America/New_York:20261101T023000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "nonexistent_spring_forward_gap_time",
+      "description": "02:30 on 2026-03-08 does not exist in America/New_York.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:dst2\r\nDTSTART;TZID=America/New_York:20260308T023000\r\nDTEND;TZID=America/New_York:20260308T033000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "period_rdate_in_spring_forward_gap",
+      "description": "RDATE;VALUE=PERIOD starting in a spring-forward gap is caught.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:dst3\r\nDTSTART;TZID=America/New_York:20260307T090000\r\nRDATE;TZID=America/New_York;VALUE=PERIOD:20260308T023000/PT1H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "audit_notes": []
+}
