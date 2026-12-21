@@ -11,6 +11,7 @@ def test_empty() -> None:
     """Test redaction of an empty ics file."""
     assert list(redact_ics("")) == []
     assert list(redact_ics("\n")) == []
+    assert list(redact_ics("\r\n")) == []
 
 
 @pytest.mark.parametrize(
@@ -51,4 +52,26 @@ def test_redact_empty_allowlist() -> None:
         "BEGIN:***",
         "PRODID:***",
         "END:***",
+    ]
+
+
+def test_redact_crlf_stream() -> None:
+    """Test that CRLF-delimited ICS streams redact without leaving stray CR characters."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "PRODID:-//example//1.0\r\n"
+        "BEGIN:VEVENT\r\n"
+        "SUMMARY:Private meeting\r\n"
+        "  https://secret.example.com:8443/path;token=abc\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    assert list(redact_ics(ics)) == [
+        "BEGIN:VCALENDAR",
+        "PRODID:-//example//1.0",
+        "BEGIN:VEVENT",
+        "SUMMARY:***",
+        "***",
+        "END:VEVENT",
+        "END:VCALENDAR",
     ]
