@@ -135,12 +135,35 @@ def align_recurrence_id_value(
     return rid_val
 
 
+def _same_temporal(
+    left: datetime.date | datetime.datetime,
+    right: datetime.date | datetime.datetime,
+) -> bool:
+    """Compare two dates/datetimes by UTC instant when aware (honoring PEP 495 fold)."""
+    if isinstance(left, datetime.datetime) and isinstance(right, datetime.datetime):
+        if left.tzinfo is not None and right.tzinfo is not None:
+            return left.astimezone(datetime.UTC) == right.astimezone(datetime.UTC)
+        return left == right
+    return left == right
+
+
 def aligned_recurrence_id(
     recurrence_id: str,
     ref_dtstart: datetime.datetime | datetime.date | None,
 ) -> RecurrenceId:
-    """Build a RecurrenceId preserving the series DTSTART value type and TZID."""
+    """Build a RecurrenceId preserving the series DTSTART value type and TZID.
+
+    For ambiguous fall-back ``fold=1`` occurrences, normalizes to UTC so the
+    stored RECURRENCE-ID uniquely distinguishes ``fold=1`` from ``fold=0``.
+    """
     aligned = align_recurrence_id_value(recurrence_id, ref_dtstart)
+    if (
+        isinstance(aligned, datetime.datetime)
+        and aligned.tzinfo is not None
+        and aligned.fold == 1
+        and aligned.utcoffset() != aligned.replace(fold=0).utcoffset()
+    ):
+        aligned = aligned.astimezone(datetime.UTC)
     return RecurrenceId.__parse_property_value__(aligned)
 
 
@@ -152,9 +175,10 @@ def recurrence_id_matches(
     """Return True if two recurrence IDs refer to the same occurrence."""
     if item_rid == query_rid:
         return True
-    return align_recurrence_id_value(
-        item_rid, ref_dtstart
-    ) == align_recurrence_id_value(query_rid, ref_dtstart)
+    return _same_temporal(
+        align_recurrence_id_value(item_rid, ref_dtstart),
+        align_recurrence_id_value(query_rid, ref_dtstart),
+    )
 
 
 def comparable_instant(
@@ -291,7 +315,7 @@ def _match_item(
         elif dt > _MAX_SCAN_DATE:
             _LOGGER.debug("Aborting scan, date %s is beyond max scan date", dt)
             break
-        if dt == dtstart:
+        if _same_temporal(dt, dtstart):
             _LOGGER.debug("Found expanded recurrence_id: %s", dt)
             return True
     return False
@@ -335,16 +359,20 @@ def prune_invalid_exdates(
         return exdate
 
     tzinfo = tzinfo_of(dtstart)
-    exdate_normalized = {ex: normalize_datetime(ex, tzinfo=tzinfo) for ex in exdate}
-    max_exdate_normalized = max(exdate_normalized.values())
+    exdate_instants = [comparable_instant(ex, tzinfo) for ex in exdate]
+    max_exdate_instant = max(exdate_instants)
     allowed_occurrences = set()
     for occ in occurrences_iter:
-        occ_normalized = normalize_datetime(occ, tzinfo=tzinfo)
-        if occ_normalized > max_exdate_normalized:
+        occ_instant = comparable_instant(occ, tzinfo)
+        if occ_instant > max_exdate_instant:
             break
-        allowed_occurrences.add(occ_normalized)
+        allowed_occurrences.add(occ_instant)
 
-    return [ex for ex in exdate if exdate_normalized[ex] in allowed_occurrences]
+    return [
+        ex
+        for ex, inst in zip(exdate, exdate_instants, strict=True)
+        if inst in allowed_occurrences
+    ]
 
 
 def is_override_valid_for_master(
@@ -357,13 +385,17 @@ def is_override_valid_for_master(
     raw_rid_val = RecurrenceId.to_value(override.recurrence_id)
     if temporal_class(raw_rid_val) != temporal_class(master.dtstart):
         return False
-    rid_val = align_recurrence_id_value(override.recurrence_id, master.dtstart)
+    tzinfo = tzinfo_of(master.dtstart)
+    target = comparable_instant(
+        align_recurrence_id_value(override.recurrence_id, master.dtstart), tzinfo
+    )
     # Check against the raw candidate set (ignoring master.exdate) so legacy
     # dual-EXDATE overrides remain valid across whole-series metadata edits.
     for dt in as_rrule(master.rrule, master.rdate, [], master.dtstart) or ():
-        if dt == rid_val:
+        occ_instant = comparable_instant(dt, tzinfo)
+        if occ_instant == target:
             return True
-        if dt > rid_val:
+        if occ_instant > target:
             break
     return False
 

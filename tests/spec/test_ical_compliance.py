@@ -125,6 +125,18 @@ _BFS_SEEDS: dict[str, list[dict[str, Any]]] = {
             "sequence": 0,
         },
     ],
+    "ny_dst_fall_back": [
+        {
+            "type": "VEVENT",
+            "uid": "dst-fb",
+            "dtstart": "2026-10-31T01:30:00-04:00[America/New_York]",
+            "dtend": "2026-10-31T02:30:00-04:00[America/New_York]",
+            "summary": "FallBack",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "rdate": ["2026-11-01T01:30:00-05:00[America/New_York]"],
+            "sequence": 0,
+        },
+    ],
     "all_day_count": [
         {
             "type": "VEVENT",
