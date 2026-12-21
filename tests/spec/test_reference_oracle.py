@@ -117,12 +117,12 @@ def test_all_rule_scenarios(
     """Execute each MiniScenarioVector under its effective mode policy and compatible variants."""
     actual_components, actual_timeline = execute_scenario(scenario)
     if scenario.get("expected_components") is not None:
-        assert (
-            actual_components == scenario["expected_components"]
-        ), f"[{rule_id} #{scen_idx} {scen_name}] actual_components != expected_components"
-    assert (
-        actual_timeline == scenario["expected_timeline"]
-    ), f"[{rule_id} #{scen_idx} {scen_name}] actual_timeline != expected_timeline"
+        assert actual_components == scenario["expected_components"], (
+            f"[{rule_id} #{scen_idx} {scen_name}] actual_components != expected_components"
+        )
+    assert actual_timeline == scenario["expected_timeline"], (
+        f"[{rule_id} #{scen_idx} {scen_name}] actual_timeline != expected_timeline"
+    )
 
     rule = RULES_BY_ID[rule_id]
     eff_modes = effective_scenario_modes(rule, rule.scenarios[scen_idx])
@@ -130,13 +130,13 @@ def test_all_rule_scenarios(
     assert compatible, f"No compatible PolicyConfig for {rule_id}[{scen_idx}]"
     for alt_policy in compatible:
         alt_comps, alt_tl = execute_scenario(scenario, policy=alt_policy)
-        assert (
-            alt_tl == scenario["expected_timeline"]
-        ), f"[{rule_id} #{scen_idx}] timeline diverged under compatible policy {alt_policy}"
+        assert alt_tl == scenario["expected_timeline"], (
+            f"[{rule_id} #{scen_idx}] timeline diverged under compatible policy {alt_policy}"
+        )
         if scenario.get("expected_components") is not None:
-            assert (
-                alt_comps == scenario["expected_components"]
-            ), f"[{rule_id} #{scen_idx}] components diverged under compatible policy {alt_policy}"
+            assert alt_comps == scenario["expected_components"], (
+                f"[{rule_id} #{scen_idx}] components diverged under compatible policy {alt_policy}"
+            )
 
 
 def test_invalid_operations_raise_store_error_without_mutation() -> None:
@@ -476,14 +476,14 @@ def test_clean_room_and_full_rule_citation_coverage() -> None:
         if not fname.startswith("test_"):
             combined_oracle_text += text
         for term in FORBIDDEN_IMPLEMENTATION_TERMS:
-            assert (
-                term not in text
-            ), f"Clean-room violation in {fname}: forbidden term {term!r}"
+            assert term not in text, (
+                f"Clean-room violation in {fname}: forbidden term {term!r}"
+            )
 
     for rule in ALL_RULES:
-        assert (
-            rule.id in combined_oracle_text
-        ), f"Rule ID {rule.id} must be explicitly cited in the clean-room oracle modules"
+        assert rule.id in combined_oracle_text, (
+            f"Rule ID {rule.id} must be explicitly cited in the clean-room oracle modules"
+        )
 
     num_rules, citation_errors = verify_path(RULES_DIR)
     assert num_rules == 47

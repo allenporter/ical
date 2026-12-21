@@ -464,7 +464,9 @@ def test_scenario_mathematical_and_structural_invariants(
 ) -> None:
     """Verify mathematical and structural RFC invariants on each MiniScenarioVector."""
     errors = verify_scenario(rule_id, scenario)
-    assert not errors, f"Scenario {rule_id}[{scen_idx}] ({scen_name}) failed invariant verification: {errors}"
+    assert not errors, (
+        f"Scenario {rule_id}[{scen_idx}] ({scen_name}) failed invariant verification: {errors}"
+    )
 
 
 @pytest.mark.parametrize(
