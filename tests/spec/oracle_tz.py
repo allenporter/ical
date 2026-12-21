@@ -2,7 +2,7 @@
 
 Implements RFC 5545 / RFC 8984 DATE and DATE-TIME parsing, IANA ZoneInfo validation,
 PEP 495 DST fold/gap preservation, and wall-clock/physical duration arithmetic
-(R-L1-004..R-L1-007, R-L5-005, R-L5-006) using ONLY the Python standard library.
+(R-L1-004..R-L1-008, R-L5-005, R-L5-006) using ONLY the Python standard library.
 """
 
 from __future__ import annotations
