@@ -121,3 +121,38 @@ def test_unbalanced_components_raise_parse_error(invalid_ics: str) -> None:
     """Test that unmatched END or unclosed BEGIN raises CalendarParseError."""
     with pytest.raises(CalendarParseError):
         parse_content(invalid_ics)
+
+
+@pytest.mark.parametrize(
+    ("summary", "expect_folded"),
+    [
+        # "SUMMARY:" is 8 bytes; 33 * 2 = 66 bytes -> 74 bytes total (no fold)
+        pytest.param("é" * 33, False, id="2byte-under-75-octets"),
+        # 8 + 34 * 2 = 76 bytes -> folds
+        pytest.param("é" * 34, True, id="2byte-over-75-octets"),
+        # 8 + 22 * 3 + 1 = 75 bytes exact -> no fold
+        pytest.param("中" * 22 + "a", False, id="3byte-exact-75-octets"),
+        # 8 + 23 * 3 = 77 bytes -> folds
+        pytest.param("中" * 23, True, id="3byte-over-75-octets"),
+        # 8 + 40 * 4 = 168 bytes -> spans 3 physical lines
+        pytest.param("🎉" * 40, True, id="4byte-multi-continuation"),
+        # Mixed ASCII + multi-byte UTF-8 across boundaries
+        pytest.param("abcé中🎉" * 12, True, id="mixed-utf8-widths"),
+        # Exact 75-octet continuation line (1-byte indent + 74 content bytes) spilling to line 3
+        pytest.param("a" * 67 + "é" + "a" * 73, True, id="exact-75-octet-continuation"),
+        # Whitespace landing right at the fold boundary must survive unfolding
+        pytest.param("a" * 67 + " é", True, id="leading-space-at-fold-boundary"),
+    ],
+)
+def test_encode_folds_utf8_by_octet_limit(summary: str, expect_folded: bool) -> None:
+    """Verify non-ASCII content lines fold within 75 UTF-8 octets and round-trip."""
+    ics_in = f"BEGIN:VEVENT\nSUMMARY:{summary}\nEND:VEVENT"
+    components = parse_content(ics_in)
+    encoded = encode_content(components)
+
+    lines = encoded.split("\n")
+    assert all(len(line.encode("utf-8")) <= 75 for line in lines)
+    assert (len(lines) > 3) is expect_folded
+
+    reparsed = parse_content(encoded)
+    assert reparsed[0].properties[0].value == summary

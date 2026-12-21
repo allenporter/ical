@@ -61,7 +61,12 @@ class ParsedComponent:
         contentlines.append(f"{ATTR_BEGIN}:{name}")
         for prop in self.properties:
             line = prop.ics()
-            if len(line) <= FOLD_LEN and "\n" not in line and "\r" not in line:
+            if (
+                line.isascii()
+                and len(line) <= FOLD_LEN
+                and "\n" not in line
+                and "\r" not in line
+            ):
                 contentlines.append(line)
             else:
                 contentlines.extend(_fold(line))
@@ -80,14 +85,52 @@ _FOLD_WRAPPER = textwrap.TextWrapper(
 )
 
 
+_FOLD_CONTINUATION_LEN = FOLD_LEN - len(FOLD_INDENT.encode("utf-8"))
+
+
+def _utf8_char_octets(ch: str) -> int:
+    """Return the UTF-8 byte length of a single Unicode code point."""
+    cp = ord(ch)
+    if cp < 0x80:
+        return 1
+    if cp < 0x800:
+        return 2
+    if cp < 0x10000:
+        return 3
+    return 4
+
+
+def _fold_utf8(contentline: str) -> list[str]:
+    """Fold a non-ASCII content line to RFC 5545 §3.1 75-octet UTF-8 chunks.
+
+    Splits only on Unicode code-point boundaries so multi-byte sequences are
+    never cut across folded physical lines.
+    """
+    lines: list[str] = []
+    prefix = ""
+    limit = FOLD_LEN
+    start = 0
+    chunk_octets = 0
+    for idx, ch in enumerate(contentline):
+        char_octets = _utf8_char_octets(ch)
+        if chunk_octets + char_octets > limit:
+            lines.append(f"{prefix}{contentline[start:idx]}")
+            prefix = FOLD_INDENT
+            limit = _FOLD_CONTINUATION_LEN
+            start = idx
+            chunk_octets = char_octets
+        else:
+            chunk_octets += char_octets
+    lines.append(f"{prefix}{contentline[start:]}")
+    return lines
+
+
 def _fold(contentline: str) -> list[str]:
-    if (
-        len(contentline) <= FOLD_LEN
-        and "\n" not in contentline
-        and "\r" not in contentline
-    ):
+    if contentline.isascii():
+        return _FOLD_WRAPPER.wrap(contentline)
+    if len(contentline.encode("utf-8")) <= FOLD_LEN:
         return [contentline]
-    return _FOLD_WRAPPER.wrap(contentline)
+    return _fold_utf8(contentline)
 
 
 def parse_content(content: str) -> list[ParsedComponent]:
