@@ -12,15 +12,15 @@ from .component import ComponentModel
 from .event import Event
 from .freebusy import FreeBusy
 from .journal import Journal
-from .parse_context import with_timezones
+from .parse_context import get_parse_context, with_timezones
 from .types import ExtraProperty, Uri, Image
 from .parsing.property import ParsedProperty
 from .timeline import Timeline, calendar_timeline
 from .timezone import Timezone, TimezoneModel, IcsTimezoneInfo
 from .todo import Todo
 from .util import local_timezone, prodid_factory
+from .recurrence import normalize_recurrence_ids
 from .tzif import timezoneinfo
-from .compat.recurrence_id_compat import normalize_recurrence_ids
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -143,7 +143,8 @@ class Calendar(ComponentModel):
     @model_validator(mode="after")
     def _normalize_recurrence_ids(self) -> Calendar:
         """Repair Exchange exception identifiers only in compatibility mode."""
-        normalize_recurrence_ids(self.events)
+        if get_parse_context().compat.exchange_midnight_recurrence_id:
+            normalize_recurrence_ids(self.events)
         return self
 
     @model_validator(mode="wrap")

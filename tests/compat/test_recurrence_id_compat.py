@@ -1,11 +1,15 @@
 """Exchange midnight exception identifiers should replace timed occurrences."""
 
-import datetime
-
 import pytest
 
 from ical.calendar_stream import IcsCalendarStream
 from ical.compat import enable_compat_mode
+from ical.compat.recurrence_id_compat import (
+    enable_recurrence_id_compat,
+    is_recurrence_id_compat_enabled,
+)
+from ical.recurrence import _same_timezone
+from ical.timezone import IcsTimezoneInfo, Timezone
 
 
 def feed(
@@ -142,3 +146,172 @@ def test_excluded_occurrence() -> None:
     """An explicit EXDATE already removes the original; retain the exception."""
     ics = feed(extra="EXDATE;TZID=America/Chicago:20261030T080000\n")
     assert len(occurrences(ics)) == 5
+
+
+def test_utc_midnight_exception() -> None:
+    """UTC midnight RECURRENCE-ID values preserve the trailing Z suffix."""
+    ics = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:Microsoft Exchange Server 2010
+BEGIN:VEVENT
+UID:utc-series@example.com
+DTSTART:20261029T080000Z
+DURATION:PT30M
+RRULE:FREQ=DAILY;COUNT=5
+SUMMARY:Original
+END:VEVENT
+BEGIN:VEVENT
+UID:utc-series@example.com
+RECURRENCE-ID:20261030T000000Z
+DTSTART:20261030T090000Z
+DURATION:PT30M
+SUMMARY:Exception
+END:VEVENT
+END:VCALENDAR"""
+    with enable_compat_mode(ics) as text:
+        calendar = IcsCalendarStream.calendar_from_ics(text)
+    events = [(str(e.start), e.summary) for e in calendar.timeline]
+    assert len(events) == 5
+    assert ("2026-10-30 09:00:00+00:00", "Exception") in events
+    assert ("2026-10-30 08:00:00+00:00", "Original") not in events
+    assert str(calendar.events[1].recurrence_id) == "20261030T080000Z"
+
+
+def test_floating_midnight_exception() -> None:
+    """Floating (naive) midnight exceptions match floating masters."""
+    ics = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:Microsoft Exchange Server 2010
+BEGIN:VEVENT
+UID:floating@example.com
+DTSTART:20261029T080000
+DURATION:PT30M
+RRULE:FREQ=DAILY;COUNT=5
+SUMMARY:Original
+END:VEVENT
+BEGIN:VEVENT
+UID:floating@example.com
+RECURRENCE-ID:20261030T000000
+DTSTART:20261030T090000
+DURATION:PT30M
+SUMMARY:Exception
+END:VEVENT
+END:VCALENDAR"""
+    events = occurrences(ics)
+    assert len(events) == 5
+    assert ("2026-10-30 09:00:00", "Exception") in events
+    assert ("2026-10-30 08:00:00", "Original") not in events
+
+
+def test_floating_non_matching_day_unchanged() -> None:
+    """Floating midnight exceptions on non-series days are left unchanged."""
+    ics = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:Microsoft Exchange Server 2010
+BEGIN:VEVENT
+UID:floating-gap@example.com
+DTSTART:20261026T080000
+DURATION:PT30M
+RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=3
+SUMMARY:Original
+END:VEVENT
+BEGIN:VEVENT
+UID:floating-gap@example.com
+RECURRENCE-ID:20261027T000000
+DTSTART:20261027T090000
+DURATION:PT30M
+SUMMARY:Exception
+END:VEVENT
+END:VCALENDAR"""
+    assert occurrences(ics) == occurrences(ics, False)
+
+
+def test_custom_vtimezone_midnight_exception() -> None:
+    """Custom VTIMEZONE (IcsTimezoneInfo) calendars still match master and exception."""
+    ics = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:Microsoft Exchange Server 2010
+BEGIN:VTIMEZONE
+TZID:Custom Exchange Zone
+BEGIN:STANDARD
+DTSTART:16010101T020000
+TZOFFSETFROM:-0500
+TZOFFSETTO:-0600
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:custom-tz@example.com
+DTSTART;TZID=Custom Exchange Zone:20261029T080000
+DURATION:PT30M
+RRULE:FREQ=DAILY;COUNT=5
+SUMMARY:Original
+END:VEVENT
+BEGIN:VEVENT
+UID:custom-tz@example.com
+RECURRENCE-ID;TZID=Custom Exchange Zone:20261030T000000
+DTSTART;TZID=Custom Exchange Zone:20261030T090000
+DURATION:PT30M
+SUMMARY:Exception
+END:VEVENT
+END:VCALENDAR"""
+    events = occurrences(ics)
+    assert len(events) == 5
+    assert ("2026-10-30 09:00:00-06:00", "Exception") in events
+    assert ("2026-10-30 08:00:00-06:00", "Original") not in events
+
+
+def test_same_timezone_distinct_ics_timezone_instances() -> None:
+    """Distinct IcsTimezoneInfo instances with the same TZID compare equal."""
+    tz = Timezone.from_tzif("America/Chicago")
+    first = IcsTimezoneInfo.from_timezone(tz)
+    second = IcsTimezoneInfo.from_timezone(tz)
+    assert first is not second
+    assert _same_timezone(first, second)
+    assert not _same_timezone(first, None)
+    assert not _same_timezone(None, second)
+
+
+def test_malformed_midnight_recurrence_id_does_not_crash() -> None:
+    """Malformed RECURRENCE-ID values ending in T000000 are ignored without raising."""
+    ics = feed(recurrence_id="BADVALUET000000")
+    with enable_compat_mode(ics) as text:
+        calendar = IcsCalendarStream.calendar_from_ics(text)
+    assert str(calendar.events[1].recurrence_id) == "BADVALUET000000"
+
+
+def test_non_matching_series_day_within_bounds_unchanged() -> None:
+    """A midnight RECURRENCE-ID on a skipped weekday inside the series bounds is left alone."""
+    ics = feed(
+        master_start="20261026T080000",
+        rule="FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=3",
+        recurrence_id="20261027T000000",
+        exception_start="20261027T090000",
+    )
+    assert occurrences(ics) == occurrences(ics, False)
+
+
+def test_dst_spring_forward_gap_exception() -> None:
+    """A midnight RECURRENCE-ID on a spring-forward gap day matches the shifted occurrence."""
+    ics = feed(
+        master_start="20260307T023000",
+        rule="FREQ=DAILY;COUNT=3",
+        recurrence_id="20260308T000000",
+        exception_start="20260308T040000",
+    )
+    events = occurrences(ics)
+    assert len(events) == 3
+    assert ("2026-03-08 04:00:00-05:00", "Exception") in events
+    assert ("2026-03-08 03:30:00-05:00", "Original") not in events
+
+
+def test_enable_recurrence_id_compat_context_manager() -> None:
+    """Direct enable_recurrence_id_compat() enables the fix via ParseContext and resets."""
+    ics = feed().replace("Microsoft Exchange Server 2010", "Other")
+    assert not is_recurrence_id_compat_enabled()
+    with enable_recurrence_id_compat():
+        assert is_recurrence_id_compat_enabled()
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert not is_recurrence_id_compat_enabled()
+    assert len(list(calendar.timeline)) == 5
+    # Context must be restored after exiting.
+    assert len(occurrences(ics, False)) == 6
