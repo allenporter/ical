@@ -13,7 +13,10 @@
 
 ## 3. Prefer Minimal, Idiomatic Changes
 - Keep diffs tight: avoid reformatting unrelated docstrings or comments, and avoid adding speculative behavior or formats that neither the specification nor callers require.
+- Match the surrounding module's docstring and comment style rather than introducing new markup conventions.
 - Check existing docstrings, public contracts, and internal helpers before adding new constructor hooks, wrapper flags, or `if/else` shims (e.g., reuse `item.uid` or `as_rrule` directly rather than inventing parallel options).
+- Prefer standard-library primitives over bespoke caching, locking, or multi-mode state machines unless benchmarks justify the added complexity.
+- Before implementing performance optimizations, check how real callers use the API and validate changes with before/after benchmarks.
 - Prefer direct attribute access and accurate type annotations over defensive `getattr(...)` or unreachable fallback branches.
 - Use `Enum` rather than magic string tags for internal categories, and omit default parameter values on private helpers with only 1–2 call sites so each caller's intent is explicit.
 - Fix the underlying types or design rather than adding `# type: ignore`, `# pylint: disable`, or `# noqa` suppressions (especially `protected-access`).
@@ -26,6 +29,11 @@
 ## 4. Write Focused, Self-Contained Tests
 - Every PR must include tests for its own changes in the matching test module named for the module under test (e.g., `foo.py` -> `test_foo.py`, rather than creating ad-hoc feature files like `test_foo_bar_baz.py`).
 - Keep each test method minimal and focused on a single behavior; avoid test methods that bundle multiple separable scenarios.
+- Avoid `_assert_*` test helper wrappers; prefer pure helpers returning data or violations with direct `assert` statements in the test, or split into separate focused tests.
+- Prefer standard-library configuration mechanisms over reaching into package internals in test fixtures.
 - Assert end-to-end observable outcomes (e.g., `calendar.timeline` or serialized output) in addition to internal fields so behavioral regressions aren't masked.
 - Use `@pytest.mark.parametrize` (with readable IDs) where appropriate for input variants and matrices instead of looping inside a single test method.
 - Never couple tests to a temporary unfixed bug in the codebase; trigger expected errors via permanent API/spec errors or explicit mocks.
+
+## 5. Communicate Tradeoffs in Plain English
+- When presenting design options or tradeoffs, explain each choice and its practical implications in plain English rather than dense technical summaries.
