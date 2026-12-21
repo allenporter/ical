@@ -494,3 +494,118 @@ def link_split_segments(
         *old_next,
         RelatedTo(uid=first_uid, reltype=RelationshipType.FIRST),
     ]
+
+
+def remaining_rrule_count(
+    rrule: Recur,
+    dtstart: datetime.date | datetime.datetime,
+    split_norm: datetime.datetime,
+) -> int:
+    """Return remaining COUNT for an inherited RRULE after a THIS_AND_FUTURE split.
+
+    Counts RRULE candidates strictly before split_norm (ignoring EXDATE and RDATE)
+    so rescheduling the split occurrence to a later or earlier time preserves the
+    total RRULE candidate count.
+    """
+    assert rrule.count is not None
+    tzinfo = tzinfo_of(dtstart)
+    prior = 0
+    for dt in as_rrule(rrule, [], [], dtstart) or ():
+        if comparable_instant(dt, tzinfo) < split_norm:
+            prior += 1
+        else:
+            break
+    return max(1, rrule.count - prior)
+
+
+def _wall_clock_delta(
+    old_dt: datetime.date | datetime.datetime,
+    new_dt: datetime.date | datetime.datetime,
+) -> datetime.timedelta:
+    """Return the local wall-clock difference between two same-class temporals."""
+    if isinstance(old_dt, datetime.datetime) and isinstance(new_dt, datetime.datetime):
+        return new_dt.replace(tzinfo=None) - old_dt.replace(tzinfo=None)
+    assert not isinstance(old_dt, datetime.datetime)
+    assert not isinstance(new_dt, datetime.datetime)
+    return new_dt - old_dt
+
+
+def _shift_temporal_wall_clock(
+    val: datetime.date | datetime.datetime,
+    delta: datetime.timedelta,
+    old_tz: datetime.tzinfo | None,
+    new_tz: datetime.tzinfo | None,
+) -> datetime.date | datetime.datetime:
+    """Shift a date or datetime by delta in local wall-clock coordinates."""
+    if isinstance(val, datetime.datetime):
+        if val.tzinfo is not None and old_tz is not None:
+            local_naive = val.astimezone(old_tz).replace(tzinfo=None)
+        else:
+            local_naive = val.replace(tzinfo=None)
+        shifted = local_naive + delta
+        if new_tz is not None:
+            return shifted.replace(tzinfo=new_tz)
+        return shifted
+    return val + delta
+
+
+def _shift_rdate_wall_clock(
+    val: datetime.date | datetime.datetime | Period,
+    delta: datetime.timedelta,
+    old_tz: datetime.tzinfo | None,
+    new_tz: datetime.tzinfo | None,
+) -> datetime.date | datetime.datetime | Period:
+    """Shift an RDATE entry (date, datetime, or Period) in wall-clock time."""
+    if isinstance(val, Period):
+        new_start = _shift_temporal_wall_clock(val.start, delta, old_tz, new_tz)
+        assert isinstance(new_start, datetime.datetime)
+        updates: dict[str, Any] = {"start": new_start}
+        if val.end is not None:
+            updates["end"] = _shift_temporal_wall_clock(val.end, delta, old_tz, new_tz)
+        return val.model_copy(update=updates)
+    return _shift_temporal_wall_clock(val, delta, old_tz, new_tz)
+
+
+def shift_schedule_for_dtstart_change(
+    old_slot: datetime.date | datetime.datetime,
+    new_dtstart: datetime.date | datetime.datetime,
+    store_item: Event | Todo,
+    partial_update: dict[str, Any],
+    update: dict[str, Any],
+) -> None:
+    """Shift inherited UNTIL, RDATE, and EXDATE by the wall-clock DTSTART delta.
+
+    Applies to THIS_AND_FUTURE edits that move DTSTART within the same temporal
+    class without supplying an explicit RRULE, so synchronized UNTIL bounds and
+    existing exceptions stay aligned with the rescheduled occurrences.
+    """
+    if "rrule" in partial_update or temporal_class(old_slot) != temporal_class(
+        new_dtstart
+    ):
+        return
+    delta = _wall_clock_delta(old_slot, new_dtstart)
+    old_tz = tzinfo_of(old_slot)
+    new_tz = tzinfo_of(new_dtstart)
+    if not delta and old_tz == new_tz:
+        return
+
+    eff_rrule = update.get("rrule", store_item.rrule)
+    if isinstance(eff_rrule, Recur) and eff_rrule.until is not None:
+        shifted_until = _shift_temporal_wall_clock(
+            eff_rrule.until, delta, old_tz, new_tz
+        )
+        if isinstance(shifted_until, datetime.datetime) and new_tz is not None:
+            shifted_until = shifted_until.astimezone(datetime.timezone.utc)
+        update["rrule"] = eff_rrule.model_copy(update={"until": shifted_until})
+
+    eff_rdate = update.get("rdate", store_item.rdate)
+    if "rdate" not in partial_update and eff_rdate:
+        update["rdate"] = [
+            _shift_rdate_wall_clock(rd, delta, old_tz, new_tz) for rd in eff_rdate
+        ]
+
+    eff_exdate = update.get("exdate", store_item.exdate)
+    if "exdate" not in partial_update and eff_exdate:
+        update["exdate"] = [
+            _shift_temporal_wall_clock(ex, delta, old_tz, new_tz) for ex in eff_exdate
+        ]

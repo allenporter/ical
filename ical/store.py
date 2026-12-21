@@ -29,7 +29,9 @@ from ._store_recur import (
     parse_rid_with_default_tz,
     prune_invalid_exdates,
     rdate_start,
+    remaining_rrule_count,
     shift_end_or_due,
+    shift_schedule_for_dtstart_change,
     temporal_class,
     truncate_item_before,
     tzinfo_of,
@@ -37,7 +39,7 @@ from ._store_recur import (
 from .calendar import Calendar
 from .event import Event
 from .exceptions import EventStoreError, StoreError, TodoStoreError
-from .iter import RulesetIterable, as_rrule
+from .iter import as_rrule
 from .list import todo_list_view
 from .timezone import Timezone
 from .todo import Todo, TodoStatus
@@ -395,6 +397,7 @@ class GenericStore(Generic[_T]):
         `ical.timezone.Timezone` needed to fully specify the item time information
         when encoded.
         """
+        shift_from: datetime.date | datetime.datetime | None = None
         if recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE:
             # Editing from the first instance onward is equivalent to editing
             # the entire series in place (no split needed).
@@ -405,6 +408,7 @@ class GenericStore(Generic[_T]):
                 and master.dtstart is not None
                 and is_first_instance(master, master.dtstart, recurrence_id)
             ):
+                shift_from = align_recurrence_id_value(recurrence_id, master.dtstart)
                 recurrence_id = None
 
         include_exdates = (
@@ -429,7 +433,12 @@ class GenericStore(Generic[_T]):
             )
             targets = [master_match] if master_match is not None else matched
             for store_index, store_item in targets:
-                self._edit_whole_series(store_index, store_item, item)
+                self._edit_whole_series(
+                    store_index,
+                    store_item,
+                    item,
+                    shift_from=shift_from,
+                )
             return
 
         if recurrence_range == Range.NONE:
@@ -459,6 +468,8 @@ class GenericStore(Generic[_T]):
         store_index: int,
         store_item: _T,
         item: _T,
+        *,
+        shift_from: datetime.date | datetime.datetime | None,
     ) -> None:
         """Apply a whole-series (or non-recurring) edit in place."""
         partial_update, update = _base_update(store_item, item)
@@ -476,6 +487,10 @@ class GenericStore(Generic[_T]):
                 )
                 if "exdate" not in partial_update and store_item.exdate:
                     update["exdate"] = []
+            elif shift_from is not None:
+                shift_schedule_for_dtstart_change(
+                    shift_from, new_dtstart, store_item, partial_update, update
+                )
 
         new_item = cast(_T, store_item.copy_and_validate(update=update))
         self._finalize_item(new_item)
@@ -547,6 +562,7 @@ class GenericStore(Generic[_T]):
         """Split a recurring series at recurrence_id into a new-UID segment."""
         partial_update, update = _base_update(store_item, item)
         split_uid: str | None = None
+        split_norm: datetime.datetime | None = None
         if is_recurring(store_item):
             split_uid = self._resolve_split_uid(item)
             update.update(
@@ -601,22 +617,36 @@ class GenericStore(Generic[_T]):
                             future_exdates,
                         )
                     update["exdate"] = future_exdates
+                if partial_update.get("dtstart") is not None:
+                    orig_slot = align_recurrence_id_value(
+                        recurrence_id, store_item.dtstart
+                    )
+                    eff_rrule = update.get("rrule", store_item.rrule)
+                    if isinstance(eff_rrule, Recur) and temporal_class(
+                        dtstart
+                    ) != temporal_class(orig_slot):
+                        update["rrule"] = align_until_for_dtstart(
+                            eff_rrule, orig_slot, dtstart
+                        )
+                        if "exdate" not in partial_update:
+                            update["exdate"] = []
+                    else:
+                        shift_schedule_for_dtstart_change(
+                            orig_slot, dtstart, store_item, partial_update, update
+                        )
 
         # Make a deep copy since truncation mutates store_item's recurrence rules.
         new_item = cast(_T, store_item.copy_and_validate(update=update))
-        if new_item.rrule and new_item.rrule.count and store_item.dtstart:
-            # Skip occurrences before the new segment's start.
-            new_dtstart: datetime.date | datetime.datetime = update["dtstart"]
-            ruleset = RulesetIterable(
-                store_item.dtstart,
-                [new_item.rrule.as_rrule(store_item.dtstart)],
-                [],
-                [],
+        if (
+            "rrule" not in partial_update
+            and new_item.rrule is not None
+            and new_item.rrule.count is not None
+            and store_item.dtstart is not None
+            and split_norm is not None
+        ):
+            new_item.rrule.count = remaining_rrule_count(
+                new_item.rrule, store_item.dtstart, split_norm
             )
-            for dtvalue in ruleset:
-                if dtvalue >= new_dtstart:
-                    break
-                new_item.rrule.count = new_item.rrule.count - 1
 
         self._finalize_item(new_item)
         self._delete(
