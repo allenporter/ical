@@ -1,4 +1,12 @@
-"""Scoped parse context for iCalendar parsing and compatibility options."""
+"""Scoped parse context for iCalendar parsing and compatibility options.
+
+Parsing an iCalendar stream spans multiple layers — component validators,
+property decoders, and timezone resolution — without threading options through
+every Pydantic validator signature. This module consolidates per-parse ambient
+state into a single immutable dataclass stored in a ``ContextVar``, so scoped
+overrides compose cleanly across nested context managers and remain isolated
+across concurrent threads and async tasks.
+"""
 
 from __future__ import annotations
 
@@ -21,6 +29,20 @@ class CompatOptions:
     allow_invalid_timezones: bool = False
     extended_timezones: bool = False
 
+    def merge(self, other: CompatOptions) -> CompatOptions:
+        """Return a new CompatOptions with flags enabled in either instance."""
+        return CompatOptions(
+            allow_invalid_dates=self.allow_invalid_dates or other.allow_invalid_dates,
+            dtstart_dtend=self.dtstart_dtend or other.dtstart_dtend,
+            dtstart_until=self.dtstart_until or other.dtstart_until,
+            duration=self.duration or other.duration,
+            duration_dtend=self.duration_dtend or other.duration_dtend,
+            same_day_dtend=self.same_day_dtend or other.same_day_dtend,
+            allow_invalid_timezones=self.allow_invalid_timezones
+            or other.allow_invalid_timezones,
+            extended_timezones=self.extended_timezones or other.extended_timezones,
+        )
+
 
 @dataclass(frozen=True)
 class ParseContext:
@@ -42,9 +64,13 @@ def get_parse_context() -> ParseContext:
 
 @contextlib.contextmanager
 def with_compat_options(options: CompatOptions) -> Generator[ParseContext]:
-    """Run with the given compatibility options active in the parse context."""
+    """Enable the given compatibility options within a scoped parse context.
+
+    Flags enabled in ``options`` are merged on top of the currently active
+    compatibility options and restored when exiting the context.
+    """
     current = _PARSE_CONTEXT.get()
-    updated = replace(current, compat=options)
+    updated = replace(current, compat=current.compat.merge(options))
     token = _PARSE_CONTEXT.set(updated)
     try:
         yield updated

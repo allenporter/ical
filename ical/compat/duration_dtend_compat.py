@@ -10,15 +10,14 @@ more explicit DTEND value and discards DURATION.
 
 from collections.abc import Generator
 import contextlib
-from dataclasses import replace
 
-from ical.parse_context import get_parse_context, with_compat_options
+from ical.parse_context import CompatOptions, get_parse_context, with_compat_options
 
 
 @contextlib.contextmanager
 def enable_duration_dtend_compat() -> Generator[None]:
     """Context manager to enable DURATION/DTEND conflict compatibility mode."""
-    with with_compat_options(replace(get_parse_context().compat, duration_dtend=True)):
+    with with_compat_options(CompatOptions(duration_dtend=True)):
         yield
 
 

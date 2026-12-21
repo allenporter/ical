@@ -6,11 +6,10 @@ to be parsed.
 
 import contextlib
 from collections.abc import Generator
-from dataclasses import replace
 import logging
 import re
 
-from ical.parse_context import get_parse_context, with_compat_options
+from ical.parse_context import CompatOptions, with_compat_options
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -34,30 +33,25 @@ def _get_prodid(ics: str) -> str | None:
 @contextlib.contextmanager
 def enable_compat_mode(ics: str) -> Generator[str]:
     """Enable compatibility mode to fix known broken calendar content."""
-    # Always enable same-day DTEND, invalid dates, and duration compatibility for all calendars
-    # This is a common issue across many calendar providers
-    options = replace(
-        get_parse_context().compat,
+    prodid = _get_prodid(ics)
+    is_exchange = bool(prodid and _EXCHANGE_PRODID in prodid)
+    is_google = bool(prodid and not is_exchange and _GOOGLE_PRODID in prodid)
+    if is_exchange:
+        _LOGGER.debug("Enabling compatibility mode for Microsoft Exchange Server")
+    elif is_google:
+        _LOGGER.debug("Enabling compatibility mode for Google Calendar")
+
+    # Always enable same-day DTEND, invalid dates, and duration compatibility
+    # for all calendars, plus provider-specific flags for Exchange and Google.
+    options = CompatOptions(
         same_day_dtend=True,
         allow_invalid_dates=True,
         duration=True,
         duration_dtend=True,
         dtstart_dtend=True,
+        allow_invalid_timezones=is_exchange,
+        extended_timezones=is_exchange,
+        dtstart_until=is_google,
     )
-
-    prodid = _get_prodid(ics)
-    if prodid and _EXCHANGE_PRODID in prodid:
-        _LOGGER.debug("Enabling compatibility mode for Microsoft Exchange Server")
-        options = replace(
-            options,
-            allow_invalid_timezones=True,
-            extended_timezones=True,
-        )
-    elif prodid and _GOOGLE_PRODID in prodid:
-        _LOGGER.debug("Enabling compatibility mode for Google Calendar")
-        # Google Calendar historically generates RRULE UNTIL as DATE when
-        # DTSTART is DATE-TIME, violating RFC 5545 section 3.3.10.
-        options = replace(options, dtstart_until=True)
-
     with with_compat_options(options):
         yield ics
