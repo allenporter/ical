@@ -712,7 +712,7 @@ def test_timeline_dst_fallback_ordering_and_queries() -> None:
         ("Hourly (PDT/PST)", 0),
         ("First (01:45 PDT)", 0),
         ("Second (01:15 PST)", 1),
-        ("Hourly (PDT/PST)", 0),
+        ("Hourly (PDT/PST)", 1),
     ]
 
     # 2. active_after / start_after at 01:50 PDT (fold=0) includes Second (01:15 PST, fold=1)

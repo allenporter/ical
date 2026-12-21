@@ -24,7 +24,7 @@ from .types.data_types import serialize_field
 from .types.recur import Recur
 from .component import ComponentModel
 from .exceptions import CalendarParseError
-from .iter import RulesetIterable
+from .iter import RulesetIterable, build_rrule
 from .util import (
     parse_date_and_datetime,
     parse_date_and_datetime_list,
@@ -92,7 +92,7 @@ class Recurrences(ComponentModel):
             raise ValueError("dtstart is required to generate recurrences")
         return RulesetIterable(
             dtstart,
-            [rule.as_rrule(dtstart) for rule in self.rrule],
+            [build_rrule(rule, dtstart) for rule in self.rrule],
             self.rdate,
             self.exdate,
         )

@@ -31,7 +31,7 @@ from dateutil import rrule
 
 from .timespan import Timespan
 from .util import normalize_datetime, to_utc
-from .types.recur import Recur
+from .types.recur import Frequency, Recur
 from .types.period import Period
 from .exceptions import CalendarParseError, RecurrenceError
 
@@ -218,6 +218,70 @@ class _DstGapConverter(Iterable[datetime.date | datetime.datetime]):
         """Yield occurrences with spring-forward DST gap times shifted forward."""
         for value in self._dt_iter:
             yield resolve_dst_gap(value)
+
+
+_SUBDAILY_FREQS = frozenset({Frequency.HOURLY, Frequency.MINUTELY, Frequency.SECONDLY})
+
+
+def _is_pure_subdaily(rule: Recur) -> bool:
+    """Return True if rule repeats every N hours, minutes, or seconds.
+
+    Used to decide whether to expand a rule in UTC rather than local wall-clock
+    time. ``dateutil.rrule`` steps in local wall time, which works for daily or
+    weekly rules (where "09:00 every day" should stay at 09:00 after a DST
+    shift), but breaks for "every N hours/minutes/seconds" rules: on a
+    fall-back day it skips the repeated hour (a 2-hour gap), and on a
+    spring-forward day it collides on the skipped hour and drops an occurrence.
+    Rules with explicit ``BYHOUR``, ``BYMINUTE``, or ``BYSECOND`` parts are
+    pinned to wall-clock times and excluded.
+    """
+    return (
+        rule.freq in _SUBDAILY_FREQS
+        and not rule.by_hour
+        and not rule.by_minute
+        and not rule.by_second
+    )
+
+
+class _UtcToZoneIterable(Iterable[datetime.datetime]):
+    """Expand a UTC-seeded rrule and convert each instant into a target timezone."""
+
+    def __init__(self, rule: rrule.rrule, tzinfo: datetime.tzinfo) -> None:
+        """Initialize _UtcToZoneIterable."""
+        self._rule = rule
+        self._tzinfo = tzinfo
+
+    def __iter__(self) -> Iterator[datetime.datetime]:
+        """Yield occurrences converted from UTC into the target timezone."""
+        for dt in self._rule:
+            yield dt.astimezone(self._tzinfo)
+
+    def __str__(self) -> str:
+        """Return the underlying rrule string for recurrence cache keys."""
+        return str(self._rule)
+
+
+def build_rrule(
+    rule: Recur, dtstart: datetime.datetime | datetime.date
+) -> Iterable[datetime.datetime | datetime.date]:
+    """Build a recurrence iterable, stepping in UTC for pure sub-daily DST rules.
+
+    ``Recur.as_rrule`` is a public method that must keep returning a
+    ``dateutil.rrule.rrule`` object, which cannot step in UTC and convert back
+    to a local timezone on its own. Internal callers that feed
+    ``RulesetIterable`` use this helper instead so pure sub-daily DST rules
+    step in UTC and convert each occurrence back to ``dtstart``'s timezone.
+    """
+    if (
+        isinstance(dtstart, datetime.datetime)
+        and dtstart.tzinfo is not None
+        and not isinstance(dtstart.tzinfo, datetime.timezone)
+        and _is_pure_subdaily(rule)
+    ):
+        return _UtcToZoneIterable(
+            rule.as_rrule(dtstart.astimezone(datetime.UTC)), dtstart.tzinfo
+        )
+    return rule.as_rrule(dtstart)
 
 
 def _defloat(
@@ -416,14 +480,16 @@ def _all_aware(
     return all(_is_aware(dt) for dt in dates)
 
 
-def _to_utc_checked(dt: datetime.datetime | datetime.date) -> datetime.datetime:
-    """Convert an aware datetime to UTC, raising TypeError for incomparable values."""
+def _to_utc_pair(
+    dt: datetime.datetime | datetime.date,
+) -> tuple[datetime.datetime, datetime.datetime]:
+    """Return ``(utc_instant, dt)`` for an aware datetime, raising TypeError otherwise."""
     if not isinstance(dt, datetime.datetime) or dt.tzinfo is None:
         raise TypeError(
             f"can't compare {type(dt).__name__} ({dt!r}) with timezone-aware datetime"
         )
     try:
-        return to_utc(dt)
+        return (to_utc(dt), dt)
     except ValueError as err:
         raise TypeError(str(err)) from err
 
@@ -436,7 +502,7 @@ class _InstantMergedRuleset(Iterable[datetime.datetime]):
 
     def __init__(
         self,
-        rules: Iterable[datetime.datetime],
+        rules: Sequence[Iterable[datetime.datetime | datetime.date]],
         dates: Sequence[datetime.datetime],
         exdates: Sequence[datetime.datetime],
     ) -> None:
@@ -445,14 +511,19 @@ class _InstantMergedRuleset(Iterable[datetime.datetime]):
         self._exdates = exdates
 
     def __iter__(self) -> Iterator[datetime.datetime]:
-        """Merge explicit dates with the lazy RRULE stream by UTC instant."""
+        """Merge rule streams and explicit dates by UTC instant."""
         # dateutil.rruleset compares same-zone datetimes by wall time, ignoring
         # fold. Compare in UTC but yield the original values to preserve their zones.
         excluded = {to_utc(dt) for dt in self._exdates}
-        rule_pairs = ((_to_utc_checked(dt), dt) for dt in self._rules)
-        date_pairs = sorted(((to_utc(dt), dt) for dt in self._dates), key=_INSTANT_KEY)
+        streams: list[Iterable[tuple[datetime.datetime, datetime.datetime]]] = [
+            (_to_utc_pair(dt) for dt in rule) for rule in self._rules
+        ]
+        if self._dates:
+            streams.append(
+                sorted(((to_utc(dt), dt) for dt in self._dates), key=_INSTANT_KEY)
+            )
         previous: datetime.datetime | None = None
-        for instant, dt in heapq.merge(rule_pairs, date_pairs, key=_INSTANT_KEY):
+        for instant, dt in heapq.merge(*streams, key=_INSTANT_KEY):
             if instant != previous and instant not in excluded:
                 yield dt
             previous = instant
@@ -510,9 +581,6 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
 
     def _ruleset(self) -> Iterable[datetime.datetime | datetime.date]:
         """Combine rule occurrences with explicit dates and exclusions."""
-        ruleset = rrule.rruleset()
-        for rule in self._rrule:
-            ruleset.rrule(self._converter(rule))  # ty: ignore[invalid-argument-type]
         dates = [
             rdate.start if isinstance(rdate, Period) else rdate for rdate in self._rdate
         ]
@@ -525,12 +593,23 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
 
         if (
             _is_aware(self._dtstart)
-            and (self._rdate or self._exdate)
+            and (
+                self._rdate
+                or self._exdate
+                or any(isinstance(r, _UtcToZoneIterable) for r in self._rrule)
+            )
             and _all_aware(dates)
             and _all_aware(self._exdate)
         ):
-            return _InstantMergedRuleset(ruleset, dates, self._exdate)
+            return _InstantMergedRuleset(
+                [self._converter(rule) for rule in self._rrule],
+                dates,
+                self._exdate,
+            )
 
+        ruleset = rrule.rruleset()
+        for rule in self._rrule:
+            ruleset.rrule(self._converter(rule))  # ty: ignore[invalid-argument-type]
         for rdate in dates:
             ruleset.rdate(self._defloat(rdate))  # ty: ignore[invalid-argument-type]
         for exdate in self._exdate:
@@ -888,7 +967,7 @@ def as_rrule(
         raise CalendarParseError("Event must have a start date to be recurring")
     return RulesetIterable(
         start,
-        [rrule.as_rrule(start)] if rrule else [],
+        [build_rrule(rrule, start)] if rrule else [],
         rdate,
         exdate,
     )

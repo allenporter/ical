@@ -191,6 +191,17 @@ _BFS_SEEDS: dict[str, list[dict[str, Any]]] = {
             "sequence": 0,
         },
     ],
+    "ny_dst_hourly_fallback": [
+        {
+            "type": "VEVENT",
+            "uid": "dst-hr",
+            "dtstart": "2026-11-01T00:30:00-04:00[America/New_York]",
+            "dtend": "2026-11-01T01:00:00-04:00[America/New_York]",
+            "summary": "HourlyFB",
+            "rrule": "FREQ=HOURLY;COUNT=4",
+            "sequence": 0,
+        },
+    ],
     "all_day_count": [
         {
             "type": "VEVENT",
