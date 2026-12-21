@@ -723,21 +723,27 @@ def test_rfc7986_event_properties() -> None:
 
     # Verify serialization
     output_ics = IcsCalendarStream.calendar_to_ics(calendar)
-    assert "COLOR:blue" in output_ics
+    unfolded_ics = output_ics.replace("\n ", "")
+    assert "COLOR:blue" in unfolded_ics
     assert (
         "IMAGE;DISPLAY=THUMBNAIL;FMTTYPE=image/jpeg:http://example.com/event.jpg"
-        in output_ics
+        in unfolded_ics
         or "IMAGE;FMTTYPE=image/jpeg;DISPLAY=THUMBNAIL:http://example.com/event.jpg"
-        in output_ics
+        in unfolded_ics
     )
-    assert "IMAGE;DISPLAY=x-custom-display:http://example.com/custom.jpg" in output_ics
     assert (
-        "CONFERENCE;FEATURE=AUDIO,VIDEO;LABEL=Zoom Meeting:https://zoom.us/j/123456"
-        in output_ics
-        or "CONFERENCE;LABEL=Zoom Meeting;FEATURE=AUDIO,VIDEO:https://zoom.us/j/123456"
-        in output_ics
+        "IMAGE;DISPLAY=x-custom-display:http://example.com/custom.jpg" in unfolded_ics
     )
-    assert "CONFERENCE;FEATURE=x-custom-feature:https://custom-conf.com" in output_ics
+    assert (
+        "CONFERENCE;VALUE=URI;FEATURE=AUDIO,VIDEO;LABEL=Zoom Meeting:https://zoom.us/j/123456"
+        in unfolded_ics
+        or "CONFERENCE;VALUE=URI;LABEL=Zoom Meeting;FEATURE=AUDIO,VIDEO:https://zoom.us/j/123456"
+        in unfolded_ics
+    )
+    assert (
+        "CONFERENCE;VALUE=URI;FEATURE=x-custom-feature:https://custom-conf.com"
+        in unfolded_ics
+    )
 
 
 def test_event_rdate_freezegun() -> None:
