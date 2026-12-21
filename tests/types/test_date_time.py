@@ -3,7 +3,6 @@
 import datetime
 import zoneinfo
 
-from pydantic import field_serializer
 import pytest
 
 
@@ -11,7 +10,6 @@ from ical.exceptions import CalendarParseError
 from ical.component import ComponentModel
 from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
-from ical.types.data_types import serialize_field
 from ical.types.date_time import DateTimeEncoder
 from ical.tzif import timezoneinfo
 from ical.compat import timezone_compat
@@ -100,8 +98,6 @@ def test_datedatime_parameter_encoder() -> None:
         """Model under test."""
 
         dt: datetime.datetime
-
-        serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
     model = TestModel.model_validate(
         {

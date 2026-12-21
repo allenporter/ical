@@ -13,14 +13,13 @@ import logging
 from collections.abc import Iterable
 from typing import Annotated, Self
 
-from pydantic import BeforeValidator, ConfigDict, Field, field_serializer
+from pydantic import BeforeValidator, ConfigDict, Field
 
 from .parsing.property import (
     parse_contentlines,
 )
 from .parsing.component import ParsedComponent
 
-from .types.data_types import serialize_field
 from .types.recur import Recur
 from .component import ComponentModel
 from .exceptions import CalendarParseError
@@ -105,4 +104,3 @@ class Recurrences(ComponentModel):
         validate_assignment=True,
         populate_by_name=True,
     )
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]

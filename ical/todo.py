@@ -15,11 +15,10 @@ import datetime
 from typing import Annotated, Any, Self
 import logging
 
-from pydantic import BeforeValidator, Field, field_serializer, model_validator
+from pydantic import BeforeValidator, Field, model_validator
 from pydantic.fields import FieldInfo
 
 from ical.parsing.property import ParsedProperty
-from ical.types.data_types import serialize_field
 
 from .alarm import Alarm
 from .component import (
@@ -449,5 +448,3 @@ class Todo(ComponentModel):
                 )
                 return None
             raise err
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]

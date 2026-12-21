@@ -3,13 +3,12 @@
 import datetime
 from typing import Any, Self
 
-from pydantic import Field, field_serializer, model_validator
+from pydantic import Field, model_validator
 
 from .component import ComponentModel
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedPropertyParameter
 from .types import Attachment, CalAddress, CaseInsensitiveEnum, ExtraProperty
-from .types.data_types import serialize_field
 
 
 __all__ = ["Alarm", "Action"]
@@ -135,5 +134,3 @@ class Alarm(ComponentModel):
                 "Duration and Repeat must both be specified or both omitted"
             )
         return self
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]

@@ -23,12 +23,19 @@ from functools import cache
 import logging
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    SerializationInfo,
+    ValidationError,
+    field_serializer,
+    model_validator,
+)
 from pydantic.fields import FieldInfo
 
 from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .parsing.component import ParsedComponent
-from .types.data_types import DATA_TYPE, get_field_type_info
+from .types.data_types import DATA_TYPE, get_field_type_info, serialize_field
 from .types.period import Period
 from .exceptions import CalendarParseError
 
@@ -303,6 +310,11 @@ class ComponentModel(BaseModel):
                                 )
                         parent.properties.append(prop)
         return parent
+
+    @field_serializer("*")
+    def _serialize_fields(self, value: Any, info: SerializationInfo) -> Any:
+        """Serialize fields using registered ICS property encoders."""
+        return serialize_field(self, value, info)
 
     model_config = ConfigDict(
         validate_assignment=True,

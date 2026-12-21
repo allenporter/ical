@@ -7,9 +7,8 @@ import itertools
 import logging
 from typing import Any
 
-from pydantic import Field, field_serializer, model_validator
+from pydantic import Field, model_validator
 
-from ical.types.data_types import serialize_field
 
 from .component import ComponentModel
 from .event import Event
@@ -288,5 +287,3 @@ class Calendar(ComponentModel):
                 )
 
         return default_tzinfo
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]

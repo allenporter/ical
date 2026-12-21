@@ -19,14 +19,13 @@ import logging
 from collections.abc import Iterable
 from typing import Annotated, Any, Self
 
-from pydantic import BeforeValidator, Field, field_serializer, model_validator
+from pydantic import BeforeValidator, Field, model_validator
 
 from ical.compat import (
     dtstart_dtend_compat,
     duration_dtend_compat,
     same_day_dtend_compat,
 )
-from ical.types.data_types import serialize_field
 
 from .alarm import Alarm
 from .component import (
@@ -528,5 +527,3 @@ class Event(ComponentModel):
         return self
 
     _validate_duration_unit = model_validator(mode="after")(validate_duration_unit)
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]

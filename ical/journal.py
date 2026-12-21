@@ -9,9 +9,8 @@ import logging
 from collections.abc import Iterable
 from typing import Annotated, Any
 
-from pydantic import BeforeValidator, Field, field_serializer, model_validator
+from pydantic import BeforeValidator, Field, model_validator
 
-from ical.types.data_types import serialize_field
 
 from .component import ComponentModel, validate_until_dtstart, validate_recurrence_dates
 from .types import (
@@ -192,4 +191,3 @@ class Journal(ComponentModel):
     _validate_recurrence_dates = model_validator(mode="after")(
         validate_recurrence_dates
     )
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]

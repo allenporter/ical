@@ -8,9 +8,8 @@ import datetime
 import logging
 from typing import Annotated, Any
 
-from pydantic import BeforeValidator, Field, field_serializer, field_validator
+from pydantic import BeforeValidator, Field, field_validator
 
-from ical.types.data_types import serialize_field
 
 from .component import ComponentModel
 from .types import CalAddress, ExtraProperty, Period, RequestStatus, Uri
@@ -135,5 +134,3 @@ class FreeBusy(ComponentModel):
                 raise ValueError(f"Freebusy time must be in UTC format: {value}")
 
         return values
-
-    serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
