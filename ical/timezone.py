@@ -99,7 +99,7 @@ class Observance(ComponentModel):
     extras: list[ExtraProperty] = Field(default_factory=list)
 
     def __init__(self, **data: Any) -> None:
-        """Initialize Timezone."""
+        """Initialize Observance."""
         if "start" in data:
             data["dtstart"] = data.pop("start")
         super().__init__(**data)
@@ -195,7 +195,7 @@ class _Transition:
 
 
 class Timezone(ComponentModel):
-    """A single free/busy entry on a calendar.
+    """A timezone component (VTIMEZONE) on a calendar.
 
     A Timezone must have at least one definition of a standard or daylight
     sub-component.
@@ -413,7 +413,7 @@ class IcsTimezoneInfo(datetime.tzinfo):
         return obs.observance.tz_offset_to.offset
 
     def tzname(self, dt: datetime.datetime | None) -> str | None:
-        """Return the time zone name for the datetime as a sorting."""
+        """Return the time zone name for the datetime as a string."""
         if (
             not dt
             or not (obs := self._get_observance(dt))

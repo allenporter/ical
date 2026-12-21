@@ -316,11 +316,11 @@ class Todo(ComponentModel):
                 dtstart = datetime.datetime.now(tzinfo).date()
                 dtend = dtstart + datetime.timedelta(days=1)
             else:
-                # Component with a DTSTART but no DUE date will be sorted next
+                # Component with a DUE date but no DTSTART will be sorted next
                 # to the due date.
                 dtstart = dtend
         elif dtend is None:
-            # Component with a DTSTART but not DUE date will be sorted next to the start date
+            # Component with a DTSTART but no DUE date will be sorted next to the start date
             dtend = dtstart
         return Timespan.of(
             normalize_datetime(dtstart, tzinfo), normalize_datetime(dtend, tzinfo)
@@ -350,7 +350,7 @@ class Todo(ComponentModel):
             return None
         if self.due is None and self.duration is None:
             raise CalendarParseError(
-                "Event must have a due date or duration to be recurring"
+                "Todo must have a due date or duration to be recurring"
             )
         return as_rrule(self.rrule, self.rdate, self.exdate, self.dtstart)
 
@@ -389,7 +389,7 @@ class Todo(ComponentModel):
                 )
         elif isinstance(due, datetime.date) and isinstance(dtstart, datetime.datetime):
             _LOGGER.debug(
-                "Repairing unexpected dtstart value '%s' as date with due value '%s' as datetime",
+                "Repairing unexpected dtstart value '%s' as datetime with due value '%s' as date",
                 dtstart,
                 due,
             )

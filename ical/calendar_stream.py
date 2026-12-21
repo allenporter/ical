@@ -77,8 +77,8 @@ def _encode_basic_auth(username: str, password: str) -> str:
 class CalendarStream(ComponentModel):
     """A container that is a collection of calendaring information.
 
-    This object supports parsing an rfc5545 calendar file, but does not
-    support encoding. See `IcsCalendarStream` instead for encoding ics files.
+    Supports parsing and encoding RFC 5545 calendar streams. See
+    `IcsCalendarStream` for convenience helpers working with single calendars.
     """
 
     calendars: list[Calendar] = Field(alias="vcalendar", default_factory=list)
