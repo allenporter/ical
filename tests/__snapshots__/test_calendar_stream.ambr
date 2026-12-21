@@ -1712,12 +1712,12 @@
   DTEND:20070628T100000
   SUMMARY:Customer Meeting
   CLASS:PRIVATE
-  COMMENT:The meeting really needs to include both ourselves and the 
-   customer. We can't hold this meeting without them. As a matter of fact\, 
-   the venue for the meeting ought to be at their site. - - John
-  DESCRIPTION:Meeting to provide technical review for "Phoenix" 
-   design.\nHappy Face Conference Room. Phoenix design team MUST attend this 
-   meeting.\nRSVP to team leader.
+  COMMENT:The meeting really needs to include both ourselves and the customer
+   . We can't hold this meeting without them. As a matter of fact\, the venue
+    for the meeting ought to be at their site. - - John
+  DESCRIPTION:Meeting to provide technical review for "Phoenix" design.\nHapp
+   y Face Conference Room. Phoenix design team MUST attend this meeting.\nRSV
+   P to team leader.
   GEO:37.386013;-122.082932
   LOCATION:Conference Room - F123\, Bldg. 002
   END:VEVENT
@@ -1815,13 +1815,13 @@
   BEGIN:VJOURNAL
   DTSTAMP:19970901T130000Z
   UID:19970901T130000Z-123405@example.com
-  DESCRIPTION:1. Staff meeting: Participants include Joe\, Lisa\, and Bob. 
-   Aurora project plans were reviewed. There is currently no budget reserves 
-   for this project. Lisa will escalate to management. Next meeting on 
-   Tuesday.\n2. Telephone Conference: ABC Corp. sales representative called 
-   to discuss new printer. Promised to get us a demo by Friday.\n3. Henry 
-   Miller (Handsoff Insurance): Car was totaled by tree. Is looking into a 
-   loaner car. 555-2323 (tel).
+  DESCRIPTION:1. Staff meeting: Participants include Joe\, Lisa\, and Bob. Au
+   rora project plans were reviewed. There is currently no budget reserves fo
+   r this project. Lisa will escalate to management. Next meeting on Tuesday.
+   \n2. Telephone Conference: ABC Corp. sales representative called to discus
+   s new printer. Promised to get us a demo by Friday.\n3. Henry Miller (Hand
+   soff Insurance): Car was totaled by tree. Is looking into a loaner car. 55
+   5-2323 (tel).
   DTSTART;VALUE=DATE:19970317
   SUMMARY:Staff meeting minutes
   END:VJOURNAL

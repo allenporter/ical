@@ -732,7 +732,7 @@ def test_rfc7986_event_properties() -> None:
     )
     assert "IMAGE;DISPLAY=x-custom-display:http://example.com/custom.jpg" in output_ics
     assert (
-        "CONFERENCE;VALUE=URI;FEATURE=AUDIO,VIDEO;LABEL=Zoom \n Meeting:https://zoom.us/j/123456"
+        "CONFERENCE;VALUE=URI;FEATURE=AUDIO,VIDEO;LABEL=Zoom Meeting:https://zoom.us\n /j/123456"
         in output_ics
     )
     assert (

@@ -3,16 +3,16 @@
   '''
   BEGIN:VEVENT
   ATTENDEE;RSVP=TRUE;ROLE=REQ-PARTICIPANT:mailto: jsmith@example.com
-  ATTENDEE;DELEGATED-TO="mailto:jdoe@example.com","mailto:jqpublic 
-   @example.com":mailto:jsmith@example.com
+  ATTENDEE;DELEGATED-TO="mailto:jdoe@example.com","mailto:jqpublic @example.c
+   om":mailto:jsmith@example.com
   END:VEVENT
   '''
 # ---
 # name: test_encode_contentlines[comma]
   '''
   BEGIN:VEVENT
-  DESCRIPTION;ALTREP="cid:part1.0001@example.org":The Fall'98 Wild Wizards 
-   Conference - - Las Vegas\, NV\, USA
+  DESCRIPTION;ALTREP="cid:part1.0001@example.org":The Fall'98 Wild Wizards Co
+   nference - - Las Vegas\, NV\, USA
   END:VEVENT
   '''
 # ---
@@ -172,8 +172,8 @@
 # name: test_encode_contentlines[params_rfc6868_vcard]
   '''
   BEGIN:VCALENDAR
-  GEO;X-ADDRESS="Pittsburgh Pirates^n115 Federal St^nPittsburgh, PA 
-   15212":geo:40.446816,-80.00566
+  GEO;X-ADDRESS="Pittsburgh Pirates^n115 Federal St^nPittsburgh, PA 15212":ge
+   o:40.446816,-80.00566
   END:VCALENDAR
   '''
 # ---
