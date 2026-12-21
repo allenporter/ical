@@ -9,15 +9,7 @@ from collections.abc import Generator
 import logging
 import re
 
-from . import (
-    date_compat,
-    dtstart_dtend_compat,
-    dtstart_until_compat,
-    duration_compat,
-    duration_dtend_compat,
-    same_day_dtend_compat,
-    timezone_compat,
-)
+from ical.parse_context import with_compat_options
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -43,29 +35,24 @@ def enable_compat_mode(ics: str) -> Generator[str]:
     """Enable compatibility mode to fix known broken calendar content."""
     # Always enable same-day DTEND, invalid dates, and duration compatibility for all calendars
     # This is a common issue across many calendar providers
-    with (
-        same_day_dtend_compat.enable_same_day_dtend_compat(),
-        date_compat.enable_allow_invalid_dates(),
-        duration_compat.enable_duration_compat(),
-        duration_dtend_compat.enable_duration_dtend_compat(),
-        dtstart_dtend_compat.enable_dtstart_dtend_compat(),
-    ):
-        # Check if the PRODID is from Microsoft Exchange Server
-        prodid = _get_prodid(ics)
+    overrides: dict[str, bool] = {
+        "same_day_dtend": True,
+        "allow_invalid_dates": True,
+        "duration": True,
+        "duration_dtend": True,
+        "dtstart_dtend": True,
+    }
 
-        if prodid and _EXCHANGE_PRODID in prodid:
-            _LOGGER.debug("Enabling compatibility mode for Microsoft Exchange Server")
-            # Enable compatibility mode for Microsoft Exchange Server
-            with (
-                timezone_compat.enable_allow_invalid_timezones(),
-                timezone_compat.enable_extended_timezones(),
-            ):
-                yield ics
-        elif prodid and _GOOGLE_PRODID in prodid:
-            _LOGGER.debug("Enabling compatibility mode for Google Calendar")
-            # Google Calendar historically generates RRULE UNTIL as DATE when
-            # DTSTART is DATE-TIME, violating RFC 5545 section 3.3.10.
-            with dtstart_until_compat.enable_dtstart_until_compat():
-                yield ics
-        else:
-            yield ics
+    prodid = _get_prodid(ics)
+    if prodid and _EXCHANGE_PRODID in prodid:
+        _LOGGER.debug("Enabling compatibility mode for Microsoft Exchange Server")
+        overrides["allow_invalid_timezones"] = True
+        overrides["extended_timezones"] = True
+    elif prodid and _GOOGLE_PRODID in prodid:
+        _LOGGER.debug("Enabling compatibility mode for Google Calendar")
+        # Google Calendar historically generates RRULE UNTIL as DATE when
+        # DTSTART is DATE-TIME, violating RFC 5545 section 3.3.10.
+        overrides["dtstart_until"] = True
+
+    with with_compat_options(**overrides):
+        yield ics

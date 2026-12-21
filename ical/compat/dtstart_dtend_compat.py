@@ -10,22 +10,17 @@ fixup coerces DTEND to match DTSTART's value type.
 
 from collections.abc import Generator
 import contextlib
-import contextvars
 
-
-_dtstart_dtend_compat = contextvars.ContextVar("dtstart_dtend_compat", default=False)
+from ical.parse_context import get_parse_context, with_compat_options
 
 
 @contextlib.contextmanager
 def enable_dtstart_dtend_compat() -> Generator[None]:
     """Context manager to enable DTSTART/DTEND type mismatch compatibility mode."""
-    token = _dtstart_dtend_compat.set(True)
-    try:
+    with with_compat_options(dtstart_dtend=True):
         yield
-    finally:
-        _dtstart_dtend_compat.reset(token)
 
 
 def is_dtstart_dtend_compat_enabled() -> bool:
     """Check if DTSTART/DTEND type mismatch compatibility mode is enabled."""
-    return _dtstart_dtend_compat.get()
+    return get_parse_context().compat.dtstart_dtend
