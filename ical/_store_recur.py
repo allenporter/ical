@@ -216,9 +216,9 @@ def _add_elapsed_duration(
 ) -> datetime.datetime | datetime.date:
     """Add duration in UTC for aware datetimes so end never lands in a DST gap."""
     if isinstance(dtstart, datetime.datetime) and dtstart.tzinfo is not None:
-        return (
-            dtstart.astimezone(datetime.timezone.utc) + duration
-        ).astimezone(dtstart.tzinfo)
+        return (dtstart.astimezone(datetime.timezone.utc) + duration).astimezone(
+            dtstart.tzinfo
+        )
     return dtstart + duration
 
 
