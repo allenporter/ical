@@ -73,6 +73,16 @@ class AbnfProperty:
     params: tuple[AbnfParameter, ...] = ()
 
 
+@dataclass(frozen=True)
+class ParameterLossViolation:
+    """A property parameter present in the input ICS that was lost or altered on round-trip."""
+
+    component_path: str
+    property_name: str
+    missing_params: tuple[AbnfParameter, ...]
+    actual_params: tuple[AbnfParameter, ...] | None
+
+
 def decode_rfc6868(value: str) -> str:
     """Decode RFC 6868 caret-escaped sequences in a parameter value."""
     if "^" not in value:
@@ -335,5 +345,87 @@ def validate_ics_wire_format(
                 detail=f"Unclosed BEGIN:{begin_name}",
             )
         )
+
+    return violations
+
+
+def _index_component_properties(
+    ics: str,
+) -> dict[tuple[str, str], list[AbnfProperty]]:
+    """Index ABNF-parsed properties by ``(component_path, property_name)``."""
+    indexed: dict[tuple[str, str], list[AbnfProperty]] = {}
+    path_stack: list[str] = []
+    child_counts: list[dict[str, int]] = [{}]
+
+    for prop in parse_ics_abnf(ics, strict_crlf=False, decode_caret_escapes=True):
+        if prop.name == "begin":
+            comp = prop.value.upper()
+            counts = child_counts[-1]
+            idx = counts.get(comp, 0)
+            counts[comp] = idx + 1
+            path_stack.append(f"{comp}[{idx}]")
+            child_counts.append({})
+            continue
+        if prop.name == "end":
+            if path_stack:
+                path_stack.pop()
+                child_counts.pop()
+            continue
+
+        comp_path = "/".join(path_stack)
+        indexed.setdefault((comp_path, prop.name), []).append(prop)
+
+    return indexed
+
+
+def _canonical_params(prop: AbnfProperty) -> set[tuple[str, tuple[str, ...]]]:
+    """Return canonicalized ``(UPPER_NAME, values)`` tuples for a property."""
+    return {(p.name.upper(), p.values) for p in prop.params}
+
+
+def check_property_parameters_preserved(
+    before_ics: str,
+    after_ics: str,
+) -> list[ParameterLossViolation]:
+    """Verify that every property parameter in ``before_ics`` survives in ``after_ics``.
+
+    Compares properties grouped by ``(component_path, property_name)`` using the
+    clean-room ABNF parser so parameter ordering and property ordering do not
+    cause false positives, while dropped or altered parameters are reported.
+    """
+    before_idx = _index_component_properties(before_ics)
+    after_idx = _index_component_properties(after_ics)
+    violations: list[ParameterLossViolation] = []
+
+    for key, before_props in before_idx.items():
+        comp_path, prop_name = key
+        remaining = list(after_idx.get(key, ()))
+        for b_prop in before_props:
+            if not b_prop.params:
+                continue
+            required = _canonical_params(b_prop)
+            match_idx: int | None = None
+            for idx, candidate in enumerate(remaining):
+                if required <= _canonical_params(candidate):
+                    match_idx = idx
+                    if candidate.value == b_prop.value:
+                        break
+            if match_idx is not None:
+                remaining.pop(match_idx)
+                continue
+
+            best = remaining.pop(0) if remaining else None
+            actual_set = _canonical_params(best) if best is not None else set()
+            missing = tuple(
+                p for p in b_prop.params if (p.name.upper(), p.values) not in actual_set
+            )
+            violations.append(
+                ParameterLossViolation(
+                    component_path=comp_path,
+                    property_name=prop_name,
+                    missing_params=missing,
+                    actual_params=best.params if best is not None else None,
+                )
+            )
 
     return violations
