@@ -4012,6 +4012,7 @@ def test_this_and_future_split_across_spring_forward_dst_preserves_elapsed_durat
 
     forked = next(e for e in calendar.events if e.uid != "dst-split")
     assert forked.dtstart == datetime.datetime(2026, 3, 8, 1, 30, tzinfo=NY_TZ)
+    assert isinstance(forked.dtend, datetime.datetime)
     assert forked.dtend == datetime.datetime(2026, 3, 8, 3, 30, tzinfo=NY_TZ)
     assert forked.dtend.utcoffset() == datetime.timedelta(hours=-4)
 
