@@ -832,3 +832,37 @@ def test_event_computed_duration_across_dst(
     """Event.computed_duration computes elapsed UTC duration across DST transitions."""
     event = Event(summary="DST", dtstart=start, dtend=end)
     assert event.computed_duration == expected
+
+
+@pytest.mark.parametrize(
+    ("start", "duration", "expected_iso", "expected_fold"),
+    [
+        pytest.param(
+            datetime(2026, 3, 8, 1, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York")),
+            timedelta(hours=1),
+            "2026-03-08T03:30:00-04:00",
+            0,
+            id="spring-forward-1h",
+        ),
+        pytest.param(
+            datetime(
+                2026, 11, 1, 0, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York"), fold=0
+            ),
+            timedelta(hours=2),
+            "2026-11-01T01:30:00-05:00",
+            1,
+            id="fall-back-2h-into-fold1",
+        ),
+    ],
+)
+def test_event_end_from_duration_across_dst(
+    start: datetime,
+    duration: timedelta,
+    expected_iso: str,
+    expected_fold: int,
+) -> None:
+    """Event.end adds elapsed UTC duration across DST transitions."""
+    event = Event(summary="DST", dtstart=start, duration=duration)
+    assert isinstance(event.end, datetime)
+    assert event.end.isoformat() == expected_iso
+    assert event.end.fold == expected_fold

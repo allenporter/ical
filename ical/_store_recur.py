@@ -15,7 +15,7 @@ from .timezone import Timezone
 from .todo import Todo
 from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType
 from .tzif.timezoneinfo import TimezoneInfoError
-from .util import normalize_datetime
+from .util import add_elapsed_duration, normalize_datetime
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -226,16 +226,6 @@ def _align_until_for_dtstart(
     return rrule.model_copy(update={"until": new_until})
 
 
-def _add_elapsed_duration(
-    dtstart: datetime.datetime | datetime.date,
-    duration: datetime.timedelta,
-) -> datetime.datetime | datetime.date:
-    """Add duration in UTC for aware datetimes so end never lands in a DST gap."""
-    if isinstance(dtstart, datetime.datetime) and dtstart.tzinfo is not None:
-        return (dtstart.astimezone(datetime.UTC) + duration).astimezone(dtstart.tzinfo)
-    return dtstart + duration
-
-
 def shift_end_or_due(
     store_item: Event | Todo,
     dtstart: datetime.datetime | datetime.date,
@@ -248,14 +238,14 @@ def shift_end_or_due(
         and "dtend" not in partial_update
         and "duration" not in partial_update
     ):
-        return {"dtend": _add_elapsed_duration(dtstart, store_item.computed_duration)}
+        return {"dtend": add_elapsed_duration(dtstart, store_item.computed_duration)}
     if (
         isinstance(store_item, Todo)
         and store_item.due
         and "due" not in partial_update
         and "duration" not in partial_update
     ):
-        return {"due": _add_elapsed_duration(dtstart, store_item.computed_duration)}
+        return {"due": add_elapsed_duration(dtstart, store_item.computed_duration)}
     return {}
 
 
@@ -473,9 +463,9 @@ def _promote_earliest_rdate(
     dur = store_item.computed_duration
     updates: dict[str, Any] = {"dtstart": new_start, "rdate": remaining}
     if isinstance(store_item, Event) and store_item.dtend:
-        updates["dtend"] = _add_elapsed_duration(new_start, dur)
+        updates["dtend"] = add_elapsed_duration(new_start, dur)
     elif isinstance(store_item, Todo) and store_item.due:
-        updates["due"] = _add_elapsed_duration(new_start, dur)
+        updates["due"] = add_elapsed_duration(new_start, dur)
     return new_start, remaining, updates
 
 

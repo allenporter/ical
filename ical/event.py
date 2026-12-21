@@ -55,6 +55,7 @@ from .types import (
     Period,
 )
 from .util import (
+    add_elapsed_duration,
     dtstamp_factory,
     elapsed_duration,
     normalize_datetime,
@@ -317,7 +318,7 @@ class Event(ComponentModel):
     def end(self) -> datetime.datetime | datetime.date:
         """Return the end time for the event."""
         if self.duration is not None:
-            return self.start + self.duration
+            return add_elapsed_duration(self.start, self.duration)
         if self.dtend:
             return self.dtend
 
