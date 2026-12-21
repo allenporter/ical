@@ -4327,3 +4327,133 @@ def test_first_instance_this_and_future_shift_on_pre_dtstart_rdate(
         "2026-10-31T02:30:00-04:00",
         "2026-11-01T02:30:00-05:00",
     ]
+
+
+def test_edit_event_switches_dtend_and_duration(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Partial edits switching between dtend and duration clear the old field."""
+    store.add(
+        Event(
+            uid="switch-dur",
+            summary="Meeting",
+            dtstart=datetime.datetime(2026, 4, 1, 10, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2026, 4, 1, 11, 0, tzinfo=datetime.UTC),
+        )
+    )
+    store.edit("switch-dur", Event(duration=datetime.timedelta(hours=2)))
+    assert calendar.events[0].dtend is None
+    assert calendar.events[0].duration == datetime.timedelta(hours=2)
+    assert [(e.start, e.end) for e in calendar.timeline] == [
+        (
+            datetime.datetime(2026, 4, 1, 10, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2026, 4, 1, 12, 0, tzinfo=datetime.UTC),
+        )
+    ]
+
+    store.edit(
+        "switch-dur",
+        Event(dtend=datetime.datetime(2026, 4, 1, 13, 0, tzinfo=datetime.UTC)),
+    )
+    assert calendar.events[0].duration is None
+    assert calendar.events[0].dtend == datetime.datetime(
+        2026, 4, 1, 13, 0, tzinfo=datetime.UTC
+    )
+    assert [(e.start, e.end) for e in calendar.timeline] == [
+        (
+            datetime.datetime(2026, 4, 1, 10, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2026, 4, 1, 13, 0, tzinfo=datetime.UTC),
+        )
+    ]
+
+
+def test_edit_todo_switches_due_and_duration(
+    calendar: Calendar,
+    todo_store: TodoStore,
+) -> None:
+    """Partial Todo edits switching between due and duration clear the old field."""
+    dtstart = datetime.datetime(2026, 4, 1, 9, 0, tzinfo=datetime.UTC)
+    todo_store.add(
+        Todo(
+            uid="todo-dur",
+            summary="Task",
+            dtstart=dtstart,
+            due=datetime.datetime(2026, 4, 1, 10, 0, tzinfo=datetime.UTC),
+        )
+    )
+    todo_store.edit(
+        "todo-dur",
+        Todo(dtstart=dtstart, duration=datetime.timedelta(hours=2)),
+    )
+    assert calendar.todos[0].due is None
+    assert calendar.todos[0].duration == datetime.timedelta(hours=2)
+
+    todo_store.edit(
+        "todo-dur",
+        Todo(due=datetime.datetime(2026, 4, 1, 12, 0, tzinfo=datetime.UTC)),
+    )
+    assert calendar.todos[0].duration is None
+    assert calendar.todos[0].due == datetime.datetime(
+        2026, 4, 1, 12, 0, tzinfo=datetime.UTC
+    )
+
+
+def test_edit_temporal_class_clears_unpatched_rdate_and_exdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Changing DTSTART temporal class clears unpatched RDATE and EXDATE."""
+    store.add(
+        Event(
+            uid="cls-rrule",
+            summary="Series",
+            dtstart=datetime.datetime(2026, 4, 1, 10, 0),
+            dtend=datetime.datetime(2026, 4, 1, 11, 0),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            rdate=[datetime.datetime(2026, 4, 6, 10, 0)],
+            exdate=[datetime.datetime(2026, 4, 2, 10, 0)],
+        )
+    )
+    store.edit(
+        "cls-rrule",
+        Event(
+            dtstart=datetime.datetime(2026, 4, 1, 10, 0, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 4, 1, 11, 0, tzinfo=NY_TZ),
+        ),
+    )
+    assert calendar.events[0].rdate == []
+    assert calendar.events[0].exdate == []
+    assert [
+        e.dtstart.isoformat()
+        for e in calendar.timeline
+        if isinstance(e.dtstart, datetime.datetime)
+    ] == [
+        "2026-04-01T10:00:00-04:00",
+        "2026-04-02T10:00:00-04:00",
+    ]
+
+
+def test_edit_temporal_class_clears_rdate_without_rrule(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Changing DTSTART temporal class clears unpatched RDATE even without RRULE."""
+    store.add(
+        Event(
+            uid="cls-rdate-only",
+            summary="AdHoc",
+            dtstart=datetime.datetime(2026, 4, 1, 10, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2026, 4, 1, 11, 0, tzinfo=datetime.UTC),
+            rdate=[datetime.datetime(2026, 4, 10, 15, 0, tzinfo=NY_TZ)],
+        )
+    )
+    store.edit(
+        "cls-rdate-only",
+        Event(
+            dtstart=datetime.date(2026, 4, 1),
+            dtend=datetime.date(2026, 4, 2),
+        ),
+    )
+    assert calendar.events[0].rdate == []
+    assert [e.start for e in calendar.timeline] == [datetime.date(2026, 4, 1)]

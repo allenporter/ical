@@ -671,14 +671,14 @@ def realign_schedule_for_dtstart(
     """
     eff_rrule = pending_update.get("rrule", store_item.rrule)
     if temporal_class(old_slot) != temporal_class(new_dtstart):
+        result: dict[str, Any] = {}
         if isinstance(eff_rrule, Recur):
-            result: dict[str, Any] = {
-                "rrule": _align_until_for_dtstart(eff_rrule, old_slot, new_dtstart)
-            }
-            if "exdate" not in partial_update and store_item.exdate:
-                result["exdate"] = []
-            return result
-        return {}
+            result["rrule"] = _align_until_for_dtstart(eff_rrule, old_slot, new_dtstart)
+        if "exdate" not in partial_update and store_item.exdate:
+            result["exdate"] = []
+        if "rdate" not in partial_update and store_item.rdate:
+            result["rdate"] = []
+        return result
 
     if not shift_same_class or "rrule" in partial_update:
         return {}

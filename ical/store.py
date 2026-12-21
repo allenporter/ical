@@ -90,6 +90,13 @@ def _base_update(
             update["completed"] = None
     if rrule := update.get("rrule"):
         update["rrule"] = Recur.model_validate(rrule)
+    # RFC 5545 §3.6.1 / §3.6.2: DTEND/DUE and DURATION are mutually exclusive.
+    # Switching from one to the other via a partial edit clears the old field.
+    end_field = "due" if isinstance(store_item, Todo) else "dtend"
+    if partial_update.get("duration") is not None and end_field not in partial_update:
+        update[end_field] = None
+    elif partial_update.get(end_field) is not None and "duration" not in partial_update:
+        update["duration"] = None
     return partial_update, update
 
 
