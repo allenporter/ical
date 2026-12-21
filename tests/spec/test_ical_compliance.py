@@ -34,38 +34,17 @@ _VALID_CHECK_KINDS = frozenset({"rule", "invariants", "diff"})
 # Maps scenario_id -> failing check kinds ("rule", "invariants", "diff").
 # All entries are marked `xfail(strict=True)`: remove each entry as fixes land.
 KNOWN_FAILURES: dict[str, frozenset[str]] = {
-    "R-L3-001[0]-split_weekly_series_this_and_future_summary_change": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L3-002[0]-edit_first_instance_this_and_future_tz_aware": frozenset(
-        {"rule", "invariants"}
-    ),
     "R-L3-004[0]-edit_this_and_future_reschedule_later_time_preserves_count": frozenset(
-        {"rule", "invariants", "diff"}
+        {"rule", "diff"}
     ),
     "R-L3-004[1]-edit_this_and_future_with_prior_exdate_and_rdate_counts_rrule_candidates_only": frozenset(
-        {"rule", "invariants", "diff"}
+        {"rule", "diff"}
     ),
     "R-L3-004[2]-edit_this_and_future_with_explicit_rrule_count_preserves_new_count": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L3-005[0]-edit_todo_this_and_future_without_explicit_due_shifts_due": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L3-005[1]-edit_tz_aware_event_this_and_future_without_explicit_start": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L3-006[4]-edit_this_and_future_discards_future_override_under_discard_mode": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L3-008[0]-second_this_and_future_split_creates_three_segment_chain": frozenset(
-        {"rule", "invariants", "diff"}
-    ),
-    "R-L3-008[1]-resplit_earlier_segment_inserts_into_next_chain_without_losing_later_segment": frozenset(
-        {"rule", "invariants", "diff"}
+        {"rule", "diff"}
     ),
     "R-L3-010[0]-edit_this_and_future_start_shift_realigns_until_exdate_and_rdate": frozenset(
-        {"rule", "invariants", "diff"}
+        {"rule", "diff"}
     ),
     "R-L3-010[1]-edit_first_instance_this_and_future_start_shift_realigns_until_and_exdate": frozenset(
         {"rule", "diff"}

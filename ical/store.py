@@ -24,9 +24,9 @@ from .iter import RulesetIterable, as_rrule
 from .list import todo_list_view
 from .timezone import Timezone
 from .todo import Todo, TodoStatus
-from .types import Range, Recur, RecurrenceId, RelationshipType, Period
+from .types import Range, Recur, RecurrenceId, RelatedTo, RelationshipType, Period
 from .tzif.timezoneinfo import TimezoneInfoError
-from .util import dtstamp_factory, local_timezone, normalize_datetime
+from .util import dtstamp_factory, local_timezone, normalize_datetime, uid_factory
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -336,20 +336,55 @@ def _prepare_update(
                 store_item, partial_update["dtstart"], partial_update, update
             )
     elif recurrence_id and _is_recurring(store_item):
-        # Overwriting THIS_AND_FUTURE with a new recurring event.
+        # Splitting THIS_AND_FUTURE into a new independent recurring segment
+        # (RFC 8984 §4.1.3): fresh UID (assigned by caller), no RECURRENCE-ID,
+        # fresh lifecycle metadata, and future-only RDATE/EXDATE.
         update.update(
             {
-                "uid": store_item.uid,
-                "recurrence_id": _aligned_recurrence_id(
-                    recurrence_id, store_item.dtstart
-                ),
+                "recurrence_id": None,
                 "created": item.dtstamp,
+                "sequence": 0,
+                "last_modified": None,
             }
         )
-        dtstart = item.dtstart or RecurrenceId.to_value(recurrence_id)
+        dtstart = partial_update.get("dtstart") or _align_recurrence_id_value(
+            recurrence_id, store_item.dtstart
+        )
         update["dtstart"] = dtstart
-        if isinstance(store_item, Event) and store_item.dtend:
-            update["dtend"] = dtstart + store_item.computed_duration
+        _shift_end_or_due(store_item, dtstart, partial_update, update)
+        if store_item.dtstart is not None:
+            tzinfo = (
+                store_item.dtstart.tzinfo
+                if isinstance(store_item.dtstart, datetime.datetime)
+                else None
+            )
+            split_norm = _comparable_instant(
+                _parse_rid_with_default_tz(recurrence_id, store_item.dtstart), tzinfo
+            )
+            # If the original RRULE already ended strictly before split_dt (e.g.,
+            # splitting at a later RDATE), do not carry over a dead RRULE.
+            if (
+                "rrule" not in partial_update
+                and store_item.rrule is not None
+                and not any(
+                    _comparable_instant(dt, tzinfo) >= split_norm
+                    for dt in as_rrule(store_item.rrule, [], [], store_item.dtstart)
+                    or ()
+                )
+            ):
+                update["rrule"] = None
+            if "rdate" not in partial_update and store_item.rdate:
+                update["rdate"] = [
+                    rd
+                    for rd in store_item.rdate
+                    if _comparable_instant(_rdate_start(rd), tzinfo) >= split_norm
+                ]
+            if "exdate" not in partial_update and store_item.exdate:
+                update["exdate"] = [
+                    ex
+                    for ex in store_item.exdate
+                    if _comparable_instant(ex, tzinfo) >= split_norm
+                ]
     return update
 
 
@@ -567,6 +602,42 @@ def _truncate_item_before(
             store_item.exdate = []
 
 
+def _link_split_segments(
+    original: Event | Todo,
+    new_segment: Event | Todo,
+    new_uid: str,
+) -> None:
+    """Link a split series via RELTYPE=NEXT (original -> new) and RELTYPE=FIRST.
+
+    If original already had a NEXT link (re-splitting an earlier segment), that
+    NEXT link is transferred to new_segment so the chain order is preserved.
+    """
+    inherited = [
+        rel
+        for rel in new_segment.related_to
+        if rel.reltype not in (RelationshipType.NEXT, RelationshipType.FIRST)
+    ]
+    old_next = [
+        rel for rel in original.related_to if rel.reltype == RelationshipType.NEXT
+    ]
+    first_uid = next(
+        (
+            rel.uid
+            for rel in original.related_to
+            if rel.reltype == RelationshipType.FIRST and rel.uid
+        ),
+        original.uid,
+    )
+    original.related_to = [
+        rel for rel in original.related_to if rel.reltype != RelationshipType.NEXT
+    ] + [RelatedTo(uid=new_uid, reltype=RelationshipType.NEXT)]
+    new_segment.related_to = [
+        *inherited,
+        *old_next,
+        RelatedTo(uid=first_uid, reltype=RelationshipType.FIRST),
+    ]
+
+
 class GenericStore(Generic[_T]):
     """A store manages the lifecycle of items on a Calendar."""
 
@@ -577,6 +648,7 @@ class GenericStore(Generic[_T]):
         exc: type[StoreError],
         dtstamp_fn: Callable[[], datetime.datetime] = lambda: dtstamp_factory(),
         tzinfo: datetime.tzinfo | None = None,
+        uid_fn: Callable[[], str] | None = None,
     ):
         """Initialize the EventStore."""
         self._items = items
@@ -584,6 +656,21 @@ class GenericStore(Generic[_T]):
         self._exc = exc
         self._dtstamp_fn = dtstamp_fn
         self._tzinfo = tzinfo or local_timezone()
+        self._uid_fn = uid_fn
+
+    def _resolve_split_uid(self, item: _T) -> str:
+        """Return a unique UID for a newly forked THIS_AND_FUTURE segment."""
+        existing = {existing_item.uid for existing_item in self._items}
+        if self._uid_fn is not None:
+            candidate = self._uid_fn()
+            if not candidate or candidate in existing:
+                raise self._exc(
+                    f"Split UID {candidate!r} is invalid or already exists"
+                )
+            return candidate
+        if item.uid and item.uid not in existing:
+            return item.uid
+        return uid_factory()
 
     def add(self, item: _T) -> _T:
         """Add the specified item to the calendar.
@@ -824,10 +911,25 @@ class GenericStore(Generic[_T]):
         `ical.timezone.Timezone` needed to fully specify the item time information
         when encoded.
         """
+        if recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE:
+            # Editing from the first instance onward is equivalent to editing
+            # the entire series in place (no split needed).
+            master = self._find_master(uid)
+            if (
+                master is not None
+                and _is_recurring(master)
+                and master.dtstart is not None
+                and _is_first_instance(master, master.dtstart, recurrence_id)
+            ):
+                recurrence_id = None
+
+        include_exdates = (
+            recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE
+        )
         items_to_edit: list[tuple[int, _T]] = [
             (store_idx, store_itm)
             for store_idx, store_itm in _match_items(
-                self._items, uid, recurrence_id, include_exdates=False
+                self._items, uid, recurrence_id, include_exdates=include_exdates
             )
         ]
         if not items_to_edit:
@@ -860,6 +962,14 @@ class GenericStore(Generic[_T]):
                 items_to_edit = [existing_override]
             else:
                 items_to_edit = [items_to_edit[0]]
+        else:
+            # THIS_AND_FUTURE targets the recurring master (not a standalone override
+            # that happens to sit at the split point).
+            recurring_match = next(
+                ((idx, itm) for idx, itm in items_to_edit if _is_recurring(itm)),
+                items_to_edit[0],
+            )
+            items_to_edit = [recurring_match]
 
         for store_index, store_item in items_to_edit:
             self._apply_edit(
@@ -874,16 +984,50 @@ class GenericStore(Generic[_T]):
         recurrence_id: str | None = None,
         recurrence_range: Range = Range.NONE,
     ) -> None:
+        update = _prepare_update(store_item, item, recurrence_id, recurrence_range)
+        split_uid: str | None = None
         if (
             recurrence_id
             and recurrence_range == Range.THIS_AND_FUTURE
-            and RecurrenceId.to_value(recurrence_id) == store_item.dtstart
+            and _is_recurring(store_item)
         ):
-            # Editing the first instance and all forward is the same as editing the
-            # entire series so don't bother forking a new item
-            recurrence_id = None
-
-        update = _prepare_update(store_item, item, recurrence_id, recurrence_range)
+            split_uid = self._resolve_split_uid(item)
+            update["uid"] = split_uid
+            # Strip legacy dual-EXDATE entries whose companion overrides at/after
+            # the split point will be discarded, so those occurrences aren't lost.
+            if (
+                update.get("exdate")
+                and store_item.dtstart is not None
+                and "exdate" not in item.model_fields_set
+            ):
+                tzinfo = (
+                    store_item.dtstart.tzinfo
+                    if isinstance(store_item.dtstart, datetime.datetime)
+                    else None
+                )
+                split_norm = _comparable_instant(
+                    _parse_rid_with_default_tz(recurrence_id, store_item.dtstart),
+                    tzinfo,
+                )
+                discarded_ov_instants = {
+                    _comparable_instant(
+                        RecurrenceId.to_value(other.recurrence_id), tzinfo
+                    )
+                    for other in self._items
+                    if other.uid == store_item.uid
+                    and other.recurrence_id is not None
+                    and not _is_recurring(other)
+                    and _comparable_instant(
+                        RecurrenceId.to_value(other.recurrence_id), tzinfo
+                    )
+                    >= split_norm
+                }
+                if discarded_ov_instants:
+                    update["exdate"] = [
+                        ex
+                        for ex in update["exdate"]
+                        if _comparable_instant(ex, tzinfo) not in discarded_ov_instants
+                    ]
         if recurrence_id and recurrence_range == Range.NONE:
             # Changing the recurrence rule of a single item in the middle of the series
             # is not allowed. It is allowed to convert a single instance item to recurring.
@@ -960,15 +1104,20 @@ class GenericStore(Generic[_T]):
                 self._items.remove(ov)
             return
 
-        # Editing a THIS_AND_FUTURE range replaces the matched item(s)
-        # without cascading child deletes.
+        # Editing a THIS_AND_FUTURE range splits the series: truncate the
+        # original segment before recurrence_id, link NEXT/FIRST relations,
+        # and insert the new recurring segment with a fresh UID.
         self._delete(
             store_item.uid,
             recurrence_id=recurrence_id,
             recurrence_range=recurrence_range,
             cascade=False,
         )
-        self._items.insert(store_index, new_item)
+        if store_item in self._items and split_uid is not None:
+            _link_split_segments(store_item, new_item, split_uid)
+            self._items.insert(self._items.index(store_item), new_item)
+        else:
+            self._items.insert(min(store_index, len(self._items)), new_item)
 
     def _ensure_timezone(
         self, dtvalue: datetime.datetime | datetime.date | None
@@ -1044,6 +1193,7 @@ class EventStore(GenericStore[Event]):
         self,
         calendar: Calendar,
         dtstamp_fn: Callable[[], datetime.datetime] = lambda: dtstamp_factory(),
+        uid_fn: Callable[[], str] | None = None,
     ):
         """Initialize the EventStore."""
         super().__init__(
@@ -1052,6 +1202,7 @@ class EventStore(GenericStore[Event]):
             EventStoreError,
             dtstamp_fn,
             tzinfo=None,
+            uid_fn=uid_fn,
         )
 
 
@@ -1063,6 +1214,7 @@ class TodoStore(GenericStore[Todo]):
         calendar: Calendar,
         tzinfo: datetime.tzinfo | None = None,
         dtstamp_fn: Callable[[], datetime.datetime] = lambda: dtstamp_factory(),
+        uid_fn: Callable[[], str] | None = None,
     ):
         """Initialize the TodoStore."""
         super().__init__(
@@ -1071,6 +1223,7 @@ class TodoStore(GenericStore[Todo]):
             TodoStoreError,
             dtstamp_fn,
             tzinfo=tzinfo,
+            uid_fn=uid_fn,
         )
         self._calendar = calendar
 

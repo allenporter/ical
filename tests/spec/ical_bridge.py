@@ -13,6 +13,7 @@ Provides:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -443,7 +444,7 @@ class IcalStoreBackend:
         recurrence_id: str | None = None,
         recurrence_range: str = "NONE",
         now: str | None = None,
-        new_uid: str | None = None,  # pylint: disable=unused-argument
+        new_uid: str | None = None,
     ) -> None:
         """Edit a component or recurrence scope in EventStore or TodoStore."""
         patch_dict = dict(patch or {})
@@ -453,17 +454,25 @@ class IcalStoreBackend:
             patch_dict["dtstamp"] = now_eff
         patch_obj = dict_to_ical_component(patch_dict, is_todo=is_todo, for_patch=True)
         dtstamp_fn = _make_dtstamp_fn(now_eff)
+        uid_fn: Callable[[], str] | None = None
+        if new_uid is not None:
+            fixed_uid = new_uid
+
+            def _fixed_uid_fn() -> str:
+                return fixed_uid
+
+            uid_fn = _fixed_uid_fn
         rid = parse_rid_for_ical(recurrence_id)
         rec_range = parse_range_for_ical(recurrence_range)
         if isinstance(patch_obj, Todo):
-            TodoStore(self.calendar, dtstamp_fn=dtstamp_fn).edit(
+            TodoStore(self.calendar, dtstamp_fn=dtstamp_fn, uid_fn=uid_fn).edit(
                 uid=uid,
                 item=patch_obj,
                 recurrence_id=rid,
                 recurrence_range=rec_range,
             )
         else:
-            EventStore(self.calendar, dtstamp_fn=dtstamp_fn).edit(
+            EventStore(self.calendar, dtstamp_fn=dtstamp_fn, uid_fn=uid_fn).edit(
                 uid=uid,
                 item=patch_obj,
                 recurrence_id=rid,
