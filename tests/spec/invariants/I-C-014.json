@@ -1,0 +1,113 @@
+{
+  "id": "I-C-014",
+  "title": "Component STATUS, PRIORITY, PERCENT-COMPLETE, and TRANSP Stay Within RFC 5545 Domains",
+  "scope": "COMPONENT",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.1.11",
+      "line_start": 5231,
+      "line_end": 5239,
+      "verbatim_quote": "statvalue-event = \"TENTATIVE\"    ;Indicates event is tentative.\n                / \"CONFIRMED\"    ;Indicates event is definite.\n                / \"CANCELLED\"    ;Indicates event was cancelled.\n;Status values for a \"VEVENT\"\n\nstatvalue-todo  = \"NEEDS-ACTION\" ;Indicates to-do needs action.\n                / \"COMPLETED\"    ;Indicates to-do completed.\n                / \"IN-PROCESS\"   ;Indicates to-do in process of.\n                / \"CANCELLED\"    ;Indicates to-do was cancelled."
+    }
+  ],
+  "statement": "When present on a VEVENT or VTODO, STATUS belongs to that component type's RFC 5545 enum, PRIORITY is an integer 0..9, PERCENT-COMPLETE appears only on VTODO as an integer 0..100 (RFC 5545 Section 3.8.1.8), and TRANSP appears only on VEVENT as OPAQUE or TRANSPARENT (RFC 5545 Section 3.8.2.7).",
+  "rationale": "Cross-component properties (such as COMPLETED or PERCENT-COMPLETE on a VEVENT, or TRANSP on a VTODO) and out-of-range integers violate RFC 5545 and break client interoperability.",
+  "check": "component_property_domains_valid",
+  "positive_examples": [
+    {
+      "name": "valid_vevent_and_vtodo_domains",
+      "description": "Valid STATUS, PRIORITY, PERCENT-COMPLETE, and TRANSP values.",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "d1",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "status": "CONFIRMED",
+          "priority": 5,
+          "transp": "OPAQUE"
+        },
+        {
+          "type": "VTODO",
+          "uid": "d2",
+          "status": "IN-PROCESS",
+          "priority": 1,
+          "percent_complete": 50
+        }
+      ]
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "vevent_with_todo_status",
+      "description": "COMPLETED is a VTODO status, not valid on VEVENT.",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "d3",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "status": "COMPLETED"
+        }
+      ]
+    },
+    {
+      "name": "priority_out_of_range",
+      "description": "PRIORITY=10 exceeds the RFC 5545 0..9 range.",
+      "components": [
+        {
+          "type": "VTODO",
+          "uid": "d4",
+          "priority": 10
+        }
+      ]
+    },
+    {
+      "name": "percent_complete_out_of_range",
+      "description": "PERCENT-COMPLETE=101 exceeds 0..100.",
+      "components": [
+        {
+          "type": "VTODO",
+          "uid": "d5",
+          "percent_complete": 101
+        }
+      ]
+    },
+    {
+      "name": "vevent_with_percent_complete",
+      "description": "PERCENT-COMPLETE is only valid on VTODO.",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "d5b",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "percent_complete": 50
+        }
+      ]
+    },
+    {
+      "name": "vtodo_with_transp",
+      "description": "TRANSP is only valid on VEVENT.",
+      "components": [
+        {
+          "type": "VTODO",
+          "uid": "d6b",
+          "transp": "OPAQUE"
+        }
+      ]
+    },
+    {
+      "name": "invalid_transp",
+      "description": "TRANSP=BUSY is not OPAQUE or TRANSPARENT.",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "d6",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "transp": "BUSY"
+        }
+      ]
+    }
+  ],
+  "audit_notes": []
+}

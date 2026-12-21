@@ -1,0 +1,264 @@
+{
+  "id": "I-K-008",
+  "title": "RELATED-TO NEXT/FIRST Split Chains Are Acyclic and Linear",
+  "scope": "CALENDAR",
+  "authority": "RFC_8984_CALEXT",
+  "citations": [
+    {
+      "doc": "rfc8984.txt",
+      "section": "Section 1.4.10",
+      "line_start": 555,
+      "line_end": 559,
+      "verbatim_quote": "\"first\": The linked object is the first in a series the linking object is part of. \"next\": The linked object is next in a series the linking object is part of."
+    }
+  ],
+  "statement": "Across all components in a calendar, every RELTYPE=NEXT/FIRST link targets a non-empty UID; across main components, each carries at most one RELTYPE=NEXT and at most one RELTYPE=FIRST link (never self-referential and never equal), no two distinct UIDs link NEXT to the same target, RELTYPE=FIRST never targets a non-head segment (one with its own FIRST or incoming NEXT), and following RELTYPE=NEXT links never forms a cycle.",
+  "rationale": "Series split via THIS_AND_FUTURE form a singly linked chain of segments. Self-loops, cycles, forked NEXT targets, or non-head FIRST pointers cause infinite traversal or corrupted whole-series updates.",
+  "check": "related_to_split_graph_valid",
+  "positive_examples": [
+    {
+      "name": "valid_three_segment_split_chain",
+      "description": "Linear chain u1 -> u2 -> u3 with FIRST pointing to u1.",
+      "components": [
+        {
+          "uid": "u1",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=2",
+          "related_to": [
+            {
+              "uid": "u2",
+              "reltype": "NEXT"
+            }
+          ]
+        },
+        {
+          "uid": "u2",
+          "dtstart": "2025-05-03T09:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=2",
+          "related_to": [
+            {
+              "uid": "u1",
+              "reltype": "FIRST"
+            },
+            {
+              "uid": "u3",
+              "reltype": "NEXT"
+            }
+          ]
+        },
+        {
+          "uid": "u3",
+          "dtstart": "2025-05-05T09:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=2",
+          "related_to": [
+            {
+              "uid": "u1",
+              "reltype": "FIRST"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "self_referential_next",
+      "description": "Component linking NEXT to its own UID.",
+      "components": [
+        {
+          "uid": "u1",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "u1",
+              "reltype": "NEXT"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "self_referential_first",
+      "description": "Component linking FIRST to its own UID.",
+      "components": [
+        {
+          "uid": "u1",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "u1",
+              "reltype": "FIRST"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "multiple_next_and_first_links",
+      "description": "Main component with more than one NEXT or FIRST link.",
+      "components": [
+        {
+          "uid": "u1",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "u2",
+              "reltype": "NEXT"
+            },
+            {
+              "uid": "u3",
+              "reltype": "NEXT"
+            },
+            {
+              "uid": "u0",
+              "reltype": "FIRST"
+            },
+            {
+              "uid": "u00",
+              "reltype": "FIRST"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "two_node_next_cycle",
+      "description": "u1 -> u2 -> u1 forms a cycle in RELTYPE=NEXT.",
+      "components": [
+        {
+          "uid": "u1",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "u2",
+              "reltype": "NEXT"
+            }
+          ]
+        },
+        {
+          "uid": "u2",
+          "dtstart": "2025-05-03T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "u1",
+              "reltype": "NEXT"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "merged_next_target",
+      "description": "Two distinct UIDs linking NEXT to the same target UID.",
+      "components": [
+        {
+          "uid": "u1",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "u3",
+              "reltype": "NEXT"
+            }
+          ]
+        },
+        {
+          "uid": "u2",
+          "dtstart": "2025-05-02T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "u3",
+              "reltype": "NEXT"
+            }
+          ]
+        },
+        {
+          "uid": "u3",
+          "dtstart": "2025-05-03T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "u4",
+              "reltype": "NEXT"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "first_pointing_to_non_head_segment",
+      "description": "u3 sets FIRST to u2, which itself has FIRST=u1 and incoming NEXT.",
+      "components": [
+        {
+          "uid": "u1",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "u2",
+              "reltype": "NEXT"
+            }
+          ]
+        },
+        {
+          "uid": "u2",
+          "dtstart": "2025-05-03T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "u1",
+              "reltype": "FIRST"
+            },
+            {
+              "uid": "u3",
+              "reltype": "NEXT"
+            }
+          ]
+        },
+        {
+          "uid": "u3",
+          "dtstart": "2025-05-05T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "u2",
+              "reltype": "FIRST"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "empty_related_to_target_uid",
+      "description": "RELTYPE=NEXT with an empty target UID is invalid.",
+      "components": [
+        {
+          "uid": "u1",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "",
+              "reltype": "NEXT"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "next_equals_first_on_same_component",
+      "description": "A component cannot link both NEXT and FIRST to the same UID.",
+      "components": [
+        {
+          "uid": "u2",
+          "dtstart": "2025-05-03T09:00:00Z",
+          "related_to": [
+            {
+              "uid": "u1",
+              "reltype": "FIRST"
+            },
+            {
+              "uid": "u1",
+              "reltype": "NEXT"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "audit_notes": []
+}

@@ -1,0 +1,148 @@
+{
+  "id": "I-C-013",
+  "title": "RRULE FREQ, INTERVAL, and BYxxx Parts Are Mutually Compatible",
+  "scope": "COMPONENT",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.10",
+      "line_start": 2362,
+      "line_end": 2363,
+      "verbatim_quote": "The BYMONTHDAY rule part MUST NOT be specified when the FREQ rule\npart is set to WEEKLY."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.10",
+      "line_start": 2369,
+      "line_end": 2370,
+      "verbatim_quote": "The BYYEARDAY rule part MUST NOT be specified when the FREQ\nrule part is set to DAILY, WEEKLY, or MONTHLY."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.10",
+      "line_start": 2379,
+      "line_end": 2380,
+      "verbatim_quote": "This rule part MUST NOT be used when the FREQ rule\npart is set to anything other than YEARLY."
+    }
+  ],
+  "statement": "When a component carries an RRULE, no rule part is duplicated, FREQ is one of the seven RFC 5545 frequencies, INTERVAL is a positive integer, BYWEEKNO is used only with FREQ=YEARLY, BYYEARDAY is never used with DAILY/WEEKLY/MONTHLY, BYMONTHDAY is never used with WEEKLY, numeric BYDAY ordinals are only used with MONTHLY or YEARLY (and never with YEARLY+BYWEEKNO), and BYSETPOS is paired with at least one other BYxxx part.",
+  "rationale": "Incompatible or duplicated RRULE rule parts are rejected by RFC 5545 Section 3.3.10 and cause divergent recurrence expansion across iCalendar implementations.",
+  "check": "rrule_parts_compatible",
+  "positive_examples": [
+    {
+      "name": "valid_yearly_byweekno_and_bysetpos",
+      "description": "YEARLY rule with BYWEEKNO, non-ordinal BYDAY, BYSETPOS, and positive INTERVAL.",
+      "components": [
+        {
+          "uid": "r1",
+          "dtstart": "2025-01-01",
+          "dtend": "2025-01-02",
+          "rrule": "FREQ=YEARLY;INTERVAL=2;BYWEEKNO=1;BYDAY=MO,TU;BYSETPOS=1"
+        }
+      ]
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "invalid_freq",
+      "description": "Unknown FREQ value violates RFC 5545 Section 3.3.10.",
+      "components": [
+        {
+          "uid": "r2",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "rrule": "FREQ=DECADE;COUNT=2"
+        }
+      ]
+    },
+    {
+      "name": "duplicate_rrule_part",
+      "description": "Duplicate FREQ rule part violates RFC 5545 Section 3.3.10.",
+      "components": [
+        {
+          "uid": "r2b",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "rrule": "FREQ=WEEKLY;FREQ=DAILY;COUNT=2"
+        }
+      ]
+    },
+    {
+      "name": "weekly_with_bymonthday",
+      "description": "BYMONTHDAY is forbidden with FREQ=WEEKLY.",
+      "components": [
+        {
+          "uid": "r3",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "rrule": "FREQ=WEEKLY;BYMONTHDAY=15"
+        }
+      ]
+    },
+    {
+      "name": "monthly_with_byyearday",
+      "description": "BYYEARDAY is forbidden with FREQ=MONTHLY.",
+      "components": [
+        {
+          "uid": "r4",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "rrule": "FREQ=MONTHLY;BYYEARDAY=1"
+        }
+      ]
+    },
+    {
+      "name": "monthly_with_byweekno",
+      "description": "BYWEEKNO is only allowed with FREQ=YEARLY.",
+      "components": [
+        {
+          "uid": "r5",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "rrule": "FREQ=MONTHLY;BYWEEKNO=1"
+        }
+      ]
+    },
+    {
+      "name": "weekly_with_numeric_byday",
+      "description": "Numeric BYDAY ordinal (1MO) is forbidden with FREQ=WEEKLY.",
+      "components": [
+        {
+          "uid": "r5b",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "rrule": "FREQ=WEEKLY;BYDAY=1MO"
+        }
+      ]
+    },
+    {
+      "name": "yearly_byweekno_with_numeric_byday",
+      "description": "Numeric BYDAY ordinal is forbidden with FREQ=YEARLY and BYWEEKNO.",
+      "components": [
+        {
+          "uid": "r5c",
+          "dtstart": "2025-01-01T09:00:00Z",
+          "rrule": "FREQ=YEARLY;BYWEEKNO=1;BYDAY=1MO"
+        }
+      ]
+    },
+    {
+      "name": "bysetpos_without_other_bypart",
+      "description": "BYSETPOS requires at least one other BYxxx part.",
+      "components": [
+        {
+          "uid": "r6",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "rrule": "FREQ=DAILY;BYSETPOS=1"
+        }
+      ]
+    },
+    {
+      "name": "zero_interval",
+      "description": "INTERVAL=0 is not a positive integer.",
+      "components": [
+        {
+          "uid": "r7",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "rrule": "FREQ=DAILY;INTERVAL=0"
+        }
+      ]
+    }
+  ],
+  "audit_notes": []
+}

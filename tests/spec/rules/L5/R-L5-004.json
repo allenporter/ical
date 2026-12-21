@@ -25,6 +25,7 @@
       "description": "Editing a VTODO's status from NEEDS-ACTION to COMPLETED sets completed to the edit's UTC dtstamp.",
       "initial_components": [
         {
+          "type": "VTODO",
           "uid": "todo-1",
           "summary": "File taxes",
           "dtstart": "2025-05-01T09:00:00",
@@ -43,6 +44,7 @@
       },
       "expected_components": [
         {
+          "type": "VTODO",
           "uid": "todo-1",
           "summary": "File taxes",
           "dtstart": "2025-05-01T09:00:00",

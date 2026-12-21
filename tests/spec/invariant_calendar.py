@@ -203,6 +203,88 @@ def override_dtstart_matches_main_form(
     return errors
 
 
+def _raw_rel_targets(comp: Component, reltype: str) -> tuple[list[str], list[str]]:
+    """Return ``(valid_targets, errors)`` for ``related_to`` entries matching ``reltype``."""
+    targets: list[str] = []
+    errors: list[str] = []
+    for entry in comp.get("related_to") or ():
+        if isinstance(entry, dict) and str(entry.get("reltype", "")).upper() == reltype:
+            raw_uid = entry.get("uid")
+            if not isinstance(raw_uid, str) or not raw_uid:
+                errors.append(
+                    f"{label(comp)}: RELTYPE={reltype} has missing or empty target uid"
+                )
+            else:
+                targets.append(raw_uid)
+    return targets, errors
+
+
+def related_to_split_graph_valid(
+    components: list[Component], ctx: CheckContext
+) -> list[str]:
+    """RELATED-TO NEXT/FIRST split chains are acyclic, non-self-referential, and linear."""
+    del ctx
+    errors: list[str] = []
+    next_edge: dict[str, str] = {}
+    first_edge: dict[str, str] = {}
+    incoming_next: dict[str, list[str]] = {}
+
+    for comp in items(components):
+        nexts, n_errs = _raw_rel_targets(comp, "NEXT")
+        firsts, f_errs = _raw_rel_targets(comp, "FIRST")
+        errors.extend(n_errs)
+        errors.extend(f_errs)
+        if comp.get("recurrence_id") is not None:
+            continue
+        uid = str(comp.get("uid"))
+        if len(nexts) > 1:
+            errors.append(f"uid {uid!r} has multiple RELTYPE=NEXT links: {nexts}")
+        if len(firsts) > 1:
+            errors.append(f"uid {uid!r} has multiple RELTYPE=FIRST links: {firsts}")
+        if uid in nexts:
+            errors.append(f"uid {uid!r} has self-referential RELTYPE=NEXT link")
+        if uid in firsts:
+            errors.append(f"uid {uid!r} has self-referential RELTYPE=FIRST link")
+        if len(nexts) == 1 and nexts[0] != uid:
+            next_edge[uid] = nexts[0]
+            incoming_next.setdefault(nexts[0], []).append(uid)
+        if len(firsts) == 1 and firsts[0] != uid:
+            first_edge[uid] = firsts[0]
+            if next_edge.get(uid) == firsts[0]:
+                errors.append(f"uid {uid!r} links both NEXT and FIRST to {firsts[0]!r}")
+
+    for target, sources in sorted(incoming_next.items()):
+        if len(sources) > 1:
+            errors.append(
+                f"multiple UIDs {sorted(sources)} link RELTYPE=NEXT to {target!r}"
+            )
+
+    for uid, first_uid in sorted(first_edge.items()):
+        if first_uid in first_edge or first_uid in incoming_next:
+            errors.append(
+                f"uid {uid!r} RELTYPE=FIRST points to non-head segment {first_uid!r}"
+            )
+
+    visited: set[str] = set()
+    for start in sorted(next_edge):
+        if start in visited:
+            continue
+        path: set[str] = set()
+        curr: str | None = start
+        while curr is not None and curr in next_edge:
+            if curr in path:
+                errors.append(
+                    f"cycle detected in RELTYPE=NEXT chain involving {curr!r}"
+                )
+                break
+            if curr in visited:
+                break
+            path.add(curr)
+            visited.add(curr)
+            curr = next_edge[curr]
+    return errors
+
+
 CALENDAR_CHECKS: dict[str, CalendarCheck] = {
     "unique_identity": unique_identity,
     "single_main_per_uid": single_main_per_uid,
@@ -211,4 +293,5 @@ CALENDAR_CHECKS: dict[str, CalendarCheck] = {
     "override_rid_is_candidate": override_rid_is_candidate,
     "vtimezone_coverage": vtimezone_coverage,
     "override_dtstart_matches_main_form": override_dtstart_matches_main_form,
+    "related_to_split_graph_valid": related_to_split_graph_valid,
 }
