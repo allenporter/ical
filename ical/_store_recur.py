@@ -196,23 +196,23 @@ def shift_end_or_due(
     store_item: Event | Todo,
     dtstart: datetime.datetime | datetime.date,
     partial_update: dict[str, Any],
-    update: dict[str, Any],
-) -> None:
-    """Realign dtend/due to dtstart using store_item's duration when unset in patch."""
+) -> dict[str, Any]:
+    """Return dtend/due update aligned to dtstart using store_item's duration."""
     if (
         isinstance(store_item, Event)
         and store_item.dtend
         and "dtend" not in partial_update
         and "duration" not in partial_update
     ):
-        update["dtend"] = dtstart + store_item.computed_duration
-    elif (
+        return {"dtend": dtstart + store_item.computed_duration}
+    if (
         isinstance(store_item, Todo)
         and store_item.due
         and "due" not in partial_update
         and "duration" not in partial_update
     ):
-        update["due"] = dtstart + store_item.computed_duration
+        return {"due": dtstart + store_item.computed_duration}
+    return {}
 
 
 def _match_item(
@@ -365,64 +365,75 @@ def _compute_truncation_until(
 
 
 def _truncate_rrule_before(
-    store_item: Event | Todo,
+    rrule: Recur | None,
     dtstart: datetime.date | datetime.datetime,
     split_dt: datetime.date | datetime.datetime,
     split_norm: datetime.datetime,
     tzinfo: datetime.tzinfo | None,
-) -> None:
-    """Cap store_item.rrule strictly before split_dt.
+) -> Recur | None:
+    """Return rrule capped strictly before split_dt, without mutating rrule.
 
     Used during THIS_AND_FUTURE deletes so the recurrence rule stops generating
     occurrences at or after split_dt without producing an invalid rule or
     needlessly rewriting rules that already ended earlier:
     - If no RRULE occurrence falls before split_dt (e.g., only an earlier RDATE
-      survives), clear RRULE rather than writing an invalid UNTIL < DTSTART.
+      survives), return None rather than an invalid UNTIL < DTSTART.
     - If RRULE crosses split_dt, replace COUNT with UNTIL just before split_dt.
-    - If RRULE already ends strictly before split_dt, leave it untouched.
+    - If RRULE already ends strictly before split_dt, return it unchanged.
     """
-    if store_item.rrule is None:
-        return
+    if rrule is None:
+        return None
     has_prior = False
     has_future = False
-    for dt in as_rrule(store_item.rrule, [], [], dtstart) or ():
+    for dt in as_rrule(rrule, [], [], dtstart) or ():
         if comparable_instant(dt, tzinfo) < split_norm:
             has_prior = True
         else:
             has_future = True
             break
     if not has_prior:
-        store_item.rrule = None
-    elif has_future:
-        store_item.rrule.count = None
-        store_item.rrule.until = _compute_truncation_until(split_dt, dtstart)
+        return None
+    if has_future:
+        return rrule.model_copy(
+            update={
+                "count": None,
+                "until": _compute_truncation_until(split_dt, dtstart),
+            }
+        )
+    return rrule
 
 
 def _promote_earliest_rdate(
     store_item: Event | Todo,
+    surviving_rdates: list[datetime.date | datetime.datetime | Period],
     tzinfo: datetime.tzinfo | None,
-) -> datetime.date | datetime.datetime:
-    """Promote the earliest surviving RDATE to DTSTART, preserving duration."""
+) -> tuple[
+    datetime.date | datetime.datetime,
+    list[datetime.date | datetime.datetime | Period],
+    dict[str, Any],
+]:
+    """Return (new_dtstart, remaining_rdates, updates) promoting earliest RDATE."""
     earliest_idx = min(
-        range(len(store_item.rdate)),
-        key=lambda i: comparable_instant(rdate_start(store_item.rdate[i]), tzinfo),
+        range(len(surviving_rdates)),
+        key=lambda i: comparable_instant(rdate_start(surviving_rdates[i]), tzinfo),
     )
-    new_start = rdate_start(store_item.rdate.pop(earliest_idx))
+    remaining = [rd for idx, rd in enumerate(surviving_rdates) if idx != earliest_idx]
+    new_start = rdate_start(surviving_rdates[earliest_idx])
     dur = store_item.computed_duration
-    store_item.dtstart = new_start
+    updates: dict[str, Any] = {"dtstart": new_start, "rdate": remaining}
     if isinstance(store_item, Event) and store_item.dtend:
-        store_item.dtend = new_start + dur
+        updates["dtend"] = new_start + dur
     elif isinstance(store_item, Todo) and store_item.due:
-        store_item.due = new_start + dur
-    return new_start
+        updates["due"] = new_start + dur
+    return new_start, remaining, updates
 
 
 def truncate_item_before(
     store_item: Event | Todo,
     dtstart: datetime.date | datetime.datetime,
     split_dt: datetime.date | datetime.datetime,
-) -> None:
-    """Truncate a recurring item's RRULE, RDATE, and EXDATE strictly before split_dt.
+) -> dict[str, Any]:
+    """Return field updates truncating RRULE, RDATE, and EXDATE before split_dt.
 
     Called by THIS_AND_FUTURE deletes (and splits) to cut a series off at
     split_dt while keeping every earlier occurrence intact. Because a series
@@ -433,40 +444,51 @@ def truncate_item_before(
     """
     tzinfo = tzinfo_of(dtstart)
     split_norm = comparable_instant(split_dt, tzinfo)
+    updates: dict[str, Any] = {}
 
-    _truncate_rrule_before(store_item, dtstart, split_dt, split_norm, tzinfo)
+    new_rrule = _truncate_rrule_before(
+        store_item.rrule, dtstart, split_dt, split_norm, tzinfo
+    )
+    if new_rrule != store_item.rrule:
+        updates["rrule"] = new_rrule
 
+    new_rdate = list(store_item.rdate)
     if store_item.rdate:
-        store_item.rdate = [
+        new_rdate = [
             rd
             for rd in store_item.rdate
             if comparable_instant(rdate_start(rd), tzinfo) < split_norm
         ]
+        updates["rdate"] = new_rdate
 
     # If DTSTART itself was deleted while earlier RDATEs survive, promote the
     # earliest surviving RDATE so the deleted DTSTART does not stay on timeline.
-    if comparable_instant(dtstart, tzinfo) >= split_norm and store_item.rdate:
-        dtstart = _promote_earliest_rdate(store_item, tzinfo)
+    new_dtstart = dtstart
+    if comparable_instant(dtstart, tzinfo) >= split_norm and new_rdate:
+        new_dtstart, new_rdate, promo_updates = _promote_earliest_rdate(
+            store_item, new_rdate, tzinfo
+        )
+        updates.update(promo_updates)
 
     if store_item.exdate:
-        if is_recurring(store_item):
-            store_item.exdate = prune_invalid_exdates(
-                store_item.exdate,
-                store_item.rrule,
-                store_item.rdate,
-                dtstart,
+        if new_rrule or new_rdate:
+            updates["exdate"] = prune_invalid_exdates(
+                store_item.exdate, new_rrule, new_rdate, new_dtstart
             )
         else:
-            store_item.exdate = []
+            updates["exdate"] = []
+
+    return updates
 
 
 def link_split_segments(
     original: Event | Todo,
     new_segment: Event | Todo,
     new_uid: str,
-) -> None:
-    """Link a split series via RELTYPE=NEXT (original -> new) and RELTYPE=FIRST.
+) -> tuple[list[RelatedTo], list[RelatedTo]]:
+    """Return (original_related_to, new_segment_related_to) for a split chain.
 
+    Links original --NEXT--> new_uid and new_segment --FIRST--> first_uid.
     If original already had a NEXT link (re-splitting an earlier segment), that
     NEXT link is transferred to new_segment so the chain order is preserved.
     """
@@ -486,14 +508,15 @@ def link_split_segments(
         ),
         original.uid,
     )
-    original.related_to = [
+    original_rels = [
         rel for rel in original.related_to if rel.reltype != RelationshipType.NEXT
     ] + [RelatedTo(uid=new_uid, reltype=RelationshipType.NEXT)]
-    new_segment.related_to = [
+    new_rels = [
         *inherited,
         *old_next,
         RelatedTo(uid=first_uid, reltype=RelationshipType.FIRST),
     ]
+    return original_rels, new_rels
 
 
 def remaining_rrule_count(
@@ -571,11 +594,11 @@ def realign_schedule_for_dtstart(
     new_dtstart: datetime.date | datetime.datetime,
     store_item: Event | Todo,
     partial_update: dict[str, Any],
-    update: dict[str, Any],
+    pending_update: dict[str, Any],
     *,
     shift_same_class: bool,
-) -> None:
-    """Realign inherited UNTIL, RDATE, and EXDATE when DTSTART changes.
+) -> dict[str, Any]:
+    """Return updates realigning inherited UNTIL, RDATE, and EXDATE for DTSTART.
 
     - Across temporal classes (DATE / FLOATING / AWARE): coerce RRULE UNTIL to
       the new temporal class and clear unpatched EXDATEs.
@@ -583,38 +606,43 @@ def realign_schedule_for_dtstart(
       THIS_AND_FUTURE edits without an explicit RRULE): shift inherited UNTIL,
       RDATE, and EXDATE by the wall-clock delta and/or re-zone to the new tz.
     """
-    eff_rrule = update.get("rrule", store_item.rrule)
+    eff_rrule = pending_update.get("rrule", store_item.rrule)
     if temporal_class(old_slot) != temporal_class(new_dtstart):
         if isinstance(eff_rrule, Recur):
-            update["rrule"] = _align_until_for_dtstart(eff_rrule, old_slot, new_dtstart)
+            result: dict[str, Any] = {
+                "rrule": _align_until_for_dtstart(eff_rrule, old_slot, new_dtstart)
+            }
             if "exdate" not in partial_update and store_item.exdate:
-                update["exdate"] = []
-        return
+                result["exdate"] = []
+            return result
+        return {}
 
     if not shift_same_class or "rrule" in partial_update:
-        return
+        return {}
     delta = _wall_clock_delta(old_slot, new_dtstart)
     old_tz = tzinfo_of(old_slot)
     new_tz = tzinfo_of(new_dtstart)
     if not delta and old_tz == new_tz:
-        return
+        return {}
 
+    result = {}
     if isinstance(eff_rrule, Recur) and eff_rrule.until is not None:
         shifted_until = _shift_temporal_wall_clock(
             eff_rrule.until, delta, old_tz, new_tz
         )
         if isinstance(shifted_until, datetime.datetime) and new_tz is not None:
             shifted_until = shifted_until.astimezone(datetime.timezone.utc)
-        update["rrule"] = eff_rrule.model_copy(update={"until": shifted_until})
+        result["rrule"] = eff_rrule.model_copy(update={"until": shifted_until})
 
-    eff_rdate = update.get("rdate", store_item.rdate)
+    eff_rdate = pending_update.get("rdate", store_item.rdate)
     if "rdate" not in partial_update and eff_rdate:
-        update["rdate"] = [
+        result["rdate"] = [
             _shift_rdate_wall_clock(rd, delta, old_tz, new_tz) for rd in eff_rdate
         ]
 
-    eff_exdate = update.get("exdate", store_item.exdate)
+    eff_exdate = pending_update.get("exdate", store_item.exdate)
     if "exdate" not in partial_update and eff_exdate:
-        update["exdate"] = [
+        result["exdate"] = [
             _shift_temporal_wall_clock(ex, delta, old_tz, new_tz) for ex in eff_exdate
         ]
+    return result

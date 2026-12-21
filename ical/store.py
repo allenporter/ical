@@ -110,28 +110,42 @@ class GenericStore(Generic[_T]):
         self._dtstamp_fn = dtstamp_fn
         self._tzinfo = tzinfo or local_timezone()
 
-    def _bump_revision(self, store_item: _T) -> None:
-        """Advance dtstamp, last_modified, and sequence in place."""
+    def _revision_update(self, store_item: _T) -> dict[str, Any]:
+        """Return field updates advancing dtstamp, last_modified, and sequence."""
         now = self._dtstamp_fn()
-        store_item.dtstamp = now
-        store_item.last_modified = now
-        store_item.sequence = (store_item.sequence + 1) if store_item.sequence else 1
+        return {
+            "dtstamp": now,
+            "last_modified": now,
+            "sequence": (store_item.sequence + 1) if store_item.sequence else 1,
+        }
 
-    def _finalize_item(self, new_item: _T) -> None:
-        """Register needed VTIMEZONEs and prune/clear invalid EXDATEs on new_item."""
+    def _replace_item(self, store_item: _T, update: dict[str, Any]) -> _T:
+        """Replace store_item in self._items with a validated updated copy."""
+        idx = self._items.index(store_item)
+        updated = cast(_T, store_item.copy_and_validate(update=update))
+        self._items[idx] = updated
+        return updated
+
+    def _finalize_item(self, new_item: _T) -> _T:
+        """Register needed VTIMEZONEs and return new_item with valid EXDATEs."""
         self._ensure_timezone(new_item.dtstart)
         if isinstance(new_item, Event) and new_item.dtend:
             self._ensure_timezone(new_item.dtend)
         elif isinstance(new_item, Todo) and new_item.due:
             self._ensure_timezone(new_item.due)
 
-        if new_item.exdate:
-            if is_recurring(new_item):
-                new_item.exdate = prune_invalid_exdates(
-                    new_item.exdate, new_item.rrule, new_item.rdate, new_item.dtstart
-                )
-            else:
-                new_item.exdate = []
+        if not new_item.exdate:
+            return new_item
+        pruned = (
+            prune_invalid_exdates(
+                new_item.exdate, new_item.rrule, new_item.rdate, new_item.dtstart
+            )
+            if is_recurring(new_item)
+            else []
+        )
+        if pruned == new_item.exdate:
+            return new_item
+        return cast(_T, new_item.copy_and_validate(update={"exdate": pruned}))
 
     def _resolve_split_uid(self, item: _T) -> str:
         """Return a unique UID for a newly forked THIS_AND_FUTURE segment."""
@@ -238,7 +252,7 @@ class GenericStore(Generic[_T]):
         master: _T,
         dtstart: datetime.date | datetime.datetime,
         recurrence_id: str,
-    ) -> None:
+    ) -> _T:
         """Remove standalone overrides at/after recurrence_id and keep master valid."""
         for ov in self._future_overrides(uid, dtstart, recurrence_id):
             self._items.remove(ov)
@@ -248,7 +262,8 @@ class GenericStore(Generic[_T]):
             other.uid == uid and other.recurrence_id is not None
             for other in self._items
         ):
-            master.rdate = [dtstart]
+            return self._replace_item(master, {"rdate": [dtstart]})
+        return master
 
     def _strip_discarded_override_exdates(
         self,
@@ -273,7 +288,7 @@ class GenericStore(Generic[_T]):
         recurrence_range: Range = Range.NONE,
         *,
         cascade: bool = True,
-    ) -> None:
+    ) -> _T | None:
         if recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE:
             # Deleting from the first instance onward removes the entire series
             # (master and all standalone overrides).
@@ -300,22 +315,26 @@ class GenericStore(Generic[_T]):
                 f"No existing item with uid/recurrence_id: {uid}/{recurrence_id}"
             )
 
+        truncated_master: _T | None = None
         for store_item in items_to_delete:
-            self._apply_delete(store_item, recurrence_id, recurrence_range)
+            updated = self._apply_delete(store_item, recurrence_id, recurrence_range)
+            if updated is not None and updated.recurrence_id is None:
+                truncated_master = updated
 
-        if recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE:
-            truncated_master = next(
-                (item for item in items_to_delete if item.recurrence_id is None),
-                None,
+        if (
+            recurrence_id is not None
+            and recurrence_range == Range.THIS_AND_FUTURE
+            and truncated_master is not None
+            and truncated_master.dtstart is not None
+        ):
+            truncated_master = self._purge_future_overrides(
+                uid, truncated_master, truncated_master.dtstart, recurrence_id
             )
-            if truncated_master is not None and truncated_master.dtstart is not None:
-                self._purge_future_overrides(
-                    uid, truncated_master, truncated_master.dtstart, recurrence_id
-                )
 
         # Cascade-delete PARENT-related children only when the entire UID is removed.
         if cascade and not any(item.uid == uid for item in self._items):
             self._cascade_delete_children(uid)
+        return truncated_master
 
     def _cascade_delete_children(self, parent_uid: str) -> None:
         """Remove items that reference parent_uid with reltype PARENT."""
@@ -343,7 +362,7 @@ class GenericStore(Generic[_T]):
         store_item: _T,
         recurrence_id: str | None = None,
         recurrence_range: Range = Range.NONE,
-    ) -> None:
+    ) -> _T | None:
         # Deleting all instances in the series, a standalone override, or the
         # first instance of a recurring segment with Range.THIS_AND_FUTURE.
         if (
@@ -356,19 +375,25 @@ class GenericStore(Generic[_T]):
             )
         ):
             self._items.remove(store_item)
-            return
+            return None
 
         if recurrence_range == Range.NONE:
             # A single recurrence instance is removed. Add an exclusion to
             # the event.
             exdate = align_recurrence_id_value(recurrence_id, store_item.dtstart)
-            store_item.exdate.append(exdate)
-            self._bump_revision(store_item)
-            return
+            return self._replace_item(
+                store_item,
+                {
+                    "exdate": [*store_item.exdate, exdate],
+                    **self._revision_update(store_item),
+                },
+            )
 
         split_dt = parse_rid_with_default_tz(recurrence_id, store_item.dtstart)
-        truncate_item_before(store_item, store_item.dtstart, split_dt)
-        self._bump_revision(store_item)
+        trunc_updates = truncate_item_before(store_item, store_item.dtstart, split_dt)
+        return self._replace_item(
+            store_item, {**trunc_updates, **self._revision_update(store_item)}
+        )
 
     def edit(
         self,
@@ -473,19 +498,22 @@ class GenericStore(Generic[_T]):
         partial_update, update = _base_update(store_item, item)
         if "dtstart" in partial_update and partial_update["dtstart"] is not None:
             new_dtstart = partial_update["dtstart"]
-            shift_end_or_due(store_item, new_dtstart, partial_update, update)
+            update.update(shift_end_or_due(store_item, new_dtstart, partial_update))
             if store_item.dtstart is not None:
-                realign_schedule_for_dtstart(
-                    shift_from or store_item.dtstart,
-                    new_dtstart,
-                    store_item,
-                    partial_update,
-                    update,
-                    shift_same_class=shift_from is not None,
+                update.update(
+                    realign_schedule_for_dtstart(
+                        shift_from or store_item.dtstart,
+                        new_dtstart,
+                        store_item,
+                        partial_update,
+                        update,
+                        shift_same_class=shift_from is not None,
+                    )
                 )
 
-        new_item = cast(_T, store_item.copy_and_validate(update=update))
-        self._finalize_item(new_item)
+        new_item = self._finalize_item(
+            cast(_T, store_item.copy_and_validate(update=update))
+        )
         self._items[store_index] = new_item
         if store_item.recurrence_id is None:
             invalid_overrides = [
@@ -521,23 +549,26 @@ class GenericStore(Generic[_T]):
                 recurrence_id, store_item.dtstart
             )
             update["dtstart"] = dtstart
-            shift_end_or_due(store_item, dtstart, partial_update, update)
+            update.update(shift_end_or_due(store_item, dtstart, partial_update))
         elif partial_update.get("dtstart") is not None:
-            shift_end_or_due(
-                store_item, partial_update["dtstart"], partial_update, update
+            update.update(
+                shift_end_or_due(store_item, partial_update["dtstart"], partial_update)
             )
 
         # Changing the recurrence rule of a single item in the middle of the series
         # is not allowed. It is allowed to convert a single instance item to recurring.
-        if item.rrule and store_item.rrule:
-            if item.rrule.as_rrule_str() != store_item.rrule.as_rrule_str():
-                raise self._exc(
-                    f"Can't update single instance with rrule (rrule={item.rrule})"
-                )
-            item.rrule = None
+        if (
+            item.rrule
+            and store_item.rrule
+            and item.rrule.as_rrule_str() != store_item.rrule.as_rrule_str()
+        ):
+            raise self._exc(
+                f"Can't update single instance with rrule (rrule={item.rrule})"
+            )
 
-        new_item = cast(_T, store_item.copy_and_validate(update=update))
-        self._finalize_item(new_item)
+        new_item = self._finalize_item(
+            cast(_T, store_item.copy_and_validate(update=update))
+        )
         if store_item.recurrence_id is not None and not is_recurring(store_item):
             self._items[store_index] = new_item
         else:
@@ -554,7 +585,6 @@ class GenericStore(Generic[_T]):
         """Split a recurring series at recurrence_id into a new-UID segment."""
         partial_update, update = _base_update(store_item, item)
         split_uid: str | None = None
-        split_norm: datetime.datetime | None = None
         if is_recurring(store_item):
             split_uid = self._resolve_split_uid(item)
             update.update(
@@ -570,7 +600,7 @@ class GenericStore(Generic[_T]):
                 recurrence_id, store_item.dtstart
             )
             update["dtstart"] = dtstart
-            shift_end_or_due(store_item, dtstart, partial_update, update)
+            update.update(shift_end_or_due(store_item, dtstart, partial_update))
             if store_item.dtstart is not None:
                 tzinfo = tzinfo_of(store_item.dtstart)
                 split_norm = comparable_instant(
@@ -613,40 +643,49 @@ class GenericStore(Generic[_T]):
                     orig_slot = align_recurrence_id_value(
                         recurrence_id, store_item.dtstart
                     )
-                    realign_schedule_for_dtstart(
-                        orig_slot,
-                        dtstart,
-                        store_item,
-                        partial_update,
-                        update,
-                        shift_same_class=True,
+                    update.update(
+                        realign_schedule_for_dtstart(
+                            orig_slot,
+                            dtstart,
+                            store_item,
+                            partial_update,
+                            update,
+                            shift_same_class=True,
+                        )
                     )
+                eff_rrule = update.get("rrule", store_item.rrule)
+                if (
+                    "rrule" not in partial_update
+                    and isinstance(eff_rrule, Recur)
+                    and eff_rrule.count is not None
+                ):
+                    new_count = remaining_rrule_count(
+                        eff_rrule, store_item.dtstart, split_norm
+                    )
+                    update["rrule"] = eff_rrule.model_copy(update={"count": new_count})
 
-        # Make a deep copy since truncation mutates store_item's recurrence rules.
-        new_item = cast(_T, store_item.copy_and_validate(update=update))
-        if (
-            "rrule" not in partial_update
-            and new_item.rrule is not None
-            and new_item.rrule.count is not None
-            and store_item.dtstart is not None
-            and split_norm is not None
-        ):
-            new_item.rrule.count = remaining_rrule_count(
-                new_item.rrule, store_item.dtstart, split_norm
-            )
-
-        self._finalize_item(new_item)
-        self._delete(
+        new_item = self._finalize_item(
+            cast(_T, store_item.copy_and_validate(update=update))
+        )
+        truncated_master = self._delete(
             store_item.uid,
             recurrence_id=recurrence_id,
             recurrence_range=Range.THIS_AND_FUTURE,
             cascade=False,
         )
-        if store_item in self._items and split_uid is not None:
-            link_split_segments(store_item, new_item, split_uid)
+        if truncated_master is not None and split_uid is not None:
+            orig_rels, new_rels = link_split_segments(
+                truncated_master, new_item, split_uid
+            )
+            truncated_master = self._replace_item(
+                truncated_master, {"related_to": orig_rels}
+            )
+            new_item = cast(
+                _T, new_item.copy_and_validate(update={"related_to": new_rels})
+            )
         insert_index = (
-            self._items.index(store_item)
-            if store_item in self._items
+            self._items.index(truncated_master)
+            if truncated_master is not None
             else min(store_index, len(self._items))
         )
         self._items.insert(insert_index, new_item)
