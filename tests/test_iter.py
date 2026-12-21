@@ -749,3 +749,120 @@ def test_ruleset_iterable_concurrent_error() -> None:
         futures = [executor.submit(consume_invalid) for _ in range(num_threads)]
         for f in futures:
             f.result()
+
+
+@pytest.mark.parametrize(
+    ("dt", "expected"),
+    [
+        pytest.param(
+            datetime.date(2026, 3, 8),
+            datetime.date(2026, 3, 8),
+            id="date-unchanged",
+        ),
+        pytest.param(
+            datetime.datetime(2026, 3, 8, 2, 30),
+            datetime.datetime(2026, 3, 8, 2, 30),
+            id="naive-unchanged",
+        ),
+        pytest.param(
+            datetime.datetime(2026, 3, 8, 2, 30, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 3, 8, 2, 30, tzinfo=datetime.timezone.utc),
+            id="utc-unchanged",
+        ),
+        pytest.param(
+            datetime.datetime(
+                2026, 3, 8, 2, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            datetime.datetime(
+                2026, 3, 8, 3, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            id="ny-gap-start-0200",
+        ),
+        pytest.param(
+            datetime.datetime(
+                2026, 3, 8, 2, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            datetime.datetime(
+                2026, 3, 8, 3, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            id="ny-gap-mid-0230",
+        ),
+        pytest.param(
+            datetime.datetime(
+                2026, 3, 8, 3, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            datetime.datetime(
+                2026, 3, 8, 3, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            id="ny-post-gap-0300",
+        ),
+        pytest.param(
+            datetime.datetime(
+                2026, 11, 1, 1, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York"), fold=0
+            ),
+            datetime.datetime(
+                2026, 11, 1, 1, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York"), fold=0
+            ),
+            id="ny-fallback-fold0-unchanged",
+        ),
+        pytest.param(
+            datetime.datetime(
+                2026, 11, 1, 1, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York"), fold=1
+            ),
+            datetime.datetime(
+                2026, 11, 1, 1, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York"), fold=1
+            ),
+            id="ny-fallback-fold1-unchanged",
+        ),
+        pytest.param(
+            datetime.datetime(
+                2026, 10, 4, 2, 15, tzinfo=zoneinfo.ZoneInfo("Australia/Lord_Howe")
+            ),
+            datetime.datetime(
+                2026, 10, 4, 2, 45, tzinfo=zoneinfo.ZoneInfo("Australia/Lord_Howe")
+            ),
+            id="lord-howe-30m-gap",
+        ),
+    ],
+)
+def test_resolve_dst_gap(
+    dt: datetime.date | datetime.datetime,
+    expected: datetime.date | datetime.datetime,
+) -> None:
+    """RFC 5545 §3.3.5 resolves spring-forward gaps while preserving valid times."""
+    result = iter_mod.resolve_dst_gap(dt)
+    assert result == expected
+    if isinstance(result, datetime.datetime) and isinstance(
+        expected, datetime.datetime
+    ):
+        assert result.fold == expected.fold
+
+
+def test_ruleset_iterable_resolves_spring_forward_dst_gap() -> None:
+    """RulesetIterable shifts spring-forward RRULE and RDATE gap times forward."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    dtstart = datetime.datetime(2026, 3, 7, 2, 30, tzinfo=ny)
+    rule = rrule.rrule(freq=rrule.DAILY, dtstart=dtstart, count=3)
+
+    occurrences = list(RulesetIterable(dtstart, [rule], [], []))
+    assert [
+        dt.isoformat() for dt in occurrences if isinstance(dt, datetime.datetime)
+    ] == [
+        "2026-03-07T02:30:00-05:00",
+        "2026-03-08T03:30:00-04:00",
+        "2026-03-09T02:30:00-04:00",
+    ]
+
+    # Explicit RDATE in spring-forward gap also resolves forward; EXDATE excludes it.
+    gap_rdate = datetime.datetime(2026, 3, 8, 2, 45, tzinfo=ny)
+    resolved_exdate = datetime.datetime(2026, 3, 8, 3, 30, tzinfo=ny)
+    with_rdate_exdate = list(
+        RulesetIterable(dtstart, [rule], [gap_rdate], [resolved_exdate])
+    )
+    assert [
+        dt.isoformat() for dt in with_rdate_exdate if isinstance(dt, datetime.datetime)
+    ] == [
+        "2026-03-07T02:30:00-05:00",
+        "2026-03-08T03:45:00-04:00",
+        "2026-03-09T02:30:00-04:00",
+    ]

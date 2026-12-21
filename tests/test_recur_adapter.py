@@ -467,3 +467,49 @@ END:VCALENDAR
     summaries = [ev.summary for ev in calendar.timeline_tz(datetime.timezone.utc)]
     assert summaries.count("Daily") == 3
     assert summaries.count("Extra Segment") == 2
+
+
+def test_spring_forward_dst_gap_occurrence_and_end_time() -> None:
+    """Timeline resolves spring-forward gap start and end times per RFC 5545 §3.3.5."""
+    ics = """BEGIN:VCALENDAR
+PRODID:-//example//example//EN
+VERSION:2.0
+BEGIN:VEVENT
+UID:gap-start
+DTSTAMP:20260301T000000Z
+SUMMARY:Gap Start
+DTSTART;TZID=America/New_York:20260307T023000
+DTEND;TZID=America/New_York:20260307T033000
+RRULE:FREQ=DAILY;COUNT=3
+END:VEVENT
+BEGIN:VEVENT
+UID:gap-end
+DTSTAMP:20260301T000000Z
+SUMMARY:Gap End
+DTSTART;TZID=America/New_York:20260307T013000
+DTEND;TZID=America/New_York:20260307T023000
+RRULE:FREQ=DAILY;COUNT=2
+END:VEVENT
+END:VCALENDAR
+"""
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    events = list(calendar.timeline_tz(ny))
+    by_uid: dict[str, list[tuple[str | None, str, str]]] = {}
+    for ev in events:
+        assert ev.uid is not None
+        assert isinstance(ev.dtstart, datetime.datetime)
+        assert isinstance(ev.dtend, datetime.datetime)
+        by_uid.setdefault(ev.uid, []).append(
+            (ev.recurrence_id, ev.dtstart.isoformat(), ev.dtend.isoformat())
+        )
+
+    assert by_uid["gap-start"] == [
+        ("20260307T023000", "2026-03-07T02:30:00-05:00", "2026-03-07T03:30:00-05:00"),
+        ("20260308T033000", "2026-03-08T03:30:00-04:00", "2026-03-08T04:30:00-04:00"),
+        ("20260309T023000", "2026-03-09T02:30:00-04:00", "2026-03-09T03:30:00-04:00"),
+    ]
+    assert by_uid["gap-end"] == [
+        ("20260307T013000", "2026-03-07T01:30:00-05:00", "2026-03-07T02:30:00-05:00"),
+        ("20260308T013000", "2026-03-08T01:30:00-05:00", "2026-03-08T03:30:00-04:00"),
+    ]
