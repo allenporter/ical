@@ -57,8 +57,7 @@ class ExtraPropertyEncoder:
             params=[
                 ExtraPropertyParameter(
                     name=param.name,
-                    # Ignore timezone hack.
-                    values=[v for v in param.values if isinstance(v, str)],
+                    values=list(param.values),
                 )
                 for param in prop.params
             ]

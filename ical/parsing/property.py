@@ -36,7 +36,6 @@ Note: This specific example may be a bit confusing because one of the property p
 from __future__ import annotations
 
 import re
-import datetime
 from dataclasses import dataclass
 from collections.abc import Generator, Iterable, Sequence
 
@@ -101,15 +100,7 @@ class ParsedPropertyParameter:
     """An rfc5545 property parameter."""
 
     name: str
-
-    values: Sequence[str | datetime.tzinfo]
-    """Values are typically strings, with a hack for TZID.
-
-    The values may be overridden in the parse tree so that we can directly
-    set the timezone information when parsing a date-time rather than
-    combining with the calendar at runtime. That is, we update the tree
-    with timezone information replacing a string TZID with the zoneinfo.
-    """
+    values: Sequence[str]
 
 
 @dataclass
@@ -138,7 +129,9 @@ class ParsedProperty:
             raise ValueError(
                 f"Expected only a single parameter string value, got {param.values}"
             )
-        return param.values[0] if isinstance(param.values[0], str) else None
+        if not param.values:
+            return None
+        return param.values[0]
 
     def ics(self) -> str:
         """Encode a ParsedProperty into the serialized format."""
@@ -149,9 +142,6 @@ class ParsedProperty:
             for parameter in self.params:
                 result_param_values = []
                 for value in parameter.values:
-                    if not isinstance(value, str):
-                        continue  # Shouldn't happen; only strings are set by parsing
-
                     # Encode value using RFC 6868 caret-escaping
                     encoded_value = _encode_parameter_value(value)
 
@@ -265,10 +255,6 @@ def _parse_line(line: str) -> ParsedProperty:
                 f"Invalid parameter name '{param.name}'", detailed_error=line
             )
         for value in param.values:
-            if not isinstance(value, str):
-                raise ValueError(
-                    f"Invalid parameter value type: {type(value).__name__}"
-                )
             if value.find(_QUOTE) != -1:
                 raise CalendarParseError(
                     f"Parameter value '{value}' for parameter '{param.name}' is improperly quoted",
@@ -282,10 +268,7 @@ def _parse_line(line: str) -> ParsedProperty:
 
     # Decode parameter values according to RFC 6868 caret-escaping rules.
     for param in params:
-        param.values = [
-            _decode_parameter_value(v) if isinstance(v, str) else v
-            for v in param.values
-        ]
+        param.values = [_decode_parameter_value(v) for v in param.values]
 
     property_value = line[pos:]
     if RE_CONTROL_CHARS.search(property_value):

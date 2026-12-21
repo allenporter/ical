@@ -14,6 +14,7 @@ from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.component import ComponentModel
 from ical.event import Event
+from ical.parse_context import with_timezones
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.timeline import Timeline
 from ical.todo import Todo
@@ -108,25 +109,51 @@ def test_recurrence_id_tzid_param() -> None:
     assert model.recurrence_id.tzinfo == ny_tz
 
 
-def test_recurrence_id_tzid_param_as_tzinfo() -> None:
-    """Test TZID param already resolved to tzinfo object is handled."""
+def test_recurrence_id_tzid_param_from_parse_context() -> None:
+    """Test TZID param resolved via ParseContext tzinfos mapping."""
 
     ny_tz = zoneinfo.ZoneInfo("America/New_York")
-    model = FakeModel.model_validate(
-        {
-            "recurrence_id": [
-                ParsedProperty(
-                    name="recurrence_id",
-                    value="20250511T020000",
-                    params=[
-                        ParsedPropertyParameter(name="TZID", values=[ny_tz]),
-                    ],
-                )
-            ]
-        }
-    )
+    with with_timezones({"Custom/New_York": ny_tz}):
+        model = FakeModel.model_validate(
+            {
+                "recurrence_id": [
+                    ParsedProperty(
+                        name="recurrence_id",
+                        value="20250511T020000",
+                        params=[
+                            ParsedPropertyParameter(
+                                name="TZID", values=["Custom/New_York"]
+                            ),
+                        ],
+                    )
+                ]
+            }
+        )
     assert model.recurrence_id == "20250511T020000"
     assert model.recurrence_id.tzinfo == ny_tz
+
+
+def test_recurrence_id_unrecognized_tzid_not_overwritten_by_default_tzinfo() -> None:
+    """An explicit unrecognized TZID must not fall back to X-WR-TIMEZONE default_tzinfo."""
+    ny_tz = zoneinfo.ZoneInfo("America/New_York")
+    with with_timezones({}, default_tzinfo=ny_tz):
+        model = FakeModel.model_validate(
+            {
+                "recurrence_id": [
+                    ParsedProperty(
+                        name="recurrence-id",
+                        value="20250511T020000",
+                        params=[
+                            ParsedPropertyParameter(
+                                name="TZID", values=["Invalid/NonExistent"]
+                            ),
+                        ],
+                    )
+                ]
+            }
+        )
+    assert model.recurrence_id == "20250511T020000"
+    assert model.recurrence_id.tzinfo is None
 
 
 def test_recurrence_id_no_params() -> None:

@@ -1,8 +1,14 @@
 """Tests for scoped ParseContext and CompatOptions."""
 
+import datetime
 import pytest
 
-from ical.parse_context import CompatOptions, get_parse_context, with_compat_options
+from ical.parse_context import (
+    CompatOptions,
+    get_parse_context,
+    with_compat_options,
+    with_timezones,
+)
 
 
 def test_default_parse_context_disables_all_compat_options() -> None:
@@ -41,3 +47,19 @@ def test_with_compat_options_resets_on_exception() -> None:
         raise RuntimeError("boom")
 
     assert not get_parse_context().compat.same_day_dtend
+
+
+def test_with_timezones_preserves_compat_and_resets() -> None:
+    """with_timezones exposes tzinfos/default_tzinfo without clobbering compat flags."""
+    tz = datetime.timezone(datetime.timedelta(hours=-5))
+    with with_compat_options(CompatOptions(duration=True)):
+        with with_timezones({"Custom/TZ": tz}, default_tzinfo=tz) as ctx:
+            assert ctx.compat.duration
+            assert ctx.tzinfos["Custom/TZ"] is tz
+            assert ctx.default_tzinfo is tz
+            assert get_parse_context() is ctx
+
+        after = get_parse_context()
+        assert after.compat.duration
+        assert after.tzinfos == {}
+        assert after.default_tzinfo is None
