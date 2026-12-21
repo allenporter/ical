@@ -174,9 +174,9 @@ def _match_item(
     item: _T,
     uid: str,
     recurrence_id: str | None,
-    ref_dtstart: datetime.datetime | datetime.date | None = None,
+    ref_dtstart: datetime.datetime | datetime.date | None,
     *,
-    include_exdates: bool = False,
+    include_exdates: bool,
 ) -> bool:
     """Return True if the item is an instance of a recurring event."""
     if item.uid != uid:
@@ -196,10 +196,11 @@ def _match_item(
         "Expanding item %s %s to look for match of %s", uid, item.dtstart, recurrence_id
     )
     dtstart = _align_recurrence_id_value(recurrence_id, item.dtstart)
-    rrule_iter = (
-        as_rrule(item.rrule, item.rdate, [], item.dtstart)
-        if include_exdates and item.dtstart is not None
-        else cast(Any, item).as_rrule()
+    rrule_iter = as_rrule(
+        item.rrule,
+        item.rdate,
+        [] if include_exdates else item.exdate,
+        item.dtstart,
     )
     for dt in rrule_iter or ():
         if isinstance(dt, datetime.datetime):
@@ -220,7 +221,7 @@ def _match_items(
     uid: str,
     recurrence_id: str | None,
     *,
-    include_exdates: bool = False,
+    include_exdates: bool,
 ) -> Generator[tuple[int, _T], None, None]:
     """Return items from the list that match the uid and recurrence_id."""
     ref_dtstart = next(
@@ -763,7 +764,9 @@ class GenericStore(Generic[_T]):
         """
         items_to_edit: list[tuple[int, _T]] = [
             (store_idx, store_itm)
-            for store_idx, store_itm in _match_items(self._items, uid, recurrence_id)
+            for store_idx, store_itm in _match_items(
+                self._items, uid, recurrence_id, include_exdates=False
+            )
         ]
         if not items_to_edit:
             raise self._exc(
