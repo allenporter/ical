@@ -916,3 +916,35 @@ def test_subdaily_rrule_with_byhour_uses_wall_clock() -> None:
         ("2026-11-01T01:30:00-04:00", 0),
         ("2026-11-01T02:30:00-05:00", 0),
     ]
+
+
+def test_ruleset_iterable_preserves_dtstart_fold1() -> None:
+    """RulesetIterable preserves dtstart fold=1 when dateutil.rrule drops it."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    dtstart = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
+    recur = Recur.from_rrule("FREQ=DAILY;COUNT=2")
+    occurrences = list(iter_mod.as_rrule(recur, [], [], dtstart) or ())
+    assert [
+        (dt.isoformat(), dt.fold)
+        for dt in occurrences
+        if isinstance(dt, datetime.datetime)
+    ] == [
+        ("2026-11-01T01:30:00-05:00", 1),
+        ("2026-11-02T01:30:00-05:00", 0),
+    ]
+
+
+def test_ruleset_iterable_future_fallback_stays_fold0() -> None:
+    """Future ambiguous fall-back occurrences stay fold=0 per RFC 5545 §3.3.5."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    dtstart = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
+    recur = Recur.from_rrule("FREQ=YEARLY;BYMONTH=11;BYDAY=1SU;COUNT=2")
+    occurrences = list(iter_mod.as_rrule(recur, [], [], dtstart) or ())
+    assert [
+        (dt.isoformat(), dt.fold)
+        for dt in occurrences
+        if isinstance(dt, datetime.datetime)
+    ] == [
+        ("2026-11-01T01:30:00-05:00", 1),
+        ("2027-11-07T01:30:00-04:00", 0),
+    ]
