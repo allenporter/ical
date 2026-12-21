@@ -139,12 +139,10 @@ def _same_temporal(
     left: datetime.date | datetime.datetime,
     right: datetime.date | datetime.datetime,
 ) -> bool:
-    """Compare two dates/datetimes by UTC instant when aware (honoring PEP 495 fold)."""
-    if isinstance(left, datetime.datetime) and isinstance(right, datetime.datetime):
-        if left.tzinfo is not None and right.tzinfo is not None:
-            return left.astimezone(datetime.UTC) == right.astimezone(datetime.UTC)
-        return left == right
-    return left == right
+    """Compare two dates/datetimes by class and UTC instant (honoring PEP 495 fold)."""
+    return temporal_class(left) == temporal_class(right) and comparable_instant(
+        left
+    ) == comparable_instant(right)
 
 
 def aligned_recurrence_id(
@@ -409,12 +407,7 @@ def is_first_instance(
     target = parse_rid_with_default_tz(recurrence_id, dtstart)
     candidates = as_rrule(item.rrule, item.rdate, [], dtstart)
     first = next(iter(candidates), None) if candidates is not None else None
-    tzinfo = tzinfo_of(dtstart)
-    return (
-        first is not None
-        and temporal_class(target) == temporal_class(dtstart)
-        and comparable_instant(target, tzinfo) == comparable_instant(first, tzinfo)
-    )
+    return first is not None and _same_temporal(target, first)
 
 
 def _compute_truncation_until(
