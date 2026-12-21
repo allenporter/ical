@@ -1,0 +1,28 @@
+{
+  "id": "I-W-003",
+  "title": "ICS Serialization Round-Trip Is Idempotent",
+  "scope": "WIRE",
+  "authority": "STORE_POLICY",
+  "citations": [],
+  "statement": "Once a calendar has been serialized to ICS, parsing and re-serializing it again produces the exact same canonical multiset of components, properties, parameters, and values without drift.",
+  "rationale": "Idempotence guarantees that repeated load/save cycles in a calendar store or CalDAV client converge immediately instead of mutating values, duplicating properties, or stripping parameters on subsequent passes.",
+  "check": "wire_roundtrip_idempotent",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "idempotent_roundtrip",
+      "description": "Second serialization has the identical canonical ABNF property multiset.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w3\r\nSUMMARY:Sync\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nPRODID:-//Spec//EN\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:Sync\r\nUID:w3\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "drifting_property_value",
+      "description": "A property value or parameter mutates on a second round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w3b\r\nSUMMARY:Sync\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w3b\r\nSUMMARY:Sync (drifted)\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "audit_notes": []
+}

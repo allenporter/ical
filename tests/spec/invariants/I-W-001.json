@@ -1,0 +1,46 @@
+{
+  "id": "I-W-001",
+  "title": "Serialized ICS Conforms to RFC 5545 Section 3.1 Wire Format",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.1",
+      "line_start": 483,
+      "line_end": 484,
+      "verbatim_quote": "called content lines.  Content lines are delimited by a line break,\nwhich is a CRLF sequence (CR character followed by LF character)."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.1",
+      "line_start": 486,
+      "line_end": 487,
+      "verbatim_quote": "Lines of text SHOULD NOT be longer than 75 octets, excluding the line\nbreak."
+    }
+  ],
+  "statement": "Every serialized ICS stream uses CRLF line breaks, folds physical lines within 75 UTF-8 octets, parses cleanly under the RFC 5545 Section 3.1 ABNF grammar, and has balanced BEGIN/END component tags.",
+  "rationale": "Wire-format violations such as LF-only line endings, multi-byte UTF-8 lines exceeding 75 octets, malformed parameter quoting, or unbalanced BEGIN/END blocks cause strict RFC 5545 parsers and CalDAV servers to reject or corrupt calendars.",
+  "check": "wire_abnf_and_structure",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valid_crlf_folded_utf8",
+      "description": "Valid CRLF-delimited ICS stream with folded UTF-8 lines within 75 octets.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w1\r\nSUMMARY:Folded UTF-8 line\r\n  with emoji 🎉\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "lf_only_endings",
+      "description": "LF-only line endings violate RFC 5545 CRLF requirement.",
+      "ics_after": "BEGIN:VCALENDAR\nVERSION:2.0\nEND:VCALENDAR\n"
+    },
+    {
+      "name": "utf8_octet_overflow",
+      "description": "Multi-byte UTF-8 line under 75 characters but over 75 UTF-8 octets.",
+      "ics_after": "BEGIN:VCALENDAR\r\nSUMMARY:🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "audit_notes": []
+}

@@ -13,11 +13,13 @@ from .invariant_common import CheckContext, Component, Transition, items
 from .invariant_component import COMPONENT_CHECKS
 from .invariant_schema import InvariantExample, InvariantScope, SpecInvariant
 from .invariant_transition import TRANSITION_CHECKS
+from .invariant_wire import WIRE_CHECKS, WirePair
 
 REGISTRY_SCOPES: dict[str, InvariantScope] = {
     **dict.fromkeys(COMPONENT_CHECKS, InvariantScope.COMPONENT),
     **dict.fromkeys(CALENDAR_CHECKS, InvariantScope.CALENDAR),
     **dict.fromkeys(TRANSITION_CHECKS, InvariantScope.TRANSITION),
+    **dict.fromkeys(WIRE_CHECKS, InvariantScope.WIRE),
 }
 
 
@@ -38,6 +40,13 @@ def run_transition_check(inv: SpecInvariant, transition: Transition) -> list[str
     if inv.scope != InvariantScope.TRANSITION:
         return []
     return TRANSITION_CHECKS[inv.check](transition)
+
+
+def run_wire_check(inv: SpecInvariant, pair: WirePair) -> list[str]:
+    """Apply one WIRE invariant to a raw ICS wire pair."""
+    if inv.scope != InvariantScope.WIRE:
+        return []
+    return WIRE_CHECKS[inv.check](pair)
 
 
 def check_state(
@@ -68,8 +77,23 @@ def check_transition(
     ]
 
 
+def check_wire(invariants: Iterable[SpecInvariant], pair: WirePair) -> list[str]:
+    """Apply every WIRE invariant to a raw ICS wire pair."""
+    return [
+        f"[{inv.id}] {err}" for inv in invariants for err in run_wire_check(inv, pair)
+    ]
+
+
 def run_example(inv: SpecInvariant, example: InvariantExample) -> list[str]:
     """Evaluate one positive/negative example of an invariant; returns its violations."""
+    if inv.scope == InvariantScope.WIRE:
+        return run_wire_check(
+            inv,
+            WirePair(
+                ics_before=example.ics_before,
+                ics_after=example.ics_after or "",
+            ),
+        )
     if inv.scope == InvariantScope.TRANSITION:
         transition = Transition(
             before=example.before or [],
