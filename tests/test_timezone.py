@@ -722,3 +722,82 @@ def test_ics_timezone_info_fromutc_rejects_mismatched_tzinfo() -> None:
     ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
     with pytest.raises(ValueError, match="tzinfo"):
         ics_tz.fromutc(datetime.datetime(2026, 3, 8, 7, 30, tzinfo=datetime.UTC))
+
+
+_KNOWN_ZERO_DST_OFFSET_ZONES = frozenset({"Eire", "Europe/Dublin", "Atlantic/Azores"})
+_VTIMEZONE_FIDELITY_SAMPLE_DATES = (
+    datetime.datetime(2025, 1, 15, 12, 0),
+    datetime.datetime(2025, 7, 15, 12, 0),
+    datetime.datetime(2026, 1, 15, 12, 0),
+    datetime.datetime(2026, 7, 15, 12, 0),
+)
+_IANA_VTIMEZONE_PARAMS = [
+    pytest.param(
+        tz_id,
+        id=tz_id,
+        marks=pytest.mark.xfail(
+            strict=True,
+            reason="Tracked in PR #727: timedelta(0) DST offset truthiness bug in from_tzif/tz_rule",
+        ),
+    )
+    if tz_id in _KNOWN_ZERO_DST_OFFSET_ZONES
+    else pytest.param(tz_id, id=tz_id)
+    for tz_id in sorted(zoneinfo.available_timezones() - {"localtime"})
+]
+
+
+def _assert_vtimezone_matches_zoneinfo(
+    tz_id: str,
+    sample_dates: tuple[datetime.datetime, ...],
+) -> None:
+    """Assert Timezone.from_tzif produces a VTIMEZONE matching stdlib ZoneInfo."""
+    vtz = Timezone.from_tzif(tz_id)
+    if vtz.standard and vtz.daylight:
+        assert (
+            vtz.standard[0].tz_offset_from.offset == vtz.daylight[0].tz_offset_to.offset
+        ), (
+            f"{tz_id}: STANDARD TZOFFSETFROM ({vtz.standard[0].tz_offset_from.offset}) "
+            f"!= DAYLIGHT TZOFFSETTO ({vtz.daylight[0].tz_offset_to.offset})"
+        )
+    ics_tz = IcsTimezoneInfo.from_timezone(vtz)
+    zi = zoneinfo.ZoneInfo(tz_id)
+    for dt in sample_dates:
+        for fold in (0, 1):
+            probe = dt.replace(fold=fold)
+            assert ics_tz.utcoffset(probe) == zi.utcoffset(probe), (
+                f"{tz_id} at {probe} (fold={fold}): "
+                f"VTIMEZONE={ics_tz.utcoffset(probe)} != ZoneInfo={zi.utcoffset(probe)}"
+            )
+
+
+@pytest.mark.parametrize("tz_id", _IANA_VTIMEZONE_PARAMS)
+def test_from_tzif_vtimezone_offset_fidelity(tz_id: str) -> None:
+    """Invariant: Timezone.from_tzif matches ZoneInfo across every IANA timezone."""
+    _assert_vtimezone_matches_zoneinfo(tz_id, _VTIMEZONE_FIDELITY_SAMPLE_DATES)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Timezone.from_tzif emits only the current POSIX TZ rule from 2010, omitting historical TZif transitions",
+)
+@pytest.mark.parametrize(
+    ("tz_id", "probe"),
+    [
+        pytest.param(
+            "America/Mexico_City",
+            datetime.datetime(2021, 7, 15, 12, 0),
+            id="mexico-city-pre-2022-dst",
+        ),
+        pytest.param(
+            "America/Sao_Paulo",
+            datetime.datetime(2018, 1, 15, 12, 0),
+            id="sao-paulo-pre-2019-dst",
+        ),
+    ],
+)
+def test_from_tzif_historical_transition_fidelity(
+    tz_id: str,
+    probe: datetime.datetime,
+) -> None:
+    """Historical dates after 2010 should match ZoneInfo before DST rule changes."""
+    _assert_vtimezone_matches_zoneinfo(tz_id, (probe,))
