@@ -8,15 +8,12 @@ like returning all events happening today or after a specific date.
 from __future__ import annotations
 
 import datetime
-from collections.abc import Iterable, Iterator
-from typing import TypeVar, Generic, Protocol
 
 from .event import Event
 from .timespan import Timespan
 from .iter import (
     SortableItemTimeline,
     SortableItemValue,
-    SpanOrderedItem,
 )
 from .util import normalize_datetime, to_utc
 from .recur_adapter import merge_and_expand_items, ItemType

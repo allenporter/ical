@@ -74,7 +74,7 @@ def test_timezone_observence_start_time_validation() -> None:
         CalendarParseError, match=r".*Start time must be in local time format*"
     ):
         Observance(
-            start=datetime.datetime(1967, 10, 29, 2, tzinfo=datetime.timezone.utc),
+            start=datetime.datetime(1967, 10, 29, 2, tzinfo=datetime.UTC),
             tz_offset_to=UtcOffset(datetime.timedelta(hours=-5)),
             tz_offset_from=UtcOffset(datetime.timedelta(hours=-4)),
             tz_name=["est"],

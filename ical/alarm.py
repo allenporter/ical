@@ -1,8 +1,7 @@
 """Alarm information for calendar components."""
 
 import datetime
-import enum
-from typing import Optional, Self, Union
+from typing import Self
 
 from pydantic import Field, field_serializer, model_validator
 
@@ -44,16 +43,16 @@ class Alarm(ComponentModel):
     action: str
     """Action to be taken when the alarm is triggered."""
 
-    trigger: Union[datetime.timedelta, datetime.datetime]
+    trigger: datetime.timedelta | datetime.datetime
     """May be either a relative time or absolute time."""
 
-    duration: Optional[datetime.timedelta] = None
+    duration: datetime.timedelta | None = None
     """A duration in time for the alarm.
 
     If duration is specified then repeat must also be specified.
     """
 
-    repeat: Optional[int] = None
+    repeat: int | None = None
     """The number of times an alarm should be repeated.
 
     If repeat is specified then duration must also be specified.
@@ -63,14 +62,14 @@ class Alarm(ComponentModel):
     # Properties for DISPLAY and EMAIL actions
     #
 
-    description: Optional[str] = None
+    description: str | None = None
     """A description of the notification or email body."""
 
     #
     # Properties for EMAIL actions
     #
 
-    summary: Optional[str] = None
+    summary: str | None = None
     """A summary for the email action."""
 
     attendees: list[CalAddress] = Field(alias="attendee", default_factory=list)

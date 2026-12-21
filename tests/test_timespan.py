@@ -7,7 +7,7 @@ import pytest
 
 from ical.timespan import Timespan
 
-UTC = datetime.timezone.utc
+UTC = datetime.UTC
 LOS_ANGELES = zoneinfo.ZoneInfo("America/Los_Angeles")
 
 

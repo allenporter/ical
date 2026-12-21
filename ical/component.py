@@ -21,18 +21,16 @@ import datetime
 import json
 from functools import cache
 import logging
-from typing import TYPE_CHECKING, Any, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from pydantic.fields import FieldInfo
 
 from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .parsing.component import ParsedComponent
-from .types.extra import ExtraProperty
 from .types.data_types import DATA_TYPE, get_field_type_info
 from .types.period import Period
-from .types.text import TextEncoder
-from .exceptions import CalendarParseError, ParameterValueError
+from .exceptions import CalendarParseError
 
 if TYPE_CHECKING:
     from typing import TypeVar
@@ -41,8 +39,8 @@ if TYPE_CHECKING:
     from .journal import Journal
     from .todo import Todo
 
-    ModelT = TypeVar("ModelT", bound=Union[Event, Journal, Todo])
-    ModelV = TypeVar("ModelV", bound=Union[Event, Todo])
+    ModelT = TypeVar("ModelT", bound=Event | Journal | Todo)
+    ModelV = TypeVar("ModelV", bound=Event | Todo)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,7 +64,7 @@ def _adjust_recurrence_date(
                 date_value, datetime.time(23, 59, 59), tzinfo=dtstart.tzinfo
             )
             if dtstart.tzinfo is not None:
-                until = until.astimezone(datetime.timezone.utc)
+                until = until.astimezone(datetime.UTC)
             return until
         if dtstart.tzinfo is None:
             if date_value.tzinfo is not None:
@@ -79,9 +77,7 @@ def _adjust_recurrence_date(
             # time as DTSTART -- including X-WR-TIMEZONE calendars, where
             # DTSTART only becomes aware after parsing. Read it in DTSTART's
             # zone and convert, which is also exact for a DTSTART in UTC.
-            return date_value.replace(tzinfo=dtstart.tzinfo).astimezone(
-                datetime.timezone.utc
-            )
+            return date_value.replace(tzinfo=dtstart.tzinfo).astimezone(datetime.UTC)
 
         if date_value.utcoffset():
             raise ValueError("DTSTART had UTC or local and UNTIL must be UTC")
@@ -112,9 +108,8 @@ def validate_duration_unit(self: ModelV) -> ModelV:
     if not (duration := self.duration):
         return self
     dtstart = self.dtstart
-    if type(dtstart) is datetime.date:
-        if duration.seconds != 0:
-            raise ValueError("Event with start date expects duration in days only")
+    if type(dtstart) is datetime.date and duration.seconds != 0:
+        raise ValueError("Event with start date expects duration in days only")
     if duration < datetime.timedelta(seconds=0):
         raise ValueError(f"Expected duration to be positive but was {duration}")
     return self
@@ -201,9 +196,7 @@ class ComponentModel(BaseModel):
             message = [
                 f"The calendar is not valid: Failed to parse {self.__class__.__name__.upper()} component"
             ]
-            for error in err.errors():
-                if msg := error.get("msg"):
-                    message.append(msg)
+            message.extend(msg for error in err.errors() if (msg := error.get("msg")))
             error_str = ": ".join(message)
             raise CalendarParseError(error_str, detailed_error=str(err)) from err
 

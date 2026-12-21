@@ -273,9 +273,12 @@ def persisting_sequence_and_created(t: Transition) -> list[str]:
                 errors.append(
                     f"{identity_key(new, t.after)}: sequence not incremented after changing {changed}"
                 )
-        if old.get("created") is not None and (not t.partial_after or "created" in new):
-            if new.get("created") != old["created"]:
-                errors.append(f"{identity_key(new, t.after)}: created changed")
+        if (
+            old.get("created") is not None
+            and (not t.partial_after or "created" in new)
+            and new.get("created") != old["created"]
+        ):
+            errors.append(f"{identity_key(new, t.after)}: created changed")
     return errors
 
 

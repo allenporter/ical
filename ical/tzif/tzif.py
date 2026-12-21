@@ -25,7 +25,7 @@ from collections import namedtuple
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
-from typing import Sequence
+from collections.abc import Sequence
 
 from .model import LeapSecond, TimezoneInfo, Transition
 from .tz_rule import parse_tz_rule
@@ -86,7 +86,7 @@ class _Header:
             "6l",  # isutccnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt
         ]
     )
-    MAGIC = "TZif".encode()
+    MAGIC = b"TZif"
 
     version: bytes
     """The version of the files format."""
@@ -248,7 +248,9 @@ def _read_datablock(
             isutccnt_types,
             get_tz_designations,
         )
-        for transition_time, transition_type in zip(transition_times, transition_types)
+        for transition_time, transition_type in zip(
+            transition_times, transition_types, strict=True
+        )
     ]
 
     return (transitions, leap_seconds)

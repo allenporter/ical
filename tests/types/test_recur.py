@@ -184,7 +184,7 @@ def test_invalid_recurrence_id() -> None:
         # UTC datetime
         (
             "20250511T020000Z",
-            datetime.datetime(2025, 5, 11, 2, 0, 0, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2025, 5, 11, 2, 0, 0, tzinfo=datetime.UTC),
         ),
         # Inline TZID parameter (the original bug from issue #480)
         (
@@ -750,7 +750,7 @@ def test_year_iteration() -> None:
     ("tzinfo", "until_tzinfo"),
     [
         (None, None),
-        (zoneinfo.ZoneInfo("America/New_York"), datetime.timezone.utc),
+        (zoneinfo.ZoneInfo("America/New_York"), datetime.UTC),
     ],
 )
 def test_until_time_valid(
@@ -794,9 +794,7 @@ def test_until_time_mismatch() -> None:
             end=datetime.datetime(2022, 1, 2, 7, 0, 0),
             rrule=Recur(
                 freq=Frequency.DAILY,
-                until=datetime.datetime(
-                    2022, 8, 4, 1, 0, 0, tzinfo=datetime.timezone.utc
-                ),
+                until=datetime.datetime(2022, 8, 4, 1, 0, 0, tzinfo=datetime.UTC),
             ),
         )
 
@@ -805,7 +803,7 @@ def test_until_time_mismatch() -> None:
     ):
         Event(
             summary="Bi-annual meeting",
-            start=datetime.datetime(2022, 1, 2, 6, 0, 0, tzinfo=datetime.timezone.utc),
+            start=datetime.datetime(2022, 1, 2, 6, 0, 0, tzinfo=datetime.UTC),
             end=datetime.datetime(2022, 1, 2, 7, 0, 0),
             rrule=Recur(
                 freq=Frequency.DAILY,

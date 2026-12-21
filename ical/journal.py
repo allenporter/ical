@@ -5,10 +5,9 @@
 from __future__ import annotations
 
 import datetime
-import enum
 import logging
 from collections.abc import Iterable
-from typing import Annotated, Any, Optional, Union
+from typing import Annotated, Any
 
 from pydantic import BeforeValidator, Field, field_serializer, model_validator
 
@@ -38,7 +37,7 @@ from .util import (
     uid_factory,
     local_timezone,
 )
-from .iter import RulesetIterable, as_rrule
+from .iter import as_rrule
 from .timespan import Timespan
 
 
@@ -71,31 +70,29 @@ class Journal(ComponentModel):
     """
 
     dtstamp: Annotated[
-        Union[datetime.date, datetime.datetime],
+        datetime.date | datetime.datetime,
         BeforeValidator(parse_date_and_datetime),
     ] = Field(default_factory=lambda: dtstamp_factory())
     uid: str = Field(default_factory=lambda: uid_factory())
     attendees: list[CalAddress] = Field(alias="attendee", default_factory=list)
     categories: list[str] = Field(default_factory=list)
-    classification: Optional[Classification] = Field(alias="class", default=None)
+    classification: Classification | None = Field(alias="class", default=None)
     comment: list[str] = Field(default_factory=list)
     contacts: list[str] = Field(alias="contact", default_factory=list)
-    created: Optional[datetime.datetime] = None
-    description: Optional[str] = None
+    created: datetime.datetime | None = None
+    description: str | None = None
     # Has an alias of 'start'
     dtstart: Annotated[
-        Union[datetime.date, datetime.datetime, None],
+        datetime.date | datetime.datetime | None,
         BeforeValidator(parse_date_and_datetime),
     ] = Field(default=None)
     exdate: Annotated[
-        list[Union[datetime.date, datetime.datetime]],
+        list[datetime.date | datetime.datetime],
         BeforeValidator(parse_date_and_datetime_list),
     ] = Field(default_factory=list)
-    last_modified: Optional[datetime.datetime] = Field(
-        alias="last-modified", default=None
-    )
+    last_modified: datetime.datetime | None = Field(alias="last-modified", default=None)
 
-    color: Optional[str] = None
+    color: str | None = None
     """Specifies a color associated with the journal entry.
 
     The value MUST be a case-insensitive color name defined in CSS3-Color (e.g., "blue" or "turquoise")
@@ -104,26 +101,26 @@ class Journal(ComponentModel):
 
     image: list[Image] = Field(default_factory=list)
     """Specifies one or more images associated with the journal entry."""
-    organizer: Optional[CalAddress] = None
-    recurrence_id: Optional[RecurrenceId] = Field(default=None, alias="recurrence-id")
+    organizer: CalAddress | None = None
+    recurrence_id: RecurrenceId | None = Field(default=None, alias="recurrence-id")
 
     related_to: list[RelatedTo] = Field(alias="related-to", default_factory=list)
     """Used to represent a relationship or reference between events."""
 
     related: list[str] = Field(default_factory=list)
-    rrule: Optional[Recur] = None
+    rrule: Recur | None = None
     rdate: Annotated[
-        list[Union[datetime.date, datetime.datetime, Period]],
+        list[datetime.date | datetime.datetime | Period],
         BeforeValidator(parse_rdate_list),
     ] = Field(default_factory=list)
     request_status: list[RequestStatus] = Field(
         alias="request-status",
         default_factory=list,
     )
-    sequence: Optional[int] = None
-    status: Optional[JournalStatus] = None
-    summary: Optional[str] = None
-    url: Optional[Uri] = None
+    sequence: int | None = None
+    status: JournalStatus | None = None
+    summary: str | None = None
+    url: Uri | None = None
 
     attach: list[Attachment] = Field(default_factory=list)
     """Associate a document object with the journal."""
@@ -146,7 +143,7 @@ class Journal(ComponentModel):
     @property
     def start_datetime(self) -> datetime.datetime:
         """Return the events start as a datetime."""
-        return normalize_datetime(self.start).astimezone(tz=datetime.timezone.utc)
+        return normalize_datetime(self.start).astimezone(tz=datetime.UTC)
 
     @property
     def computed_duration(self) -> datetime.timedelta:
@@ -178,9 +175,7 @@ class Journal(ComponentModel):
         to expand and copy the event to multiple places on the timeline
         using `as_rrule`.
         """
-        if self.rrule or self.rdate:
-            return True
-        return False
+        return bool(self.rrule or self.rdate)
 
     def as_rrule(self) -> Iterable[datetime.datetime | datetime.date] | None:
         """Return an iterable containing the occurrences of a recurring todo.

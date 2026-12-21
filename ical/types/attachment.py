@@ -5,11 +5,11 @@ from __future__ import annotations
 import base64
 import binascii
 import dataclasses
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
-from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
+from ical.parsing.property import ParsedProperty
 
 from .data_types import DATA_TYPE, encode_model_property_params
 from .parsing import parse_parameter_values
@@ -20,19 +20,19 @@ from .uri import Uri
 class Attachment(BaseModel):
     """A value type for a property that contains an attachment."""
 
-    uri: Optional[Uri] = None
+    uri: Uri | None = None
     """The attachment as a uri."""
 
-    content: Optional[bytes] = None
+    content: bytes | None = None
     """The attachment as base64-encoded binary data."""
 
-    fmttype: Optional[str] = Field(alias="FMTTYPE", default=None)
+    fmttype: str | None = Field(alias="FMTTYPE", default=None)
     """The format type of the attachment."""
 
-    value_attr: Optional[str] = Field(alias="VALUE", default=None)
+    value_attr: str | None = Field(alias="VALUE", default=None)
     """The value parameter."""
 
-    encoding: Optional[str] = Field(alias="ENCODING", default=None)
+    encoding: str | None = Field(alias="ENCODING", default=None)
     """The encoding parameter."""
 
     @model_validator(mode="before")
@@ -66,13 +66,13 @@ class Attachment(BaseModel):
                 except binascii.Error as err:
                     raise ValueError(
                         f"Failed to decode base64 binary attachment: {err}"
-                    )
+                    ) from err
             else:
                 values["uri"] = Uri(value)
         return values
 
     @field_serializer("content", when_used="json")
-    def serialize_content(self, content: Optional[bytes]) -> Optional[str]:
+    def serialize_content(self, content: bytes | None) -> str | None:
         """Serialize content to base64 string."""
         if content is None:
             return None

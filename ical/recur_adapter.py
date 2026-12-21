@@ -7,7 +7,7 @@ for managing components from a list (e.g. grouping by uid).
 
 import datetime
 from collections.abc import Iterable, Iterator
-from typing import Generic, TypeVar, cast
+from typing import Generic, TypeVar
 
 from .iter import (
     MergedIterable,
@@ -57,7 +57,7 @@ def _to_utc(dt: datetime.datetime) -> datetime.datetime | None:
     if dt.utcoffset() is None:
         return None
     try:
-        return dt.astimezone(datetime.timezone.utc)
+        return dt.astimezone(datetime.UTC)
     except OverflowError:
         return None
 

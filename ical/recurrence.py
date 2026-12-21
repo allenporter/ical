@@ -11,9 +11,8 @@ from __future__ import annotations
 import datetime
 import logging
 from collections.abc import Iterable
-from typing import Annotated, Union, Self
+from typing import Annotated, Self
 
-from dateutil import rrule
 from pydantic import BeforeValidator, ConfigDict, Field, field_serializer
 
 from .parsing.property import (
@@ -22,9 +21,7 @@ from .parsing.property import (
 from .parsing.component import ParsedComponent
 
 from .types.data_types import serialize_field
-from .types.date import DateEncoder
 from .types.recur import Recur
-from .types.date_time import DateTimeEncoder
 from .component import ComponentModel
 from .exceptions import CalendarParseError
 from .iter import RulesetIterable
@@ -45,7 +42,7 @@ class Recurrences(ComponentModel):
     """A common set of recurrence related properties for calendar components."""
 
     dtstart: Annotated[
-        Union[datetime.date, datetime.datetime, None],
+        datetime.date | datetime.datetime | None,
         BeforeValidator(parse_date_and_datetime),
     ] = None
     """The start date for the event."""
@@ -54,13 +51,13 @@ class Recurrences(ComponentModel):
     """The recurrence rule for the event."""
 
     rdate: Annotated[
-        list[Union[datetime.date, datetime.datetime, Period]],
+        list[datetime.date | datetime.datetime | Period],
         BeforeValidator(parse_rdate_list),
     ] = Field(default_factory=list)
     """Dates for the event."""
 
     exdate: Annotated[
-        list[Union[datetime.date, datetime.datetime]],
+        list[datetime.date | datetime.datetime],
         BeforeValidator(parse_date_and_datetime_list),
     ] = Field(default_factory=list)
     """Excluded dates for the event."""

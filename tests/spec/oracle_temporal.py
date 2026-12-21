@@ -80,7 +80,7 @@ def compute_until_string(
         return prev_day.strftime("%Y%m%d")
     assert isinstance(split_pt.value, datetime.datetime)
     if master_dtstart_pt.kind in ("UTC", "TZID"):
-        utc_split = split_pt.value.astimezone(datetime.timezone.utc)
+        utc_split = split_pt.value.astimezone(datetime.UTC)
         return (utc_split - datetime.timedelta(seconds=1)).strftime("%Y%m%dT%H%M%SZ")
     naive_split = split_pt.value.replace(tzinfo=None)
     return (naive_split - datetime.timedelta(seconds=1)).strftime("%Y%m%dT%H%M%S")
@@ -122,9 +122,8 @@ def _parse_rrule_parts_checked(rrule_str: Any) -> dict[str, str]:
         raise StoreError(f"RRULE missing FREQ part: {rrule_str!r}")
     if "COUNT" in parts and "UNTIL" in parts:
         raise StoreError(f"RRULE cannot contain both COUNT and UNTIL: {rrule_str!r}")
-    if "COUNT" in parts:
-        if not parts["COUNT"].isdigit() or int(parts["COUNT"]) < 1:
-            raise StoreError(f"RRULE COUNT must be an integer >= 1: {rrule_str!r}")
+    if "COUNT" in parts and (not parts["COUNT"].isdigit() or int(parts["COUNT"]) < 1):
+        raise StoreError(f"RRULE COUNT must be an integer >= 1: {rrule_str!r}")
     return parts
 
 
@@ -172,7 +171,7 @@ def _expand_tzid_rrule(
         "SECONDLY",
     ) and not any(k in parts for k in ("BYHOUR", "BYMINUTE", "BYSECOND"))
     if is_pure_subdaily:
-        utc_seed = pt_start.value.astimezone(datetime.timezone.utc)
+        utc_seed = pt_start.value.astimezone(datetime.UTC)
         for utc_occ in itertools.islice(
             _safe_rrulestr(rrule_str, utc_seed), MAX_OCCURRENCES
         ):
@@ -192,7 +191,7 @@ def _expand_tzid_rrule(
     if "UNTIL" in parts:
         pt_u = parse_temporal(parts["UNTIL"], "UNTIL")
         assert isinstance(pt_u.value, datetime.datetime)
-        until_utc = pt_u.value.astimezone(datetime.timezone.utc)
+        until_utc = pt_u.value.astimezone(datetime.UTC)
         rrule_for_du = ";".join(
             p for p in rrule_str.split(";") if not p.upper().startswith("UNTIL=")
         )
@@ -200,10 +199,7 @@ def _expand_tzid_rrule(
         _safe_rrulestr(rrule_for_du, naive_seed), MAX_OCCURRENCES
     ):
         zoned_occ = attach_zone_preserving_fold(naive_occ, tz, fold=pt_start.value.fold)
-        if (
-            until_utc is not None
-            and zoned_occ.astimezone(datetime.timezone.utc) > until_utc
-        ):
+        if until_utc is not None and zoned_occ.astimezone(datetime.UTC) > until_utc:
             break
         raw_str = format_temporal_like(
             zoned_occ, pt_start, use_ical_prop=pt_start.prop_prefix

@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import datetime
 import itertools
-from typing import Any
 
 import pytest
 
@@ -116,12 +115,7 @@ def test_full_48_policy_matrix_lifecycle(policy: PolicyConfig) -> None:
     tl_resched = assert_rfc_invariants(store, "m96_after_reschedule")
     assert len(tl_resched) == 7
 
-    split_rid = (
-        "20250504T100000"
-        if policy.series_reschedule_exception_mode
-        == SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES
-        else "20250504T100000"
-    )
+    split_rid = "20250504T100000"
     store.edit(
         "m96-parent",
         {

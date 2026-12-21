@@ -12,8 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 import datetime
-import enum
-from typing import Annotated, Any, Optional, Self, Union
+from typing import Annotated, Any, Self
 import logging
 
 from pydantic import BeforeValidator, Field, field_serializer, model_validator
@@ -30,7 +29,7 @@ from .component import (
     validate_recurrence_dates,
 )
 from .exceptions import CalendarParseError, ParameterValueError
-from .iter import RulesetIterable, as_rrule
+from .iter import as_rrule
 from .timespan import Timespan
 from .types import (
     Attachment,
@@ -77,9 +76,7 @@ class TodoStatus(CaseInsensitiveEnum):
 class Todo(ComponentModel):
     """A calendar todo component."""
 
-    dtstamp: Union[datetime.date, datetime.datetime] = Field(
-        default_factory=dtstamp_factory
-    )
+    dtstamp: datetime.date | datetime.datetime = Field(default_factory=dtstamp_factory)
     """Specifies the date and time the item was created."""
 
     uid: str = Field(default_factory=lambda: uid_factory())
@@ -95,7 +92,7 @@ class Todo(ComponentModel):
     type of item.
     """
 
-    classification: Optional[Classification] = Field(alias="class", default=None)
+    classification: Classification | None = Field(alias="class", default=None)
     """An access classification for a calendar to-do item.
 
     This provides a method of capturing the scope of access of a calendar, in
@@ -105,39 +102,37 @@ class Todo(ComponentModel):
     comment: list[str] = Field(default_factory=list)
     """Specifies a comment to the calendar user."""
 
-    completed: Optional[datetime.datetime] = None
+    completed: datetime.datetime | None = None
 
     contacts: list[str] = Field(alias="contact", default_factory=list)
     """Contact information associated with the item."""
 
-    created: Optional[datetime.datetime] = None
+    created: datetime.datetime | None = None
 
-    description: Optional[str] = None
+    description: str | None = None
     """A more complete description of the item than provided by the summary."""
 
     # Has alias of 'start'
     dtstart: Annotated[
-        Union[datetime.date, datetime.datetime, None],
+        datetime.date | datetime.datetime | None,
         BeforeValidator(parse_date_and_datetime),
     ] = None
     """The start time or start day of the item."""
 
     due: Annotated[
-        Union[datetime.date, datetime.datetime, None],
+        datetime.date | datetime.datetime | None,
         BeforeValidator(parse_date_and_datetime),
     ] = None
 
-    duration: Optional[datetime.timedelta] = None
+    duration: datetime.timedelta | None = None
     """The duration of the item as an alternative to an explicit end date/time."""
 
-    geo: Optional[Geo] = None
+    geo: Geo | None = None
     """Specifies a latitude and longitude global position for the activity."""
 
-    last_modified: Optional[datetime.datetime] = Field(
-        alias="last-modified", default=None
-    )
+    last_modified: datetime.datetime | None = Field(alias="last-modified", default=None)
 
-    color: Optional[str] = None
+    color: str | None = None
     """Specifies a color associated with the todo.
 
     The value MUST be a case-insensitive color name defined in CSS3-Color (e.g., "blue" or "turquoise")
@@ -150,18 +145,18 @@ class Todo(ComponentModel):
     conference: list[Conference] = Field(default_factory=list)
     """Specifies one or more conferences associated with the todo."""
 
-    location: Optional[str] = None
+    location: str | None = None
     """Defines the intended venue for the activity defined by this item."""
 
-    organizer: Optional[CalAddress] = None
+    organizer: CalAddress | None = None
     """The organizer of a group-scheduled calendar entity."""
 
-    percent: Optional[int] = None
+    percent: int | None = None
 
-    priority: Optional[Priority] = None
+    priority: Priority | None = None
     """Defines the relative priority of the todo item."""
 
-    recurrence_id: Optional[RecurrenceId] = Field(default=None, alias="recurrence-id")
+    recurrence_id: RecurrenceId | None = Field(default=None, alias="recurrence-id")
     """Defines a specific instance of a recurring item.
 
     The full range of items specified by a recurrence set is referenced
@@ -177,7 +172,7 @@ class Todo(ComponentModel):
         default_factory=list,
     )
 
-    rrule: Optional[Recur] = None
+    rrule: Recur | None = None
     """A recurrence rule specification.
 
     Defines a rule for specifying a repeated event. The recurrence set is the complete
@@ -191,7 +186,7 @@ class Todo(ComponentModel):
     """
 
     rdate: Annotated[
-        list[Union[datetime.date, datetime.datetime, Period]],
+        list[datetime.date | datetime.datetime | Period],
         BeforeValidator(parse_rdate_list),
     ] = Field(default_factory=list)
     """Defines the list of date/time values for recurring events.
@@ -203,7 +198,7 @@ class Todo(ComponentModel):
     """
 
     exdate: Annotated[
-        list[Union[datetime.date, datetime.datetime]],
+        list[datetime.date | datetime.datetime],
         BeforeValidator(parse_date_and_datetime_list),
     ] = Field(default_factory=list)
     """Defines the list of exceptions for recurring events.
@@ -214,7 +209,7 @@ class Todo(ComponentModel):
     then excluding any times specified by exdate.
     """
 
-    sequence: Optional[int] = None
+    sequence: int | None = None
     """The revision sequence number in the calendar component.
 
     When an event is created, its sequence number is 0. It is monotonically incremented
@@ -222,17 +217,17 @@ class Todo(ComponentModel):
     the calendar event.
     """
 
-    status: Optional[TodoStatus] = None
+    status: TodoStatus | None = None
     """Defines the overall status or confirmation of the event.
 
     In a group-scheduled calendar, used by the organizer to provide a confirmation
     of the event to attendees.
     """
 
-    summary: Optional[str] = None
+    summary: str | None = None
     """Defines a short summary or subject for the event."""
 
-    url: Optional[Uri] = None
+    url: Uri | None = None
     """Defines a url associated with the item.
 
     May convey a location where a more dynamic rendition of the item can be found.
@@ -261,7 +256,7 @@ class Todo(ComponentModel):
         """Return the todos start as a datetime."""
         if not self.dtstart:
             return None
-        return normalize_datetime(self.dtstart).astimezone(tz=datetime.timezone.utc)
+        return normalize_datetime(self.dtstart).astimezone(tz=datetime.UTC)
 
     @property
     def end(self) -> datetime.datetime | datetime.date | None:
@@ -341,9 +336,7 @@ class Todo(ComponentModel):
         to expand and copy the event to multiple places on the timeline
         using `as_rrule`.
         """
-        if self.rrule or self.rdate:
-            return True
-        return False
+        return bool(self.rrule or self.rdate)
 
     def as_rrule(self) -> Iterable[datetime.datetime | datetime.date] | None:
         """Return an iterable containing the occurrences of a recurring todo.
@@ -395,15 +388,14 @@ class Todo(ComponentModel):
                 self.dtstart = datetime.datetime.combine(
                     dtstart, datetime.time.min, tzinfo=due.tzinfo
                 )
-        elif isinstance(due, datetime.date):
-            if isinstance(dtstart, datetime.datetime):
-                _LOGGER.debug(
-                    "Repairing unexpected dtstart value '%s' as date with due value '%s' as datetime",
-                    dtstart,
-                    due,
-                )
-                self.dtstart = dtstart.date()
-                _LOGGER.debug("values=%s", self)
+        elif isinstance(due, datetime.date) and isinstance(dtstart, datetime.datetime):
+            _LOGGER.debug(
+                "Repairing unexpected dtstart value '%s' as date with due value '%s' as datetime",
+                dtstart,
+                due,
+            )
+            self.dtstart = dtstart.date()
+            _LOGGER.debug("values=%s", self)
         return self
 
     @model_validator(mode="after")

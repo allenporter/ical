@@ -212,7 +212,7 @@ def test_invalid_ics(content: str) -> None:
     """
     with pytest.raises(
         CalendarParseError,
-        match="^Calendar contents are not valid ICS format, see the detailed_error for more information$",
+        match=r"^Calendar contents are not valid ICS format, see the detailed_error for more information$",
     ):
         IcsCalendarStream.calendar_from_ics(content)
 
@@ -220,7 +220,7 @@ def test_invalid_ics(content: str) -> None:
 def test_component_failure() -> None:
     with pytest.raises(
         CalendarParseError,
-        match="^The calendar is not valid: Failed to parse EVENT component: Value error, Unexpected dtstart value '2022-07-24 12:00:00' was datetime but dtend value '2022-07-24' was not datetime$",
+        match=r"^The calendar is not valid: Failed to parse EVENT component: Value error, Unexpected dtstart value '2022-07-24 12:00:00' was datetime but dtend value '2022-07-24' was not datetime$",
     ):
         IcsCalendarStream.calendar_from_ics(
             textwrap.dedent(
@@ -397,7 +397,7 @@ async def test_from_url_password_without_username() -> None:
 
 async def test_from_url_colon_in_username() -> None:
     """Test username containing a colon raises ValueError."""
-    with pytest.raises(ValueError, match="':'|\":\""):
+    with pytest.raises(ValueError, match=r"':'|\":\""):
         await CalendarStream.from_url(
             "https://example.com/calendar.ics",
             username="bad:user",

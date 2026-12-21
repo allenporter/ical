@@ -2,9 +2,8 @@
 
 import dataclasses
 import datetime
-import enum
 import logging
-from typing import Any, Optional, Self
+from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
@@ -51,14 +50,14 @@ class Period(BaseModel):
     start: datetime.datetime
     """Start of the period of time."""
 
-    end: Optional[datetime.datetime] = None
+    end: datetime.datetime | None = None
     """End of the period of the time (duration is implicit)."""
 
-    duration: Optional[datetime.timedelta] = None
+    duration: datetime.timedelta | None = None
     """Duration of the period of time (end time is implicit)."""
 
     # Context specific property parameters
-    free_busy_type: Optional[FreeBusyType] = Field(alias="FBTYPE", default=None)
+    free_busy_type: FreeBusyType | None = Field(alias="FBTYPE", default=None)
     """Specifies the free or busy time type."""
 
     _parse_parameter_values = model_validator(mode="before")(parse_parameter_values)
@@ -104,12 +103,15 @@ class Period(BaseModel):
         if len(parts) != 2:
             raise ValueError(f"Period did not have two time values: {value}")
         params = values.get("params")
-        if params and isinstance(params, list):
-            if all(isinstance(p, dict) for p in params):
-                params = [
-                    ParsedPropertyParameter(name=p["name"], values=p["values"])
-                    for p in params
-                ]
+        if (
+            params
+            and isinstance(params, list)
+            and all(isinstance(p, dict) for p in params)
+        ):
+            params = [
+                ParsedPropertyParameter(name=p["name"], values=p["values"])
+                for p in params
+            ]
         try:
             start = DateTimeEncoder.__parse_property_value__(
                 ParsedProperty(name="ignored", value=parts[0], params=params)

@@ -12,7 +12,7 @@ HEADER = [
 ]
 TIMEZONES = windows_tz.win_tz
 
-print("Number of timezones: {}".format(len(TIMEZONES)))
+print(f"Number of timezones: {len(TIMEZONES)}")
 
 available_timezones = zoneinfo.available_timezones()
 
@@ -26,5 +26,5 @@ with OUTPUT_FILE.open("w") as f:
         f.write(f"  '{k}': '{v}',\n")
     f.write("}\n")
 
-print("Timezones written to {}".format(OUTPUT_FILE))
-print("File size: {} bytes".format(OUTPUT_FILE.stat().st_size))
+print(f"Timezones written to {OUTPUT_FILE}")
+print(f"File size: {OUTPUT_FILE.stat().st_size} bytes")

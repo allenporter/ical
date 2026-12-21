@@ -190,7 +190,7 @@ def _maybe_wire_rid(rng: random.Random, occ: dict[str, Any]) -> str | None:
     if isinstance(pt_s.value, datetime.datetime) and pt_s.value.tzinfo is not None:
         assert isinstance(pt_r.value, datetime.datetime)
         zoned = pt_r.value.replace(tzinfo=pt_s.value.tzinfo)
-        return zoned.astimezone(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        return zoned.astimezone(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     return rid
 
 

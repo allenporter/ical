@@ -1,6 +1,5 @@
 """Tests for the invalid date parsing compatibility component."""
 
-import datetime
 import pytest
 
 from ical.exceptions import CalendarParseError

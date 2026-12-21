@@ -74,7 +74,7 @@ def test_reltype(reltype: str, expected: RelationshipType) -> None:
 
 def test_invalid_reltype() -> None:
     with pytest.raises(CalendarParseError):
-        model = FakeModel.model_validate(
+        FakeModel.model_validate(
             {
                 "example": [
                     ParsedProperty(

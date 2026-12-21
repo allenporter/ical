@@ -51,7 +51,7 @@ def _timeline(master: str, override: str, count: int = 5) -> list[tuple[str, str
     )
     return [
         (event.start.isoformat(), event.summary or "")
-        for event in calendar.timeline_tz(datetime.timezone.utc)
+        for event in calendar.timeline_tz(datetime.UTC)
     ]
 
 
@@ -249,7 +249,7 @@ def test_utc_override_on_todo() -> None:
         )
     )
 
-    todos = list(generic_timeline(calendar.todos, datetime.timezone.utc))
+    todos = list(generic_timeline(calendar.todos, datetime.UTC))
 
     assert len(todos) == 5
     assert [todo.summary for todo in todos].count("Edited") == 1
@@ -262,8 +262,8 @@ def test_store_edit_of_utc_series() -> None:
     store.add(
         Event(
             summary="Daily",
-            start=datetime.datetime(2026, 10, 1, 9, tzinfo=datetime.timezone.utc),
-            end=datetime.datetime(2026, 10, 1, 9, 30, tzinfo=datetime.timezone.utc),
+            start=datetime.datetime(2026, 10, 1, 9, tzinfo=datetime.UTC),
+            end=datetime.datetime(2026, 10, 1, 9, 30, tzinfo=datetime.UTC),
             rrule=Recur.from_rrule("FREQ=DAILY;COUNT=5"),
         )
     )
@@ -272,7 +272,7 @@ def test_store_edit_of_utc_series() -> None:
 
     store.edit(uid, Event(summary="Edited"), recurrence_id="20261003T090000Z")
 
-    events = list(calendar.timeline_tz(datetime.timezone.utc))
+    events = list(calendar.timeline_tz(datetime.UTC))
     assert len(events) == 5
     assert [event.summary for event in events].count("Edited") == 1
 
@@ -332,15 +332,15 @@ END:VEVENT
 END:VCALENDAR
 """
     calendar = IcsCalendarStream.calendar_from_ics(ics)
-    events = list(calendar.timeline_tz(datetime.timezone.utc))
+    events = list(calendar.timeline_tz(datetime.UTC))
     assert len(events) == 10
     by_start = {ev.start: ev.summary for ev in events}
     assert (
-        by_start[datetime.datetime(2026, 10, 3, 7, 0, tzinfo=datetime.timezone.utc)]
+        by_start[datetime.datetime(2026, 10, 3, 7, 0, tzinfo=datetime.UTC)]
         == "Berlin 09:00 (07:00Z)"
     )
     assert (
-        by_start[datetime.datetime(2026, 10, 3, 13, 0, tzinfo=datetime.timezone.utc)]
+        by_start[datetime.datetime(2026, 10, 3, 13, 0, tzinfo=datetime.UTC)]
         == "NY 09:00 (13:00Z)"
     )
 
@@ -357,10 +357,10 @@ def test_iter_after_fast_forward_excludes_utc_override() -> None:
         count=5,
     )
     calendar = IcsCalendarStream.calendar_from_ics(ics)
-    tl = calendar.timeline_tz(datetime.timezone.utc)
+    tl = calendar.timeline_tz(datetime.UTC)
 
-    start = datetime.datetime(2026, 10, 3, 0, 0, tzinfo=datetime.timezone.utc)
-    end = datetime.datetime(2026, 10, 5, 0, 0, tzinfo=datetime.timezone.utc)
+    start = datetime.datetime(2026, 10, 3, 0, 0, tzinfo=datetime.UTC)
+    end = datetime.datetime(2026, 10, 5, 0, 0, tzinfo=datetime.UTC)
     overlapping = [
         (ev.start.isoformat(), ev.summary) for ev in tl.overlapping(start, end)
     ]
@@ -375,7 +375,7 @@ def test_iter_after_fast_forward_excludes_utc_override() -> None:
     after = [
         ev.summary
         for ev in tl.start_after(
-            datetime.datetime(2026, 10, 2, 12, 0, tzinfo=datetime.timezone.utc)
+            datetime.datetime(2026, 10, 2, 12, 0, tzinfo=datetime.UTC)
         )
     ]
     assert after == ["Edited", "Daily", "Daily"]
@@ -392,7 +392,7 @@ def test_recurrence_id_for_dst_fallback_fold() -> None:
     assert rid0 == "20261101T013000"
     assert rid0.tzinfo == ny
     assert rid1 == "20261101T063000Z"
-    assert rid1.tzinfo == datetime.timezone.utc
+    assert rid1.tzinfo == datetime.UTC
 
 
 @pytest.mark.parametrize(("excluded_fold", "kept_fold"), [(0, 1), (1, 0)])
@@ -435,7 +435,7 @@ def test_null_utcoffset_tzinfo_does_not_crash() -> None:
             return "NULL"
 
     null_rid = RecurrenceId("20261003T090000", tzinfo=_NullOffsetTz())
-    dt_utc = datetime.datetime(2026, 10, 3, 9, 0, tzinfo=datetime.timezone.utc)
+    dt_utc = datetime.datetime(2026, 10, 3, 9, 0, tzinfo=datetime.UTC)
     assert list(FilteredRecurrenceIterable([dt_utc], [null_rid])) == [dt_utc]
 
 
@@ -464,7 +464,7 @@ END:VEVENT
 END:VCALENDAR
 """
     calendar = IcsCalendarStream.calendar_from_ics(ics)
-    summaries = [ev.summary for ev in calendar.timeline_tz(datetime.timezone.utc)]
+    summaries = [ev.summary for ev in calendar.timeline_tz(datetime.UTC)]
     assert summaries.count("Daily") == 3
     assert summaries.count("Extra Segment") == 2
 

@@ -192,12 +192,12 @@ def _project_components(
         and len(set(act_keys)) == len(act_keys)
         and set(act_keys) == set(exp_keys)
     ):
-        by_key = dict(zip(act_keys, act_items))
+        by_key = dict(zip(act_keys, act_items, strict=True))
         act_items = [by_key[k] for k in exp_keys]
 
     out.extend(
         _project_dict_like_expected(act_c, exp_c)
-        for act_c, exp_c in zip(act_items, exp_items)
+        for act_c, exp_c in zip(act_items, exp_items, strict=False)
     )
     return out
 
@@ -211,7 +211,7 @@ def _project_timeline(
         return actual_timeline
     return [
         _project_dict_like_expected(act_occ, exp_occ)
-        for act_occ, exp_occ in zip(actual_timeline, expected_timeline)
+        for act_occ, exp_occ in zip(actual_timeline, expected_timeline, strict=True)
     ]
 
 

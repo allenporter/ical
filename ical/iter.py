@@ -25,7 +25,7 @@ import logging
 import operator
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import Any, Generic, TypeGuard, TypeVar, Union, overload
+from typing import Any, Generic, TypeGuard, TypeVar, overload
 
 from dateutil import rrule
 
@@ -56,7 +56,7 @@ _LOGGER = logging.getLogger(__name__)
 T = TypeVar("T")
 K = TypeVar("K")
 
-ItemAdapter = Callable[[Union[datetime.datetime, datetime.date]], T]
+ItemAdapter = Callable[[datetime.datetime | datetime.date], T]
 """An adapter for an object in a sorted container (iterator).
 
 The adapter is invoked with the date/time of the current instance and
@@ -161,7 +161,7 @@ class LazySortableItem(SortableItem[K, T]):
         return self._item_cb()
 
 
-class AllDayConverter(Iterable[Union[datetime.date, datetime.datetime]]):
+class AllDayConverter(Iterable[datetime.date | datetime.datetime]):
     """An iterable that converts datetimes to all days events."""
 
     def __init__(self, dt_iter: Iterable[datetime.date | datetime.datetime]):
@@ -207,7 +207,7 @@ def resolve_dst_gap(
     return dt
 
 
-class _DstGapConverter(Iterable[Union[datetime.date, datetime.datetime]]):
+class _DstGapConverter(Iterable[datetime.date | datetime.datetime]):
     """An iterable that resolves spring-forward DST gap times per RFC 5545 §3.3.5."""
 
     def __init__(self, dt_iter: Iterable[datetime.date | datetime.datetime]):
@@ -458,7 +458,7 @@ class _InstantMergedRuleset(Iterable[datetime.datetime]):
             previous = instant
 
 
-class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]]):
+class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
     """A wrapper around the dateutil ruleset library to workaround limitations.
 
     The `dateutil.rrule` library does not allow iteration in terms of dates and requires
@@ -469,8 +469,8 @@ class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]])
     """
 
     _converter: Callable[
-        [Iterable[Union[datetime.date, datetime.datetime]]],
-        Iterable[Union[datetime.date, datetime.datetime]],
+        [Iterable[datetime.date | datetime.datetime]],
+        Iterable[datetime.date | datetime.datetime],
     ]
     _defloat: Callable[
         [datetime.datetime | datetime.date], datetime.datetime | datetime.date
@@ -587,7 +587,7 @@ class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]])
             with _RECURRENCE_CACHE_LOCK:
                 _RECURRENCE_CACHE.pop(key, None)
             raise RecurrenceError(
-                f"Error evaluating recurrence rule ({self}): {str(err)}"
+                f"Error evaluating recurrence rule ({self}): {err!s}"
             ) from err
 
     def __deepcopy__(self, memo: dict[int, Any]) -> RulesetIterable:
@@ -644,9 +644,11 @@ class RecurIterable(SeekableIterable[T]):
     def iter_after(self, cutoff: datetime.datetime) -> Iterator[T]:
         """Return an iterator fast-forwarded toward occurrences ending after ``cutoff``."""
         dt_iter: Iterable[datetime.datetime | datetime.date] = self._recur
-        if isinstance(self._recur, SeekableIterable):
-            if (dt_cutoff := self._start_cutoff(cutoff)) is not None:
-                dt_iter = self._recur.iter_after(dt_cutoff)
+        if (
+            isinstance(self._recur, SeekableIterable)
+            and (dt_cutoff := self._start_cutoff(cutoff)) is not None
+        ):
+            dt_iter = self._recur.iter_after(dt_cutoff)
         for dtvalue in dt_iter:
             yield self._item_cb(dtvalue)
 

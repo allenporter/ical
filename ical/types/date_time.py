@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime
 import logging
 import re
-import zoneinfo
 from typing import Any
 
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
@@ -39,12 +38,12 @@ def parse_property_value(
                     timezone = timezoneinfo.resolve_tzinfo(
                         value, allow_invalid=allow_invalid_timezone
                     )
-                except timezoneinfo.TimezoneInfoError:
+                except timezoneinfo.TimezoneInfoError as err:
                     raise ParameterValueError(
                         f"Expected DATE-TIME TZID value '{value}' to be valid timezone"
-                    )
+                    ) from err
     elif match.group(3):  # Example: 19980119T070000Z
-        timezone = datetime.timezone.utc
+        timezone = datetime.UTC
 
     # Example: 19980118T230000
     date_value = match.group(1)
@@ -80,7 +79,7 @@ class DateTimeEncoder:
         if value.tzinfo is None:
             return value.strftime("%Y%m%dT%H%M%S")
         # Does not yet handle timezones and encoding property parameters
-        if value.tzinfo == datetime.timezone.utc:
+        if value.tzinfo == datetime.UTC:
             return value.strftime("%Y%m%dT%H%M%SZ")
         return {
             ATTR_VALUE: value.strftime("%Y%m%dT%H%M%S"),

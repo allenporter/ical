@@ -69,7 +69,7 @@ def ensure_timezone(
     if (
         not isinstance(dtvalue, datetime.datetime)
         or not dtvalue.tzinfo
-        or dtvalue.tzinfo == datetime.timezone.utc
+        or dtvalue.tzinfo == datetime.UTC
     ):
         return None
 
@@ -150,7 +150,7 @@ def comparable_instant(
     """Normalize date/datetime for comparison, converting aware values to UTC."""
     norm = normalize_datetime(val, tzinfo=tzinfo)
     if norm.tzinfo is not None:
-        return norm.astimezone(datetime.timezone.utc)
+        return norm.astimezone(datetime.UTC)
     return norm
 
 
@@ -182,10 +182,10 @@ def _align_until_for_dtstart(
         if isinstance(until, datetime.datetime):
             if until.tzinfo is None:
                 until = until.replace(tzinfo=new_dtstart.tzinfo)
-            new_until = until.astimezone(datetime.timezone.utc)
+            new_until = until.astimezone(datetime.UTC)
         else:
             new_until = datetime.datetime.combine(
-                until, datetime.time(23, 59, 59), tzinfo=datetime.timezone.utc
+                until, datetime.time(23, 59, 59), tzinfo=datetime.UTC
             )
     return rrule.model_copy(update={"until": new_until})
 
@@ -202,9 +202,7 @@ def _elapsed_duration(
         and start.tzinfo is not None
         and end.tzinfo is not None
     ):
-        return end.astimezone(datetime.timezone.utc) - start.astimezone(
-            datetime.timezone.utc
-        )
+        return end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC)
     return store_item.computed_duration
 
 
@@ -214,9 +212,7 @@ def _add_elapsed_duration(
 ) -> datetime.datetime | datetime.date:
     """Add duration in UTC for aware datetimes so end never lands in a DST gap."""
     if isinstance(dtstart, datetime.datetime) and dtstart.tzinfo is not None:
-        return (dtstart.astimezone(datetime.timezone.utc) + duration).astimezone(
-            dtstart.tzinfo
-        )
+        return (dtstart.astimezone(datetime.UTC) + duration).astimezone(dtstart.tzinfo)
     return dtstart + duration
 
 
@@ -387,9 +383,7 @@ def _compute_truncation_until(
     """
     if isinstance(split_dt, datetime.datetime):
         if tzinfo_of(dtstart) is not None:
-            return split_dt.astimezone(datetime.timezone.utc) - datetime.timedelta(
-                seconds=1
-            )
+            return split_dt.astimezone(datetime.UTC) - datetime.timedelta(seconds=1)
         return split_dt - datetime.timedelta(seconds=1)
     return split_dt - datetime.timedelta(days=1)
 
@@ -661,7 +655,7 @@ def realign_schedule_for_dtstart(
             eff_rrule.until, delta, old_tz, new_tz
         )
         if isinstance(shifted_until, datetime.datetime) and new_tz is not None:
-            shifted_until = shifted_until.astimezone(datetime.timezone.utc)
+            shifted_until = shifted_until.astimezone(datetime.UTC)
         result["rrule"] = eff_rrule.model_copy(update={"until": shifted_until})
 
     eff_rdate = pending_update.get("rdate", store_item.rdate)

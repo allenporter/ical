@@ -145,11 +145,11 @@ def _verify_single_component(
     errors.extend(_verify_component_bounds_and_meta(comp, uid, prefix))
 
     if raw_rid is not None and not (allow_legacy and comp.get("rrule")):
-        for forbidden in ("rrule", "rdate", "exdate"):
-            if comp.get(forbidden):
-                errors.append(
-                    f"{prefix} Override component (uid={uid}, rid={raw_rid}) has non-empty {forbidden}"
-                )
+        errors.extend(
+            f"{prefix} Override component (uid={uid}, rid={raw_rid}) has non-empty {forbidden}"
+            for forbidden in ("rrule", "rdate", "exdate")
+            if comp.get(forbidden)
+        )
     return errors
 
 
@@ -219,7 +219,7 @@ def _verify_occurrence_end_bounds(
         if dur is not None and pt_tl_e is not None:
             expected_end = add_temporal_duration(pt_occ.value, dur, min_days=1)
             exp_cmp = (
-                expected_end.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+                expected_end.astimezone(datetime.UTC).replace(tzinfo=None)
                 if isinstance(expected_end, datetime.datetime)
                 and expected_end.tzinfo is not None
                 else (
@@ -254,12 +254,11 @@ def _verify_single_occurrence_match(
     prefix: str,
 ) -> list[str]:
     """Compare one reconstructed occurrence against one expected_timeline item."""
-    errors: list[str] = []
-    for prop in ("summary", "sequence"):
-        if prop in tl_item and prop in src_comp and tl_item[prop] != src_comp[prop]:
-            errors.append(
-                f"{prefix} UID {uid!r} occ #{idx}: timeline {prop} {tl_item[prop]!r} != component {src_comp[prop]!r}"
-            )
+    errors: list[str] = [
+        f"{prefix} UID {uid!r} occ #{idx}: timeline {prop} {tl_item[prop]!r} != component {src_comp[prop]!r}"
+        for prop in ("summary", "sequence")
+        if prop in tl_item and prop in src_comp and tl_item[prop] != src_comp[prop]
+    ]
     if "dtstart" in tl_item:
         pt_tl_s, _ = parse_temporal(tl_item["dtstart"], "tl.dtstart")
         if pt_tl_s and pt_tl_s.dt_utc_or_naive != pt_occ.dt_utc_or_naive:
@@ -376,7 +375,7 @@ def _verify_uid_reconstructed_timeline(
             f"but expected_timeline has {len(u_tl)} items"
         ]
     for idx, ((rid_key, (pt_occ, dur, src_comp)), tl_item) in enumerate(
-        zip(reconstructed, u_tl)
+        zip(reconstructed, u_tl, strict=True)
     ):
         errors.extend(
             _verify_single_occurrence_match(

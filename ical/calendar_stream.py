@@ -87,7 +87,7 @@ class CalendarStream(ComponentModel):
     calendars: list[Calendar] = Field(alias="vcalendar", default_factory=list)
 
     @classmethod
-    def from_ics(cls, content: str) -> "CalendarStream":
+    def from_ics(cls, content: str) -> CalendarStream:
         """Factory method to create a new instance from an rfc5545 iCalendar content."""
         components = parse_content(content)
         result: dict[str, list] = {"vcalendar": []}
@@ -101,10 +101,10 @@ class CalendarStream(ComponentModel):
     async def from_url(
         cls,
         url: str,
-        session: "aiohttp.ClientSession | None" = None,
+        session: aiohttp.ClientSession | None = None,
         username: str | None = None,
         password: str | None = None,
-    ) -> "CalendarStream":
+    ) -> CalendarStream:
         """Async factory method to fetch and parse an rfc5545 iCalendar url.
 
         This avoids blocking the event loop while fetching a remote ics file
@@ -178,7 +178,7 @@ class IcsCalendarStream(CalendarStream):
     async def calendar_from_url(
         cls,
         url: str,
-        session: "aiohttp.ClientSession | None" = None,
+        session: aiohttp.ClientSession | None = None,
         username: str | None = None,
         password: str | None = None,
     ) -> Calendar:
@@ -197,7 +197,7 @@ class IcsCalendarStream(CalendarStream):
         return cls._single_calendar(stream)
 
     @staticmethod
-    def _single_calendar(stream: "CalendarStream") -> Calendar:
+    def _single_calendar(stream: CalendarStream) -> Calendar:
         """Return the single calendar in the stream, or raise an error."""
         if len(stream.calendars) == 1:
             return stream.calendars[0]

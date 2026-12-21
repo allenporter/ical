@@ -19,7 +19,7 @@ from dateutil import rrule as dateutil_rrule
 from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 
-UTC = datetime.timezone.utc
+UTC = datetime.UTC
 DTSTART = datetime.datetime(2025, 7, 15, 14, 0, tzinfo=UTC)
 
 _ICS = """BEGIN:VCALENDAR

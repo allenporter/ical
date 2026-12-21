@@ -37,12 +37,12 @@ def test_period() -> None:
         },
     )
     assert model.example.start == datetime.datetime(
-        1997, 1, 1, 18, 0, 0, tzinfo=datetime.timezone.utc
+        1997, 1, 1, 18, 0, 0, tzinfo=datetime.UTC
     )
     assert model.example.end
     assert not model.example.duration
     assert model.example.end_value == datetime.datetime(
-        1997, 1, 2, 7, 0, 0, tzinfo=datetime.timezone.utc
+        1997, 1, 2, 7, 0, 0, tzinfo=datetime.UTC
     )
 
     # Time period with duration
@@ -50,13 +50,13 @@ def test_period() -> None:
         {"example": [ParsedProperty(name="example", value="19970101T180000Z/PT5H30M")]},
     )
     assert model.example.start == datetime.datetime(
-        1997, 1, 1, 18, 0, 0, tzinfo=datetime.timezone.utc
+        1997, 1, 1, 18, 0, 0, tzinfo=datetime.UTC
     )
 
     assert not model.example.end
     assert model.example.duration
     assert model.example.end_value == datetime.datetime(
-        1997, 1, 1, 23, 30, 0, tzinfo=datetime.timezone.utc
+        1997, 1, 1, 23, 30, 0, tzinfo=datetime.UTC
     )
 
     with pytest.raises(CalendarParseError):

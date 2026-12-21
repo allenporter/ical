@@ -6,8 +6,7 @@ import pytest
 from syrupy import SnapshotAssertion
 
 from ical.exceptions import CalendarParseError
-from ical.calendar_stream import CalendarStream, IcsCalendarStream
-from ical.store import TodoStore
+from ical.calendar_stream import IcsCalendarStream
 from ical.compat import timezone_compat
 
 TESTDATA_PATH = pathlib.Path("tests/compat/testdata/")
@@ -20,7 +19,7 @@ def test_extended_timezone_fail() -> None:
 
     with pytest.raises(
         CalendarParseError,
-        match="Expected DATE-TIME TZID value 'W. Europe Standard Time' to be valid timezone",
+        match=r"Expected DATE-TIME TZID value 'W\. Europe Standard Time' to be valid timezone",
     ):
         IcsCalendarStream.calendar_from_ics(
             OFFICE_365_EXTENDED_TIMEZONE.read_text(encoding="utf-8")

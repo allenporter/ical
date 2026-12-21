@@ -118,11 +118,11 @@ def test_journal_timeline() -> None:
 def test_materialize_timeline_empty() -> None:
     """Test materializing an empty timeline."""
     cal = Calendar()
-    timeline = generic_timeline(cal.events, datetime.timezone.utc)
+    timeline = generic_timeline(cal.events, datetime.UTC)
     materialized = materialize_timeline(
         timeline,
-        datetime.datetime(2022, 1, 1, tzinfo=datetime.timezone.utc),
-        datetime.datetime(2022, 1, 2, tzinfo=datetime.timezone.utc),
+        datetime.datetime(2022, 1, 1, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 1, 2, tzinfo=datetime.UTC),
     )
     assert list(materialized) == []
 
@@ -133,29 +133,29 @@ def test_materialize_timeline_events() -> None:
     cal.events.append(
         Event(
             summary="Event 1",
-            start=datetime.datetime(2022, 1, 1, 8, 0, tzinfo=datetime.timezone.utc),
-            end=datetime.datetime(2022, 1, 1, 9, 0, tzinfo=datetime.timezone.utc),
+            start=datetime.datetime(2022, 1, 1, 8, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2022, 1, 1, 9, 0, tzinfo=datetime.UTC),
         )
     )
     cal.events.append(
         Event(
             summary="Event 2",
-            start=datetime.datetime(2022, 1, 2, 8, 0, tzinfo=datetime.timezone.utc),
-            end=datetime.datetime(2022, 1, 2, 9, 0, tzinfo=datetime.timezone.utc),
+            start=datetime.datetime(2022, 1, 2, 8, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2022, 1, 2, 9, 0, tzinfo=datetime.UTC),
         )
     )
     cal.events.append(
         Event(
             summary="Event 3",
-            start=datetime.datetime(2022, 1, 3, 8, 0, tzinfo=datetime.timezone.utc),
-            end=datetime.datetime(2022, 1, 3, 9, 0, tzinfo=datetime.timezone.utc),
+            start=datetime.datetime(2022, 1, 3, 8, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2022, 1, 3, 9, 0, tzinfo=datetime.UTC),
         )
     )
-    timeline = generic_timeline(cal.events, datetime.timezone.utc)
+    timeline = generic_timeline(cal.events, datetime.UTC)
     materialized = materialize_timeline(
         timeline,
-        datetime.datetime(2022, 1, 1, tzinfo=datetime.timezone.utc),
-        datetime.datetime(2022, 1, 3, tzinfo=datetime.timezone.utc),
+        datetime.datetime(2022, 1, 1, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 1, 3, tzinfo=datetime.UTC),
     )
     events = list(materialized)
     assert len(events) == 2
@@ -164,7 +164,7 @@ def test_materialize_timeline_events() -> None:
 
     # Verify that the events are the same object when iterating multiple times
     assert list(materialized) == events
-    assert list(materialized)[0] is events[0]
+    assert next(iter(materialized)) is events[0]
     assert list(materialized)[1] is events[1]
 
 
@@ -174,27 +174,23 @@ def test_materialize_recurring_timeline() -> None:
     cal.events.append(
         Event(
             summary="Event 1",
-            start=datetime.datetime(2022, 1, 1, 8, 0, tzinfo=datetime.timezone.utc),
-            end=datetime.datetime(2022, 1, 1, 9, 0, tzinfo=datetime.timezone.utc),
+            start=datetime.datetime(2022, 1, 1, 8, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2022, 1, 1, 9, 0, tzinfo=datetime.UTC),
             rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
         )
     )
-    timeline = generic_timeline(cal.events, datetime.timezone.utc)
+    timeline = generic_timeline(cal.events, datetime.UTC)
     materialized = materialize_timeline(
         timeline,
-        datetime.datetime(2022, 1, 1, tzinfo=datetime.timezone.utc),
-        datetime.datetime(2022, 1, 3, tzinfo=datetime.timezone.utc),
+        datetime.datetime(2022, 1, 1, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 1, 3, tzinfo=datetime.UTC),
     )
     events = list(materialized)
     assert len(events) == 2
     assert events[0].summary == "Event 1"
-    assert events[0].start == datetime.datetime(
-        2022, 1, 1, 8, 0, tzinfo=datetime.timezone.utc
-    )
+    assert events[0].start == datetime.datetime(2022, 1, 1, 8, 0, tzinfo=datetime.UTC)
     assert events[1].summary == "Event 1"
-    assert events[1].start == datetime.datetime(
-        2022, 1, 2, 8, 0, tzinfo=datetime.timezone.utc
-    )
+    assert events[1].start == datetime.datetime(2022, 1, 2, 8, 0, tzinfo=datetime.UTC)
 
 
 def test_benchmark_materialize_timeline() -> None:
@@ -224,21 +220,17 @@ def test_materialize_timeline_max_events() -> None:
         cal.events.append(
             Event(
                 summary=f"Event {i}",
-                start=datetime.datetime(
-                    2022, 1, 1, 8 + i, 0, tzinfo=datetime.timezone.utc
-                ),
-                end=datetime.datetime(
-                    2022, 1, 1, 9 + i, 0, tzinfo=datetime.timezone.utc
-                ),
+                start=datetime.datetime(2022, 1, 1, 8 + i, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(2022, 1, 1, 9 + i, 0, tzinfo=datetime.UTC),
             )
         )
-    timeline = generic_timeline(cal.events, datetime.timezone.utc)
+    timeline = generic_timeline(cal.events, datetime.UTC)
 
     # Test with limit of 5
     materialized = materialize_timeline(
         timeline,
-        datetime.datetime(2022, 1, 1, tzinfo=datetime.timezone.utc),
-        datetime.datetime(2022, 1, 2, tzinfo=datetime.timezone.utc),
+        datetime.datetime(2022, 1, 1, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 1, 2, tzinfo=datetime.UTC),
         max_number_of_events=5,
     )
     events = list(materialized)
@@ -248,8 +240,8 @@ def test_materialize_timeline_max_events() -> None:
     # Test with limit of 15 (more than available)
     materialized = materialize_timeline(
         timeline,
-        datetime.datetime(2022, 1, 1, tzinfo=datetime.timezone.utc),
-        datetime.datetime(2022, 1, 2, tzinfo=datetime.timezone.utc),
+        datetime.datetime(2022, 1, 1, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 1, 2, tzinfo=datetime.UTC),
         max_number_of_events=15,
     )
     events = list(materialized)
@@ -262,24 +254,24 @@ def test_materialize_timeline_no_stop() -> None:
     cal.events.append(
         Event(
             summary="Event 1",
-            start=datetime.datetime(2022, 1, 1, 8, 0, tzinfo=datetime.timezone.utc),
-            end=datetime.datetime(2022, 1, 1, 9, 0, tzinfo=datetime.timezone.utc),
+            start=datetime.datetime(2022, 1, 1, 8, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2022, 1, 1, 9, 0, tzinfo=datetime.UTC),
         )
     )
     cal.events.append(
         Event(
             summary="Event 2",
-            start=datetime.datetime(2022, 1, 2, 8, 0, tzinfo=datetime.timezone.utc),
-            end=datetime.datetime(2022, 1, 2, 9, 0, tzinfo=datetime.timezone.utc),
+            start=datetime.datetime(2022, 1, 2, 8, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2022, 1, 2, 9, 0, tzinfo=datetime.UTC),
         )
     )
-    timeline = generic_timeline(cal.events, datetime.timezone.utc)
+    timeline = generic_timeline(cal.events, datetime.UTC)
 
     # No stop specified should return all events active after start
     # (max_number_of_events is required when stop is None)
     materialized = materialize_timeline(
         timeline,
-        datetime.datetime(2022, 1, 1, 12, 0, tzinfo=datetime.timezone.utc),
+        datetime.datetime(2022, 1, 1, 12, 0, tzinfo=datetime.UTC),
         max_number_of_events=1,
     )
     events = list(materialized)
@@ -290,13 +282,13 @@ def test_materialize_timeline_no_stop() -> None:
 def test_materialize_timeline_no_exit_condition() -> None:
     """Test that materialize_timeline raises ValueError without an exit condition."""
     cal = Calendar()
-    timeline = generic_timeline(cal.events, datetime.timezone.utc)
+    timeline = generic_timeline(cal.events, datetime.UTC)
     with pytest.raises(
         ValueError, match="Either stop or max_number_of_events must be specified"
     ):
         materialize_timeline(
             timeline,
-            datetime.datetime(2022, 1, 1, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2022, 1, 1, tzinfo=datetime.UTC),
         )
 
 
@@ -307,20 +299,16 @@ def test_materialize_timeline_no_stop_max_events() -> None:
         cal.events.append(
             Event(
                 summary=f"Event {i}",
-                start=datetime.datetime(
-                    2022, 1, 1 + i, 8, 0, tzinfo=datetime.timezone.utc
-                ),
-                end=datetime.datetime(
-                    2022, 1, 1 + i, 9, 0, tzinfo=datetime.timezone.utc
-                ),
+                start=datetime.datetime(2022, 1, 1 + i, 8, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(2022, 1, 1 + i, 9, 0, tzinfo=datetime.UTC),
             )
         )
-    timeline = generic_timeline(cal.events, datetime.timezone.utc)
+    timeline = generic_timeline(cal.events, datetime.UTC)
 
     # No stop specified, limit 3
     materialized = materialize_timeline(
         timeline,
-        datetime.datetime(2022, 1, 1, tzinfo=datetime.timezone.utc),
+        datetime.datetime(2022, 1, 1, tzinfo=datetime.UTC),
         max_number_of_events=3,
     )
     events = list(materialized)
@@ -402,7 +390,7 @@ def test_benchmark_office365_extended_timezone_timeline(
 
     assert len(calendar.events) == num_events
 
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
 
     def lookup_next() -> None:
         # ``timeline`` rebuilds the iterator each time (mirrors HA
@@ -469,7 +457,7 @@ def test_benchmark_recurring_timeline_active_after(
     unbounded recurring events starting decades in the past.
     """
     cal = _build_past_recurring_calendar(num_events)
-    now = datetime.datetime(2026, 9, 27, 12, 0, 0, tzinfo=datetime.timezone.utc)
+    now = datetime.datetime(2026, 9, 27, 12, 0, 0, tzinfo=datetime.UTC)
 
     def lookup_next() -> Event | None:
         return next(cal.timeline.active_after(now), None)
@@ -481,24 +469,24 @@ def test_timeline_included_does_not_break_early_on_long_event() -> None:
     """Test that included() does not prematurely break when an event overflows the end."""
     ev_long = Event(
         summary="Long",
-        dtstart=datetime.datetime(2025, 5, 2, 9, 0, tzinfo=datetime.timezone.utc),
-        dtend=datetime.datetime(2025, 5, 12, 9, 0, tzinfo=datetime.timezone.utc),
+        dtstart=datetime.datetime(2025, 5, 2, 9, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 12, 9, 0, tzinfo=datetime.UTC),
     )
     ev_inside = Event(
         summary="Inside",
-        dtstart=datetime.datetime(2025, 5, 3, 9, 0, tzinfo=datetime.timezone.utc),
-        dtend=datetime.datetime(2025, 5, 3, 10, 0, tzinfo=datetime.timezone.utc),
+        dtstart=datetime.datetime(2025, 5, 3, 9, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 3, 10, 0, tzinfo=datetime.UTC),
     )
     ev_after = Event(
         summary="After",
-        dtstart=datetime.datetime(2025, 5, 11, 9, 0, tzinfo=datetime.timezone.utc),
-        dtend=datetime.datetime(2025, 5, 11, 10, 0, tzinfo=datetime.timezone.utc),
+        dtstart=datetime.datetime(2025, 5, 11, 9, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 11, 10, 0, tzinfo=datetime.UTC),
     )
-    tl = calendar_timeline([ev_long, ev_inside, ev_after], datetime.timezone.utc)
+    tl = calendar_timeline([ev_long, ev_inside, ev_after], datetime.UTC)
     result = list(
         tl.included(
-            datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.timezone.utc),
-            datetime.datetime(2025, 5, 10, 0, 0, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 5, 10, 0, 0, tzinfo=datetime.UTC),
         )
     )
     assert [e.summary for e in result] == ["Inside"]
@@ -511,7 +499,7 @@ def test_timeline_included_all_day_exact_bounds() -> None:
         dtstart=datetime.date(2025, 5, 1),
         dtend=datetime.date(2025, 5, 2),
     )
-    tl = calendar_timeline([ev_all_day], datetime.timezone.utc)
+    tl = calendar_timeline([ev_all_day], datetime.UTC)
     result = list(tl.included(datetime.date(2025, 5, 1), datetime.date(2025, 5, 2)))
     assert [e.summary for e in result] == ["All Day"]
 
@@ -520,17 +508,17 @@ def test_timeline_at_instant_zero_duration_event() -> None:
     """Test that at_instant() returns zero-duration events at that exact instant."""
     ev_zero = Event(
         summary="Zero Duration",
-        dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.timezone.utc),
+        dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
     )
     ev_normal = Event(
         summary="Normal",
-        dtstart=datetime.datetime(2025, 5, 1, 8, 0, tzinfo=datetime.timezone.utc),
-        dtend=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.timezone.utc),
+        dtstart=datetime.datetime(2025, 5, 1, 8, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
     )
-    tl = calendar_timeline([ev_zero, ev_normal], datetime.timezone.utc)
+    tl = calendar_timeline([ev_zero, ev_normal], datetime.UTC)
     # At 09:00, ev_normal has just ended (exclusive) and ev_zero is active
     result = list(
-        tl.at_instant(datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.timezone.utc))
+        tl.at_instant(datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC))
     )
     assert [e.summary for e in result] == ["Zero Duration"]
 
@@ -599,7 +587,7 @@ def test_materialize_timeline_concurrent_threads() -> None:
     iter_mod._RECURRENCE_CACHE.clear()
     num_threads = 8
     calendars = [_build_past_recurring_calendar(20) for _ in range(num_threads)]
-    start = datetime.datetime(2026, 9, 27, 12, 0, 0, tzinfo=datetime.timezone.utc)
+    start = datetime.datetime(2026, 9, 27, 12, 0, 0, tzinfo=datetime.UTC)
     barrier = threading.Barrier(num_threads)
 
     def worker(cal: Calendar) -> list[str | None]:
@@ -649,7 +637,7 @@ def test_benchmark_recurring_with_recurrence_id_overrides(benchmark: Any) -> Non
             )
         )
 
-    now = datetime.datetime(2025, 6, 1, 0, 0, tzinfo=datetime.timezone.utc)
+    now = datetime.datetime(2025, 6, 1, 0, 0, tzinfo=datetime.UTC)
 
     def lookup_next() -> Event | None:
         return next(cal.timeline.active_after(now), None)

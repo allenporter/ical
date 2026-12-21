@@ -35,7 +35,7 @@ def attach_zone_folding_gaps(
     naive: datetime.datetime, tz: ZoneInfo
 ) -> datetime.datetime:
     """Attach ZoneInfo to a naive wall-clock datetime, folding non-existent DST gap times forward."""
-    return naive.replace(tzinfo=tz).astimezone(datetime.timezone.utc).astimezone(tz)
+    return naive.replace(tzinfo=tz).astimezone(datetime.UTC).astimezone(tz)
 
 
 def attach_zone_preserving_fold(
@@ -43,7 +43,7 @@ def attach_zone_preserving_fold(
 ) -> datetime.datetime:
     """Attach ZoneInfo preserving fold (0/1) on valid times and folding DST gaps forward."""
     cand = naive.replace(tzinfo=tz, fold=fold)
-    roundtrip = cand.astimezone(datetime.timezone.utc).astimezone(tz)
+    roundtrip = cand.astimezone(datetime.UTC).astimezone(tz)
     if roundtrip.replace(tzinfo=None) != naive:
         return attach_zone_folding_gaps(naive, tz)
     return roundtrip
@@ -77,7 +77,7 @@ class ParsedTemporal:
             )
         assert isinstance(self.value, datetime.datetime)
         if self.value.tzinfo is not None:
-            return self.value.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+            return self.value.astimezone(datetime.UTC).replace(tzinfo=None)
         return self.value
 
 
@@ -104,7 +104,7 @@ def add_temporal_duration(
     if not isinstance(val, datetime.datetime):
         return val + datetime.timedelta(days=max(min_days, dur.days))
     if val.tzinfo is not None:
-        return (val.astimezone(datetime.timezone.utc) + dur).astimezone(val.tzinfo)
+        return (val.astimezone(datetime.UTC) + dur).astimezone(val.tzinfo)
     return val + dur
 
 
@@ -196,9 +196,7 @@ def _parse_compact_temporal(m_compact: re.Match[str], raw: str) -> ParsedTempora
     if "T" in val:
         naive = _strptime_checked(val, "%Y%m%dT%H%M%S", raw)
         if is_utc:
-            return ParsedTemporal(
-                raw, naive.replace(tzinfo=datetime.timezone.utc), False, "UTC"
-            )
+            return ParsedTemporal(raw, naive.replace(tzinfo=datetime.UTC), False, "UTC")
         return ParsedTemporal(raw, naive, False, "FLOATING")
     if is_utc:
         raise StoreError(f"DATE value cannot have Z suffix: {raw!r}")
@@ -227,9 +225,7 @@ def parse_temporal(raw: str, field_name: str = "") -> ParsedTemporal:
     except ValueError as exc:
         raise StoreError(f"Malformed temporal value for {field_name}: {raw!r}") from exc
     if raw.endswith("Z"):
-        return ParsedTemporal(
-            raw, dt_parsed.astimezone(datetime.timezone.utc), False, "UTC"
-        )
+        return ParsedTemporal(raw, dt_parsed.astimezone(datetime.UTC), False, "UTC")
     kind = "OFFSET" if dt_parsed.tzinfo is not None else "FLOATING"
     return ParsedTemporal(raw, dt_parsed, False, kind)
 
@@ -240,7 +236,7 @@ def format_canonical_rid(pt: ParsedTemporal) -> str:
         return pt.value.strftime("%Y%m%d")
     assert isinstance(pt.value, datetime.datetime)
     if pt.kind == "UTC" or (pt.kind == "TZID" and is_ambiguous_fold1(pt.value)):
-        return pt.value.astimezone(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        return pt.value.astimezone(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     return pt.value.strftime("%Y%m%dT%H%M%S")
 
 
@@ -248,7 +244,7 @@ def format_stored_rid(pt: ParsedTemporal) -> str:
     """Format a ParsedTemporal as a stored component RECURRENCE-ID preserving TZID/Z (R-L1-007)."""
     if pt.kind == "TZID" and pt.tzid and isinstance(pt.value, datetime.datetime):
         if is_ambiguous_fold1(pt.value):
-            return pt.value.astimezone(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            return pt.value.astimezone(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
         return f"TZID={pt.tzid}:{pt.value.strftime('%Y%m%dT%H%M%S')}"
     return format_canonical_rid(pt)
 
@@ -272,15 +268,15 @@ def format_temporal_like(
     assert isinstance(target_val, datetime.datetime)
     if reference_pt.kind == "UTC":
         utc_dt = (
-            target_val.astimezone(datetime.timezone.utc)
+            target_val.astimezone(datetime.UTC)
             if target_val.tzinfo is not None
-            else target_val.replace(tzinfo=datetime.timezone.utc)
+            else target_val.replace(tzinfo=datetime.UTC)
         )
         return utc_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     if reference_pt.kind == "TZID" and reference_pt.tzid:
         tz = ZoneInfo(reference_pt.tzid)
         zoned_dt = (
-            target_val.astimezone(datetime.timezone.utc).astimezone(tz)
+            target_val.astimezone(datetime.UTC).astimezone(tz)
             if target_val.tzinfo is not None
             else attach_zone_folding_gaps(target_val, tz)
         )
@@ -319,9 +315,9 @@ def align_rid_to_master(
         )
     if master_dtstart_pt.kind == "UTC":
         utc_dt = (
-            pt_rid.value.replace(tzinfo=datetime.timezone.utc)
+            pt_rid.value.replace(tzinfo=datetime.UTC)
             if pt_rid.kind == "FLOATING"
-            else pt_rid.value.astimezone(datetime.timezone.utc)
+            else pt_rid.value.astimezone(datetime.UTC)
         )
         return ParsedTemporal(
             utc_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), utc_dt, False, "UTC"

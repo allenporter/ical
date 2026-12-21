@@ -1,11 +1,8 @@
 """Tests for RELATED-TO data types."""
 
 from pydantic import field_serializer
-import pytest
-from ical.exceptions import CalendarParseError
 
 from ical.component import ComponentModel
-from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.types import CalAddress, CalendarUserType, ParticipationStatus, Role
 from ical.types.data_types import serialize_field

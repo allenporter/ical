@@ -10,7 +10,8 @@ import random
 import threading
 import zoneinfo
 from collections.abc import Generator
-from typing import Any, Iterable, Iterator
+from typing import Any
+from collections.abc import Iterable, Iterator
 
 import pytest
 from dateutil import rrule
@@ -160,7 +161,7 @@ def test_debug_invalid_rule_without_recur() -> None:
 
 
 _NY = zoneinfo.ZoneInfo("America/New_York")
-_UTC = datetime.timezone.utc
+_UTC = datetime.UTC
 
 
 @pytest.mark.parametrize(
@@ -680,8 +681,8 @@ def test_recurrence_cache_distinct_timezones_with_same_initial_offset() -> None:
     )
     e_utc = Event(
         summary="UTC",
-        dtstart=datetime.datetime(2025, 3, 8, 14, 0, tzinfo=datetime.timezone.utc),
-        dtend=datetime.datetime(2025, 3, 8, 15, 0, tzinfo=datetime.timezone.utc),
+        dtstart=datetime.datetime(2025, 3, 8, 14, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 3, 8, 15, 0, tzinfo=datetime.UTC),
         rrule=Recur(freq=Frequency.DAILY, count=3),
     )
 
@@ -703,8 +704,7 @@ def test_recurrence_cache_distinct_timezones_with_same_initial_offset() -> None:
     assert utc_rule is not None
     utc_dates = list(utc_rule)
     assert all(
-        isinstance(d, datetime.datetime) and d.tzinfo is datetime.timezone.utc
-        for d in utc_dates
+        isinstance(d, datetime.datetime) and d.tzinfo is datetime.UTC for d in utc_dates
     )
 
     # Also verify Period duration is part of the cache key
@@ -765,8 +765,8 @@ def test_ruleset_iterable_concurrent_error() -> None:
             id="naive-unchanged",
         ),
         pytest.param(
-            datetime.datetime(2026, 3, 8, 2, 30, tzinfo=datetime.timezone.utc),
-            datetime.datetime(2026, 3, 8, 2, 30, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 3, 8, 2, 30, tzinfo=datetime.UTC),
+            datetime.datetime(2026, 3, 8, 2, 30, tzinfo=datetime.UTC),
             id="utc-unchanged",
         ),
         pytest.param(

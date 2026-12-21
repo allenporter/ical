@@ -29,10 +29,9 @@ class DateEncoder:
     def __parse_property_value__(cls, prop: ParsedProperty) -> datetime.date:
         """Parse a rfc5545 into a datetime.date."""
         val = prop.value
-        if len(val) > 8 and "T" in val:
-            if is_allow_invalid_dates_enabled():
-                _LOGGER.debug("Stripping time suffix from DATE value: %s", prop.value)
-                val = val.split("T")[0]
+        if len(val) > 8 and "T" in val and is_allow_invalid_dates_enabled():
+            _LOGGER.debug("Stripping time suffix from DATE value: %s", prop.value)
+            val = val.split("T")[0]
 
         if not (match := DATE_REGEX.fullmatch(val)):
             raise ValueError(f"Expected value to match DATE pattern: '{prop.value}'")

@@ -40,8 +40,7 @@ from __future__ import annotations
 import re
 import datetime
 from dataclasses import dataclass
-from collections.abc import Iterator, Generator, Iterable
-from typing import Optional, Union, Sequence
+from collections.abc import Generator, Iterable, Sequence
 
 from ical.exceptions import CalendarParseError
 
@@ -105,7 +104,7 @@ class ParsedPropertyParameter:
 
     name: str
 
-    values: Sequence[Union[str, datetime.tzinfo]]
+    values: Sequence[str | datetime.tzinfo]
     """Values are typically strings, with a hack for TZID.
 
     The values may be overridden in the parse tree so that we can directly
@@ -121,7 +120,7 @@ class ParsedProperty:
 
     name: str
     value: str
-    params: Optional[list[ParsedPropertyParameter]] = None
+    params: list[ParsedPropertyParameter] | None = None
 
     def get_parameter(self, name: str) -> ParsedPropertyParameter | None:
         """Return a single ParsedPropertyParameter with the specified name."""
@@ -172,7 +171,7 @@ class ParsedProperty:
         return "".join(result)
 
     @classmethod
-    def from_ics(cls, contentline: str) -> "ParsedProperty":
+    def from_ics(cls, contentline: str) -> ParsedProperty:
         """Decode a ParsedProperty from an rfc5545 iCalendar content line.
 
         Will raise a CalendarParseError on failure.

@@ -13,12 +13,12 @@ different calendaring systems.
 from __future__ import annotations
 
 import copy
-import traceback
 import datetime
 import enum
 import logging
 from dataclasses import dataclass
-from typing import Annotated, Any, Iterable, Optional, Self, Union
+from typing import Annotated, Any, Self
+from collections.abc import Iterable
 
 from pydantic import (
     BeforeValidator,
@@ -71,7 +71,7 @@ class Observance(ComponentModel):
     """A sub-component with properties for a set of timezone observances."""
 
     # Has an alias of 'start'
-    dtstart: Optional[datetime.datetime] = Field(default=None)
+    dtstart: datetime.datetime | None = Field(default=None)
     """The first onset datetime (local time) for the observance."""
 
     tz_offset_to: UtcOffset = Field(alias="tzoffsetto")
@@ -83,11 +83,11 @@ class Observance(ComponentModel):
     The tz_offset_from and dtstart define the effective onset for the time zone sub-component.
     """
 
-    rrule: Optional[Recur] = None
+    rrule: Recur | None = None
     """The recurrence rule for the onset of observances defined in this sub-component."""
 
     rdate: Annotated[
-        list[Union[datetime.date, datetime.datetime]],
+        list[datetime.date | datetime.datetime],
         BeforeValidator(parse_date_and_datetime_list),
     ] = Field(default_factory=list)
     """A rule to determine the onset of the observances defined in this sub-component."""
@@ -132,7 +132,7 @@ class Observance(ComponentModel):
     serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
 
-class _ObservanceType(str, enum.Enum):
+class _ObservanceType(enum.StrEnum):
     """Type of a timezone observance."""
 
     STANDARD = "STANDARD"
@@ -205,12 +205,10 @@ class Timezone(ComponentModel):
     daylight: list[Observance] = Field(default_factory=list)
     """Describes adjustments made to account for changes in daylight hours."""
 
-    tz_url: Optional[Uri] = Field(alias="tzurl", default=None)
+    tz_url: Uri | None = Field(alias="tzurl", default=None)
     """Url that points to a published timezone definition."""
 
-    last_modified: Optional[datetime.datetime] = Field(
-        alias="last-modified", default=None
-    )
+    last_modified: datetime.datetime | None = Field(alias="last-modified", default=None)
     """Specifies the date and time that this time zone was last updated."""
 
     # Unknown or unsupported properties
@@ -219,7 +217,7 @@ class Timezone(ComponentModel):
     # Per-instance lazily-cached timeline over UTC-ordered observance transitions,
     # so the (potentially centuries-long) recurrence expansion only runs once
     # instead of on every `get_observance` lookup.
-    _observance_timeline: Optional[CachedTransitionTimeline[_Transition]] = PrivateAttr(
+    _observance_timeline: CachedTransitionTimeline[_Transition] | None = PrivateAttr(
         default=None
     )
 
@@ -274,32 +272,24 @@ class Timezone(ComponentModel):
     def _std_observances(
         self,
     ) -> list[Iterable[tuple[datetime.datetime | datetime.date, _Transition]]]:
-        iters: list[
-            Iterable[tuple[datetime.datetime | datetime.date, _Transition]]
-        ] = []
-        for observance in self.standard:
-            iters.append(
-                RecurIterable(
-                    _ObservanceInfo(_ObservanceType.STANDARD, observance).get,
-                    observance.as_ruleset(),
-                )
+        return [
+            RecurIterable(
+                _ObservanceInfo(_ObservanceType.STANDARD, observance).get,
+                observance.as_ruleset(),
             )
-        return iters
+            for observance in self.standard
+        ]
 
     def _dst_observances(
         self,
     ) -> list[Iterable[tuple[datetime.datetime | datetime.date, _Transition]]]:
-        iters: list[
-            Iterable[tuple[datetime.datetime | datetime.date, _Transition]]
-        ] = []
-        for observance in self.daylight:
-            iters.append(
-                RecurIterable(
-                    _ObservanceInfo(_ObservanceType.DAYLIGHT, observance).get,
-                    observance.as_ruleset(),
-                )
+        return [
+            RecurIterable(
+                _ObservanceInfo(_ObservanceType.DAYLIGHT, observance).get,
+                observance.as_ruleset(),
             )
-        return iters
+            for observance in self.daylight
+        ]
 
     def _timeline(self) -> CachedTransitionTimeline[_Transition]:
         """Return the lazily initialized UTC-ordered observance transition timeline."""

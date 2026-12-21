@@ -18,7 +18,7 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.timezone import Timezone
 from ical.types.recur import Recur
-from ical.types import Uri, Image
+from ical.types import Uri
 from pathlib import Path
 
 
@@ -92,21 +92,13 @@ def mock_calendar_mixed() -> Calendar:
             ),
             Event(
                 summary="Event @ 7 UTC",
-                start=datetime.datetime(
-                    2000, 2, 1, 7, 00, 0, tzinfo=datetime.timezone.utc
-                ),
-                end=datetime.datetime(
-                    2000, 2, 2, 7, 00, 0, tzinfo=datetime.timezone.utc
-                ),
+                start=datetime.datetime(2000, 2, 1, 7, 00, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(2000, 2, 2, 7, 00, 0, tzinfo=datetime.UTC),
             ),
             Event(
                 summary="Event @ 5UTC",
-                start=datetime.datetime(
-                    2000, 2, 1, 5, 00, 0, tzinfo=datetime.timezone.utc
-                ),
-                end=datetime.datetime(
-                    2000, 2, 2, 5, 00, 0, tzinfo=datetime.timezone.utc
-                ),
+                start=datetime.datetime(2000, 2, 1, 5, 00, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(2000, 2, 2, 5, 00, 0, tzinfo=datetime.UTC),
             ),
         ]
     )
@@ -364,7 +356,7 @@ def test_mixed_iteration_order(calendar_mixed: Calendar) -> None:
     """Test iteration order of all day events based on the attendee timezone."""
 
     # UTC order
-    assert [e.summary for e in calendar_mixed.timeline_tz(datetime.timezone.utc)] == [
+    assert [e.summary for e in calendar_mixed.timeline_tz(datetime.UTC)] == [
         "All Day",
         "Event @ 5UTC",
         "Event @ 7 UTC",
@@ -388,18 +380,18 @@ def test_mixed_iteration_order(calendar_mixed: Calendar) -> None:
     [
         (
             "America/Los_Angeles",  # UTC-8 in Feb
-            datetime.datetime(2000, 2, 1, 7, 59, 59, tzinfo=datetime.timezone.utc),
-            datetime.datetime(2000, 2, 1, 8, 0, 0, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2000, 2, 1, 7, 59, 59, tzinfo=datetime.UTC),
+            datetime.datetime(2000, 2, 1, 8, 0, 0, tzinfo=datetime.UTC),
         ),
         (
             "America/Regina",  # UTC-6 all year round
-            datetime.datetime(2000, 2, 1, 5, 59, 59, tzinfo=datetime.timezone.utc),
-            datetime.datetime(2000, 2, 1, 6, 0, 0, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2000, 2, 1, 5, 59, 59, tzinfo=datetime.UTC),
+            datetime.datetime(2000, 2, 1, 6, 0, 0, tzinfo=datetime.UTC),
         ),
         (
             "CET",  # UTC-1 in Feb
-            datetime.datetime(2000, 1, 31, 22, 59, 59, tzinfo=datetime.timezone.utc),
-            datetime.datetime(2000, 1, 31, 23, 0, 0, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2000, 1, 31, 22, 59, 59, tzinfo=datetime.UTC),
+            datetime.datetime(2000, 1, 31, 23, 0, 0, tzinfo=datetime.UTC),
         ),
     ],
 )
@@ -431,7 +423,7 @@ def test_all_day_with_local_timezone(
     assert not start_after(local_after)
 
 
-@freeze_time(datetime.datetime(2023, 10, 25, 12, 0, 0, tzinfo=datetime.timezone.utc))
+@freeze_time(datetime.datetime(2023, 10, 25, 12, 0, 0, tzinfo=datetime.UTC))
 def test_floating_time_with_timezone_propagation() -> None:
     """Test iteration of floating time events ensuring timezones are respected."""
     cal = Calendar()
@@ -461,7 +453,7 @@ def test_floating_time_with_timezone_propagation() -> None:
     # timezone information.
     with patch("ical.util.local_timezone", side_effect=ValueError("do not invoke")):
         it = iter(cal.timeline_tz(zoneinfo.ZoneInfo("Europe/Brussels")))
-        for i in range(0, 30):
+        for _ in range(0, 30):
             next(it)
 
 
@@ -477,7 +469,7 @@ def test_rfc7986_calendar_properties() -> None:
     assert calendar.description == ["Description of the calendar"]
     assert calendar.uid == "calendar-unique-id-123"
     assert calendar.last_modified == datetime.datetime(
-        2026, 7, 8, 14, 40, 0, tzinfo=datetime.timezone.utc
+        2026, 7, 8, 14, 40, 0, tzinfo=datetime.UTC
     )
     assert calendar.url == Uri("http://example.com/calendar.ics")
     assert calendar.categories == ["WORK", "PROJECT"]
@@ -566,9 +558,7 @@ END:VCALENDAR"""
     assert event.dtstart == datetime.datetime(
         2026, 7, 9, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")
     )
-    assert event.dtend == datetime.datetime(
-        2026, 7, 9, 10, 0, 0, tzinfo=datetime.timezone.utc
-    )
+    assert event.dtend == datetime.datetime(2026, 7, 9, 10, 0, 0, tzinfo=datetime.UTC)
 
 
 def test_parsing_no_impact_on_dates() -> None:

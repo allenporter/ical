@@ -8,7 +8,6 @@ this compatibility fixup coerces DTEND to match DTSTART's type.
 """
 
 import datetime
-from zoneinfo import ZoneInfo
 import pytest
 
 from ical.calendar_stream import IcsCalendarStream
@@ -158,12 +157,8 @@ def test_datetime_start_date_end_same_day_compat_mode() -> None:
         )
 
     event = calendar.events[0]
-    assert event.dtstart == datetime.datetime(
-        2026, 5, 26, 10, 0, tzinfo=datetime.timezone.utc
-    )
-    assert event.dtend == datetime.datetime(
-        2026, 5, 27, 0, 0, tzinfo=datetime.timezone.utc
-    )
+    assert event.dtstart == datetime.datetime(2026, 5, 26, 10, 0, tzinfo=datetime.UTC)
+    assert event.dtend == datetime.datetime(2026, 5, 27, 0, 0, tzinfo=datetime.UTC)
     assert event.computed_duration == datetime.timedelta(hours=14)
 
 
@@ -175,12 +170,8 @@ def test_datetime_start_date_end_next_day_compat_mode() -> None:
         )
 
     event = calendar.events[0]
-    assert event.dtstart == datetime.datetime(
-        2026, 5, 26, 10, 0, tzinfo=datetime.timezone.utc
-    )
-    assert event.dtend == datetime.datetime(
-        2026, 5, 28, 0, 0, tzinfo=datetime.timezone.utc
-    )
+    assert event.dtstart == datetime.datetime(2026, 5, 26, 10, 0, tzinfo=datetime.UTC)
+    assert event.dtend == datetime.datetime(2026, 5, 28, 0, 0, tzinfo=datetime.UTC)
     assert event.computed_duration == datetime.timedelta(days=1, hours=14)
 
 

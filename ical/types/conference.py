@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Optional
+from typing import Any
 
-import enum
-from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -35,13 +33,13 @@ class Conference(BaseModel):
     uri: Uri = Field(alias="value")
     """The conference URI."""
 
-    feature: Optional[list[Feature]] = Field(alias="FEATURE", default=None)
+    feature: list[Feature] | None = Field(alias="FEATURE", default=None)
     """The features of the conference."""
 
-    label: Optional[str] = Field(alias="LABEL", default=None)
+    label: str | None = Field(alias="LABEL", default=None)
     """The user-friendly label for the conference."""
 
-    language: Optional[str] = Field(alias="LANGUAGE", default=None)
+    language: str | None = Field(alias="LANGUAGE", default=None)
     """The language parameter."""
 
     _parse_parameter_values = model_validator(mode="before")(parse_parameter_values)
