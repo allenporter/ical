@@ -29,11 +29,13 @@ from .test_reference_oracle import ALL_48_POLICIES
 ALL_SCENARIOS = load_all_scenarios()
 
 INVARIANT_MODULES = [
+    "abnf_grammar.py",
     "invariant_common.py",
     "invariant_timeline.py",
     "invariant_component.py",
     "invariant_calendar.py",
     "invariant_transition.py",
+    "invariant_wire.py",
     "invariant_registry.py",
     "invariant_schema.py",
     "invariant_harness.py",
@@ -69,7 +71,7 @@ def _examples(positive: bool) -> list[Any]:
 
 def test_invariant_definitions_verify() -> None:
     """All invariants validate, cite correctly, are clean-room and cover the registry."""
-    assert len(ALL_INVARIANTS) == 29
+    assert len(ALL_INVARIANTS) == 32
     assert not verify_invariants(ALL_INVARIANTS, REGISTRY_SCOPES)
 
 

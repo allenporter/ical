@@ -1,0 +1,50 @@
+{
+  "id": "I-W-002",
+  "title": "Property Parameters Survive ICS Round-Trip",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.2",
+      "line_start": 710,
+      "line_end": 713,
+      "verbatim_quote": "the property value.  Property parameters are provided to specify such\ninformation as the location of an alternate text representation for a\nproperty value, the language of a text property value, the value type\nof the property value, and other attributes."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.4.4",
+      "line_start": 6391,
+      "line_end": 6392,
+      "verbatim_quote": "Value Type:  The default value type is DATE-TIME.  The value type can\n   be set to a DATE value type."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.6.3",
+      "line_start": 7576,
+      "line_end": 7578,
+      "verbatim_quote": "Value Type:  The default value type is DURATION.  The value type can\n   be set to a DATE-TIME value type, in which case the value MUST\n   specify a UTC-formatted DATE-TIME value."
+    }
+  ],
+  "statement": "Every valid RFC 5545 property parameter present in an input ICS document (including LANGUAGE, ALTREP, RELATED, non-default VALUE, TZID, structured parameters, and X-* parameters) is preserved on the corresponding property after parse and serialization.",
+  "rationale": "Silently dropping property parameters on parse/serialize loses metadata (LANGUAGE, ALTREP, X-*) or actively changes calendar semantics (dropping TRIGGER;RELATED=END shifts an alarm from event end to event start; dropping VALUE=DATE or VALUE=DATE-TIME violates RFC 5545 default value types).",
+  "check": "wire_parameters_preserved",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "params_preserved_reordered",
+      "description": "All property parameters survive round-trip even when parameter order changes.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w2\r\nLOCATION;ALTREP=\"http://example.com/room\";LANGUAGE=en-US:Room 101\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w2\r\nLOCATION;LANGUAGE=en-US;ALTREP=\"http://example.com/room\":Room 101\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "dropped_language_and_trigger_related",
+      "description": "Dropping LANGUAGE on SUMMARY or RELATED=END on VALARM TRIGGER violates conservation.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w2b\r\nSUMMARY;LANGUAGE=fr-FR:Réunion\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Wrap up\r\nTRIGGER;RELATED=END:PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w2b\r\nSUMMARY:Réunion\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Wrap up\r\nTRIGGER:PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "audit_notes": []
+}
