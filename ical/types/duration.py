@@ -3,7 +3,7 @@
 import datetime
 import re
 
-from ical.compat.duration_compat import is_duration_compat_enabled
+from ical.parse_context import get_parse_context
 from ical.parsing.property import ParsedProperty
 
 from .data_types import DATA_TYPE
@@ -33,7 +33,7 @@ class DurationEncoder:
         if not isinstance(prop, ParsedProperty):
             raise ValueError(f"Expected ParsedProperty but was {prop}")
         match = DURATION_REGEX.fullmatch(prop.value)
-        if not match and is_duration_compat_enabled():
+        if not match and get_parse_context().compat.duration:
             match = COMPAT_DURATION_REGEX.fullmatch(prop.value)
         if not match:
             raise ValueError(f"Expected value to match DURATION pattern: {prop.value}")

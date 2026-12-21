@@ -21,11 +21,7 @@ from typing import Annotated, Any, Self
 
 from pydantic import BeforeValidator, Field, model_validator
 
-from ical.compat import (
-    dtstart_dtend_compat,
-    duration_dtend_compat,
-    same_day_dtend_compat,
-)
+from ical.parse_context import get_parse_context
 
 from .alarm import Alarm
 from .component import (
@@ -441,7 +437,7 @@ class Event(ComponentModel):
             return self
         if isinstance(dtstart, datetime.datetime):
             if not isinstance(dtend, datetime.datetime):
-                if dtstart_dtend_compat.is_dtstart_dtend_compat_enabled():
+                if get_parse_context().compat.dtstart_dtend:
                     if dtend == dtstart.date():
                         self.dtend = datetime.datetime.combine(
                             dtend + datetime.timedelta(days=1),
@@ -463,7 +459,7 @@ class Event(ComponentModel):
         elif isinstance(dtstart, datetime.date) and isinstance(
             dtend, datetime.datetime
         ):
-            if dtstart_dtend_compat.is_dtstart_dtend_compat_enabled():
+            if get_parse_context().compat.dtstart_dtend:
                 if dtend.time() == datetime.time.min:
                     self.dtend = dtend.date()
                 else:
@@ -497,7 +493,7 @@ class Event(ComponentModel):
     def _validate_one_end_or_duration(self) -> Self:
         """Validate that only one of duration or end date may be set."""
         if self.dtend is not None and self.duration is not None:
-            if duration_dtend_compat.is_duration_dtend_compat_enabled():
+            if get_parse_context().compat.duration_dtend:
                 # RFC 5545 3.6.1 forbids specifying both DTEND and DURATION,
                 # but some real-world generators emit both anyway (often
                 # redundantly). Prefer the more explicit DTEND value and
@@ -517,7 +513,7 @@ class Event(ComponentModel):
     def _validate_same_day_dtend(self) -> Self:
         """Fix same-day DTEND for all-day events when compat mode is enabled."""
         if (
-            same_day_dtend_compat.is_same_day_dtend_compat_enabled()
+            get_parse_context().compat.same_day_dtend
             and isinstance(self.dtstart, datetime.date)
             and not isinstance(self.dtstart, datetime.datetime)
             and self.dtend

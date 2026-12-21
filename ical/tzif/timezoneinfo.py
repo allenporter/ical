@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from functools import cache
 from importlib import resources
 
-from ical.compat import timezone_compat
+from ical.parse_context import get_parse_context
 
 from . import extended_timezones
 from .model import TimezoneInfo
@@ -78,7 +78,7 @@ def _iana_key_to_resource(key: str) -> tuple[str, str]:
 
 
 def _resolve_extended_timezone(key: str) -> str:
-    if timezone_compat.is_extended_timezones_enabled() and (
+    if get_parse_context().compat.extended_timezones and (
         target_timezone := extended_timezones.EXTENDED_TIMEZONES.get(key)
     ):
         _LOGGER.debug("Using extended timezone: %s", target_timezone)
@@ -313,7 +313,7 @@ def resolve_tzinfo(key: str, allow_invalid: bool = False) -> datetime.tzinfo | N
         try:
             return read_tzinfo(key)
         except TimezoneInfoError as err:
-            if allow_invalid or timezone_compat.is_allow_invalid_timezones_enabled():
+            if allow_invalid or get_parse_context().compat.allow_invalid_timezones:
                 return None
             raise TimezoneInfoError(f"Unable to resolve timezone: {key}") from err
 
@@ -338,7 +338,7 @@ def available_timezones() -> set[str]:
     enabled for compatibility mode.
     """
     result = native_timezones()
-    if timezone_compat.is_extended_timezones_enabled():
+    if get_parse_context().compat.extended_timezones:
         result |= _extended_timezones()
     return result
 
