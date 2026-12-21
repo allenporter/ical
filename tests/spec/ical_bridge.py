@@ -443,7 +443,7 @@ class IcalStoreBackend:
         recurrence_id: str | None = None,
         recurrence_range: str = "NONE",
         now: str | None = None,
-        new_uid: str | None = None,  # pylint: disable=unused-argument
+        new_uid: str | None = None,
     ) -> None:
         """Edit a component or recurrence scope in EventStore or TodoStore."""
         patch_dict = dict(patch or {})
@@ -451,6 +451,8 @@ class IcalStoreBackend:
         now_eff = now or patch_dict.get("dtstamp") or DEFAULT_DTSTAMP
         if "dtstamp" not in patch_dict:
             patch_dict["dtstamp"] = now_eff
+        if new_uid is not None:
+            patch_dict["uid"] = new_uid
         patch_obj = dict_to_ical_component(patch_dict, is_todo=is_todo, for_patch=True)
         dtstamp_fn = _make_dtstamp_fn(now_eff)
         rid = parse_rid_for_ical(recurrence_id)

@@ -2377,13 +2377,10 @@ def test_edit_todo_this_and_future_updates_due(
         recurrence_id="20250503",
         recurrence_range=Range.THIS_AND_FUTURE,
     )
-    forked = next(t for t in calendar.todos if t.recurrence_id == "20250503")
-    # BROKEN: _prepare_update only adjusts Event.dtend and ignores Todo.due, leaving due at
-    # 2025-05-02 (< dtstart 2025-05-03), which causes Todo validation to clamp dtstart back to 2025-05-01.
-    # assert forked.dtstart == datetime.date(2025, 5, 3)
-    # assert forked.due == datetime.date(2025, 5, 4)
-    assert forked.dtstart == datetime.date(2025, 5, 1)
-    assert forked.due == datetime.date(2025, 5, 2)
+    forked = next(t for t in calendar.todos if t.uid != "todo-rec-uid")
+    assert forked.recurrence_id is None
+    assert forked.dtstart == datetime.date(2025, 5, 3)
+    assert forked.due == datetime.date(2025, 5, 4)
     assert forked.rrule is not None
     assert forked.rrule.count == 3
 
@@ -2412,8 +2409,8 @@ def test_this_and_future_timezone_aware(
         recurrence_id="20250506T090000",
         recurrence_range=Range.THIS_AND_FUTURE,
     )
-    events = [e for e in calendar.timeline if e.uid == "tz-count-uid"]
-    # BROKEN (edit COUNT bug; delete UNTIL bug is fixed):
+    events = list(calendar.timeline)
+    # BROKEN (edit COUNT bug; delete UNTIL & NEW_UID split are fixed):
     # _apply_edit compares ruleset occurrences against new dtstart (11:00) instead of
     # the original time (09:00), decrementing COUNT twice (3 -> 1) and dropping May 7.
     # assert [e.dtstart for e in events] == [
@@ -2545,35 +2542,21 @@ def test_this_and_future_timezone_aware_without_explicit_start(
             rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
         )
     )
-    # BROKEN: _prepare_update sets update["dtstart"] = RecurrenceId.to_value(recurrence_id),
-    # which is a naive datetime when recurrence_id has no TZID. In _apply_edit, comparing
-    # timezone-aware ruleset occurrences against naive dtstart raises TypeError.
-    # store.edit(
-    #     "tz-no-start-count",
-    #     Event(summary="Renamed sync"),
-    #     recurrence_id="20250506T090000",
-    #     recurrence_range=Range.THIS_AND_FUTURE,
-    # )
-    # assert [
-    #     (e.dtstart, e.summary)
-    #     for e in calendar.timeline
-    #     if e.uid == "tz-no-start-count"
-    # ] == [
-    #     (datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ), "Morning sync (COUNT)"),
-    #     (datetime.datetime(2025, 5, 6, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
-    #     (datetime.datetime(2025, 5, 7, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
-    # ]
-    with pytest.raises(
-        TypeError, match="can't compare offset-naive and offset-aware datetimes"
-    ):
-        store.edit(
-            "tz-no-start-count",
-            Event(summary="Renamed sync"),
-            recurrence_id="20250506T090000",
-            recurrence_range=Range.THIS_AND_FUTURE,
-        )
+    store.edit(
+        "tz-no-start-count",
+        Event(summary="Renamed sync"),
+        recurrence_id="20250506T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    assert [(e.dtstart, e.summary) for e in calendar.timeline] == [
+        (datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ), "Morning sync (COUNT)"),
+        (datetime.datetime(2025, 5, 6, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
+        (datetime.datetime(2025, 5, 7, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
+    ]
 
-    store.add(
+    cal_until = Calendar()
+    store_until = EventStore(cal_until)
+    store_until.add(
         Event(
             uid="tz-no-start-until",
             summary="Morning sync (UNTIL)",
@@ -2582,32 +2565,17 @@ def test_this_and_future_timezone_aware_without_explicit_start(
             rrule=Recur.from_rrule("FREQ=DAILY;UNTIL=20250507T130000Z"),
         )
     )
-    # BROKEN: Because _prepare_update sets a naive dtstart while store_item.rrule.until is
-    # UTC-aware, copy_and_validate fails with CalendarParseError ("DTSTART is date local but UNTIL was not").
-    # store.edit(
-    #     "tz-no-start-until",
-    #     Event(summary="Renamed sync"),
-    #     recurrence_id="20250506T090000",
-    #     recurrence_range=Range.THIS_AND_FUTURE,
-    # )
-    # assert [
-    #     (e.dtstart, e.summary)
-    #     for e in calendar.timeline
-    #     if e.uid == "tz-no-start-until"
-    # ] == [
-    #     (datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ), "Morning sync (UNTIL)"),
-    #     (datetime.datetime(2025, 5, 6, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
-    #     (datetime.datetime(2025, 5, 7, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
-    # ]
-    with pytest.raises(
-        CalendarParseError, match="DTSTART is date local but UNTIL was not"
-    ):
-        store.edit(
-            "tz-no-start-until",
-            Event(summary="Renamed sync"),
-            recurrence_id="20250506T090000",
-            recurrence_range=Range.THIS_AND_FUTURE,
-        )
+    store_until.edit(
+        "tz-no-start-until",
+        Event(summary="Renamed sync"),
+        recurrence_id="20250506T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    assert [(e.dtstart, e.summary) for e in cal_until.timeline] == [
+        (datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ), "Morning sync (UNTIL)"),
+        (datetime.datetime(2025, 5, 6, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
+        (datetime.datetime(2025, 5, 7, 9, 0, tzinfo=NY_TZ), "Renamed sync"),
+    ]
 
 
 def test_this_and_future_first_instance_timezone_aware(
@@ -2633,11 +2601,9 @@ def test_this_and_future_first_instance_timezone_aware(
         recurrence_id="20250505T090000",
         recurrence_range=Range.THIS_AND_FUTURE,
     )
-    # BROKEN (edit first-instance check): edit() still checks naive recurrence_id
-    # == dtstart, so it sets recurrence_id on the replacement (master is deleted).
-    # assert calendar.events[0].recurrence_id is None
     assert len(calendar.events) == 1
-    assert calendar.events[0].recurrence_id == "20250505T090000"
+    assert calendar.events[0].recurrence_id is None
+    assert calendar.events[0].summary == "Edited from first instance"
 
     store.add(
         Event(
@@ -3363,21 +3329,25 @@ def test_this_and_future_delete_first_instance_of_non_master_segment(
     calendar: Calendar,
     store: EventStore,
 ) -> None:
-    """THIS_AND_FUTURE delete at first instance of a split segment removes it."""
-    store.add(
+    """THIS_AND_FUTURE delete at first instance of a legacy split segment removes it."""
+    calendar.events.append(
         Event(
             uid="split-seg",
             summary="Standup",
             dtstart=datetime.datetime(2025, 5, 1, 9, 0),
             dtend=datetime.datetime(2025, 5, 1, 9, 30),
-            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=5"),
+            rrule=Recur.from_rrule("FREQ=DAILY;UNTIL=20250503T085959"),
         )
     )
-    store.edit(
-        "split-seg",
-        Event(summary="New Standup"),
-        recurrence_id="20250503T090000",
-        recurrence_range=Range.THIS_AND_FUTURE,
+    calendar.events.append(
+        Event(
+            uid="split-seg",
+            recurrence_id="20250503T090000",
+            summary="New Standup",
+            dtstart=datetime.datetime(2025, 5, 3, 9, 0),
+            dtend=datetime.datetime(2025, 5, 3, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
     )
 
     store.delete(
@@ -3459,3 +3429,251 @@ def test_this_and_future_delete_fallback_dst_distinguishes_fold(
     assert timeline[0].dtstart.astimezone(datetime.timezone.utc) == datetime.datetime(
         2025, 11, 2, 5, 30, tzinfo=datetime.timezone.utc
     )
+
+
+def test_this_and_future_split_chain_and_resplit_middle(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """THIS_AND_FUTURE splits build and insert into a NEXT/FIRST UID chain."""
+    store.add(
+        Event(
+            uid="seg-1",
+            summary="Phase 1",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=6"),
+        )
+    )
+    store.edit(
+        "seg-1",
+        Event(uid="seg-2", summary="Phase 2"),
+        recurrence_id="20250504T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    store.edit(
+        "seg-2",
+        Event(uid="seg-3", summary="Phase 3"),
+        recurrence_id="20250506T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    # Re-split seg-1 at Day 2: inserts seg-mid between seg-1 and seg-2.
+    store.edit(
+        "seg-1",
+        Event(uid="seg-mid", summary="Phase Mid"),
+        recurrence_id="20250502T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    by_uid = {e.uid: e for e in calendar.events}
+    assert set(by_uid) == {"seg-1", "seg-mid", "seg-2", "seg-3"}
+    assert all(e.recurrence_id is None for e in calendar.events)
+    assert by_uid["seg-1"].related_to == [
+        RelatedTo(uid="seg-mid", reltype=RelationshipType.NEXT)
+    ]
+    assert by_uid["seg-mid"].related_to == [
+        RelatedTo(uid="seg-2", reltype=RelationshipType.NEXT),
+        RelatedTo(uid="seg-1", reltype=RelationshipType.FIRST),
+    ]
+    assert by_uid["seg-2"].related_to == [
+        RelatedTo(uid="seg-1", reltype=RelationshipType.FIRST),
+        RelatedTo(uid="seg-3", reltype=RelationshipType.NEXT),
+    ]
+    assert by_uid["seg-3"].related_to == [
+        RelatedTo(uid="seg-1", reltype=RelationshipType.FIRST)
+    ]
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == [
+        ("Phase 1", datetime.datetime(2025, 5, 1, 9, 0)),
+        ("Phase Mid", datetime.datetime(2025, 5, 2, 9, 0)),
+        ("Phase Mid", datetime.datetime(2025, 5, 3, 9, 0)),
+        ("Phase 2", datetime.datetime(2025, 5, 4, 9, 0)),
+        ("Phase 2", datetime.datetime(2025, 5, 5, 9, 0)),
+        ("Phase 3", datetime.datetime(2025, 5, 6, 9, 0)),
+    ]
+
+
+def test_this_and_future_split_rejects_colliding_uid(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Split rejects a patch UID that already exists on the calendar."""
+    store.add(
+        Event(
+            uid="orig-uid",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+    with pytest.raises(StoreError, match="already exists"):
+        store.edit(
+            "orig-uid",
+            Event(uid="orig-uid", summary="Renamed"),
+            recurrence_id="20250502T090000",
+            recurrence_range=Range.THIS_AND_FUTURE,
+        )
+
+
+def test_this_and_future_split_partitions_rdate_and_exdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """THIS_AND_FUTURE split keeps past RDATE/EXDATE on original and future on new."""
+    store.add(
+        Event(
+            uid="part-uid",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=5"),
+            rdate=[
+                datetime.datetime(2025, 5, 1, 15, 0),
+                datetime.datetime(2025, 5, 4, 15, 0),
+            ],
+            exdate=[
+                datetime.datetime(2025, 5, 2, 9, 0),
+                datetime.datetime(2025, 5, 4, 9, 0),
+            ],
+        )
+    )
+
+    store.edit(
+        "part-uid",
+        Event(summary="Updated"),
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    orig = next(e for e in calendar.events if e.uid == "part-uid")
+    forked = next(e for e in calendar.events if e.uid != "part-uid")
+    assert orig.rdate == [datetime.datetime(2025, 5, 1, 15, 0)]
+    assert orig.exdate == [datetime.datetime(2025, 5, 2, 9, 0)]
+    assert forked.rdate == [datetime.datetime(2025, 5, 4, 15, 0)]
+    assert forked.exdate == [datetime.datetime(2025, 5, 4, 9, 0)]
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == [
+        ("Standup", datetime.datetime(2025, 5, 1, 9, 0)),
+        ("Standup", datetime.datetime(2025, 5, 1, 15, 0)),
+        ("Updated", datetime.datetime(2025, 5, 3, 9, 0)),
+        ("Updated", datetime.datetime(2025, 5, 4, 15, 0)),
+        ("Updated", datetime.datetime(2025, 5, 5, 9, 0)),
+    ]
+
+
+def test_this_and_future_split_discards_future_override(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """THIS_AND_FUTURE split keeps prior overrides and discards overrides at/after."""
+    store.add(
+        Event(
+            uid="disc-uid",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=5"),
+        )
+    )
+    store.edit(
+        "disc-uid",
+        Event(summary="Day 2 Custom"),
+        recurrence_id="20250502T090000",
+        recurrence_range=Range.NONE,
+    )
+    store.edit(
+        "disc-uid",
+        Event(summary="Day 4 Custom"),
+        recurrence_id="20250504T090000",
+        recurrence_range=Range.NONE,
+    )
+
+    store.edit(
+        "disc-uid",
+        Event(summary="New Phase"),
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == [
+        ("Standup", datetime.datetime(2025, 5, 1, 9, 0)),
+        ("Day 2 Custom", datetime.datetime(2025, 5, 2, 9, 0)),
+        ("New Phase", datetime.datetime(2025, 5, 3, 9, 0)),
+        ("New Phase", datetime.datetime(2025, 5, 4, 9, 0)),
+        ("New Phase", datetime.datetime(2025, 5, 5, 9, 0)),
+    ]
+
+
+def test_this_and_future_split_strips_legacy_dual_exdate_for_discarded_override(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Splitting strips legacy EXDATE for discarded overrides so dates aren't lost."""
+    calendar.events.append(
+        Event(
+            uid="legacy-split",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+            exdate=[datetime.datetime(2025, 5, 3, 9, 0)],
+        )
+    )
+    calendar.events.append(
+        Event(
+            uid="legacy-split",
+            recurrence_id="20250503T090000",
+            summary="Legacy Day 3",
+            dtstart=datetime.datetime(2025, 5, 3, 10, 0),
+            dtend=datetime.datetime(2025, 5, 3, 10, 30),
+        )
+    )
+
+    store.edit(
+        "legacy-split",
+        Event(summary="New Phase"),
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == [
+        ("Standup", datetime.datetime(2025, 5, 1, 9, 0)),
+        ("Standup", datetime.datetime(2025, 5, 2, 9, 0)),
+        ("New Phase", datetime.datetime(2025, 5, 3, 9, 0)),
+        ("New Phase", datetime.datetime(2025, 5, 4, 9, 0)),
+    ]
+
+
+def test_this_and_future_split_at_post_rrule_rdate_clears_dead_rrule(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Splitting at an RDATE after RRULE ended clears the dead RRULE on new segment."""
+    store.add(
+        Event(
+            uid="post-rrule-rdate",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            rdate=[
+                datetime.datetime(2025, 5, 5, 9, 0),
+                datetime.datetime(2025, 5, 6, 9, 0),
+            ],
+        )
+    )
+
+    store.edit(
+        "post-rrule-rdate",
+        Event(summary="Follow-up"),
+        recurrence_id="20250505T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    forked = next(e for e in calendar.events if e.uid != "post-rrule-rdate")
+    assert forked.rrule is None
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == [
+        ("Standup", datetime.datetime(2025, 5, 1, 9, 0)),
+        ("Standup", datetime.datetime(2025, 5, 2, 9, 0)),
+        ("Follow-up", datetime.datetime(2025, 5, 5, 9, 0)),
+        ("Follow-up", datetime.datetime(2025, 5, 6, 9, 0)),
+    ]
