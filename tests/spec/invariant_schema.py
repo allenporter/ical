@@ -30,7 +30,12 @@ from .schema import (
 
 INVARIANTS_DIR = SPEC_DIR / "invariants"
 
-_ID_PREFIX = {"COMPONENT": "I-C-", "CALENDAR": "I-K-", "TRANSITION": "I-T-"}
+_ID_PREFIX = {
+    "COMPONENT": "I-C-",
+    "CALENDAR": "I-K-",
+    "TRANSITION": "I-T-",
+    "WIRE": "I-W-",
+}
 
 
 class InvariantScope(StrEnum):
@@ -39,6 +44,7 @@ class InvariantScope(StrEnum):
     COMPONENT = "COMPONENT"  # every VEVENT/VTODO in a state
     CALENDAR = "CALENDAR"  # a whole calendar state
     TRANSITION = "TRANSITION"  # (before, operation, after) of one operation
+    WIRE = "WIRE"  # raw ICS wire format / round-trip conservation
 
 
 class InvariantExample(BaseModel):
@@ -58,6 +64,9 @@ class InvariantExample(BaseModel):
     after: list[dict[str, Any]] | None = None
     failed: bool = False
     permuted_afters: list[list[dict[str, Any]] | None] = Field(default_factory=list)
+    # WIRE scope.
+    ics_before: str | None = None
+    ics_after: str | None = None
 
     @field_validator("operation")
     @classmethod
@@ -106,6 +115,16 @@ def _verify_examples(inv: SpecInvariant) -> list[str]:
     if not inv.negative_examples:
         errors.append(f"{inv.id}: needs at least one negative example")
     for ex in [*inv.positive_examples, *inv.negative_examples]:
+        if inv.scope == InvariantScope.WIRE:
+            if ex.ics_after is None:
+                errors.append(f"{inv.id}/{ex.name}: wire example needs 'ics_after'")
+            if (
+                ex.components is not None
+                or ex.before is not None
+                or ex.after is not None
+            ):
+                errors.append(f"{inv.id}/{ex.name}: example shape does not match scope")
+            continue
         is_transition = ex.before is not None or ex.operation is not None
         if (inv.scope == InvariantScope.TRANSITION) != is_transition:
             errors.append(f"{inv.id}/{ex.name}: example shape does not match scope")
