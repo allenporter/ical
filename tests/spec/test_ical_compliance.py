@@ -384,10 +384,10 @@ def _replay_and_check_trace(
         o_new = _store_uids(oracle) - o_uids_before
         b_new = _store_uids(backend) - b_uids_before
         if len(o_new) == 1 and len(b_new) == 1:
-            ou = next(iter(o_new))
-            bu = next(iter(b_new))
-            o_to_b[ou] = bu
-            b_to_o[bu] = ou
+            oracle_uid = next(iter(o_new))
+            backend_uid = next(iter(b_new))
+            o_to_b[oracle_uid] = backend_uid
+            b_to_o[backend_uid] = oracle_uid
 
     assert _timeline_key(backend, b_to_o) == _timeline_key(oracle, {}), (
         f"{seed_name} trace={trace} timeline mismatch"
