@@ -41,10 +41,10 @@ def get_parse_context() -> ParseContext:
 
 
 @contextlib.contextmanager
-def with_compat_options(**overrides: bool) -> Generator[ParseContext]:
-    """Enable or override compatibility flags within a scoped context."""
+def with_compat_options(options: CompatOptions) -> Generator[ParseContext]:
+    """Run with the given compatibility options active in the parse context."""
     current = _PARSE_CONTEXT.get()
-    updated = replace(current, compat=replace(current.compat, **overrides))
+    updated = replace(current, compat=options)
     token = _PARSE_CONTEXT.set(updated)
     try:
         yield updated

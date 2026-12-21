@@ -1,5 +1,7 @@
 """Tests for scoped ParseContext and CompatOptions."""
 
+from dataclasses import replace
+
 import pytest
 
 from ical.parse_context import CompatOptions, get_parse_context, with_compat_options
@@ -14,13 +16,13 @@ def test_default_parse_context_disables_all_compat_options() -> None:
 
 
 def test_with_compat_options_composes_and_resets() -> None:
-    """Nested with_compat_options blocks merge flags and restore prior state on exit."""
-    with with_compat_options(allow_invalid_dates=True) as outer:
+    """Nested with_compat_options blocks apply CompatOptions and restore prior state on exit."""
+    with with_compat_options(CompatOptions(allow_invalid_dates=True)) as outer:
         assert outer.compat.allow_invalid_dates
         assert not outer.compat.duration
         assert get_parse_context() is outer
 
-        with with_compat_options(duration=True) as inner:
+        with with_compat_options(replace(outer.compat, duration=True)) as inner:
             assert inner.compat.allow_invalid_dates
             assert inner.compat.duration
             assert get_parse_context() is inner
@@ -35,7 +37,7 @@ def test_with_compat_options_resets_on_exception() -> None:
     """Exiting with_compat_options via an exception still restores the prior context."""
     with (
         pytest.raises(RuntimeError, match="boom"),
-        with_compat_options(same_day_dtend=True),
+        with_compat_options(CompatOptions(same_day_dtend=True)),
     ):
         assert get_parse_context().compat.same_day_dtend
         raise RuntimeError("boom")
