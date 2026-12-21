@@ -44,7 +44,6 @@ from .oracle_temporal import (
     ParsedTemporal,
     format_canonical_rid,
     format_stored_rid,
-    format_temporal_like,
     parse_temporal,
 )
 from .reference_oracle import ReferenceStore
@@ -198,8 +197,9 @@ def _pt_from_ical_dt(val: datetime.date | datetime.datetime) -> ParsedTemporal:
         if isinstance(val.tzinfo, datetime.timezone):
             return ParsedTemporal(val.isoformat(), val, False, "OFFSET")
         tzid = str(val.tzinfo)
-        template = ParsedTemporal("", val, False, "TZID", tzid=tzid)
-        raw_str = format_temporal_like(val, template, use_ical_prop=None)
+        # Format verbatim (no .astimezone() roundtrip) so non-existent
+        # spring-forward DST gap datetimes are never silently masked.
+        raw_str = f"{val.isoformat()}[{tzid}]"
         return ParsedTemporal(raw_str, val, False, "TZID", tzid=tzid)
     return ParsedTemporal(val.isoformat(), val, True, "DATE")
 
