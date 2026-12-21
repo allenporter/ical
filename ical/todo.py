@@ -49,6 +49,7 @@ from .types import (
     Period,
 )
 from .util import (
+    add_elapsed_duration,
     dtstamp_factory,
     elapsed_duration,
     normalize_datetime,
@@ -272,7 +273,7 @@ class Todo(ComponentModel):
             return self.due
         if self.duration is not None:
             assert self.dtstart is not None
-            return self.dtstart + self.duration
+            return add_elapsed_duration(self.dtstart, self.duration)
         if type(self.dtstart) is datetime.date:
             return self.dtstart + datetime.timedelta(days=1)
 

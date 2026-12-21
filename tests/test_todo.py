@@ -584,3 +584,15 @@ def test_todo_computed_duration_across_dst() -> None:
         due=datetime.datetime(2026, 3, 8, 3, 30, tzinfo=ny),
     )
     assert todo.computed_duration == datetime.timedelta(hours=1)
+
+
+def test_todo_end_from_duration_across_dst() -> None:
+    """Todo.end adds elapsed UTC duration across DST transitions."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    todo = Todo(
+        summary="DST",
+        dtstart=datetime.datetime(2026, 3, 8, 1, 30, tzinfo=ny),
+        duration=datetime.timedelta(hours=1),
+    )
+    assert isinstance(todo.end, datetime.datetime)
+    assert todo.end.isoformat() == "2026-03-08T03:30:00-04:00"

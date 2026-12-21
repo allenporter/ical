@@ -89,6 +89,22 @@ def elapsed_duration(
     return end - start
 
 
+def add_elapsed_duration(
+    start: datetime.date | datetime.datetime,
+    duration: datetime.timedelta,
+) -> datetime.date | datetime.datetime:
+    """Add an elapsed duration to start, honoring DST transitions.
+
+    Python's ``start + duration`` uses wall-clock arithmetic on aware
+    datetimes, which can land inside a spring-forward gap or drift by the DST
+    offset across transitions. Adding in UTC and converting back preserves the
+    exact elapsed duration and target timezone.
+    """
+    if isinstance(start, datetime.datetime) and start.tzinfo is not None:
+        return (start.astimezone(datetime.UTC) + duration).astimezone(start.tzinfo)
+    return start + duration
+
+
 @overload
 def parse_date_and_datetime(value: None) -> None: ...
 
