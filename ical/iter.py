@@ -20,7 +20,9 @@ from __future__ import annotations
 import bisect
 from collections import OrderedDict
 import datetime
+import functools
 import heapq
+import itertools
 import logging
 import operator
 import threading
@@ -819,10 +821,24 @@ class MergedIterable(SeekableIterable[T]):
         )
 
 
+def _iter_sorted_after(
+    items: list[SpanOrderedItem[T]],
+    start_idx: int,
+    cutoff_utc: datetime.datetime,
+) -> Iterator[SpanOrderedItem[T]]:
+    """Yield items from ``items[start_idx:]`` active at or starting on/after ``cutoff_utc``."""
+    for item in itertools.islice(items, start_idx, None):
+        if item.key.end_utc > cutoff_utc or item.key.start_utc >= cutoff_utc:
+            yield item
+
+
 class SortedItemIterable(SeekableIterable[SpanOrderedItem[T]]):
     """Iterable that returns sortable items in sorted order.
 
-    This is useful when iterating over a subset of non-recurring events.
+    This is useful when iterating over a subset of non-recurring events. Items
+    are sorted once on first access and indexed with a monotonic prefix-max
+    upper bound so ``iter_after`` seeks in ``O(log N)`` via ``bisect`` without
+    re-sorting.
     """
 
     def __init__(
@@ -834,20 +850,34 @@ class SortedItemIterable(SeekableIterable[SpanOrderedItem[T]]):
         self._iterable = iterable
         self._tzinfo = tzinfo
 
+    @functools.cached_property
+    def _indexed(
+        self,
+    ) -> tuple[list[SpanOrderedItem[T]], list[datetime.datetime]]:
+        """Sort items once and build a monotonic prefix-max upper bound index."""
+        sorted_items = sorted(self._iterable())
+        prefix_max_bound: list[datetime.datetime] = []
+        running_max: datetime.datetime | None = None
+        for item in sorted_items:
+            # Include start_utc in the bound so zero-duration and inverted
+            # (end < start) spans are never skipped by bisect_left.
+            bound = max(item.key.start_utc, item.key.end_utc)
+            if running_max is None or bound > running_max:
+                running_max = bound
+            prefix_max_bound.append(running_max)
+        return sorted_items, prefix_max_bound
+
     def __iter__(self) -> Iterator[SpanOrderedItem[T]]:
         """Return an iterator as a traversal over events in chronological order."""
-        return iter(sorted(self._iterable()))
+        sorted_items, _ = self._indexed
+        return iter(sorted_items)
 
     def iter_after(self, cutoff: datetime.datetime) -> Iterator[SpanOrderedItem[T]]:
         """Return an iterator of items ending after ``cutoff`` in sorted order."""
         cutoff_utc = to_utc(normalize_datetime(cutoff, self._tzinfo))
-        return iter(
-            sorted(
-                item
-                for item in self._iterable()
-                if item.key.end_utc > cutoff_utc or item.key.start_utc >= cutoff_utc
-            )
-        )
+        sorted_items, prefix_max_bound = self._indexed
+        start_idx = bisect.bisect_left(prefix_max_bound, cutoff_utc)
+        return _iter_sorted_after(sorted_items, start_idx, cutoff_utc)
 
 
 class SortableItemTimeline(Iterable[T]):

@@ -135,6 +135,10 @@ class Calendar(ComponentModel):
         All day events are returned as if the attendee is viewing from the
         local system timezone. Use :meth:`timeline_tz` to specify a different
         timezone.
+
+        Each access builds a new timeline from the calendar's events. Reuse the
+        returned timeline when running multiple queries against an unchanged
+        calendar.
         """
         return self.timeline_tz()
 
@@ -144,6 +148,10 @@ class Calendar(ComponentModel):
         All events are returned as if the attendee is viewing from the
         specified timezone. For example, this affects the order that All Day
         events are returned.
+
+        Each call builds a new timeline from the calendar's events. Reuse the
+        returned timeline when running multiple queries against an unchanged
+        calendar.
         """
         return calendar_timeline(self.events, tzinfo=tzinfo or local_timezone())
 
