@@ -27,7 +27,7 @@ import logging
 import operator
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import Any, Generic, TypeGuard, TypeVar, overload
+from typing import Any, Generic, TypeGuard, TypeVar, cast, overload
 
 from dateutil import rrule
 
@@ -153,7 +153,7 @@ class LazySortableItem(SortableItem[K, T]):
         key: K,
         item_cb: Callable[[], T],
     ) -> None:
-        """Initialize SortableItemValue."""
+        """Initialize LazySortableItem."""
         super().__init__(key)
         self._item_cb = item_cb
 
@@ -350,6 +350,21 @@ class LazyCachedIterable(Iterable[T]):
         self._exhausted = False
         self._lock = threading.Lock()
 
+    def _advance_locked(self) -> bool:
+        """Advance the underlying iterator by one item while holding ``self._lock``."""
+        if self._iter is None:
+            self._iter = iter(self._source)
+        try:
+            val = next(self._iter)
+        except StopIteration:
+            self._exhausted = True
+            return False
+        except Exception:
+            self._iter = None
+            raise
+        self._cache.append(val)
+        return True
+
     def extend_through(self, predicate: Callable[[T], bool]) -> Sequence[T]:
         """Advance the iterator until predicate(last_item) is false or exhausted.
 
@@ -357,23 +372,11 @@ class LazyCachedIterable(Iterable[T]):
         """
         if not self._exhausted and (not self._cache or predicate(self._cache[-1])):
             with self._lock:
-                if not self._exhausted and (
+                while not self._exhausted and (
                     not self._cache or predicate(self._cache[-1])
                 ):
-                    if self._iter is None:
-                        self._iter = iter(self._source)
-                    while not self._exhausted and (
-                        not self._cache or predicate(self._cache[-1])
-                    ):
-                        try:
-                            val = next(self._iter)
-                        except StopIteration:
-                            self._exhausted = True
-                            break
-                        except Exception:
-                            self._iter = None
-                            raise
-                        self._cache.append(val)
+                    if not self._advance_locked():
+                        break
         return self._cache
 
     def __iter__(self) -> Iterator[T]:
@@ -390,20 +393,10 @@ class LazyCachedIterable(Iterable[T]):
             with self._lock:
                 if idx < len(self._cache):
                     val = self._cache[idx]
-                elif self._exhausted:
+                elif self._exhausted or not self._advance_locked():
                     return
                 else:
-                    if self._iter is None:
-                        self._iter = iter(self._source)
-                    try:
-                        val = next(self._iter)
-                    except StopIteration:
-                        self._exhausted = True
-                        return
-                    except Exception:
-                        self._iter = None
-                        raise
-                    self._cache.append(val)
+                    val = self._cache[idx]
             yield val
             idx += 1
 
@@ -697,7 +690,7 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
             ) from err
 
     def __deepcopy__(self, memo: dict[int, Any]) -> RulesetIterable:
-        """Return an independent copy with an empty cache."""
+        """Return a fresh RulesetIterable (sharing the module-level recurrence cache)."""
         return RulesetIterable(
             self._dtstart,
             self._rrule,
@@ -725,7 +718,7 @@ class RecurIterable(SeekableIterable[T]):
         recur: Iterable[datetime.datetime | datetime.date],
         duration: datetime.timedelta | None = None,
     ) -> None:
-        """Initialize timeline."""
+        """Initialize RecurIterable."""
         self._item_cb = item_cb
         self._recur = recur
         self._duration = duration
@@ -764,41 +757,15 @@ class MergedIterator(Iterator[T]):
 
     def __init__(self, iters: list[Iterator[T]]):
         """Initialize MergedIterator."""
-        self._iters = iters
-        self._heap: list[tuple[T, int]] | None = None
+        self._merged: Iterator[T] = heapq.merge(*cast(list[Iterator[Any]], iters))
 
     def __iter__(self) -> Iterator[T]:
         """Return this iterator."""
         return self
 
-    def _make_heap(self) -> None:
-        self._heap = []
-        for iter_index, iterator in enumerate(self._iters):
-            try:
-                next_item = next(iterator)
-            except StopIteration:
-                pass
-            else:
-                heapq.heappush(self._heap, (next_item, iter_index))
-
     def __next__(self) -> T:
         """Produce the next item from the merged set."""
-
-        if self._heap is None:
-            self._make_heap()
-
-        if not self._heap:
-            raise StopIteration()
-
-        (item, iter_index) = heapq.heappop(self._heap)
-        iterator = self._iters[iter_index]
-        try:
-            next_item = next(iterator)
-        except StopIteration:
-            pass  # Iterator not added back to heap
-        else:
-            heapq.heappush(self._heap, (next_item, iter_index))
-        return item
+        return next(self._merged)
 
 
 class MergedIterable(SeekableIterable[T]):
@@ -846,7 +813,7 @@ class SortedItemIterable(SeekableIterable[SpanOrderedItem[T]]):
         iterable: Callable[[], Iterable[SpanOrderedItem[T]]],
         tzinfo: datetime.tzinfo,
     ) -> None:
-        """Initialize timeline."""
+        """Initialize SortedItemIterable."""
         self._iterable = iterable
         self._tzinfo = tzinfo
 
@@ -1052,14 +1019,6 @@ class CachedTransitionTimeline(Iterable[T]):
             tuple[datetime.datetime | datetime.date, T]
         ] = LazyCachedIterable(transitions)
 
-    @property
-    def _transitions(self) -> Iterable[tuple[datetime.datetime | datetime.date, T]]:
-        return self._cached._source
-
-    @property
-    def _cache(self) -> list[tuple[datetime.datetime | datetime.date, T]]:
-        return self._cached._cache
-
     def __iter__(self) -> Iterator[T]:
         """Yield transition items in chronological onset order."""
         for _, item in self._cached:
@@ -1095,8 +1054,6 @@ class CachedTransitionTimeline(Iterable[T]):
         hi = bisect.bisect_left(items, end, hi=n, key=_TRANSITION_ONSET_KEY)
         if hi == 0:
             return []
-        if items[hi - 1][0] <= start:
-            return [items[hi - 1][1]]
         lo_after = bisect.bisect_right(items, start, hi=hi, key=_TRANSITION_ONSET_KEY)
         first_idx = max(0, lo_after - 1)
         return [items[idx][1] for idx in range(first_idx, hi)]
