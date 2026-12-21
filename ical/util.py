@@ -5,8 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 import datetime
 from importlib import metadata
-from types import NoneType
-from typing import TYPE_CHECKING, Any, Union, cast, get_args, get_origin, overload
+from typing import Any, overload
 import uuid
 import zoneinfo
 
@@ -41,7 +40,7 @@ def local_timezone() -> datetime.tzinfo:
     """Get the local timezone to use when converting date to datetime."""
     if local_tz := datetime.datetime.now().astimezone().tzinfo:
         return local_tz
-    return datetime.timezone.utc
+    return datetime.UTC
 
 
 def normalize_datetime(
@@ -62,7 +61,7 @@ def to_utc(value: datetime.datetime) -> datetime.datetime:
     if value.tzinfo is datetime.UTC:
         return value
     if value.tzinfo is None or (
-        not isinstance(value.tzinfo, (zoneinfo.ZoneInfo, datetime.timezone))
+        not isinstance(value.tzinfo, zoneinfo.ZoneInfo | datetime.timezone)
         and value.utcoffset() is None
     ):
         raise ValueError(f"Datetime did not have a timezone: {value}")

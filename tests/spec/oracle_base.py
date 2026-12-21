@@ -227,17 +227,18 @@ class OracleBase:
             if not raw_dt:
                 continue
             pt = parse_temporal(raw_dt, "temporal")
-            if pt.kind == "TZID" and pt.tzid:
-                if not any(
+            if (
+                pt.kind == "TZID"
+                and pt.tzid
+                and not any(
                     c.get("type") == "VTIMEZONE" and c.get("tz_id") == pt.tzid
                     for c in self.components
-                ):
-                    vtz_idx = sum(
-                        1 for c in self.components if c.get("type") == "VTIMEZONE"
-                    )
-                    self.components.insert(
-                        vtz_idx, {"type": "VTIMEZONE", "tz_id": pt.tzid}
-                    )
+                )
+            ):
+                vtz_idx = sum(
+                    1 for c in self.components if c.get("type") == "VTIMEZONE"
+                )
+                self.components.insert(vtz_idx, {"type": "VTIMEZONE", "tz_id": pt.tzid})
 
     def _partition_uid_components(
         self, uid: str

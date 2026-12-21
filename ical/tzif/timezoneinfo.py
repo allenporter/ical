@@ -8,6 +8,7 @@ python package.
 from __future__ import annotations
 
 from typing import Any
+import contextlib
 import datetime
 import logging
 import os
@@ -77,10 +78,11 @@ def _iana_key_to_resource(key: str) -> tuple[str, str]:
 
 
 def _resolve_extended_timezone(key: str) -> str:
-    if timezone_compat.is_extended_timezones_enabled():
-        if target_timezone := extended_timezones.EXTENDED_TIMEZONES.get(key):
-            _LOGGER.debug("Using extended timezone: %s", target_timezone)
-            key = target_timezone
+    if timezone_compat.is_extended_timezones_enabled() and (
+        target_timezone := extended_timezones.EXTENDED_TIMEZONES.get(key)
+    ):
+        _LOGGER.debug("Using extended timezone: %s", target_timezone)
+        key = target_timezone
     return key
 
 
@@ -343,7 +345,5 @@ def available_timezones() -> set[str]:
 
 # Avoid blocking disk reads in async function by pre-loading all timezone reads
 for key in available_timezones():
-    try:
+    with contextlib.suppress(TimezoneInfoError):
         read_tzinfo(key)
-    except TimezoneInfoError:
-        pass

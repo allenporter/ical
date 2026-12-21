@@ -1,19 +1,16 @@
 """Tests for all compatibility modules."""
 
 import pathlib
-import re
 from collections.abc import Generator
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 from freezegun import freeze_time
-from freezegun.api import FrozenDateTimeFactory
 from syrupy import SnapshotAssertion
 
 from ical.exceptions import CalendarParseError
-from ical.calendar_stream import CalendarStream, IcsCalendarStream
-from ical.store import TodoStore
+from ical.calendar_stream import IcsCalendarStream
 from ical.compat import (
     date_compat,
     dtstart_dtend_compat,
@@ -27,19 +24,21 @@ from ical.compat import (
 TESTDATA_PATH = pathlib.Path("tests/compat/testdata/")
 
 # Separate test files by type
-OFFICE_FILES = list(sorted(TESTDATA_PATH.glob("office_*.ics")))
+OFFICE_FILES = sorted(TESTDATA_PATH.glob("office_*.ics"))
 OFFICE_IDS = [x.stem for x in OFFICE_FILES]
 
-CALENDAR_LABS_FILES = list(sorted(TESTDATA_PATH.glob("calendar_labs_*.ics")))
+CALENDAR_LABS_FILES = sorted(TESTDATA_PATH.glob("calendar_labs_*.ics"))
 CALENDAR_LABS_IDS = [x.stem for x in CALENDAR_LABS_FILES]
 
 
 @pytest.fixture(name="frozen_time", autouse=True)
 def mock_frozen_time() -> Generator[Any, None, None]:
     """Fixture to freeze time to a specific point."""
-    with freeze_time("2026-01-03T21:29:07") as freeze:
-        with patch("ical.event.dtstamp_factory", new=freeze):
-            yield freeze
+    with (
+        freeze_time("2026-01-03T21:29:07") as freeze,
+        patch("ical.event.dtstamp_factory", new=freeze),
+    ):
+        yield freeze
 
 
 @pytest.mark.parametrize("filename", OFFICE_FILES, ids=OFFICE_IDS)

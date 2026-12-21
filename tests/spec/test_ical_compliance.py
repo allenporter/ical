@@ -50,13 +50,13 @@ def test_ical_rule_scenarios(
     """Execute each ICAL_POLICY-compatible scenario against IcalStoreBackend."""
     _backend, actual_comps, actual_tl = execute_scenario_on_ical(scenario)
     if scenario.get("expected_components") is not None:
-        assert actual_comps == scenario["expected_components"], (
-            f"{rule_id}[{idx}] ({name}) component mismatch"
-        )
+        assert (
+            actual_comps == scenario["expected_components"]
+        ), f"{rule_id}[{idx}] ({name}) component mismatch"
     if scenario.get("expected_timeline") is not None:
-        assert actual_tl == scenario["expected_timeline"], (
-            f"{rule_id}[{idx}] ({name}) timeline mismatch"
-        )
+        assert (
+            actual_tl == scenario["expected_timeline"]
+        ), f"{rule_id}[{idx}] ({name}) timeline mismatch"
 
 
 @pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
@@ -74,9 +74,9 @@ def test_ical_invariants_on_scenarios(
             dispatch_scenario_operation(store, scenario["operation"])
     else:
         dispatch_scenario_operation(store, scenario["operation"])
-    assert not store.violations, (
-        f"{rule_id}[{idx}] ({name}) invariant violations: {store.violations}"
-    )
+    assert (
+        not store.violations
+    ), f"{rule_id}[{idx}] ({name}) invariant violations: {store.violations}"
 
 
 @pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
@@ -87,17 +87,17 @@ def test_ical_differential_timeline_and_roundtrip(
     backend, oracle = execute_scenario_on_both(scenario)
     oracle_tl = oracle.expand_timeline()
     ical_tl = backend.expand_timeline()
-    assert ical_tl == oracle_tl, (
-        f"{rule_id}[{idx}] ({name}) differential timeline mismatch"
-    )
+    assert (
+        ical_tl == oracle_tl
+    ), f"{rule_id}[{idx}] ({name}) differential timeline mismatch"
     rt_cal = backend.roundtrip_ics()
-    assert serialize_ical_calendar(rt_cal) == backend.components, (
-        f"{rule_id}[{idx}] ({name}) ICS round-trip component mismatch"
-    )
+    assert (
+        serialize_ical_calendar(rt_cal) == backend.components
+    ), f"{rule_id}[{idx}] ({name}) ICS round-trip component mismatch"
     rt_tl = expand_ical_timeline(rt_cal)
-    assert rt_tl == oracle_tl, (
-        f"{rule_id}[{idx}] ({name}) ICS round-trip timeline mismatch"
-    )
+    assert (
+        rt_tl == oracle_tl
+    ), f"{rule_id}[{idx}] ({name}) ICS round-trip timeline mismatch"
 
 
 _BFS_SEEDS: dict[str, list[dict[str, Any]]] = {
@@ -389,9 +389,9 @@ def _replay_and_check_trace(
             o_to_b[oracle_uid] = backend_uid
             b_to_o[backend_uid] = oracle_uid
 
-    assert _timeline_key(backend, b_to_o) == _timeline_key(oracle, {}), (
-        f"{seed_name} trace={trace} timeline mismatch"
-    )
+    assert _timeline_key(backend, b_to_o) == _timeline_key(
+        oracle, {}
+    ), f"{seed_name} trace={trace} timeline mismatch"
     return oracle
 
 

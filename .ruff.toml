@@ -1,9 +1,18 @@
-target-version = "py313"
+target-version = "py311"
 extend-exclude = ["*.ipynb", "*.md"]
 
 [lint]
 ignore = ["E501", "RUF022"]
 select = [
+    "E",
+    "F",
+    "W",
+    "B",
+    "UP",
+    "SIM",
+    "PERF",
+    "C4",
+    "RUF",
     "ASYNC210", # Async functions should not call blocking HTTP methods
     "ASYNC220", # Async functions should not create subprocesses with blocking methods
     "ASYNC221", # Async functions should not run processes with blocking methods
@@ -12,3 +21,7 @@ select = [
     "ASYNC251", # Async functions should not call time.sleep
 ]
 extend-select = ["PLC0415"]
+
+[lint.per-file-ignores]
+"tests/types/test_data_types.py" = ["UP006", "UP035"]
+"tests/types/test_field_type_info.py" = ["UP006", "UP007", "UP035"]

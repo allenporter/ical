@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from script.build_doc import get_guide_names, temp_guides_setup
+from script.build_doc import get_guide_names, temp_guides_setup  # noqa: E402
 
 
 def test_get_guide_names(tmp_path: Path) -> None:
@@ -83,6 +83,8 @@ def test_temp_guides_setup_no_guides(tmp_path: Path) -> None:
     temp_guides_dir = tmp_path / "ical" / "guides"
     init_file = tmp_path / "ical" / "__init__.py"
 
-    with pytest.raises(ValueError, match="No guide markdown files found"):
-        with temp_guides_setup(guides_src_dir, temp_guides_dir, init_file):
-            pass
+    with (
+        pytest.raises(ValueError, match="No guide markdown files found"),
+        temp_guides_setup(guides_src_dir, temp_guides_dir, init_file),
+    ):
+        pass

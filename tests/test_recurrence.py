@@ -11,14 +11,10 @@ from ical.exceptions import CalendarParseError
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
-from ical.component import ComponentModel
 from ical.exceptions import RecurrenceError
 from ical.event import Event
-from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.parsing.component import parse_content
-from ical.timeline import Timeline
-from ical.todo import Todo
-from ical.types.recur import Frequency, Recur, RecurrenceId, Weekday, WeekdayValue
+from ical.types.recur import Frequency, Recur
 from ical.recurrence import Recurrences
 from ical.types import Period
 
@@ -59,7 +55,7 @@ def test_from_contentlines_rdate() -> None:
     ]
     component = parse_content("\n".join(content))
     assert component
-    orig_recurrences = Recurrences.model_validate(component[0].as_dict())
+    Recurrences.model_validate(component[0].as_dict())
     recurrences = Recurrences.from_basic_contentlines(lines)
     assert recurrences.rrule == [
         Recur(
@@ -285,19 +281,19 @@ def test_mismatch_date_and_datetime_types() -> None:
         (
             "WKST=MO",
             [
-                datetime.datetime(1997, 8, 5, 0, 0, tzinfo=datetime.timezone.utc),
-                datetime.datetime(1997, 8, 10, 0, 0, tzinfo=datetime.timezone.utc),
-                datetime.datetime(1997, 8, 19, 0, 0, tzinfo=datetime.timezone.utc),
-                datetime.datetime(1997, 8, 24, 0, 0, tzinfo=datetime.timezone.utc),
+                datetime.datetime(1997, 8, 5, 0, 0, tzinfo=datetime.UTC),
+                datetime.datetime(1997, 8, 10, 0, 0, tzinfo=datetime.UTC),
+                datetime.datetime(1997, 8, 19, 0, 0, tzinfo=datetime.UTC),
+                datetime.datetime(1997, 8, 24, 0, 0, tzinfo=datetime.UTC),
             ],
         ),
         (
             "WKST=SU",
             [
-                datetime.datetime(1997, 8, 5, 0, 0, tzinfo=datetime.timezone.utc),
-                datetime.datetime(1997, 8, 17, 0, 0, tzinfo=datetime.timezone.utc),
-                datetime.datetime(1997, 8, 19, 0, 0, tzinfo=datetime.timezone.utc),
-                datetime.datetime(1997, 8, 31, 0, 0, tzinfo=datetime.timezone.utc),
+                datetime.datetime(1997, 8, 5, 0, 0, tzinfo=datetime.UTC),
+                datetime.datetime(1997, 8, 17, 0, 0, tzinfo=datetime.UTC),
+                datetime.datetime(1997, 8, 19, 0, 0, tzinfo=datetime.UTC),
+                datetime.datetime(1997, 8, 31, 0, 0, tzinfo=datetime.UTC),
             ],
         ),
     ],
@@ -431,7 +427,7 @@ def test_rdate_with_datetime_objects() -> None:
     recurrences = Recurrences(
         dtstart=datetime.datetime(2022, 8, 3, 6, 0, 0),
         rdate=[
-            datetime.datetime(2022, 8, 5, 6, 0, 0, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2022, 8, 5, 6, 0, 0, tzinfo=datetime.UTC),
             datetime.date(2022, 8, 6),
         ],
     )

@@ -15,8 +15,8 @@ from ical.exceptions import CalendarParseError
 from ical.todo import Todo, TodoStatus
 from ical.types.recur import Frequency, Recur
 from ical.calendar import Calendar
-from ical.calendar_stream import CalendarStream, IcsCalendarStream
-from ical.types import Period, Uri, Image, Conference
+from ical.calendar_stream import IcsCalendarStream
+from ical.types import Period, Uri
 from ical.recur_adapter import merge_and_expand_items
 from pathlib import Path
 
@@ -330,10 +330,10 @@ def test_repair_mismatched_due_datetime_and_dtstart() -> None:
     )
     assert len(calendar.todos) == 1
     assert calendar.todos[0].due == datetime.datetime(
-        2024, 3, 18, 15, 11, 51, tzinfo=datetime.timezone.utc
+        2024, 3, 18, 15, 11, 51, tzinfo=datetime.UTC
     )
     assert calendar.todos[0].dtstart == datetime.datetime(
-        2024, 3, 10, 0, 0, 0, tzinfo=datetime.timezone.utc
+        2024, 3, 10, 0, 0, 0, tzinfo=datetime.UTC
     )
 
 
@@ -465,9 +465,7 @@ def test_todo_recurrence_expansion_period() -> None:
         ],
     )
 
-    todos = [
-        item.item for item in merge_and_expand_items([todo], datetime.timezone.utc)
-    ]
+    todos = [item.item for item in merge_and_expand_items([todo], datetime.UTC)]
     assert len(todos) == 2
 
     assert todos[0].dtstart == datetime.datetime(2022, 8, 7, 9, 0, 0)
@@ -523,8 +521,8 @@ def test_todo_zero_duration_validation() -> None:
         match="Only one of due or duration may be set.",
     ):
         Todo(
-            dtstart=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.timezone.utc),
-            due=datetime.datetime(2025, 5, 1, 11, 0, tzinfo=datetime.timezone.utc),
+            dtstart=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+            due=datetime.datetime(2025, 5, 1, 11, 0, tzinfo=datetime.UTC),
             duration=datetime.timedelta(0),
         )
 
@@ -538,7 +536,7 @@ def test_todo_zero_duration_validation() -> None:
 
 def test_todo_due_equal_dtstart_preserved() -> None:
     """Test that a zero-duration task where due == dtstart does not shift dtstart backward."""
-    dt = datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.timezone.utc)
+    dt = datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC)
     todo = Todo(dtstart=dt, due=dt)
     assert todo.dtstart == dt
     assert todo.due == dt
@@ -549,19 +547,15 @@ def test_todo_validator_ordering_with_until_and_date_repair() -> None:
     """Test that dtstart type repair happens before rrule.until validation."""
     todo = Todo(
         dtstart=datetime.date(2025, 5, 1),
-        due=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.timezone.utc),
+        due=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
         rrule=Recur(
             freq=Frequency.DAILY,
-            until=datetime.datetime(2025, 5, 5, 10, 0, tzinfo=datetime.timezone.utc),
+            until=datetime.datetime(2025, 5, 5, 10, 0, tzinfo=datetime.UTC),
         ),
     )
-    assert todo.dtstart == datetime.datetime(
-        2025, 5, 1, 0, 0, tzinfo=datetime.timezone.utc
-    )
+    assert todo.dtstart == datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC)
     assert todo.rrule is not None
-    assert todo.rrule.until == datetime.datetime(
-        2025, 5, 5, 10, 0, tzinfo=datetime.timezone.utc
-    )
+    assert todo.rrule.until == datetime.datetime(2025, 5, 5, 10, 0, tzinfo=datetime.UTC)
 
 
 @pytest.mark.parametrize(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from ical.parsing.property import ParsedProperty
 
@@ -18,7 +17,7 @@ class RequestStatus:
 
     statcode: float
     statdesc: str
-    exdata: Optional[str] = None
+    exdata: str | None = None
 
     @classmethod
     def __parse_property_value__(cls, prop: ParsedProperty) -> RequestStatus:

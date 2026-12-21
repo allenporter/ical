@@ -54,16 +54,16 @@ def shift_rrule_until_wall_clock(
     old_tz = (
         pt_old_ref.value.tzinfo
         if isinstance(pt_old_ref.value, datetime.datetime) and pt_old_ref.value.tzinfo
-        else datetime.timezone.utc
+        else datetime.UTC
     )
     naive_new = pt_u.value.astimezone(old_tz).replace(tzinfo=None) + wall_delta
     if pt_new_ref.kind == "TZID" and pt_new_ref.tzid:
         zoned_new = attach_zone_folding_gaps(naive_new, ZoneInfo(pt_new_ref.tzid))
     else:
-        zoned_new = naive_new.replace(tzinfo=datetime.timezone.utc)
+        zoned_new = naive_new.replace(tzinfo=datetime.UTC)
     return replace_rrule_until(
         rrule_str,
-        zoned_new.astimezone(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
+        zoned_new.astimezone(datetime.UTC).strftime("%Y%m%dT%H%M%SZ"),
     )
 
 
@@ -86,7 +86,7 @@ def align_rrule_until_on_dtstart_change(
         comb_dt = datetime.datetime.combine(pt_u.value, pt_new_start.value.time())
         new_u_str = (
             comb_dt.replace(tzinfo=pt_new_start.value.tzinfo)
-            .astimezone(datetime.timezone.utc)
+            .astimezone(datetime.UTC)
             .strftime("%Y%m%dT%H%M%SZ")
             if pt_new_start.value.tzinfo is not None
             else comb_dt.strftime("%Y%m%dT%H%M%S")
@@ -99,7 +99,7 @@ def align_rrule_until_on_dtstart_change(
     assert isinstance(pt_u.value, datetime.datetime)
     if pt_new_start.value.tzinfo is not None and pt_u.value.tzinfo is None:
         comb_dt = pt_u.value.replace(tzinfo=pt_new_start.value.tzinfo).astimezone(
-            datetime.timezone.utc
+            datetime.UTC
         )
         comp["rrule"] = replace_rrule_until(
             comp["rrule"], comb_dt.strftime("%Y%m%dT%H%M%SZ")
@@ -171,9 +171,11 @@ def partition_future_dates(
             pt_target_start
         ):
             continue
-        for val in seg.get(key) or ():
-            if align_rid_to_master(val, pt_seg).dt_utc_or_naive >= split_cmp:
-                out.append(canonical_temporal_str(val, key) or val)
+        out.extend(
+            canonical_temporal_str(val, key) or val
+            for val in seg.get(key) or ()
+            if align_rid_to_master(val, pt_seg).dt_utc_or_naive >= split_cmp
+        )
     return out
 
 
@@ -394,15 +396,16 @@ def check_single_edit_recurrence_patch(
     target_seg: dict[str, Any] | None,
 ) -> None:
     """Reject non-noop RRULE, RDATE, or EXDATE modifications on a Range=NONE edit."""
-    if "rrule" in patch and patch["rrule"] is not None:
-        if (
+    if (
+        "rrule" in patch
+        and patch["rrule"] is not None
+        and (
             existing_ov is not None
             or target_seg is None
             or patch["rrule"] != target_seg.get("rrule")
-        ):
-            raise StoreError(
-                "Cannot modify RRULE on a single-instance override (R-L2-007)"
-            )
+        )
+    ):
+        raise StoreError("Cannot modify RRULE on a single-instance override (R-L2-007)")
     for list_k in ("rdate", "exdate"):
         if list_k in patch and patch[list_k] is not None:
             canon_list = canonical_temporal_list(patch[list_k], list_k)

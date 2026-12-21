@@ -1,7 +1,6 @@
 """Tests for DATE values."""
 
 import datetime
-from typing import Union
 
 from pydantic import field_serializer
 import pytest
@@ -52,7 +51,7 @@ def test_union_date_parser() -> None:
     class TestModel(ComponentModel):
         """Model under test."""
 
-        d: Union[datetime.datetime, datetime.date]
+        d: datetime.datetime | datetime.date
 
     model = TestModel.model_validate(
         {

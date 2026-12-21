@@ -28,10 +28,9 @@ from dataclasses import dataclass
 import datetime
 import logging
 import re
-from typing import Any, Optional, Self, Union
+from typing import Any
 
 from dateutil import rrule
-from pydantic import BaseModel, field_validator, model_validator
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -150,13 +149,13 @@ class Rule:
     std: RuleOccurrence
     """An occurrence of a timezone transition for standard time."""
 
-    dst: Optional[RuleOccurrence] = None
+    dst: RuleOccurrence | None = None
     """An occurrence of a timezone transition for standard time."""
 
-    dst_start: Union[RuleDate, RuleDay, None] = None
+    dst_start: RuleDate | RuleDay | None = None
     """Describes when dst goes into effect."""
 
-    dst_end: Union[RuleDate, RuleDay, None] = None
+    dst_end: RuleDate | RuleDay | None = None
     """Describes when dst ends (std starts)."""
 
     def __post_init__(self) -> None:
@@ -186,7 +185,7 @@ def _rule_occurrence_from_match(match: re.Match[str]) -> RuleOccurrence:
     )
 
 
-def _rule_date_from_match(match: re.Match[str]) -> Union[RuleDay, RuleDate]:
+def _rule_date_from_match(match: re.Match[str]) -> RuleDay | RuleDate:
     """Create a rule date from a regex match."""
     if match["day_of_year"] is not None:
         return RuleDay(

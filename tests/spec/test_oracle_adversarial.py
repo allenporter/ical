@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import datetime
 import itertools
-from typing import Any
 
 import pytest
 

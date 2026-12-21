@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, UTC
 from unittest.mock import patch
 import zoneinfo
 
@@ -16,7 +16,7 @@ from ical.calendar_stream import CalendarStream, IcsCalendarStream
 from ical.event import Event, EventStatus
 from ical.exceptions import CalendarParseError
 from ical.types.recur import Recur
-from ical.types import Period, Uri, Image, Conference
+from ical.types import Period, Uri
 from pathlib import Path
 
 SUMMARY = "test summary"
@@ -63,16 +63,16 @@ def test_start_end_duration(
             datetime(2022, 9, 6, 8, 30, 0),
         ),
         (
-            datetime(2022, 9, 6, 6, 0, 0, tzinfo=timezone.utc),
-            datetime(2022, 9, 6, 7, 0, 0, tzinfo=timezone.utc),
-            datetime(2022, 9, 6, 8, 0, 0, tzinfo=timezone.utc),
-            datetime(2022, 9, 6, 8, 30, 0, tzinfo=timezone.utc),
+            datetime(2022, 9, 6, 6, 0, 0, tzinfo=UTC),
+            datetime(2022, 9, 6, 7, 0, 0, tzinfo=UTC),
+            datetime(2022, 9, 6, 8, 0, 0, tzinfo=UTC),
+            datetime(2022, 9, 6, 8, 30, 0, tzinfo=UTC),
         ),
         (
             datetime(2022, 9, 6, 6, 0, 0, tzinfo=LOS_ANGELES),
             datetime(2022, 9, 6, 7, 0, 0, tzinfo=LOS_ANGELES),
-            datetime(2022, 9, 7, 8, 0, 0, tzinfo=timezone.utc),
-            datetime(2022, 9, 7, 8, 30, 0, tzinfo=timezone.utc),
+            datetime(2022, 9, 7, 8, 0, 0, tzinfo=UTC),
+            datetime(2022, 9, 7, 8, 30, 0, tzinfo=UTC),
         ),
         (
             datetime(2022, 9, 6, 6, 0, 0, tzinfo=LOS_ANGELES),
@@ -89,8 +89,8 @@ def test_start_end_duration(
         (
             date(2022, 9, 6),
             date(2022, 9, 7),
-            datetime(2022, 9, 6, 8, 0, 1, tzinfo=timezone.utc),
-            datetime(2022, 9, 6, 8, 30, 0, tzinfo=timezone.utc),
+            datetime(2022, 9, 6, 8, 0, 1, tzinfo=UTC),
+            datetime(2022, 9, 6, 8, 30, 0, tzinfo=UTC),
         ),
     ],
 )
@@ -205,14 +205,14 @@ def test_start_end_local_time() -> None:
     )
     Event(
         summary=SUMMARY,
-        start=datetime(2022, 9, 9, 10, 0, 0, tzinfo=timezone.utc),
-        end=datetime(2022, 9, 9, 11, 0, 0, tzinfo=timezone.utc),
+        start=datetime(2022, 9, 9, 10, 0, 0, tzinfo=UTC),
+        end=datetime(2022, 9, 9, 11, 0, 0, tzinfo=UTC),
     )
 
     with pytest.raises(CalendarParseError):
         Event(
             summary=SUMMARY,
-            start=datetime(2022, 9, 9, 10, 0, 0, tzinfo=timezone.utc),
+            start=datetime(2022, 9, 9, 10, 0, 0, tzinfo=UTC),
             end=datetime(2022, 9, 9, 11, 0, 0),
         )
 
@@ -220,7 +220,7 @@ def test_start_end_local_time() -> None:
         Event(
             summary=SUMMARY,
             start=datetime(2022, 9, 9, 10, 0, 0),
-            end=datetime(2022, 9, 9, 11, 0, 0, tzinfo=timezone.utc),
+            end=datetime(2022, 9, 9, 11, 0, 0, tzinfo=UTC),
         )
 
 
@@ -320,44 +320,44 @@ def test_date_intersects(
         # Overlapping datetime events (UTC)
         (
             (
-                datetime(2022, 8, 1, 9, 0, tzinfo=timezone.utc),
-                datetime(2022, 8, 1, 10, 0, tzinfo=timezone.utc),
+                datetime(2022, 8, 1, 9, 0, tzinfo=UTC),
+                datetime(2022, 8, 1, 10, 0, tzinfo=UTC),
             ),
             (
-                datetime(2022, 8, 1, 9, 30, tzinfo=timezone.utc),
-                datetime(2022, 8, 1, 11, 0, tzinfo=timezone.utc),
+                datetime(2022, 8, 1, 9, 30, tzinfo=UTC),
+                datetime(2022, 8, 1, 11, 0, tzinfo=UTC),
             ),
             True,
         ),
         # Non-overlapping datetime events (UTC)
         (
             (
-                datetime(2022, 8, 1, 9, 0, tzinfo=timezone.utc),
-                datetime(2022, 8, 1, 10, 0, tzinfo=timezone.utc),
+                datetime(2022, 8, 1, 9, 0, tzinfo=UTC),
+                datetime(2022, 8, 1, 10, 0, tzinfo=UTC),
             ),
             (
-                datetime(2022, 8, 1, 11, 0, tzinfo=timezone.utc),
-                datetime(2022, 8, 1, 12, 0, tzinfo=timezone.utc),
+                datetime(2022, 8, 1, 11, 0, tzinfo=UTC),
+                datetime(2022, 8, 1, 12, 0, tzinfo=UTC),
             ),
             False,
         ),
         # Exact boundary — adjacent events do NOT intersect (half-open intervals)
         (
             (
-                datetime(2022, 8, 1, 9, 0, tzinfo=timezone.utc),
-                datetime(2022, 8, 1, 10, 0, tzinfo=timezone.utc),
+                datetime(2022, 8, 1, 9, 0, tzinfo=UTC),
+                datetime(2022, 8, 1, 10, 0, tzinfo=UTC),
             ),
             (
-                datetime(2022, 8, 1, 10, 0, tzinfo=timezone.utc),
-                datetime(2022, 8, 1, 11, 0, tzinfo=timezone.utc),
+                datetime(2022, 8, 1, 10, 0, tzinfo=UTC),
+                datetime(2022, 8, 1, 11, 0, tzinfo=UTC),
             ),
             False,
         ),
         # Cross-timezone: same instant, different tzinfo — should intersect
         (
             (
-                datetime(2022, 8, 1, 9, 0, tzinfo=timezone.utc),
-                datetime(2022, 8, 1, 10, 0, tzinfo=timezone.utc),
+                datetime(2022, 8, 1, 9, 0, tzinfo=UTC),
+                datetime(2022, 8, 1, 10, 0, tzinfo=UTC),
             ),
             (
                 datetime(2022, 8, 1, 2, 0, tzinfo=timezone(timedelta(hours=-7))),
@@ -408,14 +408,14 @@ def test_datetime_intersects(
         (
             "2022-09-16T06:00Z",
             "2022-09-17T08:30Z",
-            datetime(2022, 9, 16, 6, 0, 0, tzinfo=timezone.utc),
-            datetime(2022, 9, 17, 8, 30, 0, tzinfo=timezone.utc),
+            datetime(2022, 9, 16, 6, 0, 0, tzinfo=UTC),
+            datetime(2022, 9, 17, 8, 30, 0, tzinfo=UTC),
         ),
         (
             "2022-09-16T06:00+00:00",
             "2022-09-17T08:30+00:00",
-            datetime(2022, 9, 16, 6, 0, 0, tzinfo=timezone.utc),
-            datetime(2022, 9, 17, 8, 30, 0, tzinfo=timezone.utc),
+            datetime(2022, 9, 16, 6, 0, 0, tzinfo=UTC),
+            datetime(2022, 9, 17, 8, 30, 0, tzinfo=UTC),
         ),
         (
             "2022-09-16T06:00-07:00",
@@ -448,10 +448,8 @@ def test_all_day_timezones_default() -> None:
         "ical.util.local_timezone", return_value=zoneinfo.ZoneInfo("America/Regina")
     ):
         event = Event(summary=SUMMARY, start=date(2022, 8, 1), end=date(2022, 8, 2))
-        assert event.start_datetime == datetime(
-            2022, 8, 1, 6, 0, 0, tzinfo=timezone.utc
-        )
-        assert event.end_datetime == datetime(2022, 8, 2, 6, 0, 0, tzinfo=timezone.utc)
+        assert event.start_datetime == datetime(2022, 8, 1, 6, 0, 0, tzinfo=UTC)
+        assert event.end_datetime == datetime(2022, 8, 2, 6, 0, 0, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
@@ -745,7 +743,7 @@ def test_rfc7986_event_properties() -> None:
 def test_event_rdate_freezegun() -> None:
     """Test parsing/validation of Event rdate with freezegun active."""
     with freeze_time("2026-07-19T12:00:00Z"):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         # now is a FakeDatetime object
         event = Event(
             summary="Freezegun Event",

@@ -2,7 +2,6 @@
 
 from collections import namedtuple
 from dataclasses import dataclass
-from typing import Optional
 
 from .tz_rule import Rule
 
@@ -47,5 +46,5 @@ class TimezoneInfo:
 
     leap_seconds: list[LeapSecond]
 
-    rule: Optional[Rule] = None
+    rule: Rule | None = None
     """A rule for computing local time changes after the last transition."""

@@ -1,7 +1,7 @@
 """Tests for the tzif library."""
 
 import datetime
-from typing import cast, Any
+from typing import Any
 
 import pytest
 

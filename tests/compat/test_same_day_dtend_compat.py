@@ -2,7 +2,6 @@
 
 import pathlib
 
-import pytest
 
 from ical.calendar_stream import IcsCalendarStream
 from ical.compat import same_day_dtend_compat

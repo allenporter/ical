@@ -9,7 +9,6 @@ import zoneinfo
 from collections.abc import Callable, Generator
 from typing import Any
 from unittest.mock import patch
-import itertools
 import pathlib
 
 import pytest
@@ -20,7 +19,6 @@ from syrupy import SnapshotAssertion
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
-from ical.exceptions import CalendarParseError
 from ical.todo import Todo
 from ical.store import EventStore, TodoStore, StoreError, TodoStoreError
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
@@ -68,12 +66,13 @@ def mock_uid() -> Generator[None, None, None]:
 def compact_dict(data: dict[str, Any], keys: set[str] | None = None) -> dict[str, Any]:
     """Convert pydantic dict values to text."""
     for key, value in list(data.items()):
-        if value is None or isinstance(value, list) and not value or value == "":
+        if (
+            value is None
+            or (isinstance(value, list) and not value)
+            or value == ""
+            or (keys and key not in keys)
+        ):
             del data[key]
-        elif keys and key not in keys:
-            del data[key]
-        elif isinstance(value, datetime.datetime):
-            data[key] = value.isoformat()
         elif isinstance(value, datetime.date):
             data[key] = value.isoformat()
     return data
@@ -108,9 +107,11 @@ def mock_fetch_todos(
 @pytest.fixture(name="frozen_time", autouse=True)
 def mock_frozen_time() -> Generator[Any, None, None]:
     """Fixture to freeze time to a specific point."""
-    with freeze_time("2022-09-03T09:38:05") as freeze:
-        with patch("ical.event.dtstamp_factory", new=freeze):
-            yield freeze
+    with (
+        freeze_time("2022-09-03T09:38:05") as freeze,
+        patch("ical.event.dtstamp_factory", new=freeze),
+    ):
+        yield freeze
 
 
 def test_empty_store(fetch_events: Callable[..., list[dict[str, Any]]]) -> None:
@@ -791,8 +792,8 @@ def test_no_timezone_for_utc(
     store.add(
         Event(
             summary="Monday meeting",
-            start=datetime.datetime(2022, 8, 29, 9, 0, 0, tzinfo=datetime.timezone.utc),
-            end=datetime.datetime(2022, 8, 29, 9, 30, 0, tzinfo=datetime.timezone.utc),
+            start=datetime.datetime(2022, 8, 29, 9, 0, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2022, 8, 29, 9, 30, 0, tzinfo=datetime.UTC),
         )
     )
     assert len(calendar.events) == 1
@@ -1541,9 +1542,7 @@ def test_modify_todo_due_without_dtstart(
     todos = list(todo_store.todo_list())
     assert len(todos) == 1
     todo = todos[0]
-    assert todo.due == datetime.datetime(
-        2024, 1, 1, 10, 0, 0, tzinfo=datetime.timezone.utc
-    )
+    assert todo.due == datetime.datetime(2024, 1, 1, 10, 0, 0, tzinfo=datetime.UTC)
     assert isinstance(todo.dtstart, datetime.datetime)
     assert isinstance(todo.due, datetime.datetime)
     assert todo.dtstart < todo.due
@@ -1553,7 +1552,7 @@ def test_modify_todo_due_without_dtstart(
     ("due", "expected_tz"),
     [
         (None, TZ),
-        ("2024-01-07T10:00:00Z", datetime.timezone.utc),
+        ("2024-01-07T10:00:00Z", datetime.UTC),
         ("2024-01-07T10:00:00-05:00", zoneinfo.ZoneInfo("America/New_York")),
     ],
 )
@@ -2251,7 +2250,7 @@ def test_event_store_escaping_roundtrip(
     ics_text = IcsCalendarStream.calendar_to_ics(calendar)
 
     reloaded_calendar = IcsCalendarStream.calendar_from_ics(ics_text)
-    reloaded_store = EventStore(reloaded_calendar)
+    EventStore(reloaded_calendar)
 
     events = list(reloaded_calendar.timeline)
     assert len(events) == 1
@@ -2781,9 +2780,9 @@ def test_edit_rdate_only_series_keeps_exdate_of_dtstart(
 
 def test_edit_preserves_created_across_multiple_edits(calendar: Calendar) -> None:
     """Multiple edits increment sequence while preserving original created timestamp."""
-    t0 = datetime.datetime(2025, 5, 1, 8, 0, tzinfo=datetime.timezone.utc)
-    t1 = datetime.datetime(2025, 5, 2, 8, 0, tzinfo=datetime.timezone.utc)
-    t2 = datetime.datetime(2025, 5, 3, 8, 0, tzinfo=datetime.timezone.utc)
+    t0 = datetime.datetime(2025, 5, 1, 8, 0, tzinfo=datetime.UTC)
+    t1 = datetime.datetime(2025, 5, 2, 8, 0, tzinfo=datetime.UTC)
+    t2 = datetime.datetime(2025, 5, 3, 8, 0, tzinfo=datetime.UTC)
     store = EventStore(calendar, dtstamp_fn=lambda: t0)
     added = store.add(
         Event(
@@ -2817,8 +2816,8 @@ def test_partial_delete_updates_metadata_and_sequence(
     recurrence_range: Range,
 ) -> None:
     """Partial deletes update dtstamp, last_modified, and increment sequence."""
-    t0 = datetime.datetime(2025, 5, 1, 8, 0, tzinfo=datetime.timezone.utc)
-    t1 = datetime.datetime(2025, 5, 2, 12, 0, tzinfo=datetime.timezone.utc)
+    t0 = datetime.datetime(2025, 5, 1, 8, 0, tzinfo=datetime.UTC)
+    t1 = datetime.datetime(2025, 5, 2, 12, 0, tzinfo=datetime.UTC)
     store = EventStore(calendar, dtstamp_fn=lambda: t1)
     store.add(
         Event(
@@ -3016,9 +3015,9 @@ def test_re_edit_todo_override_dtstart_preserves_due_duration(
             datetime.date(2025, 5, 1),
             datetime.date(2025, 5, 2),
             "FREQ=DAILY;UNTIL=20250505",
-            datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.timezone.utc),
-            datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.timezone.utc),
-            datetime.datetime(2025, 5, 5, 23, 59, 59, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 5, 5, 23, 59, 59, tzinfo=datetime.UTC),
         ),
     ],
     ids=["datetime_to_date", "date_to_floating", "date_to_utc"],
@@ -3419,8 +3418,8 @@ def test_this_and_future_delete_fallback_dst_distinguishes_fold(
     timeline = list(calendar.timeline)
     assert len(timeline) == 1
     assert isinstance(timeline[0].dtstart, datetime.datetime)
-    assert timeline[0].dtstart.astimezone(datetime.timezone.utc) == datetime.datetime(
-        2025, 11, 2, 5, 30, tzinfo=datetime.timezone.utc
+    assert timeline[0].dtstart.astimezone(datetime.UTC) == datetime.datetime(
+        2025, 11, 2, 5, 30, tzinfo=datetime.UTC
     )
 
 

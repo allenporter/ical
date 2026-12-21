@@ -108,7 +108,7 @@ def test_canary_naive_until_on_tz_event_is_not_masked() -> None:
         ),
         dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=ZoneInfo("America/New_York")),
         rrule=rrule,
-        dtstamp=datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.timezone.utc),
+        dtstamp=datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC),
     )
     comp_dict = serialize_ical_component(ev)
     assert comp_dict["rrule"] == "FREQ=DAILY;UNTIL=20250510T090000"
@@ -127,7 +127,7 @@ def test_canary_fixed_offset_datetime_is_not_mislabeled_as_tzid() -> None:
 
 def test_canary_error_types_do_not_swallow_value_error() -> None:
     """ICAL_ERROR_TYPES must only contain ical StoreError, never bare ValueError."""
-    assert ICAL_ERROR_TYPES == (IcalStoreError,)
+    assert (IcalStoreError,) == ICAL_ERROR_TYPES
     assert not issubclass(ValueError, ICAL_ERROR_TYPES)
 
 
@@ -157,7 +157,7 @@ def test_mixed_event_and_todo_timeline_expands_both() -> None:
             summary="Event",
             dtstart=datetime.datetime(2025, 5, 2, 9, 0),
             dtend=datetime.datetime(2025, 5, 2, 10, 0),
-            dtstamp=datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.timezone.utc),
+            dtstamp=datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC),
         )
     )
     cal.todos.append(
@@ -166,7 +166,7 @@ def test_mixed_event_and_todo_timeline_expands_both() -> None:
             summary="Todo",
             dtstart=datetime.datetime(2025, 5, 1, 9, 0),
             due=datetime.datetime(2025, 5, 1, 10, 0),
-            dtstamp=datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.timezone.utc),
+            dtstamp=datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC),
         )
     )
     tl = expand_ical_timeline(cal)

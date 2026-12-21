@@ -6,8 +6,7 @@ import pytest
 from syrupy import SnapshotAssertion
 
 from ical.exceptions import CalendarParseError
-from ical.calendar_stream import CalendarStream, IcsCalendarStream
-from ical.store import TodoStore
+from ical.calendar_stream import IcsCalendarStream
 from ical.compat import timezone_compat
 
 TESTDATA_PATH = pathlib.Path("tests/compat/testdata/")

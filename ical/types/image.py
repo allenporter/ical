@@ -5,10 +5,8 @@ from __future__ import annotations
 import base64
 import binascii
 import dataclasses
-from typing import Any, Optional
+from typing import Any
 
-import enum
-from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
@@ -32,25 +30,25 @@ class Display(ExtensibleEnum):
 class Image(BaseModel):
     """A value type for a property that contains an image."""
 
-    uri: Optional[Uri] = None
+    uri: Uri | None = None
     """The image as a URI."""
 
-    content: Optional[bytes] = None
+    content: bytes | None = None
     """The image as base64-encoded binary data."""
 
-    encoding: Optional[str] = Field(alias="ENCODING", default=None)
+    encoding: str | None = Field(alias="ENCODING", default=None)
     """The encoding parameter."""
 
-    format_type: Optional[str] = Field(alias="FMTTYPE", default=None)
+    format_type: str | None = Field(alias="FMTTYPE", default=None)
     """The format type parameter."""
 
-    altrep: Optional[Uri] = Field(alias="ALTREP", default=None)
+    altrep: Uri | None = Field(alias="ALTREP", default=None)
     """The alternate representation parameter."""
 
-    display: Optional[Display] = Field(alias="DISPLAY", default=None)
+    display: Display | None = Field(alias="DISPLAY", default=None)
     """The display parameter (e.g. BADGE, THUMBNAIL, FULLSIZE)."""
 
-    value_attr: Optional[str] = Field(alias="VALUE", default=None)
+    value_attr: str | None = Field(alias="VALUE", default=None)
     """The value parameter."""
 
     @model_validator(mode="before")
@@ -82,13 +80,15 @@ class Image(BaseModel):
                         clean_value += "=" * (4 - rem)
                     values["content"] = base64.b64decode(clean_value)
                 except binascii.Error as err:
-                    raise ValueError(f"Failed to decode base64 binary image: {err}")
+                    raise ValueError(
+                        f"Failed to decode base64 binary image: {err}"
+                    ) from err
             else:
                 values["uri"] = Uri(value)
         return values
 
     @field_serializer("content", when_used="json")
-    def serialize_content(self, content: Optional[bytes]) -> Optional[str]:
+    def serialize_content(self, content: bytes | None) -> str | None:
         """Serialize content to base64 string."""
         if content is None:
             return None

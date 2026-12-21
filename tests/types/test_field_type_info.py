@@ -1,5 +1,5 @@
 import pytest
-from typing import Annotated, Any, List, Optional, Union
+from typing import Annotated, List, Optional, Union
 
 from ical.types.data_types import get_field_type_info, FieldTypeInfo
 

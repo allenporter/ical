@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import copy
 import logging
-from functools import cache
+from functools import cache, reduce
+import operator
 from collections.abc import Callable
-from types import NoneType
-from contextvars import ContextVar
+from types import NoneType, UnionType
 import dataclasses
 from typing import (
-    TYPE_CHECKING,
     Annotated,
     Any,
     Protocol,
@@ -18,10 +17,9 @@ from typing import (
     Union,
     get_args,
     get_origin,
-    runtime_checkable,
 )
 
-from pydantic import BaseModel, SerializationInfo, ConfigDict
+from pydantic import BaseModel, SerializationInfo
 from pydantic.fields import FieldInfo
 
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
@@ -103,7 +101,7 @@ class Registry:
     def get_ordered_field_types(self, field_type: type) -> list[type]:
         """Return type to attempt for encoding/decoding based on the field type."""
         type_info = get_field_type_info(field_type)
-        if get_origin(type_info.annotation) is Union:
+        if get_origin(type_info.annotation) in (Union, UnionType):
             if not (args := get_args(type_info.annotation)):
                 raise ValueError(f"Unable to determine args of type: {field_type}")
 
@@ -112,7 +110,7 @@ class Registry:
             sortable_args = [
                 (self._parse_order.get(arg, 0), arg)
                 for arg in args
-                if arg is not type(None)  # noqa: E721
+                if arg is not type(None)
             ]
             sortable_args.sort(reverse=True)
             return [arg for (order, arg) in sortable_args]
@@ -362,7 +360,7 @@ def _get_field_type_info(annotation: Any) -> FieldTypeInfo:
     while get_origin(annotation) is Annotated:
         annotation = get_args(annotation)[0]
 
-    if get_origin(annotation) is Union:
+    if get_origin(annotation) in (Union, UnionType):
         union_args = get_args(annotation)
         # Filter None out of the Union
         valid_args = [arg for arg in union_args if arg is not NoneType]
@@ -371,7 +369,7 @@ def _get_field_type_info(annotation: Any) -> FieldTypeInfo:
         if len(valid_args) == 1:
             annotation = valid_args[0]
         elif is_optional:
-            annotation = Union[tuple(valid_args)]
+            annotation = reduce(operator.or_, valid_args)
 
     is_repeated = get_origin(annotation) is list
     if is_repeated:
@@ -383,7 +381,7 @@ def _get_field_type_info(annotation: Any) -> FieldTypeInfo:
     while get_origin(annotation) is Annotated:
         annotation = get_args(annotation)[0]
 
-    if get_origin(annotation) is Union:
+    if get_origin(annotation) in (Union, UnionType):
         union_args = get_args(annotation)
         valid_args = [arg for arg in union_args if arg is not NoneType]
         if len(valid_args) < len(union_args):
@@ -393,7 +391,7 @@ def _get_field_type_info(annotation: Any) -> FieldTypeInfo:
         if len(valid_args) == 1:
             annotation = valid_args[0]
         elif is_optional:
-            annotation = Union[tuple(valid_args)]
+            annotation = reduce(operator.or_, valid_args)
 
     return FieldTypeInfo(
         annotation=annotation,

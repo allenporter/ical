@@ -1,7 +1,6 @@
 """Tests for DATE-TIME values."""
 
 import datetime
-from typing import Union
 import zoneinfo
 
 from pydantic import field_serializer
@@ -44,7 +43,7 @@ def test_datedatime_value_parser() -> None:
     class TestModel(ComponentModel):
         """Model under test."""
 
-        dt: Union[datetime.datetime, datetime.date]
+        dt: datetime.datetime | datetime.date
 
     model = TestModel.model_validate(
         {
@@ -215,5 +214,5 @@ def test_datetime_encoder_utc_zero_offset_named_timezone() -> None:
         "TZID": "Europe/London",
     }
 
-    utc_dt = datetime.datetime(2025, 1, 15, 10, 0, 0, tzinfo=datetime.timezone.utc)
+    utc_dt = datetime.datetime(2025, 1, 15, 10, 0, 0, tzinfo=datetime.UTC)
     assert DateTimeEncoder.__encode_property_json__(utc_dt) == "20250115T100000Z"

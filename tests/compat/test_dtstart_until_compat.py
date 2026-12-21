@@ -88,7 +88,7 @@ def test_dtstart_datetime_until_date_without_compat() -> None:
     event = calendar.events[0]
     assert event.rrule is not None
     assert event.rrule.until == datetime.datetime(
-        2023, 12, 31, 23, 59, 59, tzinfo=datetime.timezone.utc
+        2023, 12, 31, 23, 59, 59, tzinfo=datetime.UTC
     )
 
 
@@ -100,7 +100,7 @@ def test_dtstart_datetime_until_date_without_compat_tzid() -> None:
     assert event.rrule is not None
     # 2023-12-31 23:59:59 in New York is 2024-01-01 04:59:59 UTC
     assert event.rrule.until == datetime.datetime(
-        2024, 1, 1, 4, 59, 59, tzinfo=datetime.timezone.utc
+        2024, 1, 1, 4, 59, 59, tzinfo=datetime.UTC
     )
 
 
@@ -117,7 +117,7 @@ def test_dtstart_datetime_until_date_compat_utc() -> None:
     # UNTIL should be converted to the end of the day in UTC
     assert isinstance(event.rrule.until, datetime.datetime)
     assert event.rrule.until == datetime.datetime(
-        2023, 12, 31, 23, 59, 59, tzinfo=datetime.timezone.utc
+        2023, 12, 31, 23, 59, 59, tzinfo=datetime.UTC
     )
 
 
@@ -139,7 +139,7 @@ def test_dtstart_datetime_until_date_compat_tzid() -> None:
     # UNTIL when DTSTART has a timezone)
     assert isinstance(event.rrule.until, datetime.datetime)
     assert event.rrule.until == datetime.datetime(
-        2024, 1, 1, 4, 59, 59, tzinfo=datetime.timezone.utc
+        2024, 1, 1, 4, 59, 59, tzinfo=datetime.UTC
     )
 
 
@@ -155,7 +155,7 @@ def test_valid_until_datetime_unaffected_by_compat() -> None:
     assert event.rrule.until is not None
     assert isinstance(event.rrule.until, datetime.datetime)
     assert event.rrule.until == datetime.datetime(
-        2023, 12, 31, 23, 59, 59, tzinfo=datetime.timezone.utc
+        2023, 12, 31, 23, 59, 59, tzinfo=datetime.UTC
     )
 
 
@@ -198,7 +198,7 @@ def test_google_calendar_ics_file_compat() -> None:
     # 2023-12-31 in New York, in UTC
     assert isinstance(event.rrule.until, datetime.datetime)
     assert event.rrule.until == datetime.datetime(
-        2024, 1, 1, 4, 59, 59, tzinfo=datetime.timezone.utc
+        2024, 1, 1, 4, 59, 59, tzinfo=datetime.UTC
     )
 
 
@@ -239,7 +239,7 @@ def test_naive_until_read_as_utc_in_compat_mode() -> None:
     )
     assert calendar.events[0].rrule is not None
     assert calendar.events[0].rrule.until == datetime.datetime(
-        2025, 7, 18, 14, 0, tzinfo=datetime.timezone.utc
+        2025, 7, 18, 14, 0, tzinfo=datetime.UTC
     )
 
     with enable_compat_mode(ics) as compat_ics:
@@ -248,14 +248,14 @@ def test_naive_until_read_as_utc_in_compat_mode() -> None:
     event = calendar.events[0]
     assert event.rrule is not None
     assert event.rrule.until == datetime.datetime(
-        2025, 7, 18, 14, 0, tzinfo=datetime.timezone.utc
+        2025, 7, 18, 14, 0, tzinfo=datetime.UTC
     )
     assert (
         len(
             list(
                 calendar.timeline.included(
-                    datetime.datetime(2025, 7, 1, tzinfo=datetime.timezone.utc),
-                    datetime.datetime(2025, 8, 1, tzinfo=datetime.timezone.utc),
+                    datetime.datetime(2025, 7, 1, tzinfo=datetime.UTC),
+                    datetime.datetime(2025, 8, 1, tzinfo=datetime.UTC),
                 )
             )
         )
@@ -273,7 +273,7 @@ def test_naive_until_compat_leaves_a_conforming_until_alone() -> None:
     event = calendar.events[0]
     assert event.rrule is not None
     assert event.rrule.until == datetime.datetime(
-        2025, 7, 18, 14, 0, tzinfo=datetime.timezone.utc
+        2025, 7, 18, 14, 0, tzinfo=datetime.UTC
     )
 
 
@@ -284,6 +284,4 @@ def test_naive_until_read_as_utc_on_a_todo() -> None:
 
     rrule = calendar.todos[0].rrule
     assert rrule is not None
-    assert rrule.until == datetime.datetime(
-        2025, 7, 18, 14, 0, tzinfo=datetime.timezone.utc
-    )
+    assert rrule.until == datetime.datetime(2025, 7, 18, 14, 0, tzinfo=datetime.UTC)

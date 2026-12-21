@@ -38,9 +38,8 @@ import datetime
 import enum
 import logging
 import re
-import zoneinfo
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, Optional, Union
+from typing import Annotated, Any, Literal
 
 from dateutil import rrule
 from pydantic import (
@@ -91,7 +90,7 @@ class WeekdayValue:
     weekday: Weekday
     """Day of the week value."""
 
-    occurrence: Optional[int] = None
+    occurrence: int | None = None
     """The occurrence value indicates the nth occurrence.
     Indicates the nth occurrence of a specific day within the MONTHLY or
     YEARLY "RRULE". For example +1 represents the first Monday of the
@@ -186,7 +185,7 @@ class RecurrenceId(str):
         value: str,
         tzinfo: datetime.tzinfo | None = None,
         range: Range = Range.NONE,
-    ) -> "RecurrenceId":
+    ) -> RecurrenceId:
         """Create a new RecurrenceId, optionally attaching TZID/RANGE metadata."""
         obj = super().__new__(cls, value)
         obj.tzinfo = tzinfo
@@ -253,12 +252,12 @@ class RecurrenceId(str):
         raise ValueError(f"Unable to parse date/time value: {errors}")
 
     @classmethod
-    def __encode_property_json__(cls, value: "RecurrenceId") -> str | dict[str, str]:
+    def __encode_property_json__(cls, value: RecurrenceId) -> str | dict[str, str]:
         """Encode a RecurrenceId for ICS serialization, preserving TZID and RANGE."""
         raw = str(value)
         has_tzid = (
             value.tzinfo is not None
-            and value.tzinfo != datetime.timezone.utc
+            and value.tzinfo != datetime.UTC
             and "T" in raw
             and not raw.endswith("Z")
         )
@@ -291,7 +290,7 @@ class RecurrenceId(str):
         )
 
     @classmethod
-    def __parse_property_value__(cls, value: Any) -> "RecurrenceId":
+    def __parse_property_value__(cls, value: Any) -> RecurrenceId:
         """Parse a recurrence-id property value, preserving TZID and RANGE params."""
         # When Pydantic's before-validator runs after ComponentModel._parse_component
         # has already invoked this method directly (via DATA_TYPE.parse_field), the
@@ -348,7 +347,7 @@ class RecurrenceId(str):
                         range_val = Range.THIS_AND_FUTURE
 
         if tzinfo is None and len(raw_str) == 16 and raw_str.endswith("Z"):
-            tzinfo = datetime.timezone.utc
+            tzinfo = datetime.UTC
 
         # The string value is always the plain ICS datetime without TZID
         # (e.g. "20250511T020000") for backward compatibility.  The timezone
@@ -387,7 +386,7 @@ WEEKDAY_REGEX = re.compile(r"([-+]?[0-9]*)([A-Za-z]+)")
 
 RecurInputDict = dict[
     str,
-    Union[datetime.datetime, datetime.date, str, list[str], list[dict[str, str]], None],
+    datetime.datetime | datetime.date | str | list[str] | list[dict[str, str]] | None,
 ]
 
 
@@ -406,12 +405,12 @@ class Recur(BaseModel):
     freq: Frequency
 
     until: Annotated[
-        Union[datetime.date, datetime.datetime, None],
+        datetime.date | datetime.datetime | None,
         BeforeValidator(parse_date_and_datetime),
     ] = None
     """The inclusive end date of the recurrence, or the last instance."""
 
-    count: Optional[int] = None
+    count: int | None = None
     """The number of occurrences to bound the recurrence."""
 
     interval: int = 1
@@ -444,7 +443,7 @@ class Recur(BaseModel):
     by_week_no: list[int] = Field(alias="byweekno", default_factory=list)
     """Weeks of the year between 1 and 53, or -1 to -53 counting backwards."""
 
-    wkst: Optional[Weekday] = None
+    wkst: Weekday | None = None
     """The day on which the workweek starts."""
 
     @field_validator("interval")
@@ -457,7 +456,7 @@ class Recur(BaseModel):
 
     @field_validator("count")
     @classmethod
-    def validate_count(cls, value: Optional[int]) -> Optional[int]:
+    def validate_count(cls, value: int | None) -> int | None:
         """Validate count is positive."""
         if value is not None and value < 1:
             raise ValueError(f"Count must be a positive integer: {value}")
@@ -703,10 +702,10 @@ class Recur(BaseModel):
             elif key == "byday":
                 # Build inputs for WeekdayValue dataclass
                 results: list[dict[str, str]] = []
-                for value in value.split(","):
-                    if not (match := WEEKDAY_REGEX.fullmatch(value)):
+                for weekday_str in value.split(","):
+                    if not (match := WEEKDAY_REGEX.fullmatch(weekday_str)):
                         raise ValueError(
-                            f"Expected value to match UTC-OFFSET pattern: {value}"
+                            f"Expected value to match UTC-OFFSET pattern: {weekday_str}"
                         )
                     occurrence, weekday = match.groups()
                     weekday_result = {"weekday": weekday}

@@ -5,8 +5,7 @@ from __future__ import annotations
 import datetime
 import itertools
 import logging
-from typing import Optional, Any
-import zoneinfo
+from typing import Any
 
 from pydantic import Field, field_serializer, model_validator
 
@@ -24,7 +23,6 @@ from .timezone import Timezone, TimezoneModel, IcsTimezoneInfo
 from .todo import Todo
 from .util import local_timezone, prodid_factory
 from .tzif import timezoneinfo
-from .compat import timezone_compat
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -64,11 +62,11 @@ class Calendar(ComponentModel):
             print(event.summary)
     """
 
-    calscale: Optional[str] = None
-    method: Optional[str] = None
+    calscale: str | None = None
+    method: str | None = None
     prodid: str = Field(default_factory=lambda: prodid_factory())
     version: str = Field(default_factory=lambda: _VERSION)
-    x_wr_timezone: Optional[str] = Field(alias="x-wr-timezone", default=None)
+    x_wr_timezone: str | None = Field(alias="x-wr-timezone", default=None)
     """Specifies the default timezone for the calendar."""
 
     # RFC 7986 Section 4 calendar properties
@@ -78,29 +76,27 @@ class Calendar(ComponentModel):
     description: list[str] = Field(default_factory=list)
     """Specifies the description of the calendar. Can be specified multiple times in different languages."""
 
-    uid: Optional[str] = None
+    uid: str | None = None
     """A globally unique identifier for the calendar component."""
 
-    last_modified: Optional[datetime.datetime] = Field(
-        alias="last-modified", default=None
-    )
+    last_modified: datetime.datetime | None = Field(alias="last-modified", default=None)
     """Specifies the date and time that the calendar metadata was last updated."""
 
-    url: Optional[Uri] = None
+    url: Uri | None = None
     """Specifies a URL where the calendar can be retrieved or viewed."""
 
     categories: list[str] = Field(default_factory=list)
     """Specifies category keywords/labels associated with the calendar."""
 
-    refresh_interval: Optional[datetime.timedelta] = Field(
+    refresh_interval: datetime.timedelta | None = Field(
         alias="refresh-interval", default=None
     )
     """Specifies a suggested minimum time interval for a client to wait before pulling updates from the calendar source (e.g. PT1H)."""
 
-    source: Optional[Uri] = None
+    source: Uri | None = None
     """Specifies a URL pointing to the original source of the calendar, used for automatically pulling updates."""
 
-    color: Optional[str] = None
+    color: str | None = None
     """Specifies a default color to be associated with the calendar and all of its components.
 
     The value MUST be a case-insensitive color name defined in CSS3-Color (e.g., "blue" or "turquoise")

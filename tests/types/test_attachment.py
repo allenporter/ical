@@ -1,7 +1,7 @@
 """Tests for ATTACH data types."""
 
 import base64
-from pydantic import Field, field_serializer
+from pydantic import Field, ValidationError, field_serializer
 import pytest
 
 from ical.component import ComponentModel
@@ -221,7 +221,7 @@ def test_encode_binary_attachment() -> None:
 
 def test_non_dict_validation() -> None:
     """Test validating a non-dictionary value raises validation error."""
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         Attachment.model_validate("not a dict")
 
 

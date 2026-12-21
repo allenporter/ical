@@ -296,11 +296,11 @@ def verify_rule(
         errors.append(f"Rule {rule.id}: store_implication is too brief (<40 chars).")
     if not rule.scenarios:
         errors.append(f"Rule {rule.id}: must include at least 1 MiniScenarioVector.")
-    for scen in rule.scenarios:
-        if scen.expected_components is None and scen.operation.get("op") != "expand":
-            errors.append(
-                f"Rule {rule.id} ({scen.name}): expected_components may only be null for op='expand'."
-            )
+    errors.extend(
+        f"Rule {rule.id} ({scen.name}): expected_components may only be null for op='expand'."
+        for scen in rule.scenarios
+        if scen.expected_components is None and scen.operation.get("op") != "expand"
+    )
     errors.extend(verify_clean_room(rule))
     errors.extend(verify_mode_scoping(rule, load_modes() if modes is None else modes))
     return errors
@@ -329,11 +329,11 @@ def verify_mode(mode: PolicyMode) -> list[str]:
     option_ids = [opt.id for opt in mode.options]
     if len(option_ids) != len(set(option_ids)):
         errors.append(f"Mode {mode.id}: duplicate option ids {option_ids}")
-    for opt_id in option_ids:
-        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", opt_id):
-            errors.append(
-                f"Mode {mode.id}: option id {opt_id!r} must be UPPER_SNAKE_CASE"
-            )
+    errors.extend(
+        f"Mode {mode.id}: option id {opt_id!r} must be UPPER_SNAKE_CASE"
+        for opt_id in option_ids
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", opt_id)
+    )
     if len(mode.spec_gap.strip()) < 40:
         errors.append(f"Mode {mode.id}: spec_gap is too brief (<40 chars).")
     if not mode.citations:

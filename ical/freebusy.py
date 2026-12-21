@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import datetime
 import logging
-from typing import Annotated, Any, Optional, Union
+from typing import Annotated, Any
 
 from pydantic import BeforeValidator, Field, field_serializer, field_validator
 
@@ -30,7 +30,7 @@ class FreeBusy(ComponentModel):
     """A single free/busy entry on a calendar."""
 
     dtstamp: Annotated[
-        Union[datetime.date, datetime.datetime],
+        datetime.date | datetime.datetime,
         BeforeValidator(parse_date_and_datetime),
     ] = Field(default_factory=lambda: dtstamp_factory())
     """Last revision date."""
@@ -49,14 +49,14 @@ class FreeBusy(ComponentModel):
 
     # Has an alias of 'start'
     dtstart: Annotated[
-        Union[datetime.date, datetime.datetime, None],
+        datetime.date | datetime.datetime | None,
         BeforeValidator(parse_date_and_datetime),
     ] = Field(default=None)
     """Start of the time range covered by this component."""
 
     # Has an alias of 'end'
     dtend: Annotated[
-        Union[datetime.date, datetime.datetime, None],
+        datetime.date | datetime.datetime | None,
         BeforeValidator(parse_date_and_datetime),
     ] = None
     """End of the time range covered by this component."""
@@ -64,7 +64,7 @@ class FreeBusy(ComponentModel):
     freebusy: list[Period] = Field(default_factory=list)
     """The free/busy intervals."""
 
-    organizer: Optional[CalAddress] = None
+    organizer: CalAddress | None = None
     """The calendar user who requested free/busy information."""
 
     request_status: list[RequestStatus] = Field(
@@ -73,10 +73,10 @@ class FreeBusy(ComponentModel):
     )
     """Return code for the scheduling request."""
 
-    sequence: Optional[int] = None
+    sequence: int | None = None
     """The revision sequence number of this calendar component."""
 
-    url: Optional[Uri] = None
+    url: Uri | None = None
     """The URL associated with this component."""
 
     # Unknown or unsupported properties
@@ -105,14 +105,14 @@ class FreeBusy(ComponentModel):
         """Return the events start as a datetime."""
         if not self.start:
             return None
-        return normalize_datetime(self.start).astimezone(tz=datetime.timezone.utc)
+        return normalize_datetime(self.start).astimezone(tz=datetime.UTC)
 
     @property
     def end_datetime(self) -> datetime.datetime | None:
         """Return the events end as a datetime."""
         if not self.end:
             return None
-        return normalize_datetime(self.end).astimezone(tz=datetime.timezone.utc)
+        return normalize_datetime(self.end).astimezone(tz=datetime.UTC)
 
     @property
     def computed_duration(self) -> datetime.timedelta | None:

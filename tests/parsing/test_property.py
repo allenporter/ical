@@ -4,7 +4,6 @@ This reuses the test data made for testing full components, but also exercises
 the same lower level components.
 """
 
-from dataclasses import asdict
 import pathlib
 
 import pytest

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 import zoneinfo
-from typing import Generator
+from collections.abc import Generator
 from unittest.mock import patch
 
 import pytest
@@ -44,7 +44,7 @@ def test_start_datetime() -> None:
     """Test FreeBusy with a start datetime and no end."""
 
     freebusy = FreeBusy(
-        start=datetime.datetime(2022, 8, 7, 5, 0, 0, tzinfo=datetime.timezone.utc)
+        start=datetime.datetime(2022, 8, 7, 5, 0, 0, tzinfo=datetime.UTC)
     )
     assert freebusy.start
     assert freebusy.start.isoformat() == "2022-08-07T05:00:00+00:00"
@@ -92,16 +92,12 @@ def test_free_busy() -> None:
         end=datetime.date(2022, 8, 10),
         freebusy=[
             Period(
-                start=datetime.datetime(
-                    2022, 8, 7, 5, 0, 0, tzinfo=datetime.timezone.utc
-                ),
+                start=datetime.datetime(2022, 8, 7, 5, 0, 0, tzinfo=datetime.UTC),
                 duration=datetime.timedelta(hours=2),
                 FBTYPE=FreeBusyType.BUSY,
             ),
             Period(
-                start=datetime.datetime(
-                    2022, 8, 7, 10, 0, 0, tzinfo=datetime.timezone.utc
-                ),
+                start=datetime.datetime(2022, 8, 7, 10, 0, 0, tzinfo=datetime.UTC),
                 duration=datetime.timedelta(minutes=30),
                 FBTYPE=FreeBusyType.BUSY,
             ),

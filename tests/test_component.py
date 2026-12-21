@@ -5,13 +5,12 @@ import pytest
 import datetime
 import logging
 import zoneinfo
-from typing import Optional, Union
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.component import ComponentModel
 from ical.event import Event
-from ical.exceptions import CalendarParseError, ParameterValueError
+from ical.exceptions import CalendarParseError
 from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.types import Frequency, Period, Recur
@@ -25,7 +24,7 @@ def test_encode_component() -> None:
         """Model used as a sub-component."""
 
         other_value: str
-        second_value: Optional[str] = None
+        second_value: str | None = None
 
     class TestModel(ComponentModel):
         """Model with a Text value."""
@@ -112,7 +111,7 @@ def test_list_union_parser() -> None:
     class TestModel(ComponentModel):
         """Model under test."""
 
-        dt: list[Union[datetime.datetime, datetime.date]]
+        dt: list[datetime.datetime | datetime.date]
 
     model = TestModel.model_validate(
         {
@@ -134,7 +133,7 @@ def test_optional_field_parser() -> None:
     class TestModel(ComponentModel):
         """Model under test."""
 
-        dt: Optional[datetime.datetime] = None
+        dt: datetime.datetime | None = None
 
     model = TestModel.model_validate(
         {"dt": [ParsedProperty(name="dt", value="20220724T120000")]}
@@ -148,7 +147,7 @@ def test_union_parser() -> None:
     class TestModel(ComponentModel):
         """Model under test."""
 
-        dt: Union[datetime.datetime, datetime.date]
+        dt: datetime.datetime | datetime.date
 
     with pytest.raises(CalendarParseError, match=".*Expected one value for field: dt"):
         model = TestModel.model_validate(
@@ -338,7 +337,7 @@ def test_rdate_tzid_does_not_inject_value_period() -> None:
     tz = zoneinfo.ZoneInfo("America/New_York")
     event = Event(
         uid="rdate-tzid-test",
-        dtstamp=datetime.datetime(2022, 1, 1, 0, 0, 0, tzinfo=datetime.timezone.utc),
+        dtstamp=datetime.datetime(2022, 1, 1, 0, 0, 0, tzinfo=datetime.UTC),
         dtstart=datetime.datetime(2022, 1, 1, 9, 0, 0, tzinfo=tz),
         dtend=datetime.datetime(2022, 1, 1, 10, 0, 0, tzinfo=tz),
         summary="Meeting",
@@ -435,7 +434,7 @@ def test_validate_until_dtstart_does_not_mutate_shared_recur() -> None:
     """Test that validate_until_dtstart copies Recur before adjusting until."""
     shared_rule = Recur(
         freq=Frequency.DAILY,
-        until=datetime.datetime(2022, 1, 10, 0, 0, 0, tzinfo=datetime.timezone.utc),
+        until=datetime.datetime(2022, 1, 10, 0, 0, 0, tzinfo=datetime.UTC),
     )
     ev = Event(
         dtstart=datetime.date(2022, 1, 1),
@@ -447,7 +446,7 @@ def test_validate_until_dtstart_does_not_mutate_shared_recur() -> None:
     assert isinstance(shared_rule.until, datetime.datetime)
 
 
-_UTC = datetime.timezone.utc
+_UTC = datetime.UTC
 
 
 def _event_ics(dtstart: str, recurrence: str) -> str:

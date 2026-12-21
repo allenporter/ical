@@ -11,7 +11,7 @@ from syrupy import SnapshotAssertion
 from ical.calendar_stream import IcsCalendarStream
 
 TEST_DIR = Path("tests/examples")
-TEST_FILES = sorted(list(TEST_DIR.glob("testdata/*.ics")))
+TEST_FILES = sorted(TEST_DIR.glob("testdata/*.ics"))
 TEST_IDS = [x.stem for x in TEST_FILES]
 
 

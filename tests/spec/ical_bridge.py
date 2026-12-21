@@ -190,8 +190,8 @@ def _pt_from_ical_dt(val: datetime.date | datetime.datetime) -> ParsedTemporal:
     if isinstance(val, datetime.datetime):
         if val.tzinfo is None:
             return ParsedTemporal(val.isoformat(), val, False, "FLOATING")
-        if val.tzinfo == datetime.timezone.utc or str(val.tzinfo) == "UTC":
-            utc_val = val.astimezone(datetime.timezone.utc)
+        if val.tzinfo == datetime.UTC or str(val.tzinfo) == "UTC":
+            utc_val = val.astimezone(datetime.UTC)
             return ParsedTemporal(
                 utc_val.strftime("%Y-%m-%dT%H:%M:%SZ"), utc_val, False, "UTC"
             )
