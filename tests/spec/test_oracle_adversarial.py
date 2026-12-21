@@ -11,15 +11,14 @@ re-split chain insertion.
 from __future__ import annotations
 
 import datetime
-import itertools
 
 import pytest
 
 from .invariant_harness import CheckedStore
+from .oracle_policy import ALL_48_POLICIES, policy_id
 from .reference_oracle import (
     ParentDeleteCascadeMode,
     PolicyConfig,
-    SeriesEditOverrideMode,
     SeriesRescheduleExceptionMode,
     SingleEditExdateMode,
     SplitFutureOverrideMode,
@@ -28,33 +27,11 @@ from .reference_oracle import (
 )
 from .test_reference_oracle import assert_rfc_invariants
 
-ALL_48_POLICIES = [
-    PolicyConfig(
-        series_edit_override_mode=s_edit,
-        single_edit_exdate_mode=s_ex,
-        series_reschedule_exception_mode=s_resched,
-        split_future_override_mode=sp_ov,
-        parent_delete_cascade_mode=p_del,
-    )
-    for s_edit, s_ex, s_resched, sp_ov, p_del in itertools.product(
-        SeriesEditOverrideMode,
-        SingleEditExdateMode,
-        SeriesRescheduleExceptionMode,
-        SplitFutureOverrideMode,
-        ParentDeleteCascadeMode,
-    )
-]
-
 
 @pytest.mark.parametrize(
     "policy",
     ALL_48_POLICIES,
-    ids=[
-        f"{p.series_edit_override_mode.value[:4]}-{p.single_edit_exdate_mode.value[:3]}-"
-        f"{p.series_reschedule_exception_mode.value[:5]}-"
-        f"{p.split_future_override_mode.value[:3]}-{p.parent_delete_cascade_mode.value[:4]}"
-        for p in ALL_48_POLICIES
-    ],
+    ids=[policy_id(p) for p in ALL_48_POLICIES],
 )
 def test_full_48_policy_matrix_lifecycle(policy: PolicyConfig) -> None:
     """Exercise all 5 PolicyConfig axes simultaneously across all 48 combinations."""

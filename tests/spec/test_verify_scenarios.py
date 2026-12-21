@@ -30,6 +30,7 @@ from .schema import (
     RULES_DIR,
     SpecRule,
     load_all_scenarios,
+    load_modes,
     load_rules_from_path,
     verify_path,
     verify_rule,
@@ -507,6 +508,7 @@ def verify_scenario(rule_id: str, scenario: dict[str, Any]) -> list[str]:
 
 
 ALL_RULES = load_rules_from_path(RULES_DIR)
+ALL_MODES = load_modes()
 ALL_SCENARIOS = load_all_scenarios()
 
 
@@ -520,7 +522,7 @@ def test_rule_directory_completeness() -> None:
 @pytest.mark.parametrize("rule", ALL_RULES, ids=[r.id for r in ALL_RULES])
 def test_spec_rule_citations_and_clean_room(rule: SpecRule) -> None:
     """Verify RFC citation grounding and clean-room independence for each SpecRule."""
-    errors = verify_rule(rule)
+    errors = verify_rule(rule, modes=ALL_MODES)
     assert not errors, f"Rule {rule.id} failed verification: {errors}"
 
 

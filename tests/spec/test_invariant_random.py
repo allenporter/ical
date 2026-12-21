@@ -12,7 +12,6 @@ timestamps, and invalid patches exercising `I-T-008`.
 from __future__ import annotations
 
 import datetime
-import itertools
 import random
 from typing import Any
 
@@ -20,12 +19,8 @@ import pytest
 
 from .invariant_harness import CheckedStore
 from .oracle_policy import (
-    ParentDeleteCascadeMode,
+    ALL_48_POLICIES,
     PolicyConfig,
-    SeriesEditOverrideMode,
-    SeriesRescheduleExceptionMode,
-    SingleEditExdateMode,
-    SplitFutureOverrideMode,
     StoreError,
 )
 from .oracle_temporal import format_temporal_like, parse_temporal, shift_wall_clock
@@ -35,16 +30,7 @@ STEPS = 12
 NY = "America/New_York"
 LON = "Europe/London"
 
-POLICIES = [
-    PolicyConfig(*combo)
-    for combo in itertools.product(
-        SeriesEditOverrideMode,
-        SingleEditExdateMode,
-        SeriesRescheduleExceptionMode,
-        SplitFutureOverrideMode,
-        ParentDeleteCascadeMode,
-    )
-]
+POLICIES = ALL_48_POLICIES
 
 INITIAL: list[dict[str, Any]] = [
     {

@@ -21,12 +21,13 @@ import pytest
 
 from .invariant_harness import CheckedStore
 from .oracle_policy import (
+    ALL_48_POLICIES,
     PolicyConfig,
     SeriesRescheduleExceptionMode,
     SplitFutureOverrideMode,
     StoreError,
+    policy_id,
 )
-from .test_reference_oracle import ALL_48_POLICIES
 
 NY = "America/New_York"
 
@@ -467,15 +468,7 @@ def test_o5_monotonicity_shift_meta_and_migration() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "policy",
-    ALL_48_POLICIES,
-    ids=lambda p: (
-        f"{p.series_edit_override_mode.value[:4]}-{p.single_edit_exdate_mode.value[:3]}-"
-        f"{p.series_reschedule_exception_mode.value[:5]}-{p.split_future_override_mode.value[:3]}-"
-        f"{p.parent_delete_cascade_mode.value[:4]}"
-    ),
-)
+@pytest.mark.parametrize("policy", ALL_48_POLICIES, ids=policy_id)
 def test_first_instance_this_and_future_without_dtstart_applies_split_policy(
     policy: PolicyConfig,
 ) -> None:

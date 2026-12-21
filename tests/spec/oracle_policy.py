@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields
 from enum import StrEnum
+import itertools
 from typing import Any
 
 
@@ -108,3 +109,26 @@ def is_policy_compatible(
         if allowed is not None and getattr(policy, f.name).value not in allowed:
             return False
     return True
+
+
+ALL_48_POLICIES: list[PolicyConfig] = [
+    PolicyConfig(*combo)
+    for combo in itertools.product(
+        SeriesEditOverrideMode,
+        SingleEditExdateMode,
+        SeriesRescheduleExceptionMode,
+        SplitFutureOverrideMode,
+        ParentDeleteCascadeMode,
+    )
+]
+
+
+def policy_id(policy: PolicyConfig) -> str:
+    """Return a compact pytest ID summarizing all 5 policy axes."""
+    return (
+        f"{policy.series_edit_override_mode.value[:4]}-"
+        f"{policy.single_edit_exdate_mode.value[:3]}-"
+        f"{policy.series_reschedule_exception_mode.value[:5]}-"
+        f"{policy.split_future_override_mode.value[:3]}-"
+        f"{policy.parent_delete_cascade_mode.value[:4]}"
+    )

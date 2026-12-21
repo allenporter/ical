@@ -22,36 +22,25 @@ from .invariant_schema import InvariantExample, SpecInvariant, verify_invariants
 from .invariant_timeline import expand_occurrences
 from .oracle_policy import StoreError, policy_from_modes
 from .reference_oracle import ReferenceStore
+from .oracle_policy import ALL_48_POLICIES
 from .scenario_runner import dispatch_scenario_operation
 from .schema import FORBIDDEN_IMPLEMENTATION_TERMS, SPEC_DIR, load_all_scenarios
-from .test_reference_oracle import ALL_48_POLICIES
 
 ALL_SCENARIOS = load_all_scenarios()
 
-INVARIANT_MODULES = [
-    "abnf_grammar.py",
-    "invariant_common.py",
-    "invariant_timeline.py",
-    "invariant_component.py",
-    "invariant_calendar.py",
-    "invariant_transition.py",
-    "invariant_wire.py",
-    "invariant_registry.py",
-    "invariant_schema.py",
-    "invariant_harness.py",
-    "operation_schema.py",
-    "oracle_duration.py",
-    "oracle_tz.py",
-    "oracle_temporal.py",
-    "oracle_canonical.py",
-    "oracle_schedule.py",
-    "oracle_base.py",
-    "oracle_split.py",
-    "oracle_edit.py",
-    "oracle_policy.py",
-    "reference_oracle.py",
-    "scenario_runner.py",
-]
+_NON_CLEANROOM_FILES = {
+    "__init__.py",
+    "ical_bridge.py",
+    "schema.py",
+    "test_abnf_grammar.py",
+    "test_ical_bridge.py",
+    "test_ical_compliance.py",
+    "test_invariant_wire.py",
+    "test_invariants.py",
+}
+CLEANROOM_FILES = sorted(
+    p.name for p in SPEC_DIR.glob("*.py") if p.name not in _NON_CLEANROOM_FILES
+)
 
 
 def _scenario_params() -> list[Any]:
@@ -73,14 +62,6 @@ def test_invariant_definitions_verify() -> None:
     """All invariants validate, cite correctly, are clean-room and cover the registry."""
     assert len(ALL_INVARIANTS) == 41
     assert not verify_invariants(ALL_INVARIANTS, REGISTRY_SCOPES)
-
-
-def test_registry_and_invariants_are_in_bijection() -> None:
-    """Every `check` exists in the registry and every registry predicate is used once."""
-    used = [inv.check for inv in ALL_INVARIANTS]
-    assert sorted(used) == sorted(REGISTRY_SCOPES)
-    for inv in ALL_INVARIANTS:
-        assert REGISTRY_SCOPES[inv.check] == inv.scope
 
 
 @pytest.mark.parametrize(("inv", "example"), _examples(positive=True))
@@ -119,9 +100,9 @@ def test_oracle_states_satisfy_invariants(scenario: dict[str, Any]) -> None:
     assert not store.violations, store.violations
 
 
-@pytest.mark.parametrize("fname", INVARIANT_MODULES)
-def test_invariant_modules_are_clean_room(fname: str) -> None:
-    """Invariant predicates import nothing from `ical` and name no implementation symbol."""
+@pytest.mark.parametrize("fname", CLEANROOM_FILES)
+def test_cleanroom_modules_have_no_implementation_imports(fname: str) -> None:
+    """Clean-room spec/oracle/invariant modules import nothing from `ical` and name no implementation symbol."""
     text = (SPEC_DIR / fname).read_text(encoding="utf-8")
     assert "import ical" not in text
     assert "from ical" not in text

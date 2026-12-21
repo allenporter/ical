@@ -11,8 +11,8 @@ import pytest
 
 from .invariant_harness import ALL_INVARIANTS, CheckedStore
 from .invariant_registry import check_state
+from .oracle_policy import ALL_48_POLICIES
 from .reference_oracle import (
-    ParentDeleteCascadeMode,
     PolicyConfig,
     ReferenceStore,
     SeriesEditOverrideMode,
@@ -24,13 +24,11 @@ from .reference_oracle import (
 )
 from .scenario_runner import execute_scenario
 from .schema import (
-    FORBIDDEN_IMPLEMENTATION_TERMS,
     RULES_DIR,
     SPEC_DIR as SPEC_ENGINE_DIR,
     effective_scenario_modes,
     load_all_scenarios,
     load_rules_from_path,
-    verify_path,
 )
 from .test_verify_scenarios import verify_scenario
 
@@ -46,23 +44,6 @@ ALL_POLICY_CONFIGS = [
     for s_mode, e_mode in itertools.product(
         SeriesEditOverrideMode,
         SingleEditExdateMode,
-    )
-]
-
-ALL_48_POLICIES = [
-    PolicyConfig(
-        series_edit_override_mode=s_edit,
-        single_edit_exdate_mode=s_ex,
-        series_reschedule_exception_mode=s_resched,
-        split_future_override_mode=sp_ov,
-        parent_delete_cascade_mode=p_del,
-    )
-    for s_edit, s_ex, s_resched, sp_ov, p_del in itertools.product(
-        SeriesEditOverrideMode,
-        SingleEditExdateMode,
-        SeriesRescheduleExceptionMode,
-        SplitFutureOverrideMode,
-        ParentDeleteCascadeMode,
     )
 ]
 
@@ -448,43 +429,16 @@ def test_split_future_override_migrate_mode() -> None:
     ]
 
 
-def test_clean_room_and_full_rule_citation_coverage() -> None:
-    """Verify clean-room oracle modules have 0 forbidden terms and cite all 47 rules."""
-    cleanroom_files = [
-        "oracle_policy.py",
-        "oracle_duration.py",
-        "oracle_tz.py",
-        "oracle_temporal.py",
-        "oracle_canonical.py",
-        "oracle_schedule.py",
-        "oracle_base.py",
-        "oracle_split.py",
-        "oracle_edit.py",
-        "reference_oracle.py",
-        "scenario_runner.py",
-        "test_modes.py",
-        "test_verify_scenarios.py",
-        "test_reference_oracle.py",
-        "test_oracle_redteam.py",
-        "test_oracle_adversarial.py",
-        "test_oracle_round3.py",
-    ]
-    combined_oracle_text = ""
-    for fname in cleanroom_files:
-        fpath = SPEC_ENGINE_DIR / fname
-        text = fpath.read_text(encoding="utf-8")
-        if not fname.startswith("test_"):
-            combined_oracle_text += text
-        for term in FORBIDDEN_IMPLEMENTATION_TERMS:
-            assert term not in text, (
-                f"Clean-room violation in {fname}: forbidden term {term!r}"
-            )
-
+def test_full_rule_citation_coverage() -> None:
+    """Verify clean-room oracle modules explicitly cite all spec rules."""
+    oracle_files = sorted(
+        p
+        for p in SPEC_ENGINE_DIR.glob("*.py")
+        if p.name.startswith("oracle_")
+        or p.name in {"reference_oracle.py", "scenario_runner.py"}
+    )
+    combined_oracle_text = "".join(p.read_text(encoding="utf-8") for p in oracle_files)
     for rule in ALL_RULES:
         assert rule.id in combined_oracle_text, (
             f"Rule ID {rule.id} must be explicitly cited in the clean-room oracle modules"
         )
-
-    num_rules, citation_errors = verify_path(RULES_DIR)
-    assert num_rules == 48
-    assert not citation_errors
