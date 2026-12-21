@@ -1,0 +1,99 @@
+{
+  "id": "I-W-007",
+  "title": "VTIMEZONE Components Have Valid TZID and STANDARD/DAYLIGHT Observances",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.6.5",
+      "line_start": 3525,
+      "line_end": 3550,
+      "verbatim_quote": "'tzid' is REQUIRED, but MUST NOT occur more\n                    ; than once."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.6.5",
+      "line_start": 3541,
+      "line_end": 3550,
+      "verbatim_quote": "; 'last-mod' and 'tzurl' are OPTIONAL,\n                    ; but MUST NOT occur more than once.\n                    ;\n                    last-mod / tzurl /\n                    ;\n                    ; One of 'standardc' or 'daylightc' MUST occur\n                    ; and each MAY occur more than once."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.6.5",
+      "line_start": 3567,
+      "line_end": 3572,
+      "verbatim_quote": "tzprop     = *(\n             ;\n             ; The following are REQUIRED,\n             ; but MUST NOT occur more than once.\n             ;\n             dtstart / tzoffsetto / tzoffsetfrom /"
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.6.5",
+      "line_start": 3740,
+      "line_end": 3743,
+      "verbatim_quote": "The mandatory \"DTSTART\" property gives the effective onset date\nand local time for the time zone sub-component definition.\n\"DTSTART\" in this usage MUST be specified as a date with a local\ntime value."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.6.5",
+      "line_start": 3781,
+      "line_end": 3795,
+      "verbatim_quote": "It MUST be specified in UTC time."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.14",
+      "line_start": 2799,
+      "line_end": 2802,
+      "verbatim_quote": "value of \"-0000\" and \"-000000\" are not allowed."
+    }
+  ],
+  "statement": "Every VTIMEZONE component is nested inside VCALENDAR, carries a single unique non-empty TZID (with at most one LAST-MODIFIED and TZURL), and contains only STANDARD/DAYLIGHT observances (at least one, with no nested sub-components), each having a floating local DATE-TIME DTSTART, valid TZOFFSETFROM and TZOFFSETTO offsets, UTC UNTIL on any RRULE, and floating local DATE-TIME RDATEs.",
+  "rationale": "Malformed VTIMEZONE definitions (such as duplicate or missing TZIDs, UTC or TZID-qualified observance DTSTARTs/RDATEs, missing or invalid offsets, or empty VTIMEZONE blocks) break local-to-UTC conversion across calendar clients.",
+  "check": "wire_vtimezone_internal_validity",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valid_vtimezone_with_standard_and_daylight",
+      "description": "Valid VTIMEZONE with TZID, floating DTSTARTs, offsets, and UTC RRULE UNTIL.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/New_York\r\nBEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nRRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:19700308T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU;UNTIL=20300310T070000Z\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "vtimezone_without_observances",
+      "description": "VTIMEZONE with no STANDARD or DAYLIGHT sub-component.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/New_York\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "observance_dtstart_is_utc",
+      "description": "STANDARD DTSTART with Z suffix violates RFC 5545 Section 3.6.5 floating local time requirement.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/New_York\r\nBEGIN:STANDARD\r\nDTSTART:19701101T020000Z\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "observance_rrule_non_utc_until",
+      "description": "STANDARD RRULE UNTIL without Z suffix violates RFC 5545.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/New_York\r\nBEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nRRULE:FREQ=YEARLY;UNTIL=20301103T020000\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "observance_rdate_is_utc",
+      "description": "STANDARD RDATE with Z suffix violates RFC 5545 Section 3.6.5 floating local time requirement.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/New_York\r\nBEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nRDATE:20251102T020000Z\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "observance_invalid_offset_negative_zero",
+      "description": "TZOFFSETFROM:-0000 is forbidden by RFC 5545 Section 3.3.14.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Custom/Zero\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:-0000\r\nTZOFFSETTO:+0000\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "observance_nested_subcomponent",
+      "description": "Nested DAYLIGHT inside STANDARD violates RFC 5545 Section 3.6.5.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/New_York\r\nBEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nBEGIN:DAYLIGHT\r\nDTSTART:19700308T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\nEND:DAYLIGHT\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "malformed_abnf_returns_violation",
+      "description": "Malformed ABNF input yields a structured violation rather than raising.",
+      "ics_after": "NOT A VALID CONTENT LINE\r\n"
+    }
+  ],
+  "audit_notes": []
+}

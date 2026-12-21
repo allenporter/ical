@@ -1,22 +1,29 @@
-"""Wire-format & ICS round-trip invariant sweeps (`I-W-001` through `I-W-006`).
+"""Wire-format & ICS round-trip invariant sweeps (`I-W-001` through `I-W-008`).
 
 Applies the first-class ``WIRE`` invariants across:
 1. A spec-derived RFC 5545 / RFC 6868 / RFC 7986 component x property x parameter
    matrix (with a strict ``xfail`` burndown table for known parameter-loss bugs)
    and a TEXT-escaping matrix (``I-W-004``).
 2. All 46 golden ``.ics`` fixtures in ``tests/testdata/`` and
-   ``tests/examples/testdata/`` (``I-W-002`` through ``I-W-006``).
-3. All ``ICAL_POLICY``-compatible spec scenarios (``I-W-002`` through ``I-W-006``).
+   ``tests/examples/testdata/`` (``I-W-002`` through ``I-W-008``).
+3. ``Timezone.from_tzif`` generated ``VTIMEZONE`` blocks (``I-W-007``).
+4. All ``ICAL_POLICY``-compatible spec scenarios (``I-W-002`` through ``I-W-008``).
+5. A synthetic ``VALARM`` matrix covering ``DISPLAY``, ``EMAIL``, ``AUDIO``,
+   absolute UTC triggers, and relative ``RELATED=START|END`` triggers on both
+   ``VEVENT`` and ``VTODO`` (``I-W-008``).
 """
 
 from __future__ import annotations
 
 import pathlib
 from typing import Any
+import zoneinfo
 
 import pytest
 
+from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.timezone import Timezone
 
 from .ical_bridge import execute_scenario_on_ical, ical_compatible_scenarios
 from .invariant_harness import ALL_INVARIANTS
@@ -29,6 +36,8 @@ _INV_ROUNDTRIP_IDEMPOTENT = _INV_BY_ID["I-W-003"]
 _INV_TEXT_ESCAPING = _INV_BY_ID["I-W-004"]
 _INV_CALENDAR_NESTING = _INV_BY_ID["I-W-005"]
 _INV_NO_DST_GAP = _INV_BY_ID["I-W-006"]
+_INV_VTIMEZONE_VALID = _INV_BY_ID["I-W-007"]
+_INV_VALARM_VALID = _INV_BY_ID["I-W-008"]
 
 
 def _wrap_component(component: str, body_lines: list[str], extra: str = "") -> str:
@@ -388,7 +397,7 @@ def test_wire_invariant_golden_fixtures_idempotent(
 def test_wire_invariants_on_spec_scenarios(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
 ) -> None:
-    """I-W-002 through I-W-006 hold on serialized ICS round-trips for all spec scenarios."""
+    """I-W-002 through I-W-008 hold on serialized ICS round-trips for all spec scenarios."""
     backend, _comps, _tl = execute_scenario_on_ical(scenario)
     ics1 = IcsCalendarStream.calendar_to_ics(backend.calendar)
     cal2 = IcsCalendarStream.calendar_from_ics(ics1)
@@ -404,6 +413,10 @@ def test_wire_invariants_on_spec_scenarios(
     assert not nesting_errors, f"{rule_id}[{idx}] ({name}) I-W-005: {nesting_errors}"
     dst_errors = run_wire_check(_INV_NO_DST_GAP, WirePair(ics_after=ics1))
     assert not dst_errors, f"{rule_id}[{idx}] ({name}) I-W-006: {dst_errors}"
+    vtz_errors = run_wire_check(_INV_VTIMEZONE_VALID, WirePair(ics_after=ics1))
+    assert not vtz_errors, f"{rule_id}[{idx}] ({name}) I-W-007: {vtz_errors}"
+    valarm_errors = run_wire_check(_INV_VALARM_VALID, WirePair(ics_after=ics1))
+    assert not valarm_errors, f"{rule_id}[{idx}] ({name}) I-W-008: {valarm_errors}"
 
 
 _TEXT_ESCAPE_CASES: list[tuple[str, str]] = [
@@ -534,4 +547,194 @@ def test_wire_invariant_golden_fixtures_no_dst_gap(
     cal = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
     ics_out = IcsCalendarStream.calendar_to_ics(cal)
     errors = run_wire_check(_INV_NO_DST_GAP, WirePair(ics_after=ics_out))
+    assert not errors, errors
+
+
+@pytest.mark.parametrize(
+    "fixture_path",
+    _GOLDEN_FIXTURES,
+    ids=[str(p) for p in _GOLDEN_FIXTURES],
+)
+def test_wire_invariant_golden_fixtures_vtimezone_valid(
+    fixture_path: pathlib.Path,
+) -> None:
+    """I-W-007: Serialized VTIMEZONE blocks in golden fixtures satisfy RFC 5545 §3.6.5."""
+    cal = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
+    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    errors = run_wire_check(_INV_VTIMEZONE_VALID, WirePair(ics_after=ics_out))
+    assert not errors, errors
+
+
+def test_wire_invariant_from_tzif_all_iana_zones_vtimezone_valid() -> None:
+    """I-W-007: Every loadable IANA zone generated via Timezone.from_tzif satisfies RFC 5545 §3.6.5."""
+    failures: list[tuple[str, list[str]]] = []
+    tested = 0
+    for tz_key in sorted(zoneinfo.available_timezones()):
+        if tz_key == "localtime":
+            continue
+        cal = Calendar()
+        cal.timezones.append(Timezone.from_tzif(tz_key))
+        ics_out = IcsCalendarStream.calendar_to_ics(cal)
+        errors = run_wire_check(_INV_VTIMEZONE_VALID, WirePair(ics_after=ics_out))
+        tested += 1
+        if errors:
+            failures.append((tz_key, errors))
+    assert tested > 100
+    assert not failures, failures
+
+
+_VALARM_MATRIX_CASES: list[tuple[str, str]] = [
+    (
+        "vevent-display-relative-start",
+        _wrap_vevent(
+            ["SUMMARY:Standup"],
+            extra=(
+                "BEGIN:VALARM\r\n"
+                "ACTION:DISPLAY\r\n"
+                "DESCRIPTION:Starts in 15m\r\n"
+                "TRIGGER:-PT15M\r\n"
+                "END:VALARM\r\n"
+            ),
+        ),
+    ),
+    (
+        "vevent-display-related-end-repeat",
+        _wrap_vevent(
+            ["SUMMARY:Workshop"],
+            extra=(
+                "BEGIN:VALARM\r\n"
+                "ACTION:DISPLAY\r\n"
+                "DESCRIPTION:Wrap up\r\n"
+                "TRIGGER;RELATED=END:-PT5M\r\n"
+                "REPEAT:2\r\n"
+                "DURATION:PT5M\r\n"
+                "END:VALARM\r\n"
+            ),
+        ),
+    ),
+    (
+        "vevent-duration-parent-related-end",
+        _wrap_component(
+            "VEVENT",
+            [
+                "DTSTART:20250501T090000Z",
+                "DURATION:PT1H",
+                "SUMMARY:Duration Event",
+            ],
+            extra=(
+                "BEGIN:VALARM\r\n"
+                "ACTION:DISPLAY\r\n"
+                "DESCRIPTION:Ending\r\n"
+                "TRIGGER;RELATED=END:PT0S\r\n"
+                "END:VALARM\r\n"
+            ),
+        ),
+    ),
+    (
+        "vevent-audio-absolute-utc-attach",
+        _wrap_vevent(
+            ["SUMMARY:Chime"],
+            extra=(
+                "BEGIN:VALARM\r\n"
+                "ACTION:AUDIO\r\n"
+                "TRIGGER;VALUE=DATE-TIME:20250501T085500Z\r\n"
+                "ATTACH;FMTTYPE=audio/basic:https://example.com/chime.wav\r\n"
+                "END:VALARM\r\n"
+            ),
+        ),
+    ),
+    (
+        "vevent-email-required-fields",
+        _wrap_vevent(
+            ["SUMMARY:Reminder"],
+            extra=(
+                "BEGIN:VALARM\r\n"
+                "ACTION:EMAIL\r\n"
+                "SUMMARY:Meeting reminder\r\n"
+                "DESCRIPTION:Starts soon\r\n"
+                "TRIGGER:-PT30M\r\n"
+                "ATTENDEE:mailto:alice@example.com\r\n"
+                "ATTACH:https://example.com/agenda.pdf\r\n"
+                "END:VALARM\r\n"
+            ),
+        ),
+    ),
+    (
+        "vtodo-display-related-start",
+        _wrap_component(
+            "VTODO",
+            [
+                "DTSTART:20250501T090000Z",
+                "DUE:20250501T170000Z",
+                "SUMMARY:File report",
+            ],
+            extra=(
+                "BEGIN:VALARM\r\n"
+                "ACTION:DISPLAY\r\n"
+                "DESCRIPTION:Start task\r\n"
+                "TRIGGER:-PT10M\r\n"
+                "END:VALARM\r\n"
+            ),
+        ),
+    ),
+    (
+        "vtodo-display-due-related-end",
+        _wrap_component(
+            "VTODO",
+            ["DUE:20250501T170000Z", "SUMMARY:Submit taxes"],
+            extra=(
+                "BEGIN:VALARM\r\n"
+                "ACTION:DISPLAY\r\n"
+                "DESCRIPTION:Due soon\r\n"
+                "TRIGGER;RELATED=END:-PT1H\r\n"
+                "END:VALARM\r\n"
+            ),
+        ),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "ics_in",
+    [pytest.param(ics, id=case_id) for case_id, ics in _VALARM_MATRIX_CASES],
+)
+def test_wire_invariant_valarm_matrix_valid(ics_in: str) -> None:
+    """I-W-008: Round-tripped VALARM matrix satisfies RFC 5545 §3.6.6 / §3.8.6.3."""
+    cal = IcsCalendarStream.calendar_from_ics(ics_in)
+    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    errors = run_wire_check(_INV_VALARM_VALID, WirePair(ics_after=ics_out))
+    assert not errors, errors
+
+
+# Strict xfail burndown table for real RFC 5545 VALARM violations re-emitted by ical.
+_KNOWN_FIXTURE_VALARM_VIOLATIONS: dict[str, str] = {
+    "tests/testdata/duration_negative.ics": (
+        "ical re-emits negative mixed-unit VALARM DURATION (-P1W6DT15H)"
+    ),
+}
+
+_FIXTURE_VALARM_CASES = [
+    pytest.param(
+        path,
+        id=str(path),
+        marks=(
+            pytest.mark.xfail(
+                strict=True, reason=_KNOWN_FIXTURE_VALARM_VIOLATIONS[str(path)]
+            )
+            if str(path) in _KNOWN_FIXTURE_VALARM_VIOLATIONS
+            else ()
+        ),
+    )
+    for path in _GOLDEN_FIXTURES
+]
+
+
+@pytest.mark.parametrize("fixture_path", _FIXTURE_VALARM_CASES)
+def test_wire_invariant_golden_fixtures_valarm_valid(
+    fixture_path: pathlib.Path,
+) -> None:
+    """I-W-008: Serialized VALARM blocks in golden fixtures satisfy RFC 5545 §3.6.6."""
+    cal = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
+    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    errors = run_wire_check(_INV_VALARM_VALID, WirePair(ics_after=ics_out))
     assert not errors, errors

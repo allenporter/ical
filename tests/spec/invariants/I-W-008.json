@@ -1,0 +1,93 @@
+{
+  "id": "I-W-008",
+  "title": "VALARM Components Satisfy RFC 5545 Structural Constraints",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.6.6",
+      "line_start": 4076,
+      "line_end": 4087,
+      "verbatim_quote": "dispprop   = *(\n           ;\n           ; The following are REQUIRED,\n           ; but MUST NOT occur more than once.\n           ;\n           action / description / trigger /\n           ;\n           ; 'duration' and 'repeat' are both OPTIONAL,\n           ; and MUST NOT occur more than once each;\n           ; but if one occurs, so MUST the other.\n           ;\n           duration / repeat /"
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.6.6",
+      "line_start": 4156,
+      "line_end": 4158,
+      "verbatim_quote": "The \"VALARM\" calendar component MUST only appear within either a\n\"VEVENT\" or \"VTODO\" calendar component.  \"VALARM\" calendar\ncomponents cannot be nested."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.6.3",
+      "line_start": 7613,
+      "line_end": 7629,
+      "verbatim_quote": "The \"RELATED\" property parameter is not valid if the value type of\nthe property is set to DATE-TIME (i.e., for an absolute date and\ntime alarm trigger).  If a value type of DATE-TIME is specified,\nthen the property value MUST be specified in the UTC time format."
+    }
+  ],
+  "statement": "Every VALARM component is nested directly inside VEVENT or VTODO (with no nested sub-components), carries exactly one non-empty ACTION and one TRIGGER (without TZID or duplicate VALUE/RELATED parameters), pairs REPEAT with a positive DURATION (both present or both absent), enforces action-specific required and forbidden properties (DISPLAY, EMAIL, AUDIO), uses UTC without RELATED for VALUE=DATE-TIME triggers, and satisfies parent DTSTART/DTEND/DUE/DURATION prerequisites for RELATED=START|END.",
+  "rationale": "Missing or incompatible action properties, unpaired REPEAT/DURATION, non-UTC absolute triggers, invalid TZID/RELATED parameters, or RELATED=END triggers on end-less components produce invalid alarms that clients silently drop or fail to fire.",
+  "check": "wire_valarm_structural_validity",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valid_display_and_absolute_alarms",
+      "description": "Valid DISPLAY alarm with REPEAT+DURATION and valid AUDIO alarm with UTC TRIGGER.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:a1\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Meeting soon\r\nTRIGGER:-PT15M\r\nREPEAT:2\r\nDURATION:PT5M\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER;VALUE=DATE-TIME:20250501T085000Z\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "repeat_without_duration",
+      "description": "REPEAT without DURATION violates RFC 5545 Section 3.6.6.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:a2\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Ping\r\nTRIGGER:-PT10M\r\nREPEAT:2\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "display_missing_description",
+      "description": "ACTION=DISPLAY without DESCRIPTION violates RFC 5545 Section 3.6.6.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:a3\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "display_with_forbidden_attach",
+      "description": "ACTION=DISPLAY with ATTACH violates RFC 5545 Section 3.6.6 dispprop.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:a3b\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Ping\r\nTRIGGER:-PT10M\r\nATTACH:https://example.com/a.wav\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "absolute_trigger_not_utc",
+      "description": "VALUE=DATE-TIME TRIGGER without Z suffix violates RFC 5545 Section 3.8.6.3.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:a4\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Ping\r\nTRIGGER;VALUE=DATE-TIME:20250501T084500\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "relative_trigger_with_tzid",
+      "description": "DURATION TRIGGER with TZID violates RFC 5545 Section 3.2.19.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:a4b\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Ping\r\nTRIGGER;TZID=America/New_York:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_related_param_on_trigger",
+      "description": "Duplicate RELATED parameters on TRIGGER violate RFC 5545 Section 3.8.6.3.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:a4c\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Ping\r\nTRIGGER;RELATED=START;RELATED=BOGUS:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "related_end_without_parent_end",
+      "description": "TRIGGER;RELATED=END on a VEVENT with neither DTEND nor DURATION.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:a5\r\nDTSTART:20250501T090000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Ping\r\nTRIGGER;RELATED=END:-PT5M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "email_missing_summary_and_attendee",
+      "description": "ACTION=EMAIL requires SUMMARY, DESCRIPTION, and at least one ATTENDEE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:a6\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nDESCRIPTION:Body\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "valarm_outside_vevent_or_vtodo",
+      "description": "VALARM directly under VCALENDAR violates RFC 5545 Section 3.6.6.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Ping\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "related_start_vtodo_missing_dtstart",
+      "description": "Relative TRIGGER (default RELATED=START) on a VTODO without DTSTART violates RFC 5545.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:a7\r\nDUE:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Ping\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "audit_notes": []
+}
