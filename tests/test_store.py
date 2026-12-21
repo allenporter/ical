@@ -2413,17 +2413,16 @@ def test_this_and_future_timezone_aware(
         recurrence_range=Range.THIS_AND_FUTURE,
     )
     events = [e for e in calendar.timeline if e.uid == "tz-count-uid"]
-    # BROKEN:
-    # 1) _apply_delete parses recurrence_id as a naive datetime for Range.THIS_AND_FUTURE and
-    #    converts it to UTC using system local time, setting UNTIL before the May 5 occurrence.
-    # 2) _apply_edit compares ruleset occurrences against the new dtstart (11:00) instead of
-    #    the original occurrence time (09:00), decrementing COUNT twice (3 -> 1) and dropping May 7.
+    # BROKEN (edit COUNT bug; delete UNTIL bug is fixed):
+    # _apply_edit compares ruleset occurrences against new dtstart (11:00) instead of
+    # the original time (09:00), decrementing COUNT twice (3 -> 1) and dropping May 7.
     # assert [e.dtstart for e in events] == [
     #     datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ),
     #     datetime.datetime(2025, 5, 6, 11, 0, tzinfo=NY_TZ),
     #     datetime.datetime(2025, 5, 7, 11, 0, tzinfo=NY_TZ),
     # ]
     assert [e.dtstart for e in events] == [
+        datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ),
         datetime.datetime(2025, 5, 6, 11, 0, tzinfo=NY_TZ),
     ]
 
@@ -2634,18 +2633,11 @@ def test_this_and_future_first_instance_timezone_aware(
         recurrence_id="20250505T090000",
         recurrence_range=Range.THIS_AND_FUTURE,
     )
-    # BROKEN: _apply_edit and _apply_delete check `RecurrenceId.to_value(recurrence_id) == store_item.dtstart`,
-    # comparing a naive datetime against a timezone-aware datetime (always False). Instead of replacing
-    # the series in place (recurrence_id=None), it forks a duplicate VEVENT and truncates the original
-    # series with UNTIL = dtstart - 1 day, leaving a dead VEVENT in calendar.events.
-    # assert len(calendar.events) == 1
+    # BROKEN (edit first-instance check): edit() still checks naive recurrence_id
+    # == dtstart, so it sets recurrence_id on the replacement (master is deleted).
     # assert calendar.events[0].recurrence_id is None
-    assert len(calendar.events) == 2
+    assert len(calendar.events) == 1
     assert calendar.events[0].recurrence_id == "20250505T090000"
-    assert calendar.events[1].rrule is not None
-    assert calendar.events[1].rrule.until == datetime.datetime(
-        2025, 5, 4, 9, 0, tzinfo=datetime.timezone.utc
-    )
 
     store.add(
         Event(
@@ -2661,12 +2653,7 @@ def test_this_and_future_first_instance_timezone_aware(
         recurrence_id="20250505T090000",
         recurrence_range=Range.THIS_AND_FUTURE,
     )
-    # BROKEN: Deleting the first instance with Range.THIS_AND_FUTURE on a tz-aware series
-    # fails the `RecurrenceId.to_value(recurrence_id) == store_item.dtstart` check and leaves
-    # a dead VEVENT with UNTIL = dtstart - 1 day instead of removing the VEVENT from calendar.events
-    # (unlike test_delete_this_and_future_event_with_first_instance for floating events).
-    # assert [e for e in calendar.events if e.uid == "tz-first-delete-uid"] == []
-    assert len([e for e in calendar.events if e.uid == "tz-first-delete-uid"]) == 1
+    assert [e for e in calendar.events if e.uid == "tz-first-delete-uid"] == []
 
 
 def test_this_and_future_delete_with_single_instance_overrides(
@@ -2749,14 +2736,8 @@ def test_this_and_future_delete_with_single_instance_overrides(
     remaining_case2 = [
         e.dtstart for e in calendar.timeline if e.uid == "future-override-uid"
     ]
-    # BROKEN: Truncating the master series at May 2 with Range.THIS_AND_FUTURE does not remove
-    # future standalone Range.NONE overrides (May 4), leaving the May 4 override orphaned in the calendar.
-    # assert remaining_case2 == [
-    #     datetime.datetime(2025, 5, 1, 9, 0),
-    # ]
     assert remaining_case2 == [
         datetime.datetime(2025, 5, 1, 9, 0),
-        datetime.datetime(2025, 5, 4, 11, 0),
     ]
 
 
@@ -2783,14 +2764,9 @@ def test_this_and_future_until_truncation_dst_and_subdaily(
         recurrence_range=Range.THIS_AND_FUTURE,
     )
     remaining_dst = [e.dtstart for e in calendar.timeline if e.uid == "dst-daily-uid"]
-    # BROKEN: On 2025-03-09 (EDT, UTC-4), 09:00 is 13:00Z, whereas on 2025-03-08 (EST, UTC-5),
-    # 09:00 is 14:00Z. _apply_delete computes `exdate.astimezone(utc) - timedelta(days=1)` =
-    # 2025-03-08T13:00:00Z (08:00 EST), which is 1 hour before the March 8 occurrence (09:00 EST),
-    # unintentionally deleting the March 8 occurrence as well (#744).
-    # assert remaining_dst == [
-    #     datetime.datetime(2025, 3, 8, 9, 0, tzinfo=NY_TZ),
-    # ]
-    assert remaining_dst == []
+    assert remaining_dst == [
+        datetime.datetime(2025, 3, 8, 9, 0, tzinfo=NY_TZ),
+    ]
 
     # 2. Sub-daily (FREQ=HOURLY) recurrence on the same day
     store.add(
@@ -2808,16 +2784,10 @@ def test_this_and_future_until_truncation_dst_and_subdaily(
         recurrence_range=Range.THIS_AND_FUTURE,
     )
     remaining_hourly = [e.dtstart for e in calendar.timeline if e.uid == "hourly-uid"]
-    # BROKEN: _apply_delete subtracts timedelta(days=1) instead of timedelta(seconds=1) for
-    # datetime.datetime values, setting UNTIL to 2025-04-30 11:00 (< dtstart 2025-05-01 09:00)
-    # and wiping out the 09:00 and 10:00 occurrences on the same day (#744).
-    # Note: datetime.date (all-day) events must continue to subtract timedelta(days=1) because
-    # subtracting timedelta(seconds=1) from a datetime.date is a no-op in Python (#145).
-    # assert remaining_hourly == [
-    #     datetime.datetime(2025, 5, 1, 9, 0),
-    #     datetime.datetime(2025, 5, 1, 10, 0),
-    # ]
-    assert remaining_hourly == []
+    assert remaining_hourly == [
+        datetime.datetime(2025, 5, 1, 9, 0),
+        datetime.datetime(2025, 5, 1, 10, 0),
+    ]
 
 
 def test_edit_rdate_only_series_keeps_exdate_of_dtstart(
@@ -3178,3 +3148,314 @@ def test_whole_series_edit_preserves_legacy_dual_exdate_override(
     assert len(calendar.events) == 2
     override = next(e for e in calendar.events if e.recurrence_id == "20250502T090000")
     assert override.summary == "Legacy Override"
+
+
+def test_this_and_future_delete_clears_rrule_when_only_earlier_rdate_survives(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """THIS_AND_FUTURE delete at DTSTART promotes surviving earlier RDATE."""
+    store.add(
+        Event(
+            uid="early-rdate",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 3, 9, 0),
+            dtend=datetime.datetime(2025, 5, 3, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            rdate=[
+                datetime.datetime(2025, 5, 1, 9, 0),
+                datetime.datetime(2025, 5, 6, 9, 0),
+            ],
+        )
+    )
+
+    store.delete(
+        "early-rdate",
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert len(calendar.events) == 1
+    assert calendar.events[0].dtstart == datetime.datetime(2025, 5, 1, 9, 0)
+    assert calendar.events[0].dtend == datetime.datetime(2025, 5, 1, 9, 30)
+    assert calendar.events[0].rrule is None
+    assert calendar.events[0].rdate == []
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.datetime(2025, 5, 1, 9, 0),
+    ]
+
+
+def test_this_and_future_delete_todo_promotes_earlier_rdate(
+    calendar: Calendar,
+    todo_store: TodoStore,
+) -> None:
+    """THIS_AND_FUTURE delete on a Todo promotes surviving earlier RDATE and due."""
+    todo_store.add(
+        Todo(
+            uid="todo-early-rdate",
+            summary="Chores",
+            dtstart=datetime.datetime(2025, 5, 3, 9, 0),
+            due=datetime.datetime(2025, 5, 3, 10, 0),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            rdate=[datetime.datetime(2025, 5, 1, 9, 0)],
+        )
+    )
+
+    todo_store.delete(
+        "todo-early-rdate",
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert len(calendar.todos) == 1
+    assert calendar.todos[0].dtstart == datetime.datetime(2025, 5, 1, 9, 0)
+    assert calendar.todos[0].due == datetime.datetime(2025, 5, 1, 10, 0)
+    assert calendar.todos[0].rrule is None
+    assert calendar.todos[0].rdate == []
+
+
+def test_this_and_future_delete_at_rdate_preserves_earlier_rrule(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """THIS_AND_FUTURE delete at a later RDATE leaves earlier RRULE intact."""
+    store.add(
+        Event(
+            uid="late-rdate",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            rdate=[
+                datetime.datetime(2025, 5, 5, 9, 0),
+                datetime.datetime(2025, 5, 6, 9, 0),
+            ],
+        )
+    )
+
+    store.delete(
+        "late-rdate",
+        recurrence_id="20250505T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert calendar.events[0].rrule == Recur.from_rrule("FREQ=DAILY;COUNT=2")
+    assert calendar.events[0].rdate == []
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.datetime(2025, 5, 1, 9, 0),
+        datetime.datetime(2025, 5, 2, 9, 0),
+    ]
+
+
+def test_this_and_future_delete_clears_exdate_when_no_longer_recurring(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """THIS_AND_FUTURE delete on RDATE-only series clears EXDATE if non-recurring."""
+    store.add(
+        Event(
+            uid="rdate-only-exdate",
+            summary="Ad-hoc",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rdate=[
+                datetime.datetime(2025, 5, 2, 9, 0),
+                datetime.datetime(2025, 5, 3, 9, 0),
+            ],
+            exdate=[datetime.datetime(2025, 5, 3, 9, 0)],
+        )
+    )
+
+    store.delete(
+        "rdate-only-exdate",
+        recurrence_id="20250502T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert calendar.events[0].rdate == []
+    assert calendar.events[0].exdate == []
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.datetime(2025, 5, 1, 9, 0),
+    ]
+
+
+def test_this_and_future_delete_at_legacy_dual_exdate_override(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """THIS_AND_FUTURE delete at legacy dual-EXDATE override truncates master."""
+    calendar.events.append(
+        Event(
+            uid="legacy-taf",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=5"),
+            exdate=[datetime.datetime(2025, 5, 3, 9, 0)],
+        )
+    )
+    calendar.events.append(
+        Event(
+            uid="legacy-taf",
+            recurrence_id="20250503T090000",
+            summary="Moved Day 3",
+            dtstart=datetime.datetime(2025, 5, 3, 11, 0),
+            dtend=datetime.datetime(2025, 5, 3, 11, 30),
+        )
+    )
+
+    store.delete(
+        "legacy-taf",
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert len(calendar.events) == 1
+    assert calendar.events[0].exdate == []
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.datetime(2025, 5, 1, 9, 0),
+        datetime.datetime(2025, 5, 2, 9, 0),
+    ]
+
+
+def test_this_and_future_delete_preserves_prior_override_and_purges_future(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """THIS_AND_FUTURE delete keeps overrides before split and purges at/after."""
+    store.add(
+        Event(
+            uid="mixed-overrides",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=5"),
+        )
+    )
+    store.edit(
+        "mixed-overrides",
+        Event(summary="Early Override", dtstart=datetime.datetime(2025, 5, 2, 10, 0)),
+        recurrence_id="20250502T090000",
+        recurrence_range=Range.NONE,
+    )
+    store.edit(
+        "mixed-overrides",
+        Event(summary="Late Override", dtstart=datetime.datetime(2025, 5, 1, 8, 0)),
+        recurrence_id="20250504T090000",
+        recurrence_range=Range.NONE,
+    )
+
+    store.delete(
+        "mixed-overrides",
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert len(calendar.events) == 2
+    assert {e.recurrence_id for e in calendar.events} == {None, "20250502T090000"}
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == [
+        ("Standup", datetime.datetime(2025, 5, 1, 9, 0)),
+        ("Early Override", datetime.datetime(2025, 5, 2, 10, 0)),
+    ]
+
+
+def test_this_and_future_delete_first_instance_of_non_master_segment(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """THIS_AND_FUTURE delete at first instance of a split segment removes it."""
+    store.add(
+        Event(
+            uid="split-seg",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=5"),
+        )
+    )
+    store.edit(
+        "split-seg",
+        Event(summary="New Standup"),
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    store.delete(
+        "split-seg",
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert len(calendar.events) == 1
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == [
+        ("Standup", datetime.datetime(2025, 5, 1, 9, 0)),
+        ("Standup", datetime.datetime(2025, 5, 2, 9, 0)),
+    ]
+
+
+def test_this_and_future_delete_rdate_only_with_prior_override(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Truncating RDATE-only master keeps it recurring while a prior override exists."""
+    store.add(
+        Event(
+            uid="rdate-ov",
+            summary="Ad-hoc",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rdate=[
+                datetime.datetime(2025, 5, 2, 9, 0),
+                datetime.datetime(2025, 5, 3, 9, 0),
+            ],
+        )
+    )
+    store.edit(
+        "rdate-ov",
+        Event(summary="Override Day 1", dtstart=datetime.datetime(2025, 5, 1, 11, 0)),
+        recurrence_id="20250501T090000",
+        recurrence_range=Range.NONE,
+    )
+
+    store.delete(
+        "rdate-ov",
+        recurrence_id="20250502T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == [
+        ("Override Day 1", datetime.datetime(2025, 5, 1, 11, 0)),
+    ]
+
+
+def test_this_and_future_delete_fallback_dst_distinguishes_fold(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Fall-back DST fold=0 and fold=1 instants are distinguished on delete."""
+    fold0 = datetime.datetime(2025, 11, 2, 1, 30, tzinfo=NY_TZ, fold=0)
+    fold1 = datetime.datetime(2025, 11, 2, 1, 30, tzinfo=NY_TZ, fold=1)
+    store.add(
+        Event(
+            uid="fallback-rdate",
+            summary="Fall-back",
+            dtstart=fold0,
+            dtend=fold0 + datetime.timedelta(minutes=30),
+            rdate=[fold1],
+        )
+    )
+
+    store.delete(
+        "fallback-rdate",
+        recurrence_id="20251102T063000Z",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert len(calendar.events) == 1
+    assert calendar.events[0].rdate == []
+    timeline = list(calendar.timeline)
+    assert len(timeline) == 1
+    assert isinstance(timeline[0].dtstart, datetime.datetime)
+    assert timeline[0].dtstart.astimezone(datetime.timezone.utc) == datetime.datetime(
+        2025, 11, 2, 5, 30, tzinfo=datetime.timezone.utc
+    )
