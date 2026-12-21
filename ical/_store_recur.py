@@ -135,12 +135,33 @@ def align_recurrence_id_value(
     return rid_val
 
 
+def _same_temporal(
+    left: datetime.date | datetime.datetime,
+    right: datetime.date | datetime.datetime,
+) -> bool:
+    """Compare two dates/datetimes by class and UTC instant (honoring PEP 495 fold)."""
+    return temporal_class(left) == temporal_class(right) and comparable_instant(
+        left
+    ) == comparable_instant(right)
+
+
 def aligned_recurrence_id(
     recurrence_id: str,
     ref_dtstart: datetime.datetime | datetime.date | None,
 ) -> RecurrenceId:
-    """Build a RecurrenceId preserving the series DTSTART value type and TZID."""
+    """Build a RecurrenceId preserving the series DTSTART value type and TZID.
+
+    For ambiguous fall-back ``fold=1`` occurrences, normalizes to UTC so the
+    stored RECURRENCE-ID uniquely distinguishes ``fold=1`` from ``fold=0``.
+    """
     aligned = align_recurrence_id_value(recurrence_id, ref_dtstart)
+    if (
+        isinstance(aligned, datetime.datetime)
+        and aligned.tzinfo is not None
+        and aligned.fold == 1
+        and aligned.utcoffset() != aligned.replace(fold=0).utcoffset()
+    ):
+        aligned = aligned.astimezone(datetime.UTC)
     return RecurrenceId.__parse_property_value__(aligned)
 
 
@@ -152,9 +173,10 @@ def recurrence_id_matches(
     """Return True if two recurrence IDs refer to the same occurrence."""
     if item_rid == query_rid:
         return True
-    return align_recurrence_id_value(
-        item_rid, ref_dtstart
-    ) == align_recurrence_id_value(query_rid, ref_dtstart)
+    return _same_temporal(
+        align_recurrence_id_value(item_rid, ref_dtstart),
+        align_recurrence_id_value(query_rid, ref_dtstart),
+    )
 
 
 def comparable_instant(
@@ -291,7 +313,7 @@ def _match_item(
         elif dt > _MAX_SCAN_DATE:
             _LOGGER.debug("Aborting scan, date %s is beyond max scan date", dt)
             break
-        if dt == dtstart:
+        if _same_temporal(dt, dtstart):
             _LOGGER.debug("Found expanded recurrence_id: %s", dt)
             return True
     return False
@@ -335,16 +357,20 @@ def prune_invalid_exdates(
         return exdate
 
     tzinfo = tzinfo_of(dtstart)
-    exdate_normalized = {ex: normalize_datetime(ex, tzinfo=tzinfo) for ex in exdate}
-    max_exdate_normalized = max(exdate_normalized.values())
+    exdate_instants = [comparable_instant(ex, tzinfo) for ex in exdate]
+    max_exdate_instant = max(exdate_instants)
     allowed_occurrences = set()
     for occ in occurrences_iter:
-        occ_normalized = normalize_datetime(occ, tzinfo=tzinfo)
-        if occ_normalized > max_exdate_normalized:
+        occ_instant = comparable_instant(occ, tzinfo)
+        if occ_instant > max_exdate_instant:
             break
-        allowed_occurrences.add(occ_normalized)
+        allowed_occurrences.add(occ_instant)
 
-    return [ex for ex in exdate if exdate_normalized[ex] in allowed_occurrences]
+    return [
+        ex
+        for ex, inst in zip(exdate, exdate_instants, strict=True)
+        if inst in allowed_occurrences
+    ]
 
 
 def is_override_valid_for_master(
@@ -357,13 +383,17 @@ def is_override_valid_for_master(
     raw_rid_val = RecurrenceId.to_value(override.recurrence_id)
     if temporal_class(raw_rid_val) != temporal_class(master.dtstart):
         return False
-    rid_val = align_recurrence_id_value(override.recurrence_id, master.dtstart)
+    tzinfo = tzinfo_of(master.dtstart)
+    target = comparable_instant(
+        align_recurrence_id_value(override.recurrence_id, master.dtstart), tzinfo
+    )
     # Check against the raw candidate set (ignoring master.exdate) so legacy
     # dual-EXDATE overrides remain valid across whole-series metadata edits.
     for dt in as_rrule(master.rrule, master.rdate, [], master.dtstart) or ():
-        if dt == rid_val:
+        occ_instant = comparable_instant(dt, tzinfo)
+        if occ_instant == target:
             return True
-        if dt > rid_val:
+        if occ_instant > target:
             break
     return False
 
@@ -377,12 +407,7 @@ def is_first_instance(
     target = parse_rid_with_default_tz(recurrence_id, dtstart)
     candidates = as_rrule(item.rrule, item.rdate, [], dtstart)
     first = next(iter(candidates), None) if candidates is not None else None
-    tzinfo = tzinfo_of(dtstart)
-    return (
-        first is not None
-        and temporal_class(target) == temporal_class(dtstart)
-        and comparable_instant(target, tzinfo) == comparable_instant(first, tzinfo)
-    )
+    return first is not None and _same_temporal(target, first)
 
 
 def _compute_truncation_until(
@@ -457,12 +482,18 @@ def _promote_earliest_rdate(
     )
     remaining = [rd for idx, rd in enumerate(surviving_rdates) if idx != earliest_idx]
     new_start = rdate_start(surviving_rdates[earliest_idx])
+    if (
+        isinstance(new_start, datetime.datetime)
+        and new_start.tzinfo is not None
+        and tzinfo is not None
+    ):
+        new_start = new_start.astimezone(tzinfo)
     dur = store_item.computed_duration
     updates: dict[str, Any] = {"dtstart": new_start, "rdate": remaining}
     if isinstance(store_item, Event) and store_item.dtend:
-        updates["dtend"] = new_start + dur
+        updates["dtend"] = _add_elapsed_duration(new_start, dur)
     elif isinstance(store_item, Todo) and store_item.due:
-        updates["due"] = new_start + dur
+        updates["due"] = _add_elapsed_duration(new_start, dur)
     return new_start, remaining, updates
 
 
@@ -625,6 +656,28 @@ def _shift_rdate_wall_clock(
             updates["end"] = _shift_temporal_wall_clock(val.end, delta, old_tz, new_tz)
         return val.model_copy(update=updates)
     return _shift_temporal_wall_clock(val, delta, old_tz, new_tz)
+
+
+def reanchor_first_instance_dtstart(
+    first_instance_rid: str,
+    store_dtstart: datetime.date | datetime.datetime,
+    patch_dtstart: datetime.date | datetime.datetime,
+) -> datetime.date | datetime.datetime:
+    """Re-anchor a first-instance THIS_AND_FUTURE shift when an RDATE precedes DTSTART.
+
+    When the earliest occurrence is an RDATE before DTSTART, shifting that first
+    slot by ``delta`` shifts DTSTART by the same wall-clock ``delta`` rather
+    than pulling DTSTART back to the RDATE's date.
+    """
+    old_slot = align_recurrence_id_value(first_instance_rid, store_dtstart)
+    if temporal_class(patch_dtstart) != temporal_class(store_dtstart) or _same_temporal(
+        old_slot, store_dtstart
+    ):
+        return patch_dtstart
+    delta = _wall_clock_delta(old_slot, patch_dtstart)
+    return _shift_temporal_wall_clock(
+        store_dtstart, delta, tzinfo_of(store_dtstart), tzinfo_of(patch_dtstart)
+    )
 
 
 def realign_schedule_for_dtstart(

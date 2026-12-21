@@ -4166,3 +4166,164 @@ def test_add_registers_vtimezones_for_rdate_and_exdate(
         "America/New_York",
         "Europe/London",
     }
+
+
+@pytest.mark.parametrize("frozen_time", [None])
+def test_edit_dst_fallback_fold1_rdate_preserves_utc_recurrence_id(
+    frozen_time: None,
+) -> None:
+    """Editing an ambiguous fold=1 occurrence stores a UTC RECURRENCE-ID."""
+    # Disable autouse freezegun: FakeDatetime.astimezone drops PEP 495 fold=1.
+    del frozen_time
+    calendar = Calendar()
+    store = EventStore(calendar)
+    store.add(
+        Event(
+            uid="dst-fb",
+            summary="FallBack",
+            dtstart=datetime.datetime(2026, 10, 31, 1, 30, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 10, 31, 2, 30, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            rdate=[datetime.datetime(2026, 11, 1, 1, 30, tzinfo=NY_TZ, fold=1)],
+        )
+    )
+
+    store.edit(
+        "dst-fb",
+        Event(summary="Fold1 Edited"),
+        recurrence_id="20261101T063000Z",
+    )
+
+    overrides = [e for e in calendar.events if e.recurrence_id is not None]
+    assert len(overrides) == 1
+    assert overrides[0].recurrence_id == "20261101T063000Z"
+    assert [
+        (
+            e.summary,
+            e.dtstart.isoformat() if isinstance(e.dtstart, datetime.datetime) else "",
+        )
+        for e in calendar.timeline
+    ] == [
+        ("FallBack", "2026-10-31T01:30:00-04:00"),
+        ("FallBack", "2026-11-01T01:30:00-04:00"),
+        ("Fold1 Edited", "2026-11-01T01:30:00-05:00"),
+        ("FallBack", "2026-11-02T01:30:00-05:00"),
+    ]
+
+
+def test_whole_series_shift_prunes_fold0_override_when_only_fold1_remains() -> None:
+    """Whole-series shift prunes a fold=0 override even if a fold=1 RDATE exists."""
+    calendar = Calendar()
+    store = EventStore(calendar)
+    store.add(
+        Event(
+            uid="dst-fb-prune",
+            summary="FallBack",
+            dtstart=datetime.datetime(2026, 10, 31, 1, 30, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 10, 31, 2, 30, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            rdate=[datetime.datetime(2026, 11, 1, 1, 30, tzinfo=NY_TZ, fold=1)],
+        )
+    )
+    store.edit(
+        "dst-fb-prune",
+        Event(summary="Fold0 Override"),
+        recurrence_id="20261101T013000",
+    )
+    store.edit(
+        "dst-fb-prune",
+        Event(
+            dtstart=datetime.datetime(2026, 10, 31, 2, 30, tzinfo=NY_TZ),
+            summary="Shifted",
+        ),
+    )
+
+    assert [e for e in calendar.events if e.recurrence_id is not None] == []
+    assert [
+        (
+            e.summary,
+            e.dtstart.isoformat() if isinstance(e.dtstart, datetime.datetime) else "",
+        )
+        for e in calendar.timeline
+    ] == [
+        ("Shifted", "2026-10-31T02:30:00-04:00"),
+        ("Shifted", "2026-11-01T01:30:00-05:00"),
+        ("Shifted", "2026-11-01T02:30:00-05:00"),
+        ("Shifted", "2026-11-02T02:30:00-05:00"),
+    ]
+
+
+def test_whole_series_shift_prunes_fold0_exdate_when_only_fold1_remains() -> None:
+    """Whole-series shift prunes a fold=0 EXDATE without colliding with fold=1 RDATE."""
+    calendar = Calendar()
+    store = EventStore(calendar)
+    store.add(
+        Event(
+            uid="dst-fb-exdate",
+            summary="FallBack",
+            dtstart=datetime.datetime(2026, 10, 31, 1, 30, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 10, 31, 2, 30, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            rdate=[datetime.datetime(2026, 11, 1, 1, 30, tzinfo=NY_TZ, fold=1)],
+        )
+    )
+    store.delete("dst-fb-exdate", recurrence_id="20261101T013000")
+    store.edit(
+        "dst-fb-exdate",
+        Event(
+            dtstart=datetime.datetime(2026, 10, 31, 2, 30, tzinfo=NY_TZ),
+            summary="Shifted",
+        ),
+    )
+
+    assert calendar.events[0].exdate == []
+    assert [
+        e.dtstart.isoformat()
+        for e in calendar.timeline
+        if isinstance(e.dtstart, datetime.datetime)
+    ] == [
+        "2026-10-31T02:30:00-04:00",
+        "2026-11-01T01:30:00-05:00",
+        "2026-11-01T02:30:00-05:00",
+        "2026-11-02T02:30:00-05:00",
+    ]
+
+
+def test_first_instance_this_and_future_shift_on_pre_dtstart_rdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Shifting a first-instance RDATE before DTSTART shifts DTSTART by the same delta."""
+    store.add(
+        Event(
+            uid="pre-rdate",
+            summary="Series",
+            dtstart=datetime.datetime(2026, 10, 31, 1, 30, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 10, 31, 2, 30, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            rdate=[datetime.datetime(2026, 4, 10, 10, 0, tzinfo=NY_TZ)],
+        )
+    )
+
+    store.edit(
+        "pre-rdate",
+        Event(
+            dtstart=datetime.datetime(2026, 4, 10, 11, 0, tzinfo=NY_TZ),
+            summary="Shifted",
+        ),
+        recurrence_id="20260410T100000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert calendar.events[0].dtstart == datetime.datetime(
+        2026, 10, 31, 2, 30, tzinfo=NY_TZ
+    )
+    assert [
+        e.dtstart.isoformat()
+        for e in calendar.timeline
+        if isinstance(e.dtstart, datetime.datetime)
+    ] == [
+        "2026-04-10T11:00:00-04:00",
+        "2026-10-31T02:30:00-04:00",
+        "2026-11-01T02:30:00-05:00",
+    ]
