@@ -40,7 +40,7 @@ SCENARIO_PARAMS = [
 
 def test_ical_compatible_scenarios_discovered() -> None:
     """Ensure ICAL_POLICY selects the expected compatible rule scenarios."""
-    assert len(COMPATIBLE_SCENARIOS) == 59
+    assert len(COMPATIBLE_SCENARIOS) == 61
 
 
 @pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
