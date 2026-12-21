@@ -4039,3 +4039,76 @@ def test_this_and_future_split_across_spring_forward_dst_preserves_elapsed_durat
             datetime.datetime(2026, 3, 9, 4, 30, tzinfo=NY_TZ),
         ),
     ]
+
+
+@pytest.mark.parametrize(
+    "query_rid",
+    ["20260308T033000", "20260308T023000"],
+    ids=["resolved-0330", "gap-alias-0230"],
+)
+def test_edit_spring_forward_dst_gap_occurrence(
+    calendar: Calendar,
+    store: EventStore,
+    query_rid: str,
+) -> None:
+    """Editing a spring-forward gap occurrence matches its resolved post-gap slot."""
+    store.add(
+        Event(
+            uid="dst-gap",
+            summary="Daily 02:30",
+            dtstart=datetime.datetime(2026, 3, 7, 2, 30, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 3, 7, 3, 30, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+
+    store.edit("dst-gap", Event(summary="Gap Override"), recurrence_id=query_rid)
+
+    assert [
+        (
+            e.summary,
+            e.dtstart.isoformat() if isinstance(e.dtstart, datetime.datetime) else "",
+            e.dtend.isoformat() if isinstance(e.dtend, datetime.datetime) else "",
+        )
+        for e in calendar.timeline
+    ] == [
+        ("Daily 02:30", "2026-03-07T02:30:00-05:00", "2026-03-07T03:30:00-05:00"),
+        ("Gap Override", "2026-03-08T03:30:00-04:00", "2026-03-08T04:30:00-04:00"),
+        ("Daily 02:30", "2026-03-09T02:30:00-04:00", "2026-03-09T03:30:00-04:00"),
+    ]
+
+
+def test_this_and_future_shift_exdate_into_spring_forward_dst_gap(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Shifting a series +1h resolves an inherited EXDATE landing in a DST gap."""
+    store.add(
+        Event(
+            uid="dst-exdate",
+            summary="Daily 01:30",
+            dtstart=datetime.datetime(2026, 3, 7, 1, 30, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 3, 7, 2, 30, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+    store.delete("dst-exdate", recurrence_id="20260308T013000")
+    store.edit(
+        "dst-exdate",
+        Event(
+            dtstart=datetime.datetime(2026, 3, 7, 2, 30, tzinfo=NY_TZ),
+            summary="Shifted 02:30",
+        ),
+        recurrence_id="20260307T013000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert [
+        e.dtstart.isoformat()
+        for e in calendar.timeline
+        if isinstance(e.dtstart, datetime.datetime)
+    ] == [
+        "2026-03-07T02:30:00-05:00",
+        "2026-03-09T02:30:00-04:00",
+        "2026-03-10T02:30:00-04:00",
+    ]

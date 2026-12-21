@@ -25,7 +25,7 @@ import logging
 import operator
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import Any, Generic, TypeGuard, TypeVar, Union
+from typing import Any, Generic, TypeGuard, TypeVar, Union, overload
 
 from dateutil import rrule
 
@@ -173,6 +173,51 @@ class AllDayConverter(Iterable[Union[datetime.date, datetime.datetime]]):
         for value in self._dt_iter:
             # Convert back to datetime.date if needed for the original event
             yield datetime.date.fromordinal(value.toordinal())
+
+
+@overload
+def resolve_dst_gap(dt: datetime.datetime) -> datetime.datetime: ...
+
+
+@overload
+def resolve_dst_gap(dt: datetime.date) -> datetime.date: ...
+
+
+def resolve_dst_gap(
+    dt: datetime.date | datetime.datetime,
+) -> datetime.date | datetime.datetime:
+    """Resolve a non-existent spring-forward DST gap time per RFC 5545 §3.3.5.
+
+    In PEP 495, a local wall time inside a spring-forward gap has
+    ``utcoffset(fold=1) > utcoffset(fold=0)`` (the skipped offset delta).
+    Shifting forward by that delta yields the valid post-transition local time
+    representing the same UTC instant (e.g. 02:30 -> 03:30 EDT). Valid local
+    times — including ambiguous fall-back ``fold=0``/``fold=1`` times where
+    ``off1 < off0`` — are returned unchanged.
+    """
+    if not isinstance(dt, datetime.datetime):
+        return dt
+    tz = dt.tzinfo
+    if tz is None or isinstance(tz, datetime.timezone):
+        return dt
+    off0 = dt.replace(fold=0).utcoffset()
+    off1 = dt.replace(fold=1).utcoffset()
+    if off0 is not None and off1 is not None and off1 > off0:
+        return dt.replace(fold=0) + (off1 - off0)
+    return dt
+
+
+class _DstGapConverter(Iterable[Union[datetime.date, datetime.datetime]]):
+    """An iterable that resolves spring-forward DST gap times per RFC 5545 §3.3.5."""
+
+    def __init__(self, dt_iter: Iterable[datetime.date | datetime.datetime]):
+        """Initialize _DstGapConverter."""
+        self._dt_iter = dt_iter
+
+    def __iter__(self) -> Iterator[datetime.date | datetime.datetime]:
+        """Yield occurrences with spring-forward DST gap times shifted forward."""
+        for value in self._dt_iter:
+            yield resolve_dst_gap(value)
 
 
 def _defloat(
@@ -449,6 +494,10 @@ class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]])
         # be in the right format.
         if not isinstance(dtstart, datetime.datetime):
             self._converter = AllDayConverter
+        elif dtstart.tzinfo is not None and not isinstance(
+            dtstart.tzinfo, datetime.timezone
+        ):
+            self._converter = _DstGapConverter
         else:
             self._converter = lambda x: x
         if (
@@ -471,6 +520,8 @@ class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]])
             # DTSTART is the first instance of the recurrence set (RFC 5545
             # 3.8.5.2). Put it first so it keeps its zone on an RDATE tie.
             dates.insert(0, self._dtstart)
+        if isinstance(self._dtstart, datetime.datetime):
+            dates = [resolve_dst_gap(d) for d in dates]
 
         if (
             _is_aware(self._dtstart)

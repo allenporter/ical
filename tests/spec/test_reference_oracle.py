@@ -100,10 +100,10 @@ def assert_rfc_invariants(store: ReferenceStore, label: str) -> list[dict[str, A
 
 
 def test_scenario_count_and_rule_count() -> None:
-    """Ensure all 46 rules and their scenarios are discovered."""
+    """Ensure all 47 rules and their scenarios are discovered."""
     rule_files = list(RULES_DIR.rglob("*.json"))
-    assert len(rule_files) == 46
-    assert len(ALL_SCENARIOS) == 67
+    assert len(rule_files) == 47
+    assert len(ALL_SCENARIOS) == 69
 
 
 @pytest.mark.parametrize(
@@ -449,7 +449,7 @@ def test_split_future_override_migrate_mode() -> None:
 
 
 def test_clean_room_and_full_rule_citation_coverage() -> None:
-    """Verify clean-room oracle modules have 0 forbidden terms and cite all 46 rules."""
+    """Verify clean-room oracle modules have 0 forbidden terms and cite all 47 rules."""
     cleanroom_files = [
         "oracle_policy.py",
         "oracle_duration.py",
@@ -486,5 +486,5 @@ def test_clean_room_and_full_rule_citation_coverage() -> None:
         )
 
     num_rules, citation_errors = verify_path(RULES_DIR)
-    assert num_rules == 46
+    assert num_rules == 47
     assert not citation_errors

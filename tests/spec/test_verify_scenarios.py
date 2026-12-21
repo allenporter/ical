@@ -442,9 +442,9 @@ ALL_SCENARIOS = load_all_scenarios()
 
 
 def test_rule_directory_completeness() -> None:
-    """Verify that all 46 rules exist with unique IDs and zero citation/clean-room errors."""
+    """Verify that all 47 rules exist with unique IDs and zero citation/clean-room errors."""
     count, errors = verify_path(RULES_DIR)
-    assert count == 46
+    assert count == 47
     assert not errors
 
 

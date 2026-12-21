@@ -40,7 +40,7 @@ SCENARIO_PARAMS = [
 
 def test_ical_compatible_scenarios_discovered() -> None:
     """Ensure ICAL_POLICY selects the expected compatible rule scenarios."""
-    assert len(COMPATIBLE_SCENARIOS) == 59
+    assert len(COMPATIBLE_SCENARIOS) == 61
 
 
 @pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
@@ -243,9 +243,9 @@ def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
         if len(occs) > 1:
             picks.append(occs[1])
 
-        # Shift by +2h so America/New_York 01:30 jumps cleanly over the 02:00-03:00
-        # spring-forward gap to 03:30-04:00.
-        shifted_all = _shift_temporal(occs[0]["dtstart"], hours=2)
+        # Shift by +1h so America/New_York 01:30 lands on 02:30, exercising
+        # RFC 5545 §3.3.5 spring-forward DST gap resolution (02:30 -> 03:30-04:00).
+        shifted_all = _shift_temporal(occs[0]["dtstart"], hours=1)
         actions.append(
             (
                 "edit",
@@ -276,7 +276,7 @@ def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
 
         for occ in picks:
             rid = occ.get("recurrence_id") or occ["dtstart"]
-            shifted_occ = _shift_temporal(occ["dtstart"], hours=2)
+            shifted_occ = _shift_temporal(occ["dtstart"], hours=1)
             actions.append(
                 (
                     "edit",

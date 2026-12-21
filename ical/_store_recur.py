@@ -10,7 +10,7 @@ from typing import Any, TypeVar
 
 from .event import Event
 from .exceptions import EventStoreError, StoreError
-from .iter import as_rrule
+from .iter import as_rrule, resolve_dst_gap
 from .timezone import Timezone
 from .todo import Todo
 from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType
@@ -98,12 +98,10 @@ def parse_rid_with_default_tz(
     """
     rid_val = RecurrenceId.to_value(recurrence_id)
     ref_tz = tzinfo_of(ref_dtstart)
-    if (
-        isinstance(rid_val, datetime.datetime)
-        and rid_val.tzinfo is None
-        and ref_tz is not None
-    ):
-        return rid_val.replace(tzinfo=ref_tz)
+    if isinstance(rid_val, datetime.datetime):
+        if rid_val.tzinfo is None and ref_tz is not None:
+            rid_val = rid_val.replace(tzinfo=ref_tz)
+        return resolve_dst_gap(rid_val)
     return rid_val
 
 
@@ -599,7 +597,7 @@ def _shift_temporal_wall_clock(
             local_naive = val.replace(tzinfo=None)
         shifted = local_naive + delta
         if new_tz is not None:
-            return shifted.replace(tzinfo=new_tz)
+            return resolve_dst_gap(shifted.replace(tzinfo=new_tz))
         return shifted
     return val + delta
 
