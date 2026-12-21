@@ -512,7 +512,7 @@ class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]])
         """Combine rule occurrences with explicit dates and exclusions."""
         ruleset = rrule.rruleset()
         for rule in self._rrule:
-            ruleset.rrule(self._converter(rule))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+            ruleset.rrule(self._converter(rule))  # ty: ignore[invalid-argument-type]
         dates = [
             rdate.start if isinstance(rdate, Period) else rdate for rdate in self._rdate
         ]
@@ -532,9 +532,9 @@ class RulesetIterable(SeekableIterable[Union[datetime.datetime, datetime.date]])
             return _InstantMergedRuleset(ruleset, dates, self._exdate)
 
         for rdate in dates:
-            ruleset.rdate(self._defloat(rdate))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+            ruleset.rdate(self._defloat(rdate))  # ty: ignore[invalid-argument-type]
         for exdate in self._exdate:
-            ruleset.exdate(self._defloat(exdate))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+            ruleset.exdate(self._defloat(exdate))  # ty: ignore[invalid-argument-type]
         return ruleset
 
     def __iter__(self) -> Iterator[datetime.datetime | datetime.date]:
