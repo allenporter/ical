@@ -72,7 +72,6 @@ XFAIL_SCENARIOS: frozenset[str] = frozenset(
     "R-L5-002[0]-edit_increments_sequence_and_preserves_created_across_multiple_edits",
     "R-L5-003[0]-partial_delete_updates_dtstamp_and_last_modified",
     "R-L5-003[1]-this_and_future_delete_updates_dtstamp_last_modified_and_sequence",
-    "R-L5-004[0]-todo_status_transition_to_completed_sets_completed_timestamp",
     "R-L5-007[1]-delete_split_segment_does_not_cascade_across_next_or_first_links",
     "R-L5-008[0]-edit_parent_and_partial_delete_preserve_related_children",
     "R-L5-009[0]-add_component_with_sibling_and_child_reltypes_is_accepted",

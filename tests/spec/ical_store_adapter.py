@@ -1,8 +1,9 @@
 """Adapter wrapping production `ical.store.EventStore` / `TodoStore` as a `StoreBackend`.
 
-Bridges canonical `tests/spec/` component dictionaries to real `ical` models so
-`CheckedStore`, scenario vectors, and random/BFS tests can differentially verify
-production `EventStore` and `TodoStore` against all 29 RFC-grounded invariants.
+Bridges canonical `tests/spec/` component dictionaries to real `ical` models using
+only public `ical` APIs so `CheckedStore`, scenario vectors, and random/BFS tests can
+differentially verify production `EventStore` and `TodoStore` against all 29
+RFC-grounded invariants.
 """
 
 from __future__ import annotations
@@ -19,18 +20,32 @@ from ical.exceptions import CalendarParseError, StoreError as IcalStoreError
 from ical.store import EventStore, TodoStore
 from ical.timezone import Timezone
 from ical.todo import Todo
-from ical.types import Range, Recur, RecurrenceId, RelatedTo, RelationshipType
+from ical.types import Period, Range, Recur, RecurrenceId, RelatedTo, RelationshipType
 
 from .oracle_canonical import DEFAULT_DTSTAMP
-from .oracle_duration import canonical_duration_str, parse_rfc5545_duration
-from .oracle_temporal import format_temporal_like, parse_temporal
+from .oracle_duration import parse_rfc5545_duration
+from .oracle_policy import StoreError as OracleStoreError
+from .oracle_temporal import parse_temporal
 
 ICAL_STORE_ERROR_TYPES: tuple[type[Exception], ...] = (
     IcalStoreError,
     CalendarParseError,
     ValidationError,
-    ValueError,
 )
+
+_TEMPORAL_SCALAR_KEYS = frozenset(
+    {"dtstart", "dtend", "due", "dtstamp", "created", "last_modified", "completed"}
+)
+_PASSTHROUGH_SCALAR_KEYS = (
+    "summary",
+    "description",
+    "location",
+    "classification",
+    "priority",
+    "url",
+    "percent",
+)
+_PASSTHROUGH_LIST_KEYS = ("categories", "comment", "resources")
 
 
 def _to_py_temporal(raw: Any, field_name: str) -> datetime.date | datetime.datetime:
@@ -57,7 +72,7 @@ def _to_ical_recurrence_id_arg(raw: str | None) -> str | None:
         return None
     try:
         pt = parse_temporal(raw, "recurrence_id")
-    except Exception:
+    except (OracleStoreError, ValueError):
         return raw
     if pt.kind == "DATE":
         assert isinstance(pt.value, datetime.date)
@@ -72,9 +87,16 @@ def _to_ical_recurrence_id_arg(raw: str | None) -> str | None:
 
 
 def _to_ical_recurrence_id_obj(raw: str) -> RecurrenceId:
-    """Convert a spec recurrence_id string into a `RecurrenceId` instance for a model."""
+    """Convert a spec recurrence_id string into a `RecurrenceId` via its public constructor."""
     val = _to_py_temporal(raw, "recurrence_id")
-    return RecurrenceId.__parse_property_value__(val)
+    if isinstance(val, datetime.datetime):
+        if val.tzinfo == datetime.timezone.utc:
+            return RecurrenceId(
+                val.astimezone(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
+                tzinfo=datetime.timezone.utc,
+            )
+        return RecurrenceId(val.strftime("%Y%m%dT%H%M%S"), tzinfo=val.tzinfo)
+    return RecurrenceId(val.strftime("%Y%m%d"))
 
 
 def _format_py_temporal(val: datetime.date | datetime.datetime) -> str:
@@ -84,9 +106,12 @@ def _format_py_temporal(val: datetime.date | datetime.datetime) -> str:
             return val.strftime("%Y-%m-%dT%H:%M:%S")
         if val.tzinfo == datetime.timezone.utc or str(val.tzinfo) in ("UTC", "Etc/UTC"):
             return val.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        tz_key = getattr(val.tzinfo, "key", None) or str(val.tzinfo)
         offset = val.strftime("%z")
         offset_fmt = f"{offset[:3]}:{offset[3:]}" if len(offset) == 5 else ""
+        # Bare fixed-offset datetime.timezone (non-UTC): emit offset without fake [TZID]
+        if isinstance(val.tzinfo, datetime.timezone):
+            return f"{val.strftime('%Y-%m-%dT%H:%M:%S')}{offset_fmt}"
+        tz_key = getattr(val.tzinfo, "key", None) or str(val.tzinfo)
         return f"{val.strftime('%Y-%m-%dT%H:%M:%S')}{offset_fmt}[{tz_key}]"
     return val.strftime("%Y-%m-%d")
 
@@ -105,32 +130,39 @@ def _to_ical_related_to(raw_rels: list[dict[str, Any]]) -> list[RelatedTo]:
 
 
 def _dict_to_model(
-    data: dict[str, Any], *, default_type: str | None = None, is_patch: bool = False
+    data: dict[str, Any],
+    *,
+    default_type: str | None = None,
+    is_patch: bool = False,
+    default_dtstamp: datetime.datetime | None = None,
 ) -> Event | Todo:
     """Convert a canonical spec component or patch dict into an `Event` or `Todo`."""
     ctype = data.get("type") or default_type
+    if ctype not in (None, "VEVENT", "VTODO"):
+        raise IcalStoreError(f"Unsupported component type: {ctype!r}")
     is_todo = ctype == "VTODO" or (
         ctype is None and any(k in data for k in ("due", "completed"))
     )
+    if is_todo and data.get("dtend") is not None:
+        raise IcalStoreError("VTODO component cannot carry dtend")
+    if not is_todo and (
+        data.get("due") is not None or data.get("completed") is not None
+    ):
+        raise IcalStoreError("VEVENT component cannot carry due or completed")
+
     cls: type[Event | Todo] = Todo if is_todo else Event
     kwargs: dict[str, Any] = {}
 
     for key, val in data.items():
         if key == "type":
             continue
+        if key not in cls.model_fields:
+            raise IcalStoreError(f"Unsupported field {key!r} for {cls.__name__}")
         if val is None:
-            if is_patch and key in cls.model_fields:
+            if is_patch:
                 kwargs[key] = None
             continue
-        if key in (
-            "dtstart",
-            "dtend",
-            "due",
-            "dtstamp",
-            "created",
-            "last_modified",
-            "completed",
-        ):
+        if key in _TEMPORAL_SCALAR_KEYS:
             kwargs[key] = _to_py_temporal(val, key)
         elif key == "duration":
             kwargs[key] = (
@@ -144,8 +176,11 @@ def _dict_to_model(
             kwargs[key] = _to_ical_recurrence_id_obj(val)
         elif key == "related_to":
             kwargs[key] = _to_ical_related_to(val)
-        elif key in cls.model_fields:
+        else:
             kwargs[key] = val
+
+    if not is_patch and "dtstamp" not in kwargs and default_dtstamp is not None:
+        kwargs["dtstamp"] = default_dtstamp
 
     return cls(**kwargs)
 
@@ -182,14 +217,16 @@ def _model_to_dict(item: Event | Todo) -> dict[str, Any]:
         try:
             rid_val = RecurrenceId.to_value(item.recurrence_id)
             comp["recurrence_id"] = _format_py_temporal(rid_val)
-        except Exception:
+        except (OracleStoreError, ValueError):
             comp["recurrence_id"] = str(item.recurrence_id)
-    if item.summary is not None:
-        comp["summary"] = item.summary
-    if item.description is not None:
-        comp["description"] = item.description
-    if item.location is not None:
-        comp["location"] = item.location
+    for key in _PASSTHROUGH_SCALAR_KEYS:
+        val = getattr(item, key, None)
+        if val is not None:
+            comp[key] = val
+    for key in _PASSTHROUGH_LIST_KEYS:
+        val = getattr(item, key, None)
+        if val:
+            comp[key] = list(val)
     if item.dtstart is not None:
         comp["dtstart"] = _format_py_temporal(item.dtstart)
     if isinstance(item, Event) and item.dtend is not None:
@@ -202,7 +239,7 @@ def _model_to_dict(item: Event | Todo) -> dict[str, Any]:
         comp["rrule"] = item.rrule.as_rrule_str()
     if item.rdate:
         comp["rdate"] = [
-            _format_py_temporal(v.start if hasattr(v, "start") else v)
+            _format_py_temporal(v.start if isinstance(v, Period) else v)
             for v in item.rdate
         ]
     if item.exdate:
@@ -242,6 +279,40 @@ def _to_range(recurrence_range: str | None) -> Range:
     raise IcalStoreError(f"Unsupported recurrence_range: {recurrence_range!r}")
 
 
+def _register_initial_vtimezones(calendar: Calendar, item: Event | Todo) -> None:
+    """Register VTIMEZONE entries for TZIDs referenced by an initial component."""
+    values: list[datetime.date | datetime.datetime | None] = [item.dtstart]
+    if isinstance(item, Event):
+        values.append(item.dtend)
+    elif isinstance(item, Todo):
+        values.append(item.due)
+    for rd in item.rdate or ():
+        if isinstance(rd, Period):
+            values.append(rd.start)
+            values.append(rd.end)
+        else:
+            values.append(rd)
+    values.extend(item.exdate or ())
+    if item.recurrence_id is not None:
+        try:
+            values.append(RecurrenceId.to_value(item.recurrence_id))
+        except ValueError:
+            pass
+
+    existing = {tz.tz_id for tz in calendar.timezones}
+    for dt in values:
+        if (
+            not isinstance(dt, datetime.datetime)
+            or dt.tzinfo is None
+            or isinstance(dt.tzinfo, datetime.timezone)
+        ):
+            continue
+        tz_key = getattr(dt.tzinfo, "key", None) or str(dt.tzinfo)
+        if tz_key not in existing:
+            calendar.timezones.append(Timezone.from_tzif(tz_key))
+            existing.add(tz_key)
+
+
 class IcalStoreBackend:
     """`StoreBackend` implementation backed by `ical.store.EventStore` and `TodoStore`."""
 
@@ -257,15 +328,12 @@ class IcalStoreBackend:
                 if tzid and not any(t.tz_id == tzid for t in self.calendar.timezones):
                     self.calendar.timezones.append(Timezone.from_tzif(tzid))
                 continue
-            model = _dict_to_model(raw)
+            model = _dict_to_model(raw, default_dtstamp=self._now)
             if isinstance(model, Todo):
                 self.calendar.todos.append(model)
-                self._todo_store._ensure_timezone(model.dtstart)
-                self._todo_store._ensure_timezone(model.due)
             else:
                 self.calendar.events.append(model)
-                self._event_store._ensure_timezone(model.dtstart)
-                self._event_store._ensure_timezone(model.dtend)
+            _register_initial_vtimezones(self.calendar, model)
 
     @property
     def components(self) -> list[dict[str, Any]]:
@@ -298,7 +366,9 @@ class IcalStoreBackend:
     ) -> dict[str, Any]:
         """Add an event or todo to the production store."""
         self._set_now(now)
-        model = _dict_to_model(item, default_type=default_type)
+        model = _dict_to_model(
+            item, default_type=default_type, default_dtstamp=self._now
+        )
         added: Event | Todo
         if isinstance(model, Todo):
             added = self._todo_store.add(model)
