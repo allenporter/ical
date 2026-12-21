@@ -10,10 +10,12 @@ across concurrent threads and async tasks.
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 import contextlib
 import contextvars
 from dataclasses import dataclass, field, replace
+import datetime
+from types import MappingProxyType
 
 
 @dataclass(frozen=True)
@@ -44,11 +46,16 @@ class CompatOptions:
         )
 
 
+_EMPTY_TZINFOS: Mapping[str, datetime.tzinfo] = MappingProxyType({})
+
+
 @dataclass(frozen=True)
 class ParseContext:
     """Ambient options active while parsing an iCalendar stream."""
 
     compat: CompatOptions = field(default_factory=CompatOptions)
+    tzinfos: Mapping[str, datetime.tzinfo] = _EMPTY_TZINFOS
+    default_tzinfo: datetime.tzinfo | None = None
 
 
 _DEFAULT_CONTEXT = ParseContext()
@@ -71,6 +78,25 @@ def with_compat_options(options: CompatOptions) -> Generator[ParseContext]:
     """
     current = _PARSE_CONTEXT.get()
     updated = replace(current, compat=current.compat.merge(options))
+    token = _PARSE_CONTEXT.set(updated)
+    try:
+        yield updated
+    finally:
+        _PARSE_CONTEXT.reset(token)
+
+
+@contextlib.contextmanager
+def with_timezones(
+    tzinfos: Mapping[str, datetime.tzinfo],
+    default_tzinfo: datetime.tzinfo | None = None,
+) -> Generator[ParseContext]:
+    """Expose calendar VTIMEZONE and X-WR-TIMEZONE mappings within a parse scope."""
+    current = _PARSE_CONTEXT.get()
+    updated = replace(
+        current,
+        tzinfos=MappingProxyType(dict(tzinfos)),
+        default_tzinfo=default_tzinfo,
+    )
     token = _PARSE_CONTEXT.set(updated)
     try:
         yield updated

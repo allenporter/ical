@@ -7,6 +7,7 @@ import logging
 import re
 from typing import Any
 
+from ical.parse_context import get_parse_context
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.tzif import timezoneinfo
 from ical.exceptions import ParameterValueError
@@ -19,6 +20,18 @@ DATETIME_REGEX = re.compile(r"^([0-9]{8})T([0-9]{6})(Z)?$")
 TZID = "TZID"
 ATTR_VALUE = "VALUE"
 
+# Properties whose floating DATE-TIME values are promoted by X-WR-TIMEZONE.
+_X_WR_TIMEZONE_PROPERTIES = frozenset(
+    {
+        "dtstart",
+        "dtend",
+        "due",
+        "exdate",
+        "rdate",
+        "recurrence-id",
+    }
+)
+
 
 def parse_property_value(
     prop: ParsedProperty, allow_invalid_timezone: bool = False
@@ -28,11 +41,12 @@ def parse_property_value(
         raise ValueError(f"Expected value to match DATE-TIME pattern: {prop.value}")
 
     # Example: TZID=America/New_York:19980119T020000
+    ctx = get_parse_context()
     timezone: datetime.tzinfo | None = None
     if param := prop.get_parameter(TZID):
         if param.values and (value := param.values[0]):
-            if isinstance(value, datetime.tzinfo):
-                timezone = value
+            if (ctx_tz := ctx.tzinfos.get(value)) is not None:
+                timezone = ctx_tz
             else:
                 try:
                     timezone = timezoneinfo.resolve_tzinfo(
@@ -44,6 +58,8 @@ def parse_property_value(
                     ) from err
     elif match.group(3):  # Example: 19980119T070000Z
         timezone = datetime.UTC
+    elif ctx.default_tzinfo is not None and prop.name in _X_WR_TIMEZONE_PROPERTIES:
+        timezone = ctx.default_tzinfo
 
     # Example: 19980118T230000
     date_value = match.group(1)

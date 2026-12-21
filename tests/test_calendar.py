@@ -16,7 +16,9 @@ from freezegun import freeze_time
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
-from ical.timezone import Timezone
+from ical.parsing.component import parse_content
+from ical.parsing.property import ParsedProperty
+from ical.timezone import Observance, Timezone
 from ical.types.recur import Recur
 from ical.types import Uri
 from pathlib import Path
@@ -737,3 +739,60 @@ def test_programmatic_calendar_with_vtimezone_and_vevent() -> None:
     cal = Calendar(vtimezone=[tz], vevent=[ev])
     assert len(cal.timezones) == 1
     assert len(cal.events) == 1
+
+
+def test_vtimezone_parsed_once_without_mutating_parsed_properties() -> None:
+    """Calendar parses VTIMEZONE once and leaves ParsedPropertyParameter.values as str."""
+    ics = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Test//Test//EN",
+            "BEGIN:VTIMEZONE",
+            "TZID:Custom/MyZone",
+            "BEGIN:STANDARD",
+            "DTSTART:19700101T000000",
+            "TZOFFSETFROM:+0200",
+            "TZOFFSETTO:+0200",
+            "END:STANDARD",
+            "END:VTIMEZONE",
+            "BEGIN:VEVENT",
+            "UID:tz-once-1",
+            "DTSTAMP:20260101T000000Z",
+            "DTSTART;TZID=Custom/MyZone:20260709T090000",
+            "DTEND;TZID=Custom/MyZone:20260709T100000",
+            "SUMMARY:Custom TZ Event",
+            "END:VEVENT",
+            "END:VCALENDAR",
+        ]
+    )
+    parsed = parse_content(ics)[0].as_dict()
+    orig_parse = Observance.__init__
+    observance_calls = 0
+
+    def counting_init(self: Observance, **data: object) -> None:
+        nonlocal observance_calls
+        observance_calls += 1
+        orig_parse(self, **data)
+
+    with patch.object(Observance, "__init__", counting_init):
+        cal = Calendar.model_validate(parsed)
+
+    # VTIMEZONE observance was parsed once, not twice.
+    assert observance_calls == 1
+    assert len(cal.events) == 1
+    assert cal.events[0].dtstart == datetime.datetime(
+        2026, 7, 9, 9, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=2))
+    )
+    # ParsedPropertyParameter.values was not mutated into a tzinfo object.
+    vevents = parsed["vevent"]
+    assert isinstance(vevents, list)
+    vevent = vevents[0]
+    assert isinstance(vevent, dict)
+    dtstart_props = vevent["dtstart"]
+    assert isinstance(dtstart_props, list)
+    dtstart_prop = dtstart_props[0]
+    assert isinstance(dtstart_prop, ParsedProperty)
+    tzid_param = dtstart_prop.get_parameter("TZID")
+    assert tzid_param is not None
+    assert tzid_param.values == ["Custom/MyZone"]

@@ -119,9 +119,10 @@ class Period(BaseModel):
                 ParsedPropertyParameter(name=p["name"], values=p["values"])
                 for p in params
             ]
+        prop_name = values.get("name", "ignored")
         try:
             start = DateTimeEncoder.__parse_property_value__(
-                ParsedProperty(name="ignored", value=parts[0], params=params)
+                ParsedProperty(name=prop_name, value=parts[0], params=params)
             )
         except ValueError as err:
             _LOGGER.debug("Failed to parse start date as date time: %s", parts[0])
@@ -129,7 +130,7 @@ class Period(BaseModel):
         values["start"] = start
         try:
             end = DateTimeEncoder.__parse_property_value__(
-                ParsedProperty(name="ignored", value=parts[1], params=params)
+                ParsedProperty(name=prop_name, value=parts[1], params=params)
             )
         except ValueError:
             pass

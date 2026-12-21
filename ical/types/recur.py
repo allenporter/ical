@@ -55,6 +55,7 @@ from pydantic import (
 from pydantic_core import CoreSchema, core_schema
 
 from ical.exceptions import CalendarParseError
+from ical.parse_context import get_parse_context
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.util import parse_date_and_datetime
 from ical.tzif import timezoneinfo
@@ -62,7 +63,7 @@ from ical.tzif import timezoneinfo
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE, serialize_field
 from .date import DATE_REGEX, DateEncoder
-from .date_time import DateTimeEncoder
+from .date_time import DATETIME_REGEX, DateTimeEncoder
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -336,15 +337,16 @@ class RecurrenceId(str):
             raw_str = str(value)
 
         if isinstance(value, ParsedProperty):
+            ctx = get_parse_context()
             # Extract TZID and RANGE from property parameters before discarding them.
             for param in value.params or []:
                 if param.name.upper() == "TZID" and param.values:
                     raw_tz = param.values[0]
-                    if isinstance(raw_tz, datetime.tzinfo):
-                        tzinfo = raw_tz
+                    if (ctx_tz := ctx.tzinfos.get(raw_tz)) is not None:
+                        tzinfo = ctx_tz
                     else:
                         try:
-                            tzinfo = timezoneinfo.resolve_tzinfo(str(raw_tz))
+                            tzinfo = timezoneinfo.resolve_tzinfo(raw_tz)
                         except timezoneinfo.TimezoneInfoError:
                             _LOGGER.warning(
                                 "RecurrenceId: unrecognised TZID '%s', ignoring", raw_tz
@@ -352,9 +354,18 @@ class RecurrenceId(str):
                 elif (
                     param.name.upper() == "RANGE"
                     and param.values
-                    and any(str(v).upper() == "THISANDFUTURE" for v in param.values)
+                    and any(v.upper() == "THISANDFUTURE" for v in param.values)
                 ):
                     range_val = Range.THIS_AND_FUTURE
+
+            if (
+                tzinfo is None
+                and ctx.default_tzinfo is not None
+                and value.name == "recurrence-id"
+                and DATETIME_REGEX.match(raw_str)
+                and not raw_str.endswith("Z")
+            ):
+                tzinfo = ctx.default_tzinfo
 
         if tzinfo is None and len(raw_str) == 16 and raw_str.endswith("Z"):
             tzinfo = datetime.UTC
