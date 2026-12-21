@@ -21,9 +21,11 @@ _LOGGER = logging.getLogger(__name__)
 
 _T = TypeVar("_T", bound="Event | Todo")
 
-# We won't be able to edit dates more than 100 years in the future, but this
-# should be sufficient for most use cases.
-_MAX_SCAN_DATE = datetime.date.today() + datetime.timedelta(days=365 * 100)
+# After scanning this many occurrences, enforce a rolling max scan date so
+# far-future non-matching recurrence_ids cannot scan indefinitely while
+# low-frequency rules (e.g. FREQ=YEARLY) remain unrestricted.
+_MAX_SCAN_ITERATIONS = 10_000
+_MAX_SCAN_DAYS = 365 * 100
 
 
 class TemporalClass(Enum):
@@ -271,23 +273,41 @@ def _match_item(
         "Expanding item %s %s to look for match of %s", uid, item.dtstart, recurrence_id
     )
     dtstart = align_recurrence_id_value(recurrence_id, item.dtstart)
+    target_class = temporal_class(dtstart)
+    target_instant = comparable_instant(dtstart)
+    target_date = dtstart.date() if isinstance(dtstart, datetime.datetime) else dtstart
     rrule_iter = as_rrule(
         item.rrule,
         item.rdate,
         [] if include_exdates else item.exdate,
         item.dtstart,
     )
-    for dt in rrule_iter or ():
-        if isinstance(dt, datetime.datetime):
-            if dt.date() > _MAX_SCAN_DATE:
-                _LOGGER.debug("Aborting scan, date %s is beyond max scan date", dt)
+    max_scan_date: datetime.date | None = None
+    for idx, dt in enumerate(rrule_iter or ()):
+        if idx >= _MAX_SCAN_ITERATIONS:
+            if max_scan_date is None:
+                max_scan_date = datetime.date.today() + datetime.timedelta(
+                    days=_MAX_SCAN_DAYS
+                )
+            dt_date = dt.date() if isinstance(dt, datetime.datetime) else dt
+            if dt_date > max_scan_date:
+                _LOGGER.debug(
+                    "Aborting scan, date %s is beyond max scan date %s",
+                    dt,
+                    max_scan_date,
+                )
                 break
-        elif dt > _MAX_SCAN_DATE:
-            _LOGGER.debug("Aborting scan, date %s is beyond max scan date", dt)
-            break
-        if _same_temporal(dt, dtstart):
-            _LOGGER.debug("Found expanded recurrence_id: %s", dt)
-            return True
+        if temporal_class(dt) == target_class:
+            dt_instant = comparable_instant(dt)
+            if dt_instant == target_instant:
+                _LOGGER.debug("Found expanded recurrence_id: %s", dt)
+                return True
+            if dt_instant > target_instant:
+                break
+        else:
+            dt_date = dt.date() if isinstance(dt, datetime.datetime) else dt
+            if dt_date > target_date + datetime.timedelta(days=1):
+                break
     return False
 
 
