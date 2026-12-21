@@ -9,7 +9,7 @@ import logging
 from typing import Any, TypeVar
 
 from .event import Event
-from .exceptions import EventStoreError, StoreError
+from .exceptions import StoreError
 from .iter import as_rrule, resolve_dst_gap
 from .timezone import Timezone
 from .todo import Todo
@@ -60,31 +60,45 @@ def rdate_start(
     return val.start if isinstance(val, Period) else val
 
 
-def ensure_timezone(
-    dtvalue: datetime.datetime | datetime.date | None,
+def collect_missing_timezones(
+    item: Event | Todo,
     timezones: list[Timezone],
-    exc: type[StoreError] = EventStoreError,
-) -> Timezone | None:
-    """Create a timezone object for the specified date if it does not already exist."""
-    if (
-        not isinstance(dtvalue, datetime.datetime)
-        or not dtvalue.tzinfo
-        or dtvalue.tzinfo == datetime.UTC
-    ):
-        return None
+    exc: type[StoreError],
+) -> list[Timezone]:
+    """Resolve all VTIMEZONEs needed for item without mutating timezones.
 
-    # Verify this timezone does not already exist. The number of timezones
-    # in a calendar is typically very small so iterate over the whole thing
-    # to avoid any synchronization/cache issues.
-    key = str(dtvalue.tzinfo)
-    for timezone in timezones:
-        if timezone.tz_id == key:
-            return None
+    Inspects dtstart, dtend/due, recurrence_id, rdate, and exdate so every
+    referenced TZID is covered (RFC 5545 §3.2.19) and any lookup failure
+    raises before the caller commits changes to calendar.timezones.
+    """
+    candidates: list[datetime.datetime | datetime.date | None] = [item.dtstart]
+    if isinstance(item, Event):
+        candidates.append(item.dtend)
+    else:
+        candidates.append(item.due)
+    if item.recurrence_id is not None:
+        candidates.append(RecurrenceId.to_value(item.recurrence_id))
+    candidates.extend(rdate_start(rd) for rd in item.rdate)
+    candidates.extend(item.exdate)
 
-    try:
-        return Timezone.from_tzif(key)
-    except TimezoneInfoError as err:
-        raise exc(f"No timezone information available for event: {key}") from err
+    seen_ids = {tz.tz_id for tz in timezones}
+    added: list[Timezone] = []
+    for dtvalue in candidates:
+        if (
+            not isinstance(dtvalue, datetime.datetime)
+            or not dtvalue.tzinfo
+            or dtvalue.tzinfo == datetime.UTC
+        ):
+            continue
+        key = str(dtvalue.tzinfo)
+        if key in seen_ids:
+            continue
+        try:
+            added.append(Timezone.from_tzif(key))
+        except TimezoneInfoError as err:
+            raise exc(f"No timezone information available for event: {key}") from err
+        seen_ids.add(key)
+    return added
 
 
 def parse_rid_with_default_tz(

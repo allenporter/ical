@@ -103,7 +103,7 @@ def test_scenario_count_and_rule_count() -> None:
     """Ensure all 47 rules and their scenarios are discovered."""
     rule_files = list(RULES_DIR.rglob("*.json"))
     assert len(rule_files) == 47
-    assert len(ALL_SCENARIOS) == 69
+    assert len(ALL_SCENARIOS) == 71
 
 
 @pytest.mark.parametrize(
