@@ -420,7 +420,7 @@ class GenericStore(Generic[_T]):
         `ical.timezone.Timezone` needed to fully specify the item time information
         when encoded.
         """
-        shift_from: datetime.date | datetime.datetime | None = None
+        first_instance_rid: str | None = None
         if recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE:
             # Editing from the first instance onward is equivalent to editing
             # the entire series in place (no split needed).
@@ -431,7 +431,7 @@ class GenericStore(Generic[_T]):
                 and master.dtstart is not None
                 and is_first_instance(master, master.dtstart, recurrence_id)
             ):
-                shift_from = align_recurrence_id_value(recurrence_id, master.dtstart)
+                first_instance_rid = recurrence_id
                 recurrence_id = None
 
         include_exdates = (
@@ -460,7 +460,7 @@ class GenericStore(Generic[_T]):
                     store_index,
                     store_item,
                     item,
-                    shift_from=shift_from,
+                    first_instance_rid=first_instance_rid,
                 )
             return
 
@@ -492,22 +492,42 @@ class GenericStore(Generic[_T]):
         store_item: _T,
         item: _T,
         *,
-        shift_from: datetime.date | datetime.datetime | None,
+        first_instance_rid: str | None,
     ) -> None:
         """Apply a whole-series (or non-recurring) edit in place."""
         partial_update, update = _base_update(store_item, item)
+        if (
+            first_instance_rid is not None
+            and "exdate" not in partial_update
+            and store_item.exdate
+            and store_item.dtstart is not None
+            and store_item.uid is not None
+        ):
+            # Strip legacy dual-EXDATEs for standalone overrides that this
+            # first-instance THIS_AND_FUTURE edit is about to discard.
+            update["exdate"] = self._strip_discarded_override_exdates(
+                store_item.uid,
+                store_item.dtstart,
+                first_instance_rid,
+                store_item.exdate,
+            )
         if "dtstart" in partial_update and partial_update["dtstart"] is not None:
             new_dtstart = partial_update["dtstart"]
             update.update(shift_end_or_due(store_item, new_dtstart, partial_update))
             if store_item.dtstart is not None:
+                old_slot = (
+                    align_recurrence_id_value(first_instance_rid, store_item.dtstart)
+                    if first_instance_rid is not None
+                    else store_item.dtstart
+                )
                 update.update(
                     realign_schedule_for_dtstart(
-                        shift_from or store_item.dtstart,
+                        old_slot,
                         new_dtstart,
                         store_item,
                         partial_update,
                         update,
-                        shift_same_class=shift_from is not None,
+                        shift_same_class=first_instance_rid is not None,
                     )
                 )
 
@@ -516,15 +536,21 @@ class GenericStore(Generic[_T]):
         )
         self._items[store_index] = new_item
         if store_item.recurrence_id is None:
-            invalid_overrides = [
+            # First-instance THIS_AND_FUTURE discards all standalone overrides
+            # (matching split DISCARD mode); plain whole-series edits prune only
+            # overrides invalidated by the new master schedule.
+            overrides_to_remove = [
                 other
                 for other in self._items
                 if other is not new_item
                 and other.uid == new_item.uid
                 and other.recurrence_id is not None
-                and not is_override_valid_for_master(other, new_item)
+                and (
+                    (first_instance_rid is not None and not is_recurring(other))
+                    or not is_override_valid_for_master(other, new_item)
+                )
             ]
-            for ov in invalid_overrides:
+            for ov in overrides_to_remove:
                 self._items.remove(ov)
 
     def _edit_single_instance(
