@@ -58,7 +58,10 @@ def parse_property_value(
                     ) from err
     elif match.group(3):  # Example: 19980119T070000Z
         timezone = datetime.UTC
-    elif ctx.default_tzinfo is not None and prop.name in _X_WR_TIMEZONE_PROPERTIES:
+    elif (
+        ctx.default_tzinfo is not None
+        and prop.name.lower() in _X_WR_TIMEZONE_PROPERTIES
+    ):
         timezone = ctx.default_tzinfo
 
     # Example: 19980118T230000

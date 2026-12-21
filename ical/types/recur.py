@@ -338,9 +338,11 @@ class RecurrenceId(str):
 
         if isinstance(value, ParsedProperty):
             ctx = get_parse_context()
+            has_tzid = False
             # Extract TZID and RANGE from property parameters before discarding them.
             for param in value.params or []:
                 if param.name.upper() == "TZID" and param.values:
+                    has_tzid = True
                     raw_tz = param.values[0]
                     if (ctx_tz := ctx.tzinfos.get(raw_tz)) is not None:
                         tzinfo = ctx_tz
@@ -359,9 +361,10 @@ class RecurrenceId(str):
                     range_val = Range.THIS_AND_FUTURE
 
             if (
-                tzinfo is None
+                not has_tzid
+                and tzinfo is None
                 and ctx.default_tzinfo is not None
-                and value.name == "recurrence-id"
+                and value.name.lower() == "recurrence-id"
                 and DATETIME_REGEX.match(raw_str)
                 and not raw_str.endswith("Z")
             ):

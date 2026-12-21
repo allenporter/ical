@@ -16,9 +16,12 @@ from freezegun import freeze_time
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
+from ical.exceptions import CalendarParseError
+from ical.parse_context import with_timezones
 from ical.parsing.component import parse_content
 from ical.parsing.property import ParsedProperty
 from ical.timezone import Observance, Timezone
+from ical.types.date_time import DateTimeEncoder
 from ical.types.recur import Recur
 from ical.types import Uri
 from pathlib import Path
@@ -796,3 +799,35 @@ def test_vtimezone_parsed_once_without_mutating_parsed_properties() -> None:
     tzid_param = dtstart_prop.get_parameter("TZID")
     assert tzid_param is not None
     assert tzid_param.values == ["Custom/MyZone"]
+
+
+def test_non_iterable_vtimezone_raises_parse_error() -> None:
+    """Non-iterable vtimezone input fails via CalendarParseError, not TypeError."""
+    with pytest.raises(CalendarParseError, match="Input should be a valid list"):
+        Calendar.model_validate({"vtimezone": 123})
+
+
+def test_duplicate_x_wr_timezone_raises_parse_error() -> None:
+    """Duplicate X-WR-TIMEZONE properties are rejected rather than silently truncated."""
+    ics = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Test//Test//EN",
+            "X-WR-TIMEZONE:America/New_York",
+            "X-WR-TIMEZONE:Europe/London",
+            "END:VCALENDAR",
+        ]
+    )
+    with pytest.raises(CalendarParseError, match="Expected one value for field"):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_default_tzinfo_matches_uppercase_property_name() -> None:
+    """X-WR-TIMEZONE default_tzinfo applies even when ParsedProperty.name is uppercase."""
+    ny_tz = zoneinfo.ZoneInfo("America/New_York")
+    with with_timezones({}, default_tzinfo=ny_tz):
+        dt = DateTimeEncoder.__parse_property_value__(
+            ParsedProperty(name="DTSTART", value="20260709T090000")
+        )
+    assert dt == datetime.datetime(2026, 7, 9, 9, 0, tzinfo=ny_tz)

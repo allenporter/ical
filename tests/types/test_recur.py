@@ -133,6 +133,29 @@ def test_recurrence_id_tzid_param_from_parse_context() -> None:
     assert model.recurrence_id.tzinfo == ny_tz
 
 
+def test_recurrence_id_unrecognized_tzid_not_overwritten_by_default_tzinfo() -> None:
+    """An explicit unrecognized TZID must not fall back to X-WR-TIMEZONE default_tzinfo."""
+    ny_tz = zoneinfo.ZoneInfo("America/New_York")
+    with with_timezones({}, default_tzinfo=ny_tz):
+        model = FakeModel.model_validate(
+            {
+                "recurrence_id": [
+                    ParsedProperty(
+                        name="recurrence-id",
+                        value="20250511T020000",
+                        params=[
+                            ParsedPropertyParameter(
+                                name="TZID", values=["Invalid/NonExistent"]
+                            ),
+                        ],
+                    )
+                ]
+            }
+        )
+    assert model.recurrence_id == "20250511T020000"
+    assert model.recurrence_id.tzinfo is None
+
+
 def test_recurrence_id_no_params() -> None:
     """Test that tzinfo and range default to None / NONE when no params."""
     model = FakeModel.model_validate(

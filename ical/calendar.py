@@ -156,13 +156,14 @@ class Calendar(ComponentModel):
         # Only run when raw parsed VTIMEZONE dicts or X-WR-TIMEZONE properties are present.
         # (Pydantic invokes the wrap validator again inside ComponentModel.__init__, where
         # these have already been converted to Timezone / str.)
-        has_raw_vtimezone = any(
-            isinstance(tz, dict) for tz in values.get("vtimezone") or ()
+        vtimezone_val = values.get("vtimezone")
+        has_raw_vtimezone = isinstance(vtimezone_val, list) and any(
+            isinstance(tz, dict) for tz in vtimezone_val
         )
         x_wr_props = values.get("x-wr-timezone")
         has_raw_x_wr = bool(
             isinstance(x_wr_props, list)
-            and x_wr_props
+            and len(x_wr_props) == 1
             and isinstance(x_wr_props[0], ParsedProperty)
         )
         if not has_raw_vtimezone and not has_raw_x_wr:
