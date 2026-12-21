@@ -342,9 +342,12 @@ class RecurrenceId(str):
                             _LOGGER.warning(
                                 "RecurrenceId: unrecognised TZID '%s', ignoring", raw_tz
                             )
-                elif param.name.upper() == "RANGE" and param.values:
-                    if any(str(v).upper() == "THISANDFUTURE" for v in param.values):
-                        range_val = Range.THIS_AND_FUTURE
+                elif (
+                    param.name.upper() == "RANGE"
+                    and param.values
+                    and any(str(v).upper() == "THISANDFUTURE" for v in param.values)
+                ):
+                    range_val = Range.THIS_AND_FUTURE
 
         if tzinfo is None and len(raw_str) == 16 and raw_str.endswith("Z"):
             tzinfo = datetime.UTC

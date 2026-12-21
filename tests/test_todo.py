@@ -46,7 +46,7 @@ def test_duration() -> None:
     # Both due and Duration can't be set
     with pytest.raises(
         CalendarParseError,
-        match="The calendar is not valid: Failed to parse TODO component: Value error, Only one of due or duration may be set.",
+        match=r"The calendar is not valid: Failed to parse TODO component: Value error, Only one of due or duration may be set\.",
     ):
         Todo(
             start=datetime.date(2022, 8, 7),
@@ -57,7 +57,7 @@ def test_duration() -> None:
     # Duration requires start date
     with pytest.raises(
         CalendarParseError,
-        match="^The calendar is not valid: Failed to parse TODO component: Value error, Duration requires that dtstart is specified$",
+        match=r"^The calendar is not valid: Failed to parse TODO component: Value error, Duration requires that dtstart is specified$",
     ):
         Todo(duration=datetime.timedelta(days=1))
 
@@ -518,7 +518,7 @@ def test_todo_zero_duration_validation() -> None:
 
     with pytest.raises(
         CalendarParseError,
-        match="Only one of due or duration may be set.",
+        match=r"Only one of due or duration may be set\.",
     ):
         Todo(
             dtstart=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),

@@ -759,7 +759,7 @@ def test_event_zero_duration() -> None:
     """Test Event with duration=timedelta(0) and conflict with dtend."""
     with pytest.raises(
         CalendarParseError,
-        match="Only one of dtend or duration may be set.",
+        match=r"Only one of dtend or duration may be set\.",
     ):
         Event(
             dtstart=date(2025, 5, 1),

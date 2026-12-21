@@ -149,7 +149,7 @@ def test_union_parser() -> None:
 
         dt: datetime.datetime | datetime.date
 
-    with pytest.raises(CalendarParseError, match=".*Expected one value for field: dt"):
+    with pytest.raises(CalendarParseError, match=r".*Expected one value for field: dt"):
         model = TestModel.model_validate(
             {
                 "dt": [
@@ -195,7 +195,7 @@ def test_union_parser() -> None:
 
     with pytest.raises(
         CalendarParseError,
-        match="Expected DATE-TIME TZID value 'America/New_Mork' to be valid timezone.*",
+        match=r"Expected DATE-TIME TZID value 'America/New_Mork' to be valid timezone.*",
     ):
         model = TestModel.model_validate(
             {
@@ -211,7 +211,7 @@ def test_union_parser() -> None:
 
     with pytest.raises(
         CalendarParseError,
-        match=".*The calendar is not valid: Failed to parse TESTMODEL component: Value error, Failed to validate '2025NotADateOrADateTime' as datetime or date: Expected value to match DATE-TIME pattern: .*Expected value to match DATE pattern: .*",
+        match=r".*The calendar is not valid: Failed to parse TESTMODEL component: Value error, Failed to validate '2025NotADateOrADateTime' as datetime or date: Expected value to match DATE-TIME pattern: .*Expected value to match DATE pattern: .*",
     ):
         model = TestModel.model_validate(
             {

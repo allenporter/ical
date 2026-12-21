@@ -42,7 +42,7 @@ def test_status() -> None:
 
     with pytest.raises(
         CalendarParseError,
-        match="^The calendar is not valid: Failed to parse JOURNAL component: Input should be 'DRAFT', 'FINAL' or 'CANCELLED'$",
+        match=r"^The calendar is not valid: Failed to parse JOURNAL component: Input should be 'DRAFT', 'FINAL' or 'CANCELLED'$",
     ):
         Journal.model_validate({"status": "invalid-status"})
 

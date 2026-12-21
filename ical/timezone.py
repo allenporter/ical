@@ -132,7 +132,7 @@ class Observance(ComponentModel):
     serialize_fields = field_serializer("*")(serialize_field)  # type: ignore[pydantic-field]
 
 
-class _ObservanceType(str, enum.Enum):
+class _ObservanceType(enum.StrEnum):
     """Type of a timezone observance."""
 
     STANDARD = "STANDARD"

@@ -352,5 +352,5 @@ def test_tzinfo_fromutc_validation() -> None:
     other = timezoneinfo.read_tzinfo("America/New_York")
     with pytest.raises(TypeError, match="datetime argument"):
         tz.fromutc("2023-11-05")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(ValueError, match="dt.tzinfo is not self"):
+    with pytest.raises(ValueError, match=r"dt\.tzinfo is not self"):
         tz.fromutc(datetime.datetime(2023, 11, 5, 9, 0, tzinfo=other))

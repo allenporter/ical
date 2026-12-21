@@ -15,9 +15,9 @@ from .invariant_schema import InvariantExample, InvariantScope, SpecInvariant
 from .invariant_transition import TRANSITION_CHECKS
 
 REGISTRY_SCOPES: dict[str, InvariantScope] = {
-    **{k: InvariantScope.COMPONENT for k in COMPONENT_CHECKS},
-    **{k: InvariantScope.CALENDAR for k in CALENDAR_CHECKS},
-    **{k: InvariantScope.TRANSITION for k in TRANSITION_CHECKS},
+    **dict.fromkeys(COMPONENT_CHECKS, InvariantScope.COMPONENT),
+    **dict.fromkeys(CALENDAR_CHECKS, InvariantScope.CALENDAR),
+    **dict.fromkeys(TRANSITION_CHECKS, InvariantScope.TRANSITION),
 }
 
 

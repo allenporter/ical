@@ -24,4 +24,4 @@ extend-select = ["PLC0415"]
 
 [lint.per-file-ignores]
 "tests/types/test_data_types.py" = ["UP006", "UP035"]
-"tests/types/test_field_type_info.py" = ["UP006", "UP007", "UP035"]
+"tests/types/test_field_type_info.py" = ["UP006", "UP007", "UP035", "UP045"]

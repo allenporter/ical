@@ -8,7 +8,7 @@ from ical.parsing.property import ParsedProperty
 from .data_types import DATA_TYPE
 
 
-class CaseInsensitiveEnum(str, enum.Enum):
+class CaseInsensitiveEnum(enum.StrEnum):
     """Base class for enums that match values case-insensitively per RFC 5545."""
 
     @classmethod
