@@ -20,7 +20,8 @@
 - Prefer pure helpers that return updates or new values rather than mutating domain objects or caller inputs in place; apply state changes explicitly at the caller boundary.
 - Prefer straightforward `if` statements over dense multi-line expressions, and extract small, single-purpose helpers when a method stacks multiple distinct phases.
 - Give non-obvious helpers and edge-case branches a brief docstring or comment explaining *why* they exist, and preserve still-valid rationale when refactoring or replacing old comments.
-- Before pushing, review the full diff for silent fallbacks, dead state, unreachable branches (for `codecov/patch`), or simplifiable APIs, and run `script/lint` (run `script/bootstrap` first if dev tools are missing in a fresh worktree).
+- Before pushing, review the full diff for silent fallbacks, dead state, unreachable branches (for `codecov/patch`), or simplifiable APIs.
+- Always verify changes with `./script/lint` and `./script/test` rather than invoking raw `ruff`, `ty`, or `pytest` directly. Never work around missing or version-skewed tools with ad-hoc flags (e.g., `pytest -o addopts=""` or skipping failing snapshot tests); run `./script/bootstrap` to sync pinned dev dependencies, or report the environment blocker if bootstrap fails.
 
 ## 4. Write Focused, Self-Contained Tests
 - Every PR must include tests for its own changes in the matching test module named for the module under test (e.g., `foo.py` -> `test_foo.py`, rather than creating ad-hoc feature files like `test_foo_bar_baz.py`).

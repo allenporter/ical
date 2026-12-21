@@ -20,10 +20,15 @@ This skill teaches you how to interact with the `ical` codebase using standardiz
 ## Usage Patterns
 
 ### Standard Development Flow
-1. **Bootstrap**: Run `./script/bootstrap` first if `.venv` or dev tools (`pre-commit`, `ruff`, `ty`, `freezegun`) are missing (e.g., in a new git worktree) instead of working around missing tools.
+1. **Bootstrap**: Run `./script/bootstrap` first if `.venv` is missing, dev tools (`pre-commit`, `ruff`, `ty`, `freezegun`, `pytest-benchmark`) are missing, or tool versions are skewed (e.g., `pytest: unrecognized arguments: --benchmark-skip`, `syrupy` snapshot formatting diffs, or `ruff` version mismatch with `requirements_dev.txt` / `.pre-commit-config.yaml`).
 2. **Implement**: Make your changes to the code.
 3. **Lint**: Run `./script/lint` before committing to catch `ruff`, `ty`, `codespell`, and `yamllint` issues locally.
 4. **Test & Coverage**: Run `./script/test` (or `./script/test --cov=ical --cov-report=term-missing` to check patch coverage locally before pushing).
+
+### Guardrails
+- **Do not bypass `script/*`**: Always run `./script/lint` and `./script/test` instead of calling system-installed `ruff`, `ty`, or `pytest` directly. System binaries frequently lag behind the versions pinned in `requirements_dev.txt` and `.pre-commit-config.yaml`.
+- **Never work around environment drift**: Do not pass ad-hoc overrides like `pytest -o addopts=""` or exclude failing snapshot tests to mask outdated dependencies. Fix the environment with `./script/bootstrap` (or report the blocker).
+- **Non-login shell `PATH`**: If `uv` or `pre-commit` is not found in a fresh shell, prepend `.venv/bin` and `$HOME/.local/bin` to `PATH` before running `./script/*`.
 
 ### Notes
 - All scripts live in `script/` and are designed to be run from the project root.
