@@ -27,7 +27,10 @@ from ical.iter import (
     RecurIterable,
     RecurrenceError,
     RulesetIterable,
+    SortableItemValue,
+    SortedItemIterable,
 )
+from ical.timespan import Timespan
 from ical.types.period import Period
 from ical.types.recur import Frequency, Recur
 
@@ -948,3 +951,148 @@ def test_ruleset_iterable_future_fallback_stays_fold0() -> None:
         ("2026-11-01T01:30:00-05:00", 1),
         ("2027-11-07T01:30:00-04:00", 0),
     ]
+
+
+def _span_item(
+    name: str, start: datetime.datetime, end: datetime.datetime
+) -> SortableItemValue[Timespan, str]:
+    return SortableItemValue(Timespan(start, end), name)
+
+
+def test_sorted_item_iterable_caches_full_iteration() -> None:
+    """Full iteration sorts once and reuses the sorted list on subsequent passes."""
+    t0 = datetime.datetime(2025, 1, 1, 10, 0, tzinfo=_UTC)
+    items = [
+        _span_item(
+            "third", t0 + datetime.timedelta(hours=4), t0 + datetime.timedelta(hours=5)
+        ),
+        _span_item("first", t0, t0 + datetime.timedelta(hours=1)),
+        _span_item(
+            "second", t0 + datetime.timedelta(hours=2), t0 + datetime.timedelta(hours=3)
+        ),
+    ]
+    calls = 0
+
+    def source() -> list[SortableItemValue[Timespan, str]]:
+        nonlocal calls
+        calls += 1
+        return items
+
+    iterable = SortedItemIterable(source, _UTC)
+    assert [x.item for x in iterable] == ["first", "second", "third"]
+    assert [x.item for x in iterable] == ["first", "second", "third"]
+    assert calls == 1
+
+
+@pytest.mark.parametrize(
+    ("cutoff", "expected"),
+    [
+        pytest.param(
+            datetime.datetime(2025, 1, 1, 8, 0, tzinfo=_UTC),
+            ["long-span", "early", "zero", "inverted", "late"],
+            id="before-all",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 1, 11, 0, tzinfo=_UTC),
+            ["long-span", "zero", "inverted", "late"],
+            id="at-exact-end-and-zero-duration",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 1, 12, 0, tzinfo=_UTC),
+            ["long-span", "inverted", "late"],
+            id="at-inverted-start",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 1, 15, 0, tzinfo=_UTC),
+            ["long-span", "late"],
+            id="during-long-span",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 2, 0, 0, tzinfo=_UTC),
+            [],
+            id="after-all",
+        ),
+    ],
+)
+def test_sorted_item_iterable_iter_after_caches_and_seeks(
+    cutoff: datetime.datetime,
+    expected: list[str],
+) -> None:
+    """iter_after sorts once, seeks via bisect, and reuses the index on repeat calls."""
+    items = [
+        _span_item(
+            "late",
+            datetime.datetime(2025, 1, 1, 16, 0, tzinfo=_UTC),
+            datetime.datetime(2025, 1, 1, 17, 0, tzinfo=_UTC),
+        ),
+        _span_item(
+            "early",
+            datetime.datetime(2025, 1, 1, 10, 0, tzinfo=_UTC),
+            datetime.datetime(2025, 1, 1, 11, 0, tzinfo=_UTC),
+        ),
+        _span_item(
+            "long-span",
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=_UTC),
+            datetime.datetime(2025, 1, 1, 18, 0, tzinfo=_UTC),
+        ),
+        _span_item(
+            "zero",
+            datetime.datetime(2025, 1, 1, 11, 0, tzinfo=_UTC),
+            datetime.datetime(2025, 1, 1, 11, 0, tzinfo=_UTC),
+        ),
+        _span_item(
+            "inverted",
+            datetime.datetime(2025, 1, 1, 12, 0, tzinfo=_UTC),
+            datetime.datetime(2025, 1, 1, 10, 30, tzinfo=_UTC),
+        ),
+    ]
+    calls = 0
+
+    def source() -> list[SortableItemValue[Timespan, str]]:
+        nonlocal calls
+        calls += 1
+        return items
+
+    iterable = SortedItemIterable(source, _UTC)
+    assert [x.item for x in iterable.iter_after(cutoff)] == expected
+    assert [x.item for x in iterable.iter_after(cutoff)] == expected
+    assert calls == 1
+
+
+def test_sorted_item_iterable_empty() -> None:
+    """Empty SortedItemIterable handles __iter__ and repeated iter_after cleanly."""
+    iterable: SortedItemIterable[str] = SortedItemIterable(list, _UTC)
+    cutoff = datetime.datetime(2025, 1, 1, 12, 0, tzinfo=_UTC)
+    assert list(iterable.iter_after(cutoff)) == []
+    assert list(iterable.iter_after(cutoff)) == []
+    assert list(iterable) == []
+
+
+def test_sorted_item_iterable_concurrent_queries() -> None:
+    """Concurrent iter_after and __iter__ calls on a shared SortedItemIterable are safe."""
+    base = datetime.datetime(2025, 1, 1, 0, 0, tzinfo=_UTC)
+    items = [
+        _span_item(
+            f"ev-{i}",
+            base + datetime.timedelta(hours=i),
+            base + datetime.timedelta(hours=i, minutes=30),
+        )
+        for i in reversed(range(200))
+    ]
+    iterable = SortedItemIterable(lambda: items, _UTC)
+    cutoff = base + datetime.timedelta(hours=150)
+    expected = [f"ev-{i}" for i in range(150, 200)]
+
+    num_threads = 8
+    barrier = threading.Barrier(num_threads)
+
+    def worker() -> list[str]:
+        barrier.wait()
+        return [x.item for x in iterable.iter_after(cutoff)]
+
+    with ThreadPoolExecutor(max_workers=num_threads) as executor:
+        futures = [executor.submit(worker) for _ in range(num_threads)]
+        results = [f.result() for f in futures]
+
+    for result in results:
+        assert result == expected

@@ -1186,3 +1186,61 @@ def test_rdate_only_series_override_of_dtstart_repeated_in_utc() -> None:
         ("Override", "2026-09-22T14:00:00-04:00"),
         ("Series", "2026-09-24T16:00:00+00:00"),
     ]
+
+
+def _build_non_recurring_calendar(num_events: int) -> Calendar:
+    """Build a calendar with ``num_events`` non-recurring events across several years."""
+    cal = Calendar()
+    base = datetime.datetime(2020, 1, 1, 9, 0, tzinfo=datetime.UTC)
+    for i in range(num_events):
+        start = base + datetime.timedelta(hours=i * 6)
+        cal.events.append(
+            Event(
+                uid=f"non-recurring-{i}@example.invalid",
+                summary=f"Event {i}",
+                start=start,
+                end=start + datetime.timedelta(hours=1),
+            )
+        )
+    return cal
+
+
+@pytest.mark.parametrize("num_events", [500, 2000])
+@pytest.mark.benchmark(min_rounds=5, warmup=False)
+def test_benchmark_reused_timeline_non_recurring_overlapping(
+    num_events: int, benchmark: Any
+) -> None:
+    """Benchmark repeated overlapping() queries on a reused non-recurring Timeline."""
+    cal = _build_non_recurring_calendar(num_events)
+    timeline = cal.timeline_tz(datetime.UTC)
+    # Query a 1-day window near the end of the calendar
+    last_start = datetime.datetime(2020, 1, 1, 9, 0, tzinfo=datetime.UTC) + (
+        datetime.timedelta(hours=(num_events - 10) * 6)
+    )
+    window_end = last_start + datetime.timedelta(days=1)
+
+    def lookup_overlapping() -> list[Event]:
+        return list(timeline.overlapping(last_start, window_end))
+
+    result = benchmark(lookup_overlapping)
+    assert len(result) == 4
+
+
+@pytest.mark.parametrize("num_events", [500, 2000])
+@pytest.mark.benchmark(min_rounds=5, warmup=False)
+def test_benchmark_reused_timeline_non_recurring_active_after(
+    num_events: int, benchmark: Any
+) -> None:
+    """Benchmark repeated active_after() queries on a reused non-recurring Timeline."""
+    cal = _build_non_recurring_calendar(num_events)
+    timeline = cal.timeline_tz(datetime.UTC)
+    cutoff = datetime.datetime(2020, 1, 1, 9, 0, tzinfo=datetime.UTC) + (
+        datetime.timedelta(hours=(num_events - 5) * 6)
+    )
+
+    def lookup_next() -> Event | None:
+        return next(timeline.active_after(cutoff), None)
+
+    result = benchmark(lookup_next)
+    assert result is not None
+    assert result.summary == f"Event {num_events - 5}"
