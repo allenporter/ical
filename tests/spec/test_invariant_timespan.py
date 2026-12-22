@@ -24,8 +24,8 @@ from .invariant_timespan import (
     check_timespan_pair,
     check_timespan_triple,
 )
-from .oracle_policy import StoreError
-from .reference_oracle import ReferenceStore
+from .oracle.policy import StoreError
+from .oracle.store import ReferenceStore
 from .test_ical_compliance import (
     _BFS_SEEDS,
     ICAL_POLICY,
