@@ -17,7 +17,10 @@ import zoneinfo
 import pytest
 
 from ical.calendar import Calendar
+from ical.exceptions import CalendarParseError
+from ical.recurrence import Recurrences
 from ical.timezone import IcsTimezoneInfo
+from ical.types import Period
 
 from .ical_bridge import (
     ICAL_ERROR_TYPES,
@@ -26,13 +29,15 @@ from .ical_bridge import (
     execute_scenario_on_both,
     execute_scenario_on_ical,
     expand_ical_timeline,
+    format_ical_dt,
     ical_compatible_scenarios,
     make_checked_ical_store,
     roundtrip_ical_calendar,
     serialize_ical_calendar,
 )
+from .checks.common import CheckContext
 from .checks.harness import ALL_INVARIANTS
-from .checks.registry import check_state
+from .checks.registry import check_state, run_state_check
 from .oracle.policy import StoreError
 from .oracle.temporal import format_temporal_like, parse_temporal, shift_wall_clock
 from .oracle.store import ReferenceStore
@@ -757,3 +762,212 @@ def test_ical_store_mutations_with_range_this_and_future_override(
         for ev in backend.backend.calendar.timeline_tz(datetime.UTC)
     ]
     assert actual == expected_timeline
+
+
+_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
+_INV_UNTIL_MATCHES_DTSTART = _INV_BY_ID["I-C-007"]
+_INV_EXDATE_RDATE_ALIGN = _INV_BY_ID["I-C-011"]
+_ISSUE_699_XFAIL = pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Recurrences does not run validate_until_dtstart / validate_recurrence_dates "
+        "to align or reject mismatched UNTIL, EXDATE, and RDATE values (#699)"
+    ),
+)
+
+
+def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
+    """Project a Recurrences model verbatim into spec component dicts (no fixups)."""
+    base: dict[str, Any] = {
+        "type": "VEVENT",
+        "uid": "recurrences-check",
+        "dtstart": format_ical_dt(rec.dtstart),
+        "rdate": [
+            format_ical_dt(val.start if isinstance(val, Period) else val)
+            for val in rec.rdate
+        ],
+        "exdate": [format_ical_dt(val) for val in rec.exdate],
+    }
+    if not rec.rrule:
+        return [base]
+    return [{**base, "rrule": rule.as_rrule_str()} for rule in rec.rrule]
+
+
+@pytest.mark.parametrize(
+    "contentlines",
+    [
+        pytest.param(
+            [
+                "DTSTART:20250501T090000Z",
+                "RRULE:FREQ=DAILY;UNTIL=20250503T090000Z",
+                "EXDATE:20250502T090000Z",
+                "RDATE:20250505T090000Z",
+            ],
+            id="valid-utc",
+        ),
+        pytest.param(
+            [
+                "DTSTART;TZID=America/New_York:20250501T090000",
+                "RRULE:FREQ=DAILY;UNTIL=20250503T130000Z",
+                "EXDATE;TZID=America/New_York:20250502T090000",
+                "RDATE:20250505T130000Z",
+            ],
+            id="valid-tzid",
+        ),
+        pytest.param(
+            [
+                "DTSTART:20250501T090000",
+                "RRULE:FREQ=DAILY;UNTIL=20250503T090000",
+                "EXDATE:20250502T090000",
+                "RDATE:20250505T090000",
+            ],
+            id="valid-floating",
+        ),
+        pytest.param(
+            [
+                "DTSTART;VALUE=DATE:20250501",
+                "RRULE:FREQ=DAILY;UNTIL=20250503",
+                "EXDATE;VALUE=DATE:20250502",
+                "RDATE;VALUE=DATE:20250505",
+            ],
+            id="valid-date",
+        ),
+        pytest.param(
+            [
+                "DTSTART:20250501T090000Z",
+                "RRULE:FREQ=DAILY;COUNT=3",
+                "EXDATE:20250502T090000",
+            ],
+            id="utc-dtstart-floating-exdate",
+            marks=_ISSUE_699_XFAIL,
+        ),
+        pytest.param(
+            [
+                "DTSTART;TZID=America/New_York:20250501T090000",
+                "RRULE:FREQ=DAILY;COUNT=3",
+                "EXDATE:20250502T090000",
+            ],
+            id="tzid-dtstart-floating-exdate",
+            marks=_ISSUE_699_XFAIL,
+        ),
+        pytest.param(
+            [
+                "DTSTART;TZID=America/New_York:20250501T090000",
+                "RDATE:20250505T090000",
+            ],
+            id="tzid-dtstart-floating-rdate",
+            marks=_ISSUE_699_XFAIL,
+        ),
+        pytest.param(
+            [
+                "DTSTART;TZID=America/New_York:20250501T090000",
+                "RDATE;VALUE=PERIOD:20250505T090000/PT1H",
+            ],
+            id="tzid-dtstart-floating-rdate-period",
+            marks=_ISSUE_699_XFAIL,
+        ),
+        pytest.param(
+            [
+                "DTSTART;TZID=America/New_York:20250501T090000",
+                "RRULE:FREQ=DAILY;UNTIL=20250503T090000",
+            ],
+            id="tzid-dtstart-floating-until",
+            marks=_ISSUE_699_XFAIL,
+        ),
+        pytest.param(
+            [
+                "DTSTART:20250501T090000Z",
+                "RRULE:FREQ=DAILY;COUNT=3",
+                "EXDATE;VALUE=DATE:20250502",
+            ],
+            id="utc-dtstart-date-exdate",
+            marks=_ISSUE_699_XFAIL,
+        ),
+        pytest.param(
+            [
+                "DTSTART:20250501T090000Z",
+                "RDATE;VALUE=DATE:20250505",
+            ],
+            id="utc-dtstart-date-rdate",
+            marks=_ISSUE_699_XFAIL,
+        ),
+        pytest.param(
+            [
+                "DTSTART:20250501T090000Z",
+                "RRULE:FREQ=DAILY;UNTIL=20250503",
+            ],
+            id="utc-dtstart-date-until",
+            marks=_ISSUE_699_XFAIL,
+        ),
+        pytest.param(
+            [
+                "DTSTART;VALUE=DATE:20250501",
+                "RRULE:FREQ=DAILY;UNTIL=20250503T090000",
+            ],
+            id="date-dtstart-datetime-until",
+            marks=_ISSUE_699_XFAIL,
+        ),
+        pytest.param(
+            [
+                "DTSTART;VALUE=DATE:20250501",
+                "RRULE:FREQ=DAILY;COUNT=3",
+                "EXDATE:20250502T090000",
+            ],
+            id="date-dtstart-datetime-exdate",
+            marks=_ISSUE_699_XFAIL,
+        ),
+    ],
+)
+def test_recurrences_align_until_exdate_rdate_with_dtstart(
+    contentlines: list[str],
+) -> None:
+    """Recurrences keeps UNTIL, EXDATE, and RDATE aligned with DTSTART (#699).
+
+    RFC 5545 §3.3.10 (I-C-007) requires RRULE UNTIL to match DTSTART's value
+    type and to be UTC whenever DTSTART has a timezone (or floating when
+    DTSTART is floating). RFC 5545 §3.8.5.1 / §3.8.5.2 (I-C-011) requires
+    EXDATE and RDATE entries to match DTSTART's date vs date-time type and
+    floating vs timezone-aware form so recurrence expansion succeeds cleanly.
+    """
+    rec = Recurrences.from_basic_contentlines(contentlines)
+    comps = _recurrences_to_spec_components(rec)
+    ctx = CheckContext()
+    errors = [
+        *run_state_check(_INV_UNTIL_MATCHES_DTSTART, comps, ctx),
+        *run_state_check(_INV_EXDATE_RDATE_ALIGN, comps, ctx),
+    ]
+    assert not errors, errors
+    assert list(rec.as_rrule())
+
+
+@pytest.mark.parametrize(
+    "contentlines",
+    [
+        pytest.param(
+            [
+                "DTSTART:20250501T090000",
+                "RRULE:FREQ=DAILY;UNTIL=20250503T090000Z",
+            ],
+            id="floating-dtstart-utc-until",
+            marks=_ISSUE_699_XFAIL,
+        ),
+        pytest.param(
+            [
+                "DTSTART;VALUE=DATE:20250501",
+                "RDATE;VALUE=PERIOD:20250503T090000/PT1H",
+            ],
+            id="date-dtstart-period-rdate",
+            marks=_ISSUE_699_XFAIL,
+        ),
+    ],
+)
+def test_recurrences_rejects_invalid_until_and_rdate_combinations(
+    contentlines: list[str],
+) -> None:
+    """Recurrences rejects RFC 5545 §3.3.10 / §3.8.5.2 invalid combinations (#699).
+
+    A floating DTSTART cannot be paired with a UTC UNTIL (I-C-007), and a
+    DATE DTSTART cannot be paired with an RDATE PERIOD value.
+    """
+    with pytest.raises(CalendarParseError):
+        Recurrences.from_basic_contentlines(contentlines)
