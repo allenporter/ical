@@ -297,3 +297,55 @@ def plan_this_and_future_uid(
         item for item in non_recurring_items if id(item) not in consumed_ids
     ]
     return slices, standalone_items
+
+
+def active_this_and_future_override(
+    items: Iterable[ItemType],
+    master: ItemType,
+    target_slot: _DateOrDatetime,
+) -> tuple[ItemType, ShiftFn | None] | None:
+    """Return ``(override, shift_fn)`` for the active non-recurring THISANDFUTURE override.
+
+    Finds the highest-bound (tie-broken by ``SEQUENCE``) non-recurring
+    ``RANGE=THISANDFUTURE`` override sharing ``master.uid`` whose bound is at or
+    before ``target_slot``.
+    """
+    if (
+        master.uid is None
+        or master.dtstart is None
+        or (target_bound := _resolve_bound(target_slot, master.dtstart)) is None
+    ):
+        return None
+
+    best_bound: _DateOrDatetime | None = None
+    best_seq = -1
+    best_item: ItemType | None = None
+    for other in items:
+        if (
+            other is master
+            or other.uid != master.uid
+            or other.recurrence_id is None
+            or other.recurrence_id.range != Range.THIS_AND_FUTURE
+            or other.recurring
+        ):
+            continue
+        if (
+            (rid_val := _parse_rid(other)) is None
+            or (bound := _resolve_bound(rid_val, master.dtstart)) is None
+            or not _is_at_or_after(target_bound, bound)
+        ):
+            continue
+        seq = other.sequence or 0
+        if (
+            best_bound is None
+            or (bound != best_bound and _is_at_or_after(bound, best_bound))
+            or (bound == best_bound and seq >= best_seq)
+        ):
+            best_bound = bound
+            best_seq = seq
+            best_item = other
+
+    if best_item is None or best_bound is None:
+        return None
+    shift_fn, _ = _make_shifter(best_bound, best_item.dtstart, master.dtstart)
+    return best_item, shift_fn

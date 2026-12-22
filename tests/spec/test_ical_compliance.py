@@ -654,12 +654,6 @@ _THIS_AND_FUTURE_SEED: list[dict[str, Any]] = [
 ]
 
 
-_TAF_STORE_XFAIL = pytest.mark.xfail(
-    strict=True,
-    reason="EventStore does not yet handle pre-existing RANGE=THISANDFUTURE overrides on write",
-)
-
-
 @pytest.mark.parametrize(
     ("op", "recurrence_id", "recurrence_range", "patch", "expected_timeline"),
     [
@@ -675,7 +669,6 @@ _TAF_STORE_XFAIL = pytest.mark.xfail(
                 ("2025-05-04T10:00:00+00:00", "Future Series"),
             ],
             id="none_edit_at_boundary",
-            marks=_TAF_STORE_XFAIL,
         ),
         pytest.param(
             "delete",
@@ -688,7 +681,6 @@ _TAF_STORE_XFAIL = pytest.mark.xfail(
                 ("2025-05-04T10:00:00+00:00", "Future Series"),
             ],
             id="none_delete_at_boundary",
-            marks=_TAF_STORE_XFAIL,
         ),
         pytest.param(
             "edit",
@@ -702,7 +694,6 @@ _TAF_STORE_XFAIL = pytest.mark.xfail(
                 ("2025-05-04T10:00:00+00:00", "Future Series"),
             ],
             id="none_edit_after_boundary",
-            marks=_TAF_STORE_XFAIL,
         ),
         pytest.param(
             "delete",
@@ -728,7 +719,6 @@ _TAF_STORE_XFAIL = pytest.mark.xfail(
                 ("2025-05-04T10:00:00+00:00", "Day 3+"),
             ],
             id="taf_edit_after_boundary",
-            marks=_TAF_STORE_XFAIL,
         ),
     ],
 )
