@@ -24,6 +24,7 @@ DST: std offset dst [offset],start[/time],end[/time]
 from __future__ import annotations
 
 
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 import datetime
 import logging
@@ -70,6 +71,18 @@ class RuleDay:
     """Offset of time in current local time when the rule goes into effect, default of 02:00:00."""
 
 
+@dataclass(frozen=True)
+class _OffsetRRule(Iterable[datetime.datetime]):
+    """Reusable iterable shifting midnight rrule occurrences by a timedelta."""
+
+    base_rule: rrule.rrule
+    offset: datetime.timedelta
+
+    def __iter__(self) -> Iterator[datetime.datetime]:
+        for dt in self.base_rule:
+            yield dt.replace(hour=0, minute=0, second=0, microsecond=0) + self.offset
+
+
 @dataclass
 class RuleDate:
     """A date referenced in a timezone rule."""
@@ -86,17 +99,26 @@ class RuleDate:
     time: datetime.timedelta
     """Offset of time in current local time when the rule goes into effect, default of 02:00:00."""
 
-    def as_rrule(self, dtstart: datetime.datetime | None = None) -> rrule.rrule:
-        """Return a recurrence rule for this timezone occurrence (no start date)."""
+    def as_rrule(
+        self, dtstart: datetime.datetime | None = None
+    ) -> Iterable[datetime.datetime]:
+        """Return a recurrence iterable for this timezone occurrence.
+
+        POSIX TZ transition times may be negative (e.g. ``-1:00``) or >= 24h
+        (e.g. ``26:00`` or ``50:00``). Because ``dateutil.rrule`` only copies
+        wall time-of-day from ``dtstart`` and discards day offsets, we expand
+        midnight dates and add ``self.time`` to each occurrence.
+        """
         dst_start_weekday = self._rrule_byday(self._rrule_week_of_month)
         if dtstart:
-            dtstart = dtstart.replace(hour=0, minute=0, second=0) + self.time
-        return rrule.rrule(
+            dtstart = dtstart.replace(hour=0, minute=0, second=0, microsecond=0)
+        base_rule = rrule.rrule(
             freq=rrule.YEARLY,
             bymonth=self.month,
             byweekday=dst_start_weekday,
             dtstart=dtstart,
         )
+        return _OffsetRRule(base_rule, self.time)
 
     @property
     def rrule_str(self) -> str:
@@ -110,9 +132,26 @@ class RuleDate:
         )
 
     def rrule_dtstart(self, start: datetime.datetime) -> datetime.datetime:
-        """Return an rrule dtstart starting at the specified date with the time applied."""
-        dt_start = start.replace(hour=0, minute=0, second=0) + self.time
-        return next(iter(self.as_rrule(dt_start)))
+        """Return an rrule dtstart synchronized with ``rrule_str``.
+
+        Keeps ``DTSTART`` aligned with ``rrule_str``'s unshifted ``BYDAY``
+        weekday (applying time-of-day only) so ``VTIMEZONE`` observances do not
+        drop their first year.
+        """
+        base_start = start.replace(
+            hour=0, minute=0, second=0, microsecond=0
+        ) + datetime.timedelta(seconds=self.time.seconds)
+        dst_start_weekday = self._rrule_byday(self._rrule_week_of_month)
+        return next(
+            iter(
+                rrule.rrule(
+                    freq=rrule.YEARLY,
+                    bymonth=self.month,
+                    byweekday=dst_start_weekday,
+                    dtstart=base_start,
+                )
+            )
+        )
 
     @property
     def _rrule_byday(self) -> rrule.weekday:

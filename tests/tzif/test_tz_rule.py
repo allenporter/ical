@@ -243,3 +243,57 @@ def test_zero_transition_time_azores() -> None:
     assert rule.dst_start.time == datetime.timedelta(hours=0)
     assert isinstance(rule.dst_end, tz_rule.RuleDate)
     assert rule.dst_end.time == datetime.timedelta(hours=1)
+
+
+@pytest.mark.parametrize(
+    ("tz_str", "year", "expected_start", "expected_end"),
+    [
+        pytest.param(
+            "IST-2IDT,M3.4.4/26,M10.5.0",
+            2026,
+            datetime.datetime(2026, 3, 27, 2, 0),  # Fri 02:00 (Thu 4th + 26h)
+            datetime.datetime(2026, 10, 25, 2, 0),
+            id="asia-jerusalem-26h",
+        ),
+        pytest.param(
+            "<-02>2<-01>,M3.5.0/-1,M10.5.0/0",
+            2026,
+            datetime.datetime(2026, 3, 28, 23, 0),  # Sat 23:00 (Sun last - 1h)
+            datetime.datetime(2026, 10, 25, 0, 0),
+            id="america-nuuk-neg-1h",
+        ),
+        pytest.param(
+            "EET-2EEST,M4.5.5/0,M10.5.4/24",
+            2026,
+            datetime.datetime(2026, 4, 24, 0, 0),
+            datetime.datetime(2026, 10, 30, 0, 0),  # Fri 00:00 (Thu last + 24h)
+            id="africa-cairo-24h",
+        ),
+        pytest.param(
+            "EET-2EEST,M3.4.4/50,M10.4.4/50",
+            2026,
+            datetime.datetime(2026, 3, 28, 2, 0),  # Sat 02:00 (Thu 4th + 50h)
+            datetime.datetime(2026, 10, 24, 2, 0),  # Sat 02:00 (Thu 4th + 50h)
+            id="asia-gaza-50h",
+        ),
+    ],
+)
+def test_rule_date_as_rrule_negative_and_overflow_times(
+    tz_str: str,
+    year: int,
+    expected_start: datetime.datetime,
+    expected_end: datetime.datetime,
+) -> None:
+    """Verify daylight-saving rules shift to the previous or next day when the transition hour is negative or 24+."""
+    rule = tz_rule.parse_tz_rule(tz_str)
+    assert isinstance(rule.dst_start, tz_rule.RuleDate)
+    assert isinstance(rule.dst_end, tz_rule.RuleDate)
+    jan1 = datetime.datetime(year, 1, 1)
+
+    start_rrule = rule.dst_start.as_rrule(jan1)
+    assert next(iter(start_rrule)) == expected_start
+    # Reusable iterable: second iteration returns the same first occurrence
+    assert next(iter(start_rrule)) == expected_start
+
+    end_rrule = rule.dst_end.as_rrule(jan1)
+    assert next(iter(end_rrule)) == expected_end
