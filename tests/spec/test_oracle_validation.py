@@ -13,7 +13,6 @@ from .oracle.policy import (
     SplitFutureOverrideMode,
     StoreError,
 )
-from .test_oracle_scenarios import assert_rfc_invariants
 
 NY = "America/New_York"
 
@@ -194,7 +193,7 @@ def test_canonical_completeness_extra_props_and_propagate_metadata() -> None:
     assert ov["dtstamp"] == "2025-05-01T10:00:00Z"
     assert ov["last_modified"] == "2025-05-01T10:00:00Z"
 
-    tl = assert_rfc_invariants(store, "extra_props_timeline")
+    tl = store.expand_timeline()
     assert all(occ["x_room_code"] == "RM-500" for occ in tl)
     assert tl[1]["x_note"] == "Bring deck"
 

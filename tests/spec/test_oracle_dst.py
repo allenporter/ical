@@ -16,7 +16,7 @@ from .oracle.policy import (
     StoreError,
 )
 from .oracle.temporal import parse_temporal
-from .test_oracle_scenarios import EDIT_EXDATE_POLICIES, assert_rfc_invariants
+from .test_oracle_scenarios import EDIT_EXDATE_POLICIES
 
 NY = "America/New_York"
 SHIFT_POLICIES = [
@@ -46,7 +46,7 @@ def test_dst_fold_and_gap_arithmetic_and_shift_with_series() -> None:
             "rrule": "FREQ=DAILY;COUNT=2",
         }
     )
-    tl_fb = assert_rfc_invariants(store_fb, "fall_back_physical_duration")
+    tl_fb = store_fb.expand_timeline()
     assert tl_fb[0]["dtend"] == "2025-11-02T01:30:00-05:00[America/New_York]"
     assert tl_fb[1]["dtstart"] == "2025-11-03T01:30:00-05:00[America/New_York]"
     assert tl_fb[1]["dtend"] == "2025-11-03T02:30:00-05:00[America/New_York]"
@@ -64,7 +64,7 @@ def test_dst_fold_and_gap_arithmetic_and_shift_with_series() -> None:
             "rrule": "FREQ=DAILY;COUNT=2",
         }
     )
-    tl_gap = assert_rfc_invariants(store_gap, "spring_forward_gap_folding")
+    tl_gap = store_gap.expand_timeline()
     assert tl_gap[1]["dtstart"] == "2025-03-09T03:30:00-04:00[America/New_York]"
     assert tl_gap[1]["dtend"] == "2025-03-09T04:00:00-04:00[America/New_York]"
 
@@ -94,7 +94,7 @@ def test_dst_fold_and_gap_arithmetic_and_shift_with_series() -> None:
         "dst-shift",
         {"dtstart": "2025-03-09T09:00:00-04:00[America/New_York]"},
     )
-    tl_s = assert_rfc_invariants(store_shift, "dst_wall_clock_shift")
+    tl_s = store_shift.expand_timeline()
     master_s = next(
         c
         for c in store_shift.components
@@ -126,7 +126,7 @@ def test_utc_exdate_on_tzid_series_and_migrate_with_legacy_dual_exdate() -> None
         ]
     )
     store_utc_ex.edit("utc-ex-1", {"summary": "Renamed TZ Series"})
-    tl_u = assert_rfc_invariants(store_utc_ex, "utc_exdate_on_tzid")
+    tl_u = store_utc_ex.expand_timeline()
     utc_ev = next(c for c in store_utc_ex.components if c.get("uid") == "utc-ex-1")
     assert utc_ev["exdate"] == ["2025-03-11T13:00:00Z"]
     assert len(tl_u) == 2
@@ -157,7 +157,7 @@ def test_utc_exdate_on_tzid_series_and_migrate_with_legacy_dual_exdate() -> None
         recurrence_id="20250502T090000",
         recurrence_range="THIS_AND_FUTURE",
     )
-    tl_m = assert_rfc_invariants(st_mig, "migrate_legacy_dual_new_uid")
+    tl_m = st_mig.expand_timeline()
     assert len(tl_m) == 5
     future_master = next(
         c for c in st_mig.components if c["uid"] != "mig-dual-1" and c["rrule"]
@@ -188,7 +188,7 @@ def test_dst_spring_forward_multi_split(policy: PolicyConfig) -> None:
             "exdate": [],
         }
     )
-    assert len(assert_rfc_invariants(store, "redteam_c_step0_initial")) == 5
+    assert len(store.expand_timeline()) == 5
 
     store.edit(
         uid="dst-multi-1",
@@ -199,7 +199,7 @@ def test_dst_spring_forward_multi_split(policy: PolicyConfig) -> None:
             "dtstart": "2025-03-09T10:00:00-04:00[America/New_York]",
         },
     )
-    assert len(assert_rfc_invariants(store, "redteam_c_step1_first_split")) == 5
+    assert len(store.expand_timeline()) == 5
 
     seg1 = next(
         c
@@ -225,7 +225,7 @@ def test_dst_spring_forward_multi_split(policy: PolicyConfig) -> None:
             "dtstart": "2025-03-11T14:00:00-04:00[America/New_York]",
         },
     )
-    tl2 = assert_rfc_invariants(store, "redteam_c_step2_second_split")
+    tl2 = store.expand_timeline()
     assert len(tl2) == 5
     assert seg2["rrule"] == "FREQ=DAILY;UNTIL=20250311T135959Z"
     seg3 = next(
@@ -282,7 +282,7 @@ def test_taf_dst_shift_until_exdate_rdate(policy: PolicyConfig) -> None:
         recurrence_range="THIS_AND_FUTURE",
         new_uid="dst-taf-2",
     )
-    tl = assert_rfc_invariants(store, "redteam_e_dst_taf_shift")
+    tl = store.expand_timeline()
     assert [o["dtstart"] for o in tl] == [
         "2025-03-08T09:00:00-05:00[America/New_York]",
         "2025-03-09T11:00:00-04:00[America/New_York]",

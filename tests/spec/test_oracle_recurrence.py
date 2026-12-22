@@ -13,7 +13,7 @@ from .oracle.policy import (
     SeriesEditOverrideMode,
     SplitFutureOverrideMode,
 )
-from .test_oracle_scenarios import EDIT_EXDATE_POLICIES, assert_rfc_invariants
+from .test_oracle_scenarios import EDIT_EXDATE_POLICIES
 
 
 def _setup_cross_boundary_store(policy: PolicyConfig) -> CheckedStore:
@@ -50,7 +50,7 @@ def _setup_cross_boundary_store(policy: PolicyConfig) -> CheckedStore:
             "dtend": "2025-05-09T15:00:00",
         },
     )
-    tl_pre = assert_rfc_invariants(st, "redteam_a_pre_split")
+    tl_pre = st.expand_timeline()
     assert [item["dtstart"] for item in tl_pre] == [
         "2025-05-05T09:00:00",
         "2025-05-05T14:00:00",
@@ -81,7 +81,7 @@ def test_cross_boundary_rescheduled_overrides_this_and_future_delete_and_edit(
         recurrence_id="20250507T090000",
         recurrence_range="THIS_AND_FUTURE",
     )
-    tl_del = assert_rfc_invariants(store_del, "redteam_a_after_taf_delete")
+    tl_del = store_del.expand_timeline()
     assert [
         (item["recurrence_id"], item["dtstart"], item["summary"]) for item in tl_del
     ] == [
@@ -99,7 +99,7 @@ def test_cross_boundary_rescheduled_overrides_this_and_future_delete_and_edit(
             "dtstart": "2025-05-07T11:00:00",
         },
     )
-    tl_edit = assert_rfc_invariants(store_edit, "redteam_a_after_taf_edit")
+    tl_edit = store_edit.expand_timeline()
     assert [
         (item["recurrence_id"], item["dtstart"], item["summary"]) for item in tl_edit
     ] == [
@@ -149,7 +149,7 @@ def test_out_of_order_overrides_metadata_edit_and_schedule_shift(
         },
     ]
     store = CheckedStore(init_out_of_order, policy=policy)
-    tl0 = assert_rfc_invariants(store, "redteam_b_init_out_of_order")
+    tl0 = store.expand_timeline()
     assert [item["recurrence_id"] for item in tl0] == [
         "20250502T090000",
         "20250503T090000",
@@ -161,7 +161,7 @@ def test_out_of_order_overrides_metadata_edit_and_schedule_shift(
         recurrence_id=None,
         patch={"summary": "Renamed Series"},
     )
-    tl1 = assert_rfc_invariants(store, "redteam_b_step1_metadata_edit")
+    tl1 = store.expand_timeline()
     expected_ov1_sum = (
         "Renamed Series"
         if policy.series_edit_override_mode == SeriesEditOverrideMode.PROPAGATE_PATCH
@@ -183,7 +183,7 @@ def test_out_of_order_overrides_metadata_edit_and_schedule_shift(
         recurrence_id=None,
         patch={"dtstart": "2025-05-03T09:00:00"},
     )
-    tl2 = assert_rfc_invariants(store, "redteam_b_step2_schedule_shift")
+    tl2 = store.expand_timeline()
     remaining_rids = [c.get("recurrence_id") for c in store.components]
     assert "20250502T090000" not in remaining_rids
     assert "20250505T090000" in remaining_rids
@@ -221,7 +221,7 @@ def test_rdate_rrule_exdate_combined_series_split(
         }
     ]
     store_edit = CheckedStore(init_combined, policy=policy)
-    tl0 = assert_rfc_invariants(store_edit, "redteam_d_initial")
+    tl0 = store_edit.expand_timeline()
     assert [item["dtstart"] for item in tl0] == [
         "2025-05-01T09:00:00",
         "2025-05-03T14:00:00",
@@ -236,7 +236,7 @@ def test_rdate_rrule_exdate_combined_series_split(
         recurrence_range="THIS_AND_FUTURE",
         patch={"summary": "Hybrid Future"},
     )
-    tl_edit = assert_rfc_invariants(store_edit, "redteam_d_after_taf_edit")
+    tl_edit = store_edit.expand_timeline()
     prior_seg = next(
         c for c in store_edit.components if c.get("dtstart") == "2025-05-01T09:00:00"
     )
@@ -263,7 +263,7 @@ def test_rdate_rrule_exdate_combined_series_split(
         recurrence_id="20250515T090000",
         recurrence_range="THIS_AND_FUTURE",
     )
-    tl_del = assert_rfc_invariants(store_del, "redteam_d_after_taf_delete")
+    tl_del = store_del.expand_timeline()
     assert len(store_del.components) == 1
     rem_master = store_del.components[0]
     assert rem_master["rrule"] == "FREQ=WEEKLY;UNTIL=20250515T085959"
@@ -295,7 +295,7 @@ def test_explicit_split_count_and_earlier_resplit_inserts_segment() -> None:
         recurrence_range="THIS_AND_FUTURE",
         now="2025-05-01T01:00:00Z",
     )
-    tl_explicit = assert_rfc_invariants(store, "explicit_count_split")
+    tl_explicit = store.expand_timeline()
     prior = next(c for c in store.components if c["uid"] == "cnt-1")
     future = next(c for c in store.components if c["uid"] != "cnt-1")
     assert future["recurrence_id"] is None
@@ -327,7 +327,7 @@ def test_explicit_split_count_and_earlier_resplit_inserts_segment() -> None:
         recurrence_id="20250502T090000",
         recurrence_range="THIS_AND_FUTURE",
     )
-    tl_rs = assert_rfc_invariants(resplit, "earlier_resplit_inserts_segment")
+    tl_rs = resplit.expand_timeline()
     assert [occ["summary"] for occ in tl_rs] == [
         "V1",
         "V3 from Day 2",

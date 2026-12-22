@@ -28,6 +28,30 @@ _TEMPORAL_SCALAR_KEYS = frozenset(
 )
 
 
+def _dispatch_delete(
+    store: StoreBackend, op: dict[str, Any], fallback_now: str | None
+) -> None:
+    store.delete(
+        uid=op["uid"],
+        recurrence_id=op.get("recurrence_id"),
+        recurrence_range=op.get("range") or "NONE",
+        now=op.get("now") or fallback_now,
+    )
+
+
+def _dispatch_edit(
+    store: StoreBackend, op: dict[str, Any], fallback_now: str | None
+) -> None:
+    store.edit(
+        uid=op["uid"],
+        patch=op.get("patch", {}),
+        recurrence_id=op.get("recurrence_id"),
+        recurrence_range=op.get("range") or "NONE",
+        now=op.get("now") or fallback_now,
+        new_uid=op.get("new_uid"),
+    )
+
+
 def dispatch_scenario_operation(store: StoreBackend, op_dict: dict[str, Any]) -> None:
     """Dispatch a single or composite declarative scenario operation to a store."""
     op_type = op_dict.get("op")
@@ -41,58 +65,20 @@ def dispatch_scenario_operation(store: StoreBackend, op_dict: dict[str, Any]) ->
     elif op_type == "add_todo":
         store.add(op_dict["item"], default_type="VTODO", now=top_now or DEFAULT_DTSTAMP)
     elif op_type == "delete":
-        store.delete(
-            uid=op_dict["uid"],
-            recurrence_id=op_dict.get("recurrence_id"),
-            recurrence_range=op_dict.get("range") or "NONE",
-            now=top_now,
-        )
+        _dispatch_delete(store, op_dict, top_now)
     elif op_type == "edit":
-        store.edit(
-            uid=op_dict["uid"],
-            patch=op_dict.get("patch", {}),
-            recurrence_id=op_dict.get("recurrence_id"),
-            recurrence_range=op_dict.get("range") or "NONE",
-            now=top_now,
-            new_uid=op_dict.get("new_uid"),
-        )
+        _dispatch_edit(store, op_dict, top_now)
     elif op_type == "expand":
         return  # read-only: only the expanded timeline is asserted (R-L3-009)
     elif op_type == "delete_then_edit":
-        del_op, edit_op = op_dict["delete"], op_dict["edit"]
-        store.delete(
-            uid=del_op["uid"],
-            recurrence_id=del_op.get("recurrence_id"),
-            recurrence_range=del_op.get("range") or "NONE",
-            now=del_op.get("now") or top_now,
-        )
-        store.edit(
-            uid=edit_op["uid"],
-            patch=edit_op.get("patch", {}),
-            recurrence_id=edit_op.get("recurrence_id"),
-            recurrence_range=edit_op.get("range") or "NONE",
-            now=edit_op.get("now") or top_now,
-            new_uid=edit_op.get("new_uid"),
-        )
+        _dispatch_delete(store, op_dict["delete"], top_now)
+        _dispatch_edit(store, op_dict["edit"], top_now)
     elif op_type == "edit_twice":
         store.edit(uid=op_dict["uid"], patch=op_dict["first_patch"], now=top_now)
         store.edit(uid=op_dict["uid"], patch=op_dict["second_patch"], now=top_now)
     elif op_type == "edit_then_partial_delete":
-        edit_op, del_op = op_dict["edit"], op_dict["delete"]
-        store.edit(
-            uid=edit_op["uid"],
-            patch=edit_op.get("patch", {}),
-            recurrence_id=edit_op.get("recurrence_id"),
-            recurrence_range=edit_op.get("range") or "NONE",
-            now=edit_op.get("now") or top_now,
-            new_uid=edit_op.get("new_uid"),
-        )
-        store.delete(
-            uid=del_op["uid"],
-            recurrence_id=del_op.get("recurrence_id"),
-            recurrence_range=del_op.get("range") or "NONE",
-            now=del_op.get("now") or top_now,
-        )
+        _dispatch_edit(store, op_dict["edit"], top_now)
+        _dispatch_delete(store, op_dict["delete"], top_now)
     else:
         raise StoreError(f"Unsupported operation type: {op_type!r}")
 
@@ -197,7 +183,7 @@ def _project_components(
 
     out.extend(
         _project_dict_like_expected(act_c, exp_c)
-        for act_c, exp_c in zip(act_items, exp_items, strict=False)
+        for act_c, exp_c in zip(act_items, exp_items, strict=True)
     )
     return out
 

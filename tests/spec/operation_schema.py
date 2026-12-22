@@ -14,102 +14,69 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 RecurrenceRange = Literal["NONE", "THIS_AND_FUTURE"]
 
 
-class AddOperation(BaseModel):
-    """Add a component (`VEVENT` by default, or `item['type']`)."""
-
+class _StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    op: Literal["add"]
+
+class AddOperation(_StrictModel):
+    """Add a component (`VEVENT` by default, `VTODO` for `add_todo`, or `item['type']`)."""
+
+    op: Literal["add", "add_todo"]
     item: dict[str, Any]
     now: str | None = None
     expect_error: bool | str | None = None
 
 
-class AddTodoOperation(BaseModel):
-    """Add a `VTODO` component."""
+class NestedDeleteStep(_StrictModel):
+    """Nested delete step inside a composite scenario operation."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    op: Literal["add_todo"]
-    item: dict[str, Any]
+    uid: str
+    recurrence_id: str | None = None
+    range: RecurrenceRange = "NONE"
     now: str | None = None
-    expect_error: bool | str | None = None
 
 
-class EditOperation(BaseModel):
-    """Edit a series, single occurrence (`NONE`), or `THIS_AND_FUTURE` range."""
+class NestedEditStep(_StrictModel):
+    """Nested edit step inside a composite scenario operation."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    op: Literal["edit"]
     uid: str
     patch: dict[str, Any]
     recurrence_id: str | None = None
     range: RecurrenceRange = "NONE"
     now: str | None = None
     new_uid: str | None = None
+
+
+class EditOperation(NestedEditStep):
+    """Edit a series, single occurrence (`NONE`), or `THIS_AND_FUTURE` range."""
+
+    op: Literal["edit"]
     expect_error: bool | str | None = None
 
 
-class DeleteOperation(BaseModel):
+class DeleteOperation(NestedDeleteStep):
     """Delete a whole UID, single occurrence (`NONE`), or `THIS_AND_FUTURE` range."""
 
-    model_config = ConfigDict(extra="forbid")
-
     op: Literal["delete"]
-    uid: str
-    recurrence_id: str | None = None
-    range: RecurrenceRange = "NONE"
-    now: str | None = None
     expect_error: bool | str | None = None
 
 
-class ExpandOperation(BaseModel):
+class ExpandOperation(_StrictModel):
     """Read-only timeline expansion without mutating stored components."""
-
-    model_config = ConfigDict(extra="forbid")
 
     op: Literal["expand"]
 
 
-class NestedDeleteStep(BaseModel):
-    """Nested delete step inside a composite scenario operation."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    uid: str
-    recurrence_id: str | None = None
-    range: RecurrenceRange = "NONE"
-    now: str | None = None
-
-
-class NestedEditStep(BaseModel):
-    """Nested edit step inside a composite scenario operation."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    uid: str
-    patch: dict[str, Any]
-    recurrence_id: str | None = None
-    range: RecurrenceRange = "NONE"
-    now: str | None = None
-    new_uid: str | None = None
-
-
-class DeleteThenEditOperation(BaseModel):
+class DeleteThenEditOperation(_StrictModel):
     """Composite operation: delete one occurrence then edit another."""
-
-    model_config = ConfigDict(extra="forbid")
 
     op: Literal["delete_then_edit"]
     delete: NestedDeleteStep
     edit: NestedEditStep
 
 
-class EditTwiceOperation(BaseModel):
+class EditTwiceOperation(_StrictModel):
     """Composite operation: apply two successive in-place edits on one UID."""
-
-    model_config = ConfigDict(extra="forbid")
 
     op: Literal["edit_twice"]
     uid: str
@@ -117,10 +84,8 @@ class EditTwiceOperation(BaseModel):
     second_patch: dict[str, Any]
 
 
-class EditThenPartialDeleteOperation(BaseModel):
+class EditThenPartialDeleteOperation(_StrictModel):
     """Composite operation: edit a series then delete a single occurrence."""
-
-    model_config = ConfigDict(extra="forbid")
 
     op: Literal["edit_then_partial_delete"]
     edit: NestedEditStep
@@ -129,7 +94,6 @@ class EditThenPartialDeleteOperation(BaseModel):
 
 ScenarioOperation = Annotated[
     AddOperation
-    | AddTodoOperation
     | EditOperation
     | DeleteOperation
     | ExpandOperation
