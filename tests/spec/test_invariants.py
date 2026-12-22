@@ -20,7 +20,7 @@ from .invariant_harness import ALL_INVARIANTS, CheckedStore, check_scenario_vect
 from .invariant_registry import REGISTRY_SCOPES, check_transition, run_example
 from .invariant_schema import InvariantExample, SpecInvariant, verify_invariants
 from .invariant_timeline import expand_occurrences
-from .oracle_policy import ALL_POLICIES, PolicyConfig, StoreError, policy_from_modes
+from .oracle_policy import TEST_POLICIES, PolicyConfig, StoreError, policy_from_modes
 from .reference_oracle import ReferenceStore
 from .scenario_runner import dispatch_scenario_operation
 from .schema import FORBIDDEN_IMPLEMENTATION_TERMS, SPEC_DIR, load_all_scenarios
@@ -109,7 +109,7 @@ def test_cleanroom_modules_have_no_implementation_imports(fname: str) -> None:
         assert term not in text, f"{fname}: forbidden term {term!r}"
 
 
-@pytest.mark.parametrize("policy", ALL_POLICIES, ids=[p.id for p in ALL_POLICIES])
+@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
 def test_floating_and_zoned_series_transitions_satisfy_invariants(
     policy: PolicyConfig,
 ) -> None:

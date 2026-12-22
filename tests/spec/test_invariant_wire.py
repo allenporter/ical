@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import datetime
+import functools
 import pathlib
 from typing import Any
 import zoneinfo
@@ -374,14 +375,23 @@ def test_wire_invariant_param_matrix_idempotent(ics_in: str) -> None:
     assert not errors, errors
 
 
+@functools.cache
+def _load_golden_fixture(
+    fixture_path: pathlib.Path,
+) -> tuple[str, Calendar, str]:
+    """Parse and serialize a golden fixture once for reuse across wire invariant checks."""
+    ics_in = fixture_path.read_text("utf-8")
+    cal = IcsCalendarStream.calendar_from_ics(ics_in)
+    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    return ics_in, cal, ics_out
+
+
 @pytest.mark.parametrize("fixture_path", _FIXTURE_PARAM_CASES)
 def test_wire_invariant_golden_fixtures_preserve_parameters(
     fixture_path: pathlib.Path,
 ) -> None:
     """I-W-002: Golden ICS fixtures preserve all valid property parameters on round-trip."""
-    ics_in = fixture_path.read_text("utf-8")
-    cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
     errors = run_wire_check(
         _INV_PARAMS_PRESERVED,
         WirePair(ics_before=ics_in, ics_after=ics_out),
@@ -398,8 +408,7 @@ def test_wire_invariant_golden_fixtures_idempotent(
     fixture_path: pathlib.Path,
 ) -> None:
     """I-W-003: Every golden ICS fixture converges on a second round-trip."""
-    cal1 = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
-    ics1 = IcsCalendarStream.calendar_to_ics(cal1)
+    _ics_in, _cal1, ics1 = _load_golden_fixture(fixture_path)
     cal2 = IcsCalendarStream.calendar_from_ics(ics1)
     ics2 = IcsCalendarStream.calendar_to_ics(cal2)
     errors = run_wire_check(
@@ -526,9 +535,7 @@ def test_wire_invariant_golden_fixtures_text_escaping(
     fixture_path: pathlib.Path,
 ) -> None:
     """I-W-004: Golden ICS fixtures preserve valid RFC 5545 TEXT escaping on round-trip."""
-    ics_in = fixture_path.read_text("utf-8")
-    cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
     errors = run_wire_check(
         _INV_TEXT_ESCAPING,
         WirePair(ics_before=ics_in, ics_after=ics_out),
@@ -545,7 +552,7 @@ def test_wire_invariant_golden_fixtures_abnf_crlf(
     fixture_path: pathlib.Path,
 ) -> None:
     """I-W-001: Serialized golden ICS fixtures with EncodeOptions(crlf=True) satisfy RFC 5545 §3.1."""
-    cal = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
+    _ics_in, cal, _ics_out = _load_golden_fixture(fixture_path)
     ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
     errors = run_wire_check(_INV_WIRE_ABNF, WirePair(ics_after=ics_out))
     assert not errors, errors
@@ -560,8 +567,7 @@ def test_wire_invariant_golden_fixtures_calendar_nesting(
     fixture_path: pathlib.Path,
 ) -> None:
     """I-W-005: Serialized golden ICS fixtures have valid VCALENDAR headers and nesting."""
-    cal = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
     errors = run_wire_check(_INV_CALENDAR_NESTING, WirePair(ics_after=ics_out))
     assert not errors, errors
 
@@ -575,8 +581,7 @@ def test_wire_invariant_golden_fixtures_no_dst_gap(
     fixture_path: pathlib.Path,
 ) -> None:
     """I-W-006: Serialized golden ICS fixtures emit no spring-forward DST gap times."""
-    cal = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
     errors = run_wire_check(_INV_NO_DST_GAP, WirePair(ics_after=ics_out))
     assert not errors, errors
 
@@ -590,8 +595,7 @@ def test_wire_invariant_golden_fixtures_vtimezone_valid(
     fixture_path: pathlib.Path,
 ) -> None:
     """I-W-007: Serialized VTIMEZONE blocks in golden fixtures satisfy RFC 5545 §3.6.5."""
-    cal = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
     errors = run_wire_check(_INV_VTIMEZONE_VALID, WirePair(ics_after=ics_out))
     assert not errors, errors
 
@@ -765,8 +769,7 @@ def test_wire_invariant_golden_fixtures_valarm_valid(
     fixture_path: pathlib.Path,
 ) -> None:
     """I-W-008: Serialized VALARM blocks in golden fixtures satisfy RFC 5545 §3.6.6."""
-    cal = IcsCalendarStream.calendar_from_ics(fixture_path.read_text("utf-8"))
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
     errors = run_wire_check(_INV_VALARM_VALID, WirePair(ics_after=ics_out))
     assert not errors, errors
 

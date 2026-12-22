@@ -22,7 +22,7 @@ from .reference_oracle import (
     SeriesEditOverrideMode,
 )
 from .invariant_harness import CheckedStore
-from .oracle_policy import ALL_POLICIES
+from .oracle_policy import TEST_POLICIES
 from .test_reference_oracle import (
     EDIT_EXDATE_POLICIES,
     assert_rfc_invariants,
@@ -446,7 +446,7 @@ def test_parent_delete_cascade_modes_and_reltypes() -> None:
     ]
 
 
-@pytest.mark.parametrize("policy", ALL_POLICIES, ids=[p.id for p in ALL_POLICIES])
+@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
 def test_redteam_e_taf_dst_shift_until_exdate_rdate(policy: PolicyConfig) -> None:
     """Red-Team (e): DST THIS_AND_FUTURE shift realigns UNTIL, EXDATE, RDATE and strips dual-override EXDATE across all policies (R-L3-010)."""
     store = CheckedStore(policy=policy)

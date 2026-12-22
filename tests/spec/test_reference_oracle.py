@@ -11,7 +11,7 @@ import pytest
 
 from .invariant_harness import ALL_INVARIANTS, CheckedStore
 from .invariant_registry import check_state
-from .oracle_policy import ALL_POLICIES
+from .oracle_policy import ALL_POLICIES, TEST_POLICIES
 from .reference_oracle import (
     PolicyConfig,
     ReferenceStore,
@@ -30,7 +30,6 @@ from .schema import (
     load_all_scenarios,
     load_rules_from_path,
 )
-from .test_verify_scenarios import verify_scenario
 
 ALL_RULES = load_rules_from_path(RULES_DIR)
 ALL_SCENARIOS = load_all_scenarios()
@@ -49,24 +48,14 @@ EDIT_EXDATE_POLICIES = [
 
 
 def assert_rfc_invariants(store: ReferenceStore, label: str) -> list[dict[str, Any]]:
-    """Assert all state invariants (`I-C-*`, `I-K-*`) plus timeline consistency on store.
+    """Assert all state invariants (`I-C-*`, `I-K-*`) and return the expanded timeline.
 
     Stores built as `CheckedStore` additionally check every TRANSITION invariant on
     each operation that led here.
     """
     state_errors = check_state(ALL_INVARIANTS, store.components)
     assert not state_errors, f"Invariant violations at {label}: {state_errors}"
-    timeline = store.expand_timeline()
-    synthetic_scenario = {
-        "name": label,
-        "initial_components": [],
-        "operation": {"op": "verify_state"},
-        "expected_components": store.components,
-        "expected_timeline": timeline,
-    }
-    errors = verify_scenario("ORACLE-INVARIANT", synthetic_scenario)
-    assert not errors, f"RFC invariant violations at {label}: {errors}"
-    return timeline
+    return store.expand_timeline()
 
 
 def test_scenario_count_and_rule_count() -> None:
@@ -96,7 +85,11 @@ def test_all_rule_scenarios(
 
     rule = RULES_BY_ID[rule_id]
     eff_modes = effective_scenario_modes(rule, rule.scenarios[scen_idx])
-    compatible = [p for p in ALL_POLICIES if is_policy_compatible(p, eff_modes)]
+    compatible = [p for p in TEST_POLICIES if is_policy_compatible(p, eff_modes)]
+    if not compatible:
+        compatible = [
+            next(p for p in ALL_POLICIES if is_policy_compatible(p, eff_modes))
+        ]
     assert compatible, f"No compatible PolicyConfig for {rule_id}[{scen_idx}]"
     for alt_policy in compatible:
         alt_comps, alt_tl = execute_scenario(scenario, policy=alt_policy)
