@@ -58,7 +58,7 @@ from pydantic_core import CoreSchema, core_schema
 from ical.exceptions import CalendarParseError
 from ical.parse_context import get_parse_context
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
-from ical.util import parse_date_and_datetime
+from ical.util import is_aware, parse_date_and_datetime, try_to_utc
 from ical.tzif import timezoneinfo
 
 from .const import CaseInsensitiveEnum
@@ -196,6 +196,26 @@ class RecurrenceId(str):
         return obj
 
     @classmethod
+    def from_value(cls, value: datetime.date | datetime.datetime) -> RecurrenceId:
+        """Build a RecurrenceId from a date or datetime value.
+
+        Preserves timezone metadata on the returned RecurrenceId (its string
+        value remains the plain local timestamp while ``tzinfo`` is serialized
+        as TZID). For ambiguous DST fall-back ``fold=1`` occurrences,
+        normalizes to UTC so the identifier uniquely distinguishes ``fold=1``
+        from ``fold=0``.
+        """
+        if (
+            isinstance(value, datetime.datetime)
+            and value.fold == 1
+            and is_aware(value)
+            and value.replace(fold=0).utcoffset() != value.utcoffset()
+            and (utc := try_to_utc(value)) is not None
+        ):
+            value = utc
+        return cls.__parse_property_value__(value)
+
+    @classmethod
     def to_value(
         cls,
         recurrence_id: str,
@@ -311,7 +331,7 @@ class RecurrenceId(str):
         tzinfo: datetime.tzinfo | None = None
         range_val: Range = Range.NONE
 
-        # Handle datetime/date objects directly (e.g. from recur_adapter._recurrence_id_for).
+        # Handle datetime/date objects directly (e.g. from RecurrenceId.from_value).
         # Convert to the canonical ICS string first; datetime must be checked before date
         # since datetime is a subclass of date.
         if isinstance(value, datetime.datetime):

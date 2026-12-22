@@ -10,12 +10,17 @@ from typing import Any, TypeVar
 
 from .event import Event
 from .exceptions import StoreError
-from .iter import as_rrule, resolve_dst_gap, shift_wall_clock
+from .iter import as_rrule
 from .timezone import Timezone
 from .todo import Todo
 from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType
 from .tzif.timezoneinfo import TimezoneInfoError
-from .util import add_elapsed_duration, normalize_datetime
+from .util import (
+    add_elapsed_duration,
+    comparable_in_series,
+    resolve_dst_gap,
+    shift_wall_clock,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,11 +53,6 @@ def temporal_class(val: datetime.date | datetime.datetime) -> TemporalClass:
     if not isinstance(val, datetime.datetime):
         return TemporalClass.DATE
     return TemporalClass.FLOATING if val.tzinfo is None else TemporalClass.AWARE
-
-
-def is_recurring(item: Event | Todo) -> bool:
-    """Return True if the component defines a recurrence set via RRULE or RDATE."""
-    return bool(item.rrule or item.rdate)
 
 
 def rdate_start(
@@ -142,9 +142,11 @@ def _same_temporal(
     right: datetime.date | datetime.datetime,
 ) -> bool:
     """Compare two dates/datetimes by class and UTC instant (honoring PEP 495 fold)."""
-    return temporal_class(left) == temporal_class(right) and comparable_instant(
-        left
-    ) == comparable_instant(right)
+    if temporal_class(left) != temporal_class(right):
+        return False
+    return comparable_in_series(left, tzinfo_of(left)) == comparable_in_series(
+        right, tzinfo_of(right)
+    )
 
 
 def aligned_recurrence_id(
@@ -156,15 +158,9 @@ def aligned_recurrence_id(
     For ambiguous fall-back ``fold=1`` occurrences, normalizes to UTC so the
     stored RECURRENCE-ID uniquely distinguishes ``fold=1`` from ``fold=0``.
     """
-    aligned = align_recurrence_id_value(recurrence_id, ref_dtstart)
-    if (
-        isinstance(aligned, datetime.datetime)
-        and aligned.tzinfo is not None
-        and aligned.fold == 1
-        and aligned.utcoffset() != aligned.replace(fold=0).utcoffset()
-    ):
-        aligned = aligned.astimezone(datetime.UTC)
-    return RecurrenceId.__parse_property_value__(aligned)
+    return RecurrenceId.from_value(
+        align_recurrence_id_value(recurrence_id, ref_dtstart)
+    )
 
 
 def recurrence_id_matches(
@@ -179,17 +175,6 @@ def recurrence_id_matches(
         align_recurrence_id_value(item_rid, ref_dtstart),
         align_recurrence_id_value(query_rid, ref_dtstart),
     )
-
-
-def comparable_instant(
-    val: datetime.date | datetime.datetime,
-    tzinfo: datetime.tzinfo | None = None,
-) -> datetime.datetime:
-    """Normalize date/datetime for comparison, converting aware values to UTC."""
-    norm = normalize_datetime(val, tzinfo=tzinfo)
-    if norm.tzinfo is not None:
-        return norm.astimezone(datetime.UTC)
-    return norm
 
 
 def _align_until_for_dtstart(
@@ -274,7 +259,8 @@ def _match_item(
     )
     dtstart = align_recurrence_id_value(recurrence_id, item.dtstart)
     target_class = temporal_class(dtstart)
-    target_instant = comparable_instant(dtstart)
+    target_tz = tzinfo_of(dtstart)
+    target_instant = comparable_in_series(dtstart, target_tz)
     target_date = dtstart.date() if isinstance(dtstart, datetime.datetime) else dtstart
     rrule_iter = as_rrule(
         item.rrule,
@@ -298,7 +284,7 @@ def _match_item(
                 )
                 break
         if temporal_class(dt) == target_class:
-            dt_instant = comparable_instant(dt)
+            dt_instant = comparable_in_series(dt, target_tz)
             if dt_instant == target_instant:
                 _LOGGER.debug("Found expanded recurrence_id: %s", dt)
                 return True
@@ -349,11 +335,11 @@ def prune_invalid_exdates(
         return exdate
 
     tzinfo = tzinfo_of(dtstart)
-    exdate_instants = [comparable_instant(ex, tzinfo) for ex in exdate]
+    exdate_instants = [comparable_in_series(ex, tzinfo) for ex in exdate]
     max_exdate_instant = max(exdate_instants)
     allowed_occurrences = set()
     for occ in occurrences_iter:
-        occ_instant = comparable_instant(occ, tzinfo)
+        occ_instant = comparable_in_series(occ, tzinfo)
         if occ_instant > max_exdate_instant:
             break
         allowed_occurrences.add(occ_instant)
@@ -370,19 +356,19 @@ def is_override_valid_for_master(
     master: Event | Todo,
 ) -> bool:
     """Return True if a standalone override still matches an occurrence of master."""
-    if not override.recurrence_id or not master.dtstart or not is_recurring(master):
+    if not override.recurrence_id or not master.dtstart or not master.recurring:
         return False
     raw_rid_val = RecurrenceId.to_value(override.recurrence_id)
     if temporal_class(raw_rid_val) != temporal_class(master.dtstart):
         return False
     tzinfo = tzinfo_of(master.dtstart)
-    target = comparable_instant(
+    target = comparable_in_series(
         align_recurrence_id_value(override.recurrence_id, master.dtstart), tzinfo
     )
     # Check against the raw candidate set (ignoring master.exdate) so legacy
     # dual-EXDATE overrides remain valid across whole-series metadata edits.
     for dt in as_rrule(master.rrule, master.rdate, [], master.dtstart) or ():
-        occ_instant = comparable_instant(dt, tzinfo)
+        occ_instant = comparable_in_series(dt, tzinfo)
         if occ_instant == target:
             return True
         if occ_instant > target:
@@ -441,7 +427,7 @@ def _truncate_rrule_before(
     has_prior = False
     has_future = False
     for dt in as_rrule(rrule, [], [], dtstart) or ():
-        if comparable_instant(dt, tzinfo) < split_norm:
+        if comparable_in_series(dt, tzinfo) < split_norm:
             has_prior = True
         else:
             has_future = True
@@ -470,7 +456,7 @@ def _promote_earliest_rdate(
     """Return (new_dtstart, remaining_rdates, updates) promoting earliest RDATE."""
     earliest_idx = min(
         range(len(surviving_rdates)),
-        key=lambda i: comparable_instant(rdate_start(surviving_rdates[i]), tzinfo),
+        key=lambda i: comparable_in_series(rdate_start(surviving_rdates[i]), tzinfo),
     )
     remaining = [rd for idx, rd in enumerate(surviving_rdates) if idx != earliest_idx]
     new_start = rdate_start(surviving_rdates[earliest_idx])
@@ -480,12 +466,11 @@ def _promote_earliest_rdate(
         and tzinfo is not None
     ):
         new_start = new_start.astimezone(tzinfo)
-    dur = store_item.computed_duration
-    updates: dict[str, Any] = {"dtstart": new_start, "rdate": remaining}
-    if isinstance(store_item, Event) and store_item.dtend:
-        updates["dtend"] = add_elapsed_duration(new_start, dur)
-    elif isinstance(store_item, Todo) and store_item.due:
-        updates["due"] = add_elapsed_duration(new_start, dur)
+    updates: dict[str, Any] = {
+        "dtstart": new_start,
+        "rdate": remaining,
+        **shift_end_or_due(store_item, new_start, {}),
+    }
     return new_start, remaining, updates
 
 
@@ -504,7 +489,7 @@ def truncate_item_before(
     EXDATEs that no longer refer to surviving occurrences.
     """
     tzinfo = tzinfo_of(dtstart)
-    split_norm = comparable_instant(split_dt, tzinfo)
+    split_norm = comparable_in_series(split_dt, tzinfo)
     updates: dict[str, Any] = {}
 
     new_rrule = _truncate_rrule_before(
@@ -518,14 +503,14 @@ def truncate_item_before(
         new_rdate = [
             rd
             for rd in store_item.rdate
-            if comparable_instant(rdate_start(rd), tzinfo) < split_norm
+            if comparable_in_series(rdate_start(rd), tzinfo) < split_norm
         ]
         updates["rdate"] = new_rdate
 
     # If DTSTART itself was deleted while earlier RDATEs survive, promote the
     # earliest surviving RDATE so the deleted DTSTART does not stay on timeline.
     new_dtstart = dtstart
-    if comparable_instant(dtstart, tzinfo) >= split_norm and new_rdate:
+    if comparable_in_series(dtstart, tzinfo) >= split_norm and new_rdate:
         new_dtstart, new_rdate, promo_updates = _promote_earliest_rdate(
             store_item, new_rdate, tzinfo
         )
@@ -595,7 +580,7 @@ def remaining_rrule_count(
     tzinfo = tzinfo_of(dtstart)
     prior = 0
     for dt in as_rrule(rrule, [], [], dtstart) or ():
-        if comparable_instant(dt, tzinfo) < split_norm:
+        if comparable_in_series(dt, tzinfo) < split_norm:
             prior += 1
         else:
             break

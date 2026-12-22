@@ -27,12 +27,17 @@ import logging
 import operator
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import Any, Generic, TypeGuard, TypeVar, cast, overload
+from typing import Any, Generic, TypeGuard, TypeVar, cast
 
 from dateutil import rrule
 
 from .timespan import Timespan
-from .util import normalize_datetime, to_utc
+from .util import (
+    is_aware,
+    normalize_datetime,
+    resolve_dst_gap,
+    to_utc,
+)
 from .types.recur import Frequency, Recur
 from .types.period import Period
 from .exceptions import CalendarParseError, RecurrenceError
@@ -175,65 +180,6 @@ class AllDayConverter(Iterable[datetime.date | datetime.datetime]):
         for value in self._dt_iter:
             # Convert back to datetime.date if needed for the original event
             yield datetime.date.fromordinal(value.toordinal())
-
-
-@overload
-def resolve_dst_gap(dt: datetime.datetime) -> datetime.datetime: ...
-
-
-@overload
-def resolve_dst_gap(dt: datetime.date) -> datetime.date: ...
-
-
-def resolve_dst_gap(
-    dt: datetime.date | datetime.datetime,
-) -> datetime.date | datetime.datetime:
-    """Resolve a non-existent spring-forward DST gap time per RFC 5545 §3.3.5.
-
-    In PEP 495, a local wall time inside a spring-forward gap has
-    ``utcoffset(fold=1) > utcoffset(fold=0)`` (the skipped offset delta).
-    Shifting forward by that delta yields the valid post-transition local time
-    representing the same UTC instant (e.g. 02:30 -> 03:30 EDT). Valid local
-    times — including ambiguous fall-back ``fold=0``/``fold=1`` times where
-    ``off1 < off0`` — are returned unchanged.
-    """
-    if not isinstance(dt, datetime.datetime):
-        return dt
-    tz = dt.tzinfo
-    if tz is None or isinstance(tz, datetime.timezone):
-        return dt
-    off0 = dt.replace(fold=0).utcoffset()
-    off1 = dt.replace(fold=1).utcoffset()
-    if off0 is not None and off1 is not None and off1 > off0:
-        return dt.replace(fold=0) + (off1 - off0)
-    return dt
-
-
-def shift_wall_clock(
-    val: datetime.date | datetime.datetime,
-    delta: datetime.timedelta,
-    source_tz: datetime.tzinfo | None,
-    target_tz: datetime.tzinfo | None,
-    *,
-    fold: int | None = None,
-) -> datetime.date | datetime.datetime:
-    """Shift a date or datetime by ``delta`` in local wall-clock coordinates.
-
-    When ``val`` is timezone-aware and ``source_tz`` is provided, ``val`` is
-    projected into ``source_tz`` before extracting its local wall clock. If
-    ``target_tz`` is provided, it is attached to the shifted wall time and any
-    spring-forward DST gap is resolved forward. Pass ``fold`` explicitly to pin
-    PEP 495 ``fold`` (0 or 1); pass ``None`` to preserve the projected
-    datetime's ``fold``.
-    """
-    if not isinstance(val, datetime.datetime):
-        return val + delta
-    base = val.astimezone(source_tz) if is_aware(val) and source_tz is not None else val
-    eff_fold = base.fold if fold is None else fold
-    shifted_naive = base.replace(tzinfo=None) + delta
-    if target_tz is not None:
-        return resolve_dst_gap(shifted_naive.replace(tzinfo=target_tz, fold=eff_fold))
-    return shifted_naive
 
 
 class _DstGapConverter(Iterable[datetime.date | datetime.datetime]):
@@ -508,15 +454,6 @@ def _get_cached_ruleset(
         if len(_RECURRENCE_CACHE) > _MAX_RECURRENCE_CACHE_RULES:
             _RECURRENCE_CACHE.popitem(last=False)
         return cached
-
-
-def is_aware(dt: datetime.datetime | datetime.date) -> TypeGuard[datetime.datetime]:
-    """Return True if dt is a timezone-aware datetime."""
-    return (
-        isinstance(dt, datetime.datetime)
-        and dt.tzinfo is not None
-        and dt.utcoffset() is not None
-    )
 
 
 def _all_aware(

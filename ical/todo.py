@@ -323,9 +323,7 @@ class Todo(ComponentModel):
         elif dtend is None:
             # Component with a DTSTART but no DUE date will be sorted next to the start date
             dtend = dtstart
-        return Timespan.of(
-            normalize_datetime(dtstart, tzinfo), normalize_datetime(dtend, tzinfo)
-        )
+        return Timespan.of(dtstart, dtend, tzinfo)
 
     @property
     def recurring(self) -> bool:

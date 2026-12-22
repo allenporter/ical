@@ -23,24 +23,15 @@ import datetime
 from typing import Generic, TypeVar
 
 from .event import Event
-from .iter import SeekableIterable, is_aware, shift_wall_clock
+from .iter import SeekableIterable
 from .journal import Journal
 from .todo import Todo
 from .types.recur import Range, RecurrenceId
+from .util import is_aware, shift_wall_clock, try_to_utc
 
 ItemType = TypeVar("ItemType", bound="Event | Todo | Journal")
 _DateOrDatetime = datetime.datetime | datetime.date
 ShiftFn = Callable[[_DateOrDatetime], _DateOrDatetime]
-
-
-def try_to_utc(dt: datetime.datetime) -> datetime.datetime | None:
-    """Convert an aware datetime to UTC, returning None on null offset or overflow."""
-    if dt.utcoffset() is None:
-        return None
-    try:
-        return dt.astimezone(datetime.UTC)
-    except OverflowError:
-        return None
 
 
 def _resolve_bound(

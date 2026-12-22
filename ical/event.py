@@ -380,9 +380,7 @@ class Event(ComponentModel):
 
     def timespan_of(self, tzinfo: datetime.tzinfo) -> Timespan:
         """Return a timespan representing the event start and end."""
-        return Timespan.of(
-            normalize_datetime(self.start, tzinfo), normalize_datetime(self.end, tzinfo)
-        )
+        return Timespan.of(self.start, self.end, tzinfo)
 
     def starts_within(self, other: Event) -> bool:
         """Return True if this event starts while the other event is active."""
