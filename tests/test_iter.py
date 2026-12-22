@@ -16,10 +16,10 @@ from collections.abc import Iterable, Iterator
 import pytest
 from dateutil import rrule
 
-import ical.iter as iter_mod
+import ical._iter_rrule as iter_rrule_mod
+from ical._iter_rrule import AllDayConverter, as_rrule, has_occurrence
 from ical.event import Event
 from ical.iter import (
-    AllDayConverter,
     CachedTransitionTimeline,
     LazyCachedIterable,
     MergedIterable,
@@ -28,12 +28,11 @@ from ical.iter import (
     RulesetIterable,
     SortableItemValue,
     SortedItemIterable,
-    as_rrule,
-    has_occurrence,
 )
 from ical.timespan import Timespan
 from ical.types.period import Period
 from ical.types.recur import Frequency, Recur
+from ical.util import resolve_dst_gap
 
 EMPTY_LIST: list[bool] = []
 EMPTY_ITERABLE_LIST: list[Iterable[bool]] = []
@@ -641,34 +640,34 @@ def test_recurrence_cache_rule_lru_eviction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Test that cache evicts oldest rules when the rule count exceeds the limit."""
-    monkeypatch.setattr(iter_mod, "_MAX_RECURRENCE_CACHE_RULES", 2)
-    iter_mod._RECURRENCE_CACHE.clear()
+    monkeypatch.setattr(iter_rrule_mod, "_MAX_RECURRENCE_CACHE_RULES", 2)
+    iter_rrule_mod._RECURRENCE_CACHE.clear()
 
     rule1 = rrule.rrule(freq=rrule.YEARLY, dtstart=datetime.datetime(2020, 1, 1))
     r1 = RulesetIterable(datetime.date(2020, 1, 1), [rule1], [], [])
     it1 = iter(r1)
     [next(it1) for _ in range(3)]
-    assert len(iter_mod._RECURRENCE_CACHE) == 1
+    assert len(iter_rrule_mod._RECURRENCE_CACHE) == 1
 
     rule2 = rrule.rrule(freq=rrule.YEARLY, dtstart=datetime.datetime(2030, 1, 1))
     r2 = RulesetIterable(datetime.date(2030, 1, 1), [rule2], [], [])
     it2 = iter(r2)
     [next(it2) for _ in range(3)]
-    assert len(iter_mod._RECURRENCE_CACHE) == 2
+    assert len(iter_rrule_mod._RECURRENCE_CACHE) == 2
 
     # Add 3rd rule; since limit is 2, rule1 (oldest) must be evicted
     rule3 = rrule.rrule(freq=rrule.YEARLY, dtstart=datetime.datetime(2040, 1, 1))
     r3 = RulesetIterable(datetime.date(2040, 1, 1), [rule3], [], [])
     it3 = iter(r3)
     [next(it3) for _ in range(3)]
-    assert len(iter_mod._RECURRENCE_CACHE) == 2
+    assert len(iter_rrule_mod._RECURRENCE_CACHE) == 2
 
-    key1 = iter_mod._rule_cache_key(datetime.date(2020, 1, 1), [rule1], [], [])
-    key2 = iter_mod._rule_cache_key(datetime.date(2030, 1, 1), [rule2], [], [])
-    key3 = iter_mod._rule_cache_key(datetime.date(2040, 1, 1), [rule3], [], [])
-    assert key1 not in iter_mod._RECURRENCE_CACHE
-    assert key2 in iter_mod._RECURRENCE_CACHE
-    assert key3 in iter_mod._RECURRENCE_CACHE
+    key1 = iter_rrule_mod._rule_cache_key(datetime.date(2020, 1, 1), [rule1], [], [])
+    key2 = iter_rrule_mod._rule_cache_key(datetime.date(2030, 1, 1), [rule2], [], [])
+    key3 = iter_rrule_mod._rule_cache_key(datetime.date(2040, 1, 1), [rule3], [], [])
+    assert key1 not in iter_rrule_mod._RECURRENCE_CACHE
+    assert key2 in iter_rrule_mod._RECURRENCE_CACHE
+    assert key3 in iter_rrule_mod._RECURRENCE_CACHE
 
     # Querying evicted rule1 again cleanly starts a fresh generator: zero missing data
     r1_again = RulesetIterable(datetime.date(2020, 1, 1), [rule1], [], [])
@@ -738,14 +737,14 @@ def test_recurrence_cache_distinct_timezones_with_same_initial_offset() -> None:
         duration=datetime.timedelta(hours=2),
     )
     assert e_ny.dtstart is not None
-    assert iter_mod._rule_cache_key(
+    assert iter_rrule_mod._rule_cache_key(
         e_ny.dtstart, [], [p1], []
-    ) != iter_mod._rule_cache_key(e_ny.dtstart, [], [p2], [])
+    ) != iter_rrule_mod._rule_cache_key(e_ny.dtstart, [], [p2], [])
 
 
 def test_ruleset_iterable_concurrent_error() -> None:
     """Test that concurrent consumers all receive RecurrenceError when a shared rule fails."""
-    iter_mod._RECURRENCE_CACHE.clear()
+    iter_rrule_mod._RECURRENCE_CACHE.clear()
     num_threads = 4
     barrier = threading.Barrier(num_threads)
 
@@ -851,7 +850,7 @@ def test_resolve_dst_gap(
     expected: datetime.date | datetime.datetime,
 ) -> None:
     """RFC 5545 §3.3.5 resolves spring-forward gaps while preserving valid times."""
-    result = iter_mod.resolve_dst_gap(dt)
+    result = resolve_dst_gap(dt)
     assert result == expected
     if isinstance(result, datetime.datetime) and isinstance(
         expected, datetime.datetime
@@ -894,7 +893,7 @@ def test_subdaily_rrule_expands_physical_intervals_across_dst_fallback() -> None
     ny = zoneinfo.ZoneInfo("America/New_York")
     dtstart = datetime.datetime(2026, 11, 1, 0, 30, tzinfo=ny)
     recur = Recur.from_rrule("FREQ=HOURLY;COUNT=4")
-    occurrences = list(iter_mod.as_rrule(recur, [], [], dtstart) or ())
+    occurrences = list(iter_rrule_mod.as_rrule(recur, [], [], dtstart) or ())
     assert [
         (dt.isoformat(), dt.fold)
         for dt in occurrences
@@ -912,7 +911,7 @@ def test_subdaily_rrule_expands_physical_intervals_across_dst_spring_forward() -
     ny = zoneinfo.ZoneInfo("America/New_York")
     dtstart = datetime.datetime(2026, 3, 8, 0, 30, tzinfo=ny)
     recur = Recur.from_rrule("FREQ=HOURLY;COUNT=4")
-    occurrences = list(iter_mod.as_rrule(recur, [], [], dtstart) or ())
+    occurrences = list(iter_rrule_mod.as_rrule(recur, [], [], dtstart) or ())
     assert [
         dt.isoformat() for dt in occurrences if isinstance(dt, datetime.datetime)
     ] == [
@@ -928,7 +927,7 @@ def test_subdaily_rrule_with_byhour_uses_wall_clock() -> None:
     ny = zoneinfo.ZoneInfo("America/New_York")
     dtstart = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny)
     recur = Recur.from_rrule("FREQ=HOURLY;BYHOUR=1,2;COUNT=2")
-    occurrences = list(iter_mod.as_rrule(recur, [], [], dtstart) or ())
+    occurrences = list(iter_rrule_mod.as_rrule(recur, [], [], dtstart) or ())
     assert [
         (dt.isoformat(), dt.fold)
         for dt in occurrences
@@ -944,7 +943,7 @@ def test_ruleset_iterable_preserves_dtstart_fold1() -> None:
     ny = zoneinfo.ZoneInfo("America/New_York")
     dtstart = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
     recur = Recur.from_rrule("FREQ=DAILY;COUNT=2")
-    occurrences = list(iter_mod.as_rrule(recur, [], [], dtstart) or ())
+    occurrences = list(iter_rrule_mod.as_rrule(recur, [], [], dtstart) or ())
     assert [
         (dt.isoformat(), dt.fold)
         for dt in occurrences
@@ -960,7 +959,7 @@ def test_ruleset_iterable_future_fallback_stays_fold0() -> None:
     ny = zoneinfo.ZoneInfo("America/New_York")
     dtstart = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
     recur = Recur.from_rrule("FREQ=YEARLY;BYMONTH=11;BYDAY=1SU;COUNT=2")
-    occurrences = list(iter_mod.as_rrule(recur, [], [], dtstart) or ())
+    occurrences = list(iter_rrule_mod.as_rrule(recur, [], [], dtstart) or ())
     assert [
         (dt.isoformat(), dt.fold)
         for dt in occurrences

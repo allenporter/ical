@@ -31,7 +31,7 @@ from .component import (
     validate_until_dtstart,
     validate_recurrence_dates,
 )
-from .iter import as_rrule
+from ._iter_rrule import as_rrule
 from .timespan import Timespan
 from .types import (
     Attachment,

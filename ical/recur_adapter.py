@@ -9,13 +9,13 @@ import datetime
 from collections.abc import Callable, Iterable, Iterator
 from typing import Generic, TypeVar
 
+from ._iter_combinators import SpanOrderedItem
 from .iter import (
     MergedIterable,
     RecurIterable,
     SeekableIterable,
     SortableItemValue,
     SortedItemIterable,
-    SpanOrderedItem,
     LazySortableItem,
     SortableItem,
 )

@@ -11,7 +11,8 @@ from typing import Any, TypeVar
 from .component import adjust_recurrence_date
 from .event import Event
 from .exceptions import StoreError
-from .iter import SeekableIterable, as_rrule, has_occurrence
+from ._iter_combinators import SeekableIterable
+from ._iter_rrule import as_rrule, has_occurrence
 from .timezone import Timezone
 from .todo import Todo
 from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType

@@ -1,0 +1,185 @@
+"""Lazy append-only stream caching and transition timelines."""
+
+from __future__ import annotations
+
+import bisect
+import datetime
+import operator
+import threading
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from typing import Any, TypeVar
+
+T = TypeVar("T")
+
+
+class LazyCachedIterable(Iterable[T]):
+    """A lazily materialized, append-only cached stream over an underlying iterable.
+
+    Iterating over this object yields previously cached values first, and
+    advances the underlying iterator only when new values are requested.
+    The internal ``_cache`` list is a gapless, contiguous prefix of the
+    underlying stream, allowing multiple independent iterations to share the
+    same materialized items.
+
+    Threading model:
+    - Instances may be shared across threads (e.g. via ``_RECURRENCE_CACHE`` or
+      shared ``Timezone`` instances).
+    - ``_cache`` is strictly append-only; already-materialized items at
+      ``idx < len(_cache)`` are read without locking.
+    - Advancing the underlying generator ``_iter`` and appending to ``_cache``
+      is serialized by ``_lock``. The lock is never held across ``yield`` so
+      paused or abandoned iterators do not block other threads or deadlock.
+    """
+
+    def __init__(self, source: Iterable[T]) -> None:
+        """Initialize LazyCachedIterable.
+
+        Args:
+            source: The underlying iterable to consume and cache lazily.
+        """
+        self._source = source
+        self._cache: list[T] = []
+        self._iter: Iterator[T] | None = None
+        self._exhausted = False
+        self._error: Exception | None = None
+        self._lock = threading.Lock()
+
+    def _advance_locked(self) -> bool:
+        """Advance the underlying iterator by one item while holding ``self._lock``."""
+        if self._iter is None:
+            self._iter = iter(self._source)
+        try:
+            val = next(self._iter)
+        except StopIteration:
+            self._exhausted = True
+            self._iter = None
+            return False
+        except Exception as err:
+            self._error = err
+            self._exhausted = True
+            self._iter = None
+            raise
+        self._cache.append(val)
+        return True
+
+    def extend_through(self, predicate: Callable[[T], bool]) -> Sequence[T]:
+        """Advance the iterator until predicate(last_item) is false or exhausted.
+
+        Returns the materialized prefix as a read-only sequence.
+        """
+        if not self._exhausted and (not self._cache or predicate(self._cache[-1])):
+            with self._lock:
+                while not self._exhausted and (
+                    not self._cache or predicate(self._cache[-1])
+                ):
+                    if not self._advance_locked():
+                        break
+        if self._error is not None and (not self._cache or predicate(self._cache[-1])):
+            raise self._error
+        return self._cache
+
+    def __iter__(self) -> Iterator[T]:
+        """Return an iterator over the cached values, advancing as needed."""
+        return self._iter_from_index(0)
+
+    def _iter_from_index(self, idx: int) -> Iterator[T]:
+        """Yield cached and newly generated items starting at ``idx``."""
+        while True:
+            if idx < len(self._cache):
+                yield self._cache[idx]
+                idx += 1
+                continue
+            with self._lock:
+                if idx < len(self._cache):
+                    val = self._cache[idx]
+                elif self._error is not None:
+                    raise self._error
+                elif self._exhausted or not self._advance_locked():
+                    return
+                else:
+                    val = self._cache[idx]
+            yield val
+            idx += 1
+
+    def iter_from(self, cutoff: T) -> Iterator[T]:
+        """Return an iterator over values starting from the first item >= cutoff."""
+        self.extend_through(lambda item: bool(item < cutoff))  # ty: ignore[unsupported-operator]
+        idx = bisect.bisect_left(self._cache, cutoff)  # ty: ignore[invalid-argument-type]
+        return self._iter_from_index(idx)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> LazyCachedIterable[T]:
+        """Return an independent copy with an empty cache."""
+        return LazyCachedIterable(self._source)
+
+
+_TRANSITION_ONSET_KEY = operator.itemgetter(0)
+
+
+class CachedTransitionTimeline(Iterable[T]):
+    """A lazily materialized timeline over sorted ``(onset, item)`` transitions.
+
+    Given a re-iterable source of sorted ``(onset, item)`` pairs, each item is
+    active from its own ``onset`` until the next transition's ``onset``
+    (``[onset_i, onset_{i+1})``). Transitions are materialized lazily and
+    appended to a cache only as far as the highest value queried so far, so an
+    unbounded recurrence (such as a timezone observance rule starting in year
+    1601) is expanded once instead of on every lookup. The source must be
+    re-iterable, since a fresh iterator is taken from it after a deep copy.
+    """
+
+    def __init__(
+        self,
+        transitions: Iterable[tuple[datetime.datetime | datetime.date, T]],
+    ) -> None:
+        """Initialize CachedTransitionTimeline with a sorted transition source."""
+        self._cached: LazyCachedIterable[
+            tuple[datetime.datetime | datetime.date, T]
+        ] = LazyCachedIterable(transitions)
+
+    def __iter__(self) -> Iterator[T]:
+        """Yield transition items in chronological onset order."""
+        for _, item in self._cached:
+            yield item
+
+    def active_at(self, value: datetime.datetime | datetime.date) -> T | None:
+        """Return the item active at ``value`` (latest onset <= value)."""
+        # Extend the cache only when the request reaches past what has already
+        # been materialized; the iterator is append-only and never restarted.
+        items = self._cached.extend_through(lambda item: item[0] <= value)
+        index = bisect.bisect_right(
+            items, value, hi=len(items), key=_TRANSITION_ONSET_KEY
+        )
+        if index == 0:
+            return None
+        return items[index - 1][1]
+
+    def overlapping(
+        self,
+        start: datetime.datetime | datetime.date,
+        end: datetime.datetime | datetime.date,
+    ) -> list[T]:
+        """Return items active at any point during ``[start, end)``.
+
+        The end bound is exclusive (matching :meth:`SortableItemTimeline.overlapping`).
+        Includes the transition already active at ``start`` (if any) followed by
+        all transitions whose onset falls in ``(start, end)``.
+        """
+        if start >= end:
+            return []
+        items = self._cached.extend_through(lambda item: item[0] < end)
+        n = len(items)
+        hi = bisect.bisect_left(items, end, hi=n, key=_TRANSITION_ONSET_KEY)
+        if hi == 0:
+            return []
+        lo_after = bisect.bisect_right(items, start, hi=hi, key=_TRANSITION_ONSET_KEY)
+        first_idx = max(0, lo_after - 1)
+        return [items[idx][1] for idx in range(first_idx, hi)]
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> CachedTransitionTimeline[T]:
+        """Return an independent copy with an empty cache.
+
+        ``dateutil.rrule`` iterators hold non-copyable thread locks, so the
+        source is not deep-copied. It is re-iterable and shared, and the copy
+        takes its own fresh iterator and rebuilds its cache lazily.
+        """
+        return CachedTransitionTimeline(self._cached._source)

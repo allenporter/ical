@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
+import ical._iter_rrule as iter_rrule_mod
 import ical.iter as iter_mod
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
@@ -584,7 +585,7 @@ def test_timeline_preserves_tzinfo_across_queries() -> None:
 
 def test_materialize_timeline_concurrent_threads() -> None:
     """Test concurrent materialize_timeline calls across threads (issue #734)."""
-    iter_mod._RECURRENCE_CACHE.clear()
+    iter_rrule_mod._RECURRENCE_CACHE.clear()
     num_threads = 8
     calendars = [_build_past_recurring_calendar(20) for _ in range(num_threads)]
     start = datetime.datetime(2026, 9, 27, 12, 0, 0, tzinfo=datetime.UTC)

@@ -36,7 +36,7 @@ from ._store_recur import (
 from .calendar import Calendar
 from .event import Event
 from .exceptions import EventStoreError, StoreError, TodoStoreError
-from .iter import as_rrule
+from ._iter_rrule import as_rrule
 from .list import todo_list_view
 from .timezone import Timezone
 from .todo import Todo, TodoStatus
