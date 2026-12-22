@@ -1,4 +1,4 @@
-"""Adversarial regression suite for ReferenceStore covering all 48 PolicyConfigs and edge cases.
+"""Adversarial regression suite for ReferenceStore covering all PolicyConfigs and edge cases.
 
 Covers DST fold/gap arithmetic, strict recurrence_id membership, canonical complete
 schema, arbitrary property preservation, NEW_UID NEXT/FIRST chain lifecycle,
@@ -33,8 +33,8 @@ from .test_reference_oracle import assert_rfc_invariants
     ALL_POLICIES,
     ids=[p.id for p in ALL_POLICIES],
 )
-def test_full_48_policy_matrix_lifecycle(policy: PolicyConfig) -> None:
-    """Exercise all 5 PolicyConfig axes simultaneously across all 48 combinations."""
+def test_full_policy_matrix_lifecycle(policy: PolicyConfig) -> None:
+    """Exercise all PolicyConfig axes simultaneously across all combinations."""
     store = CheckedStore(policy=policy)
     store.add(
         {

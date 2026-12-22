@@ -2,7 +2,7 @@
 
 Runs random add / edit / delete / split sequences through `CheckedStore` (a
 `ReferenceStore` that asserts every `I-*` invariant around each operation, including
-atomicity of rejected operations and order-independence) across all 48 policy
+atomicity of rejected operations and order-independence) across all policy
 configurations. Covers floating, UTC (`Z`), DST spring-forward/fall-back TZIDs
 (`America/New_York`, `Europe/London`), all-day `DATE`, `DURATION`-based components,
 `RDATE`s, `VTODO`s (including due-only/dateless), cross-class transitions, clock-skewed
@@ -29,8 +29,6 @@ SEEDS_PER_POLICY = 2
 STEPS = 12
 NY = "America/New_York"
 LON = "Europe/London"
-
-POLICIES = ALL_POLICIES
 
 INITIAL: list[dict[str, Any]] = [
     {
@@ -238,6 +236,6 @@ def test_random_operation_sequences_preserve_invariants(seed_offset: int) -> Non
     """Every invariant holds after every step of random sequences under every policy."""
     applied = sum(
         _run_sequence(policy, idx * SEEDS_PER_POLICY + seed_offset)
-        for idx, policy in enumerate(POLICIES)
+        for idx, policy in enumerate(ALL_POLICIES)
     )
-    assert applied > len(POLICIES) * STEPS // 2
+    assert applied > len(ALL_POLICIES) * STEPS // 2
