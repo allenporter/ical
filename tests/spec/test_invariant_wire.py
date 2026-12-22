@@ -323,19 +323,21 @@ _GOLDEN_FIXTURES = sorted(
     ]
 )
 
-# Fixtures that intentionally contain malformed VALUE/TZID parameters that compat
-# parsing discards by design; excluded from I-W-002 parameter conservation.
+# Fixtures that intentionally contain malformed VALUE/TZID parameters that
+# parsing normalizes or discards by design; excluded from I-W-002 parameter conservation.
 _MALFORMED_PARAM_FIXTURES = {
     "tests/testdata/todo-invalid-dtstart-tzid.ics",
     "tests/testdata/unknown_value_custom.ics",
     "tests/testdata/unknown_value_proton_mail.ics",
+    # Malformed EXDATE;VALUE=DATE on a DATE-TIME DTSTART series (RFC 5545 §3.8.5.1 /
+    # I-C-011); ical intentionally coerces EXDATE to DATE-TIME matching DTSTART's TZID.
+    "tests/examples/testdata/google_calendar_invalid_offset.ics",
 }
 
 # Strict xfail burndown table for real RFC 5545 parameter-loss bugs in golden fixtures.
 _KNOWN_FIXTURE_PARAM_LOSS: dict[str, str] = {
     "tests/testdata/description_altrep.ics": "TextEncoder drops ALTREP on DESCRIPTION",
     "tests/testdata/event_resources.ics": "TextEncoder drops LANGUAGE on RESOURCES",
-    "tests/examples/testdata/google_calendar_invalid_offset.ics": "EXDATE drops VALUE=DATE when DTSTART is DATETIME",
 }
 
 _FIXTURE_PARAM_CASES = _xfail_params(
