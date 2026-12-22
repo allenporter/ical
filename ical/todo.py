@@ -28,7 +28,7 @@ from .component import (
     validate_recurrence_dates,
 )
 from .exceptions import CalendarParseError, ParameterValueError
-from .iter import as_rrule
+from ._iter_rrule import as_rrule
 from .timespan import Timespan
 from .types import (
     Attachment,

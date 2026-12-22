@@ -25,7 +25,7 @@ from .types.date_time import DateTimeEncoder
 from .types.recur import Frequency, Recur, RecurrenceId
 from .component import ComponentModel
 from .exceptions import CalendarParseError, RecurrenceError
-from .iter import RulesetIterable, build_rrule, has_occurrence
+from ._iter_rrule import RulesetIterable, build_rrule, has_occurrence
 from .util import (
     parse_date_and_datetime,
     parse_date_and_datetime_list,

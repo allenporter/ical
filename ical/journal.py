@@ -37,7 +37,7 @@ from .util import (
     uid_factory,
     local_timezone,
 )
-from .iter import as_rrule
+from ._iter_rrule import as_rrule
 from .timespan import Timespan
 
 
