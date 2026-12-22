@@ -7,6 +7,7 @@ from typing import Any, Self
 from pydantic import Field, field_validator, model_validator
 
 from .component import ComponentModel
+from .parse_context import get_parse_context
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .types import Attachment, CalAddress, CaseInsensitiveEnum, ExtraProperty
@@ -122,7 +123,18 @@ class Alarm(ComponentModel):
         if action.upper() != Action.DISPLAY:
             return self
         if self.description is None:
-            raise ValueError(f"Description value is required for action {action}")
+            if get_parse_context().compat.allow_missing_alarm_description:
+                # RFC 5545 §3.6.6 requires DESCRIPTION on DISPLAY alarms, but
+                # some real-world feeds (e.g., municipal waste calendars) omit
+                # it. Default to an empty string so re-serialized ICS is valid.
+                _LOGGER.debug(
+                    "VALARM with action %s is missing DESCRIPTION; "
+                    "defaulting to empty string per compat mode",
+                    action,
+                )
+                self.description = ""
+            else:
+                raise ValueError(f"Description value is required for action {action}")
         return self
 
     # TODO: Simplify once ComponentModel encodes directly from Python field values

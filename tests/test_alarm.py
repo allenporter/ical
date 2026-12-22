@@ -11,6 +11,7 @@ import pytest
 from ical.alarm import Alarm, Related
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.compat import enable_compat_mode
 from ical.event import Event
 from ical.exceptions import CalendarParseError
 
@@ -496,3 +497,42 @@ def test_absolute_trigger_naive_normalizes_to_utc() -> None:
     expected_utc = alarm.trigger.strftime("%Y%m%dT%H%M%SZ")
     assert f"TRIGGER;VALUE=DATE-TIME:{expected_utc}" in ics
     assert "TZID" not in ics
+
+
+def test_display_alarm_missing_description_strict_vs_compat() -> None:
+    """DISPLAY VALARM without DESCRIPTION fails strictly and defaults to empty in compat mode."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "VERSION:2.0\n"
+        "PRODID:Landkreis Amberg-Sulzbach; https://www.amberg-sulzbach.de\n"
+        "BEGIN:VEVENT\n"
+        "UID:waste-1\n"
+        "DTSTAMP:20250106T223418Z\n"
+        "DTSTART:20250111T060000Z\n"
+        "DTEND:20250111T070000Z\n"
+        "SUMMARY:Waste collection\n"
+        "BEGIN:VALARM\n"
+        "TRIGGER:-PT18H\n"
+        "ACTION:DISPLAY\n"
+        "END:VALARM\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+
+    with pytest.raises(
+        CalendarParseError, match="Description value is required for action DISPLAY"
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+    with enable_compat_mode(ics) as compat_ics:
+        calendar = IcsCalendarStream.calendar_from_ics(compat_ics)
+
+    assert len(calendar.events) == 1
+    assert len(calendar.events[0].alarm) == 1
+    assert calendar.events[0].alarm[0].action == "DISPLAY"
+    assert calendar.events[0].alarm[0].trigger == datetime.timedelta(hours=-18)
+    assert calendar.events[0].alarm[0].description == ""
+
+    roundtripped_ics = IcsCalendarStream.calendar_to_ics(calendar)
+    strict_calendar = IcsCalendarStream.calendar_from_ics(roundtripped_ics)
+    assert strict_calendar.events[0].alarm[0].description == ""

@@ -49,6 +49,10 @@ Some feeds contain date strings with an illegal time suffix (e.g., `20240115T000
 RFC 5545 Section 3.3.6 requires a `T` time designator before hours, minutes, or seconds in `DURATION` values (e.g., `PT1H30M`), forbids a trailing `T` without time components, and allows a sign only at the start. Real-world generators emit values like `P1H30M` (omitted `T`), `-P1DT` (trailing `T`, e.g., ECAL sports feeds), or `-P0DT-8H-30M` (repeated `-` signs on negative components, e.g., AWIDO municipal waste feeds).
 * **Fixup (`duration_compat`)**: Accepts `DURATION` values with an omitted `T` separator, a trailing `T` after a date part, or repeated `-` signs inside a negative duration, and normalizes them to valid RFC 5545 durations on serialization.
 
+### DISPLAY VALARM Missing DESCRIPTION
+RFC 5545 Section 3.6.6 requires a `DESCRIPTION` property on `VALARM` components with `ACTION:DISPLAY`. Some external feeds (such as municipal waste calendars) omit `DESCRIPTION`, which would otherwise fail parsing of the entire calendar.
+* **Fixup (`allow_missing_alarm_description`)**: Defaults missing `DESCRIPTION` to an empty string (`""`) so the calendar parses and re-serializes to valid RFC 5545 output.
+
 ### DURATION and DTEND Conflict
 RFC 5545 Section 3.6.1 forbids specifying both `DTEND` and `DURATION` on the same event, but some real-world generators emit both anyway (often redundantly, with `DTEND` equal to `DTSTART` + `DURATION`).
 * **Fixup (`duration_dtend_compat`)**: Prefers the more explicit `DTEND` value and discards `DURATION` rather than failing to parse.
@@ -71,7 +75,7 @@ As part of auditing this module (see [issue #637](https://github.com/allenporter
 
 Instead of using a blanket "lenient mode" that disables all validation, `ical.compat` splits its fixups into two tiers inside `enable_compat_mode(ics)`:
 
-1. **Broadly safe fixups (always enabled in compat mode)**: Common, low-risk deviations seen across many generators (`same_day_dtend_compat`, `date_compat`, `duration_compat`, `duration_dtend_compat`, and `dtstart_dtend_compat`).
+1. **Broadly safe fixups (always enabled in compat mode)**: Common, low-risk deviations seen across many generators (`same_day_dtend_compat`, `date_compat`, `allow_missing_alarm_description`, `duration_compat`, `duration_dtend_compat`, and `dtstart_dtend_compat`).
 2. **`PRODID`-scoped fixups**: Provider-specific or riskier relaxations that are only turned on when the calendar's `PRODID` header matches a known generator — `timezone_compat` for `Microsoft Exchange Server` (`dtstart_until_compat` for `Google Inc//Google Calendar` is retained as a backwards-compatible no-op since `DATE` `UNTIL` coercion is now always on). This prevents a relaxation meant for one provider from masking genuine bugs in another.
 
 The compatibility layer stores active options in a thread- and async-safe `ParseContext` (`contextvars.ContextVar`) via a context manager (`contextlib.contextmanager`) to enable these fixups during parsing without modifying global state. This design ensures that parsing operations in asynchronous environments (like `asyncio`) remain safe and isolated.
