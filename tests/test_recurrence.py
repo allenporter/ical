@@ -11,7 +11,6 @@ from ical.exceptions import CalendarParseError
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
-from ical.exceptions import RecurrenceError
 from ical.event import Event
 from ical.parsing.component import parse_content
 from ical.types.recur import Frequency, Recur, RecurrenceId
@@ -232,8 +231,8 @@ def test_as_rrule_without_date() -> None:
         list(recurrences.as_rrule())
 
 
-def test_rrule_failure() -> None:
-    """Test parsing a recurrence rule from a string."""
+def test_naive_exdate_aligned_with_aware_dtstart() -> None:
+    """Naive EXDATE is aligned to a timezone-aware DTSTART."""
     recurrences = Recurrences.from_basic_contentlines(
         [
             "DTSTART:20220802T060000Z",
@@ -241,8 +240,15 @@ def test_rrule_failure() -> None:
             "EXDATE:20220803T060000",
         ]
     )
-    with pytest.raises(RecurrenceError, match="can't compare offset-naive"):
-        list(recurrences.as_rrule())
+    assert list(recurrences.as_rrule()) == [
+        datetime.datetime(2022, 8, 2, 6, 0, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 8, 4, 6, 0, 0, tzinfo=datetime.UTC),
+    ]
+    assert recurrences.ics() == [
+        "DTSTART:20220802T060000Z",
+        "RRULE:FREQ=DAILY;COUNT=3",
+        "EXDATE:20220803T060000Z",
+    ]
 
 
 def test_ics() -> None:
@@ -262,7 +268,7 @@ def test_ics() -> None:
 
 
 def test_mismatch_date_and_datetime_types() -> None:
-    """Test parsing a recurrence rule from a string."""
+    """DATE RDATE values are aligned to a DATE-TIME DTSTART."""
     recurrences = Recurrences.from_basic_contentlines(
         [
             "DTSTART:20220801T060000Z",
@@ -271,8 +277,108 @@ def test_mismatch_date_and_datetime_types() -> None:
             "RDATE:20220805",
         ]
     )
-    with pytest.raises(RecurrenceError):
-        list(recurrences.as_rrule())
+    assert list(recurrences.as_rrule()) == [
+        datetime.datetime(2022, 8, 1, 6, 0, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 8, 3, 6, 0, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 8, 4, 6, 0, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 8, 5, 6, 0, 0, tzinfo=datetime.UTC),
+    ]
+
+
+def test_as_rrule_explicit_dtstart_aligns_without_mutating() -> None:
+    """Passing dtstart to as_rrule() aligns naive UNTIL/EXDATE/RDATE without mutating self."""
+    recurrences = Recurrences.from_basic_contentlines(
+        [
+            "RRULE:FREQ=DAILY;UNTIL=20220804T060000",
+            "EXDATE:20220803T060000",
+            "RDATE:20220806T060000",
+        ]
+    )
+    dtstart = datetime.datetime(2022, 8, 2, 6, 0, 0, tzinfo=datetime.UTC)
+    assert list(recurrences.as_rrule(dtstart)) == [
+        datetime.datetime(2022, 8, 2, 6, 0, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 8, 4, 6, 0, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 8, 6, 6, 0, 0, tzinfo=datetime.UTC),
+    ]
+    # Original model fields remain unmodified
+    assert recurrences.dtstart is None
+    assert recurrences.rrule[0].until == datetime.datetime(2022, 8, 4, 6, 0, 0)
+    assert recurrences.exdate == [datetime.datetime(2022, 8, 3, 6, 0, 0)]
+    assert recurrences.rdate == [datetime.datetime(2022, 8, 6, 6, 0, 0)]
+
+
+def test_multiple_rrules_until_aligned_with_dtstart() -> None:
+    """Every RRULE in Recurrences.rrule has its UNTIL aligned to DTSTART."""
+    recurrences = Recurrences.from_basic_contentlines(
+        [
+            "DTSTART;TZID=America/New_York:20250501T090000",
+            "RRULE:FREQ=DAILY;UNTIL=20250502T090000",
+            "RRULE:FREQ=WEEKLY;UNTIL=20250508",
+        ]
+    )
+    assert recurrences.rrule[0].until == datetime.datetime(
+        2025, 5, 2, 13, 0, 0, tzinfo=datetime.UTC
+    )
+    assert recurrences.rrule[1].until == datetime.datetime(
+        2025, 5, 9, 3, 59, 59, tzinfo=datetime.UTC
+    )
+    tz = zoneinfo.ZoneInfo("America/New_York")
+    assert list(recurrences.as_rrule()) == [
+        datetime.datetime(2025, 5, 1, 9, 0, 0, tzinfo=tz),
+        datetime.datetime(2025, 5, 2, 9, 0, 0, tzinfo=tz),
+        datetime.datetime(2025, 5, 8, 9, 0, 0, tzinfo=tz),
+    ]
+
+
+def test_assigning_dtstart_aligns_recurrence_fields() -> None:
+    """Assigning dtstart after construction aligns UNTIL, EXDATE, and RDATE."""
+    recurrences = Recurrences.from_basic_contentlines(
+        [
+            "RRULE:FREQ=DAILY;UNTIL=20220804T060000",
+            "EXDATE:20220803T060000",
+            "RDATE:20220806T060000",
+        ]
+    )
+    recurrences.dtstart = datetime.datetime(2022, 8, 2, 6, 0, 0, tzinfo=datetime.UTC)
+    assert recurrences.rrule[0].until == datetime.datetime(
+        2022, 8, 4, 6, 0, 0, tzinfo=datetime.UTC
+    )
+    assert recurrences.exdate == [
+        datetime.datetime(2022, 8, 3, 6, 0, 0, tzinfo=datetime.UTC)
+    ]
+    assert recurrences.rdate == [
+        datetime.datetime(2022, 8, 6, 6, 0, 0, tzinfo=datetime.UTC)
+    ]
+    assert list(recurrences.as_rrule()) == [
+        datetime.datetime(2022, 8, 2, 6, 0, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 8, 4, 6, 0, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2022, 8, 6, 6, 0, 0, tzinfo=datetime.UTC),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("contentlines", "dtstart"),
+    [
+        pytest.param(
+            ["RRULE:FREQ=DAILY;UNTIL=20250503T090000Z"],
+            datetime.datetime(2025, 5, 1, 9, 0, 0),
+            id="floating-dtstart-utc-until",
+        ),
+        pytest.param(
+            ["RDATE;VALUE=PERIOD:20250503T090000/PT1H"],
+            datetime.date(2025, 5, 1),
+            id="date-dtstart-period-rdate",
+        ),
+    ],
+)
+def test_as_rrule_explicit_dtstart_rejects_invalid_combinations(
+    contentlines: list[str],
+    dtstart: datetime.date | datetime.datetime,
+) -> None:
+    """Passing an incompatible dtstart to as_rrule() raises ValueError."""
+    recurrences = Recurrences.from_basic_contentlines(contentlines)
+    with pytest.raises(ValueError):
+        list(recurrences.as_rrule(dtstart))
 
 
 @pytest.mark.parametrize(

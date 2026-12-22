@@ -13,7 +13,7 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Annotated, Self
 
-from pydantic import BeforeValidator, ConfigDict, Field
+from pydantic import BeforeValidator, ConfigDict, Field, model_validator
 
 from .parsing.property import (
     ParsedProperty,
@@ -23,7 +23,13 @@ from .parsing.component import ParsedComponent
 
 from .types.date_time import DateTimeEncoder
 from .types.recur import Frequency, Recur, RecurrenceId
-from .component import ComponentModel
+from .component import (
+    ComponentModel,
+    adjust_rule_until,
+    align_recurrence_dates,
+    validate_recurrence_dates,
+    validate_until_dtstart,
+)
 from .exceptions import CalendarParseError, RecurrenceError
 from ._iter_rrule import RulesetIterable, build_rrule, has_occurrence
 from .util import (
@@ -92,19 +98,31 @@ class Recurrences(ComponentModel):
     ) -> Iterable[datetime.date | datetime.datetime]:
         """Return the set of recurrences as a rrule that emits start times."""
         if dtstart is None:
+            if self.dtstart is None:
+                raise ValueError("dtstart is required to generate recurrences")
             dtstart = self.dtstart
-        if dtstart is None:
-            raise ValueError("dtstart is required to generate recurrences")
+            rrule = self.rrule
+            rdate = self.rdate
+            exdate = self.exdate
+        else:
+            rrule = [adjust_rule_until(rule, dtstart) for rule in self.rrule]
+            rdate = align_recurrence_dates(self.rdate, dtstart)
+            exdate = align_recurrence_dates(self.exdate, dtstart)
         return RulesetIterable(
             dtstart,
-            [build_rrule(rule, dtstart) for rule in self.rrule],
-            self.rdate,
-            self.exdate,
+            [build_rrule(rule, dtstart) for rule in rrule],
+            rdate,
+            exdate,
         )
 
     def ics(self) -> list[str]:
         """Serialize the recurrence rules as strings."""
         return [prop.ics() for prop in self.__encode_component_root__().properties]
+
+    _validate_until_dtstart = model_validator(mode="after")(validate_until_dtstart)
+    _validate_recurrence_dates = model_validator(mode="after")(
+        validate_recurrence_dates
+    )
 
     model_config = ConfigDict(
         validate_assignment=True,
