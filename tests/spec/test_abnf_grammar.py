@@ -215,7 +215,7 @@ def test_differential_parsing_parity_against_ical(
 ) -> None:
     """ABNF oracle and ical.parsing.property produce identical results on all golden fixtures."""
     raw = fixture_path.read_text("utf-8")
-    abnf_props = parse_ics_abnf(raw, strict_crlf=False, decode_caret_escapes=True)
+    abnf_props = parse_ics_abnf(raw, decode_caret_escapes=True)
     ical_props = [
         _normalize_ical_property(p) for p in parse_contentlines(unfolded_lines(raw))
     ]

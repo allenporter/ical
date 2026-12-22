@@ -18,10 +18,10 @@ from typing import Any
 import pytest
 
 from .checks.harness import CheckedStore
+from .ical_bridge import ICAL_ERROR_TYPES, make_checked_ical_store
 from .oracle.policy import (
     EXHAUSTIVE_SPEC,
     TEST_POLICIES,
-    PolicyConfig,
     StoreError,
 )
 from .oracle.temporal import format_temporal_like, parse_temporal, shift_wall_clock
@@ -133,11 +133,11 @@ def _shift(raw: str, hours: int) -> str:
 
 
 def _patch(
-    rng: random.Random, occ: dict[str, Any], whole_series: bool
+    rng: random.Random, occ: dict[str, Any], whole_series: bool, *, for_ical: bool
 ) -> dict[str, Any]:
-    """Generate a varied valid or invalid (I-T-008) patch for occ."""
+    """Generate a varied valid (or, for ReferenceStore, invalid I-T-008) patch."""
     roll = rng.random()
-    if roll < 0.08:
+    if not for_ical and roll < 0.08:
         return rng.choice(
             (
                 {"dtstart": None},
@@ -158,6 +158,8 @@ def _patch(
     if occ.get("dtstart") and rng.random() < 0.45:
         patch["dtstart"] = _shift(occ["dtstart"], rng.choice((-2, -1, 1, 3, 24)))
     if occ.get("dtstart") and rng.random() < 0.2:
+        if for_ical and occ.get("type") == "VTODO" and "dtstart" not in patch:
+            patch["dtstart"] = occ["dtstart"]
         pt = parse_temporal(patch.get("dtstart") or occ["dtstart"], "dtstart")
         patch["duration"] = "P2D" if pt.is_date else rng.choice(("PT30M", "PT2H"))
     return patch
@@ -180,7 +182,7 @@ def _maybe_wire_rid(rng: random.Random, occ: dict[str, Any]) -> str | None:
 
 
 def _random_op(
-    rng: random.Random, store: CheckedStore, step: int
+    rng: random.Random, store: CheckedStore, step: int, *, for_ical: bool
 ) -> tuple[str, tuple[Any, ...], dict[str, Any]]:
     """Choose a random operation as (method, args, kwargs) on the current state."""
     skew = rng.choice((0, 0, 0, -5))
@@ -210,24 +212,42 @@ def _random_op(
     if rng_name == "all" or rid is None:
         if scope == "delete":
             return "delete", (uid,), {"now": now}
-        return "edit", (uid, _patch(rng, occ, True)), {"now": now}
+        return "edit", (uid, _patch(rng, occ, True, for_ical=for_ical)), {"now": now}
     rng_value = "NONE" if rng_name == "none" else "THIS_AND_FUTURE"
     kwargs = {"recurrence_id": rid, "recurrence_range": rng_value, "now": now}
     if scope == "delete":
         return "delete", (uid,), kwargs
-    return "edit", (uid, _patch(rng, occ, False)), kwargs
+    return "edit", (uid, _patch(rng, occ, False, for_ical=for_ical)), kwargs
 
 
-def _run_sequence(policy: PolicyConfig, seed: int) -> int:
+def _apply_op(
+    store: CheckedStore, method: str, args: tuple[Any, ...], kwargs: dict[str, Any]
+) -> None:
+    if method == "add":
+        store.add(*args, **kwargs)
+    elif method == "edit":
+        store.edit(*args, **kwargs)
+    elif method == "delete":
+        store.delete(*args, **kwargs)
+    else:
+        raise ValueError(f"Unknown store op: {method!r}")
+
+
+def _run_sequence(
+    store: CheckedStore,
+    seed: int,
+    error_types: tuple[type[Exception], ...],
+    *,
+    for_ical: bool,
+) -> int:
     rng = random.Random(seed)
-    store = CheckedStore(INITIAL, policy=policy)
     applied = 0
     for step in range(STEPS):
-        method, args, kwargs = _random_op(rng, store, step)
+        method, args, kwargs = _random_op(rng, store, step, for_ical=for_ical)
         try:
-            getattr(store, method)(*args, **kwargs)
+            _apply_op(store, method, args, kwargs)
             applied += 1
-        except StoreError:
+        except error_types:
             pass
     return applied
 
@@ -236,7 +256,21 @@ def _run_sequence(policy: PolicyConfig, seed: int) -> int:
 def test_random_operation_sequences_preserve_invariants(seed_offset: int) -> None:
     """Every invariant holds after every step of random sequences under every policy."""
     applied = sum(
-        _run_sequence(policy, idx * SEEDS_PER_POLICY + seed_offset)
+        _run_sequence(
+            CheckedStore(INITIAL, policy=policy),
+            idx * SEEDS_PER_POLICY + seed_offset,
+            (StoreError,),
+            for_ical=False,
+        )
         for idx, policy in enumerate(TEST_POLICIES)
     )
     assert applied > len(TEST_POLICIES) * STEPS // 2
+
+
+@pytest.mark.parametrize("seed", range(SEEDS_PER_POLICY * 2))
+def test_random_operation_sequences_preserve_invariants_on_ical(seed: int) -> None:
+    """Every invariant holds after every step of random sequences against real ical."""
+    applied = _run_sequence(
+        make_checked_ical_store(INITIAL), seed, ICAL_ERROR_TYPES, for_ical=True
+    )
+    assert applied > STEPS // 2

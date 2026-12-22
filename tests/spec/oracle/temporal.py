@@ -416,7 +416,7 @@ def validate_rrule_string(rrule_str: Any, pt_start: ParsedTemporal) -> dict[str,
     return parts
 
 
-def _safe_rrulestr(rrule_str: str, dtstart: datetime.datetime) -> Any:
+def safe_rrulestr(rrule_str: str, dtstart: datetime.datetime) -> Any:
     """Parse an RRULE string via dateutil.rrule, converting syntax errors to StoreError."""
     try:
         return du_rrule.rrulestr(rrule_str, dtstart=dtstart)
@@ -439,7 +439,7 @@ def _expand_tzid_rrule(
     if is_pure_subdaily:
         utc_seed = pt_start.value.astimezone(datetime.UTC)
         for utc_occ in itertools.islice(
-            _safe_rrulestr(rrule_str, utc_seed), MAX_OCCURRENCES
+            safe_rrulestr(rrule_str, utc_seed), MAX_OCCURRENCES
         ):
             zoned_occ = utc_occ.astimezone(tz)
             raw_str = format_temporal_like(
@@ -462,7 +462,7 @@ def _expand_tzid_rrule(
             p for p in rrule_str.split(";") if not p.upper().startswith("UNTIL=")
         )
     for naive_occ in itertools.islice(
-        _safe_rrulestr(rrule_for_du, naive_seed), MAX_OCCURRENCES
+        safe_rrulestr(rrule_for_du, naive_seed), MAX_OCCURRENCES
     ):
         zoned_occ = attach_zone_preserving_fold(naive_occ, tz, fold=pt_start.value.fold)
         if until_utc is not None and zoned_occ.astimezone(datetime.UTC) > until_utc:
@@ -487,7 +487,7 @@ def _expand_rrule_occurrences(
             pt_start.value.year, pt_start.value.month, pt_start.value.day
         )
         for dt_occ in itertools.islice(
-            _safe_rrulestr(rrule_str, dt_seed), MAX_OCCURRENCES
+            safe_rrulestr(rrule_str, dt_seed), MAX_OCCURRENCES
         ):
             d_occ = dt_occ.date()
             pt_occ = ParsedTemporal(d_occ.isoformat(), d_occ, True, "DATE")
@@ -497,7 +497,7 @@ def _expand_rrule_occurrences(
     assert isinstance(pt_start.value, datetime.datetime)
     if pt_start.kind in ("FLOATING", "UTC"):
         for dt_occ in itertools.islice(
-            _safe_rrulestr(rrule_str, pt_start.value), MAX_OCCURRENCES
+            safe_rrulestr(rrule_str, pt_start.value), MAX_OCCURRENCES
         ):
             raw_occ = (
                 dt_occ.strftime("%Y-%m-%dT%H:%M:%SZ")

@@ -1,7 +1,7 @@
 """Clean-room wire-format and ICS round-trip invariant predicates (`I-W-###`).
 
 All predicates operate exclusively on raw ICS strings via the standalone ABNF
-grammar oracle in ``abnf_grammar.py`` (zero imports from the implementation
+grammar oracle in ``checks/abnf.py`` (zero imports from the implementation
 package).
 """
 
@@ -16,9 +16,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .abnf import (
     AbnfProperty,
+    ComponentNode,
     check_property_parameters_preserved,
-    parse_ics_abnf,
+    iter_component_nodes,
+    parse_component_tree,
     validate_ics_wire_format,
+    walk_component_properties,
 )
 from ..oracle.duration import try_parse_duration
 
@@ -63,7 +66,7 @@ def _canonical_property_multiset(
     counts: Counter[tuple[str, str, tuple[tuple[str, tuple[str, ...]], ...], str]] = (
         Counter()
     )
-    for comp_path, prop in _walk_with_paths(ics):
+    for comp_path, prop in walk_component_properties(ics):
         norm_params = tuple(sorted((p.name.upper(), p.values) for p in prop.params))
         counts[(comp_path, prop.name, norm_params, prop.value)] += 1
     return counts
@@ -157,38 +160,13 @@ def _unescape_text_value(
     return items, errors
 
 
-def _walk_with_paths(
-    ics: str,
-) -> list[tuple[str, AbnfProperty]]:
-    """Parse ICS via ABNF and return ``(component_path, prop)`` for non-BEGIN/END props."""
-    out: list[tuple[str, AbnfProperty]] = []
-    path_stack: list[str] = []
-    child_counts: list[dict[str, int]] = [{}]
-    for prop in parse_ics_abnf(ics, strict_crlf=False, decode_caret_escapes=True):
-        if prop.name == "begin":
-            comp = prop.value.upper()
-            sibling = child_counts[-1]
-            idx = sibling.get(comp, 0)
-            sibling[comp] = idx + 1
-            path_stack.append(f"{comp}[{idx}]")
-            child_counts.append({})
-            continue
-        if prop.name == "end":
-            if path_stack:
-                path_stack.pop()
-                child_counts.pop()
-            continue
-        out.append(("/".join(path_stack), prop))
-    return out
-
-
 def _collect_text_map(
     ics: str, *, check_syntax: bool
 ) -> tuple[Counter[tuple[str, str, str]], list[str]]:
     """Collect ``(comp_path, prop_name, logical_text)`` multiset and optional escaping errors."""
     counts: Counter[tuple[str, str, str]] = Counter()
     errors: list[str] = []
-    for comp_path, prop in _walk_with_paths(ics):
+    for comp_path, prop in walk_component_properties(ics):
         if prop.name in _SCALAR_TEXT_PROPS:
             items, syn_errs = _unescape_text_value(
                 prop.value, allow_unescaped_comma=False
@@ -239,40 +217,26 @@ def _is_allowed_child(parent: str, child: str) -> bool:
 
 def wire_calendar_structure_and_nesting(pair: WirePair) -> list[str]:
     """I-W-005: VCALENDAR has PRODID + VERSION:2.0 and component nesting obeys RFC 5545 §3.4/§3.6."""
-    errors: list[str] = []
-    stack: list[tuple[str, dict[str, list[str]]]] = []
+    tree = parse_component_tree(pair.ics_after)
+    errors = list(tree.errors)
+    if errors and not tree.roots and not tree.stray_properties:
+        return errors
+
+    errors.extend(
+        f"stray top-level property {prop.name.upper()} outside VCALENDAR"
+        for prop in tree.stray_properties
+    )
+
     saw_vcalendar = False
-
-    try:
-        parsed = parse_ics_abnf(pair.ics_after, strict_crlf=False)
-    except ValueError as err:
-        return [f"ABNF parse error: {err}"]
-
-    for prop in parsed:
-        if prop.name == "begin":
-            comp = prop.value.upper()
-            if not stack:
-                if comp != "VCALENDAR":
-                    errors.append(f"top-level component must be VCALENDAR, got {comp}")
-                else:
-                    saw_vcalendar = True
+    for node, parent in iter_component_nodes(tree.roots):
+        if parent is None:
+            if node.kind != "VCALENDAR":
+                errors.append(f"top-level component must be VCALENDAR, got {node.kind}")
             else:
-                parent = stack[-1][0]
-                if not _is_allowed_child(parent, comp):
-                    errors.append(f"{comp} is not allowed inside {parent}")
-            stack.append((comp, {}))
-            continue
-        if prop.name == "end":
-            end_comp = prop.value.upper()
-            if not stack:
-                errors.append(f"unexpected END:{end_comp} with empty stack")
-                continue
-            comp, props = stack.pop()
-            if end_comp != comp:
-                errors.append(f"mismatched END:{end_comp} for BEGIN:{comp}")
-            if comp == "VCALENDAR":
-                prodids = props.get("prodid", [])
-                versions = props.get("version", [])
+                saw_vcalendar = True
+                props = _props_by_name(node)
+                prodids = [p.value for p in props.get("prodid", [])]
+                versions = [p.value for p in props.get("version", [])]
                 if len(prodids) != 1 or not prodids[0].strip():
                     errors.append(
                         f"VCALENDAR must have exactly one non-empty PRODID, got {prodids!r}"
@@ -281,35 +245,12 @@ def wire_calendar_structure_and_nesting(pair: WirePair) -> list[str]:
                     errors.append(
                         f"VCALENDAR must have exactly one VERSION:2.0, got {versions!r}"
                     )
-            continue
-        if not stack:
-            errors.append(
-                f"stray top-level property {prop.name.upper()} outside VCALENDAR"
-            )
-            continue
-        stack[-1][1].setdefault(prop.name, []).append(prop.value)
+        elif not _is_allowed_child(parent.kind, node.kind):
+            errors.append(f"{node.kind} is not allowed inside {parent.kind}")
 
-    for unclosed, _ in reversed(stack):
-        errors.append(f"unclosed BEGIN:{unclosed} missing END:{unclosed}")
     if not saw_vcalendar:
         errors.append("ICS stream contains no VCALENDAR component")
     return errors
-
-
-def _parse_local_ical_dt(token: str) -> tuple[int, int, int, int, int, int] | None:
-    upper = token.upper()
-    if len(upper) != 15 or upper[8] != "T":
-        return None
-    if not (upper[:8].isdigit() and upper[9:].isdigit()):
-        return None
-    return (
-        int(upper[0:4]),
-        int(upper[4:6]),
-        int(upper[6:8]),
-        int(upper[9:11]),
-        int(upper[11:13]),
-        int(upper[13:15]),
-    )
 
 
 def _iter_datetime_tokens(raw_value: str, value_type: str | None) -> list[str]:
@@ -331,7 +272,7 @@ def wire_tzid_datetimes_valid_no_dst_gap(pair: WirePair) -> list[str]:
     """I-W-006: Serialized TZID DATE-TIME properties never land in a spring-forward DST gap."""
     errors: list[str] = []
     try:
-        props = _walk_with_paths(pair.ics_after)
+        props = walk_component_properties(pair.ics_after)
     except ValueError as err:
         return [f"ABNF parse error: {err}"]
     for comp_path, prop in props:
@@ -356,9 +297,10 @@ def wire_tzid_datetimes_valid_no_dst_gap(pair: WirePair) -> list[str]:
         except (ZoneInfoNotFoundError, ValueError):
             continue
         for token in _iter_datetime_tokens(prop.value, value_type):
-            parts = _parse_local_ical_dt(token)
-            if parts is None:
+            match = _FLOATING_DT_RE.match(token)
+            if match is None:
                 continue
+            parts = tuple(int(g) for g in match.groups())
             try:
                 dt = datetime.datetime(*parts, tzinfo=tz)
             except ValueError:
@@ -384,82 +326,29 @@ _AUDIO_FORBIDDEN_PROPS = ("description", "summary", "attendee")
 _DISPLAY_FORBIDDEN_PROPS = ("summary", "attendee", "attach")
 
 
-def _is_valid_ical_datetime(raw: str, *, require_utc: bool) -> bool:
-    """Validate an RFC 5545 DATE-TIME token including real calendar date/time bounds."""
+def _parse_ical_datetime_parts(
+    raw: str, *, require_utc: bool
+) -> tuple[int, int, int, int, int, int] | None:
+    """Validate and split an RFC 5545 DATE-TIME token (allowing leap second 60)."""
     match = (_UTC_DT_RE if require_utc else _FLOATING_DT_RE).match(raw)
     if not match:
-        return False
+        return None
     y, mo, d, hh, mm, ss = (int(g) for g in match.groups())
     try:
         datetime.date(y, mo, d)
     except ValueError:
-        return False
-    return 0 <= hh <= 23 and 0 <= mm <= 59 and 0 <= ss <= 60
+        return None
+    if not (0 <= hh <= 23 and 0 <= mm <= 59 and 0 <= ss <= 60):
+        return None
+    return y, mo, d, hh, mm, ss
 
 
-@dataclass
-class _ComponentNode:
-    kind: str
-    path: str
-    props: list[AbnfProperty]
-    children: list[_ComponentNode]
+def _is_valid_ical_datetime(raw: str, *, require_utc: bool) -> bool:
+    """Validate an RFC 5545 DATE-TIME token including real calendar date/time bounds."""
+    return _parse_ical_datetime_parts(raw, require_utc=require_utc) is not None
 
 
-def _parse_component_tree(ics: str) -> tuple[list[_ComponentNode], list[str]]:
-    """Build a component tree from raw ICS and report any ABNF or BEGIN/END errors."""
-    try:
-        parsed = parse_ics_abnf(ics, strict_crlf=False, decode_caret_escapes=True)
-    except ValueError as err:
-        return [], [f"ABNF parse error: {err}"]
-
-    roots: list[_ComponentNode] = []
-    stack: list[_ComponentNode] = []
-    child_counts: list[dict[str, int]] = [{}]
-    errors: list[str] = []
-    for prop in parsed:
-        if prop.name == "begin":
-            comp = prop.value.upper()
-            sibling = child_counts[-1]
-            idx = sibling.get(comp, 0)
-            sibling[comp] = idx + 1
-            parent_path = stack[-1].path if stack else ""
-            path = f"{parent_path}/{comp}[{idx}]" if parent_path else f"{comp}[{idx}]"
-            node = _ComponentNode(kind=comp, path=path, props=[], children=[])
-            if stack:
-                stack[-1].children.append(node)
-            else:
-                roots.append(node)
-            stack.append(node)
-            child_counts.append({})
-        elif prop.name == "end":
-            end_comp = prop.value.upper()
-            if not stack:
-                errors.append(f"unexpected END:{end_comp} with empty stack")
-                continue
-            top = stack.pop()
-            child_counts.pop()
-            if end_comp != top.kind:
-                errors.append(f"mismatched END:{end_comp} for BEGIN:{top.kind}")
-        elif stack:
-            stack[-1].props.append(prop)
-    errors.extend(
-        f"unclosed BEGIN:{unclosed.kind} missing END:{unclosed.kind}"
-        for unclosed in reversed(stack)
-    )
-    return roots, errors
-
-
-def _iter_nodes(
-    nodes: list[_ComponentNode], parent: _ComponentNode | None = None
-) -> list[tuple[_ComponentNode, _ComponentNode | None]]:
-    out: list[tuple[_ComponentNode, _ComponentNode | None]] = []
-    for node in nodes:
-        out.append((node, parent))
-        out.extend(_iter_nodes(node.children, node))
-    return out
-
-
-def _props_by_name(node: _ComponentNode) -> dict[str, list[AbnfProperty]]:
+def _props_by_name(node: ComponentNode) -> dict[str, list[AbnfProperty]]:
     grouped: dict[str, list[AbnfProperty]] = {}
     for prop in node.props:
         grouped.setdefault(prop.name, []).append(prop)
@@ -500,7 +389,7 @@ def _is_valid_utc_offset(raw: str) -> bool:
     return not (sign == "-" and hours == 0 and minutes == 0 and seconds == 0)
 
 
-def _check_vtimezone_observance(obs: _ComponentNode) -> list[str]:
+def _check_vtimezone_observance(obs: ComponentNode) -> list[str]:
     errors = [
         f"{obs.path}: illegal sub-component {child.kind} inside {obs.kind}"
         for child in obs.children
@@ -568,9 +457,10 @@ def _check_vtimezone_observance(obs: _ComponentNode) -> list[str]:
 
 def wire_vtimezone_internal_validity(pair: WirePair) -> list[str]:
     """I-W-007: Every VTIMEZONE has TZID and valid STANDARD/DAYLIGHT observances (RFC 5545 §3.6.5)."""
-    roots, errors = _parse_component_tree(pair.ics_after)
+    tree = parse_component_tree(pair.ics_after)
+    errors = list(tree.errors)
     seen_tzids_by_parent: dict[str, set[str]] = {}
-    for node, parent in _iter_nodes(roots):
+    for node, parent in iter_component_nodes(tree.roots):
         if node.kind != "VTIMEZONE":
             continue
         if parent is None or parent.kind != "VCALENDAR":
@@ -592,13 +482,13 @@ def wire_vtimezone_internal_validity(pair: WirePair) -> list[str]:
                 errors.append(f"{node.path}: duplicate VTIMEZONE TZID {tzid_val!r}")
             seen.add(tzid_val)
 
-        for opt_single in ("last-modified", "tzurl"):
-            if len(props.get(opt_single, [])) > 1:
-                errors.append(
-                    f"{node.path}: {opt_single.upper()} must not occur more than once"
-                )
+        errors.extend(
+            f"{node.path}: {opt_single.upper()} must not occur more than once"
+            for opt_single in ("last-modified", "tzurl")
+            if len(props.get(opt_single, [])) > 1
+        )
 
-        observances: list[_ComponentNode] = []
+        observances: list[ComponentNode] = []
         for child in node.children:
             if child.kind in ("STANDARD", "DAYLIGHT"):
                 observances.append(child)
@@ -616,9 +506,9 @@ def wire_vtimezone_internal_validity(pair: WirePair) -> list[str]:
 
 
 def _check_valarm_trigger(
-    alarm: _ComponentNode,
+    alarm: ComponentNode,
     trigger: AbnfProperty,
-    parent: _ComponentNode | None,
+    parent: ComponentNode | None,
 ) -> list[str]:
     errors: list[str] = []
     trig_path = f"{alarm.path}/trigger"
@@ -686,7 +576,7 @@ def _check_valarm_trigger(
 
 
 def _check_valarm_repeat_duration(
-    alarm: _ComponentNode, props: dict[str, list[AbnfProperty]]
+    alarm: ComponentNode, props: dict[str, list[AbnfProperty]]
 ) -> list[str]:
     errors: list[str] = []
     repeats = props.get("repeat", [])
@@ -718,8 +608,9 @@ def _check_valarm_repeat_duration(
 
 def wire_valarm_structural_validity(pair: WirePair) -> list[str]:
     """I-W-008: Every VALARM satisfies RFC 5545 §3.6.6 / §3.8.6.3 structural constraints."""
-    roots, errors = _parse_component_tree(pair.ics_after)
-    for node, parent in _iter_nodes(roots):
+    tree = parse_component_tree(pair.ics_after)
+    errors = list(tree.errors)
+    for node, parent in iter_component_nodes(tree.roots):
         if node.kind != "VALARM":
             continue
         if parent is None or parent.kind not in ("VEVENT", "VTODO"):
@@ -727,10 +618,10 @@ def wire_valarm_structural_validity(pair: WirePair) -> list[str]:
             errors.append(
                 f"{node.path}: VALARM must be nested inside VEVENT or VTODO, got {parent_kind}"
             )
-        for child in node.children:
-            errors.append(
-                f"{node.path}: illegal sub-component {child.kind} inside VALARM"
-            )
+        errors.extend(
+            f"{node.path}: illegal sub-component {child.kind} inside VALARM"
+            for child in node.children
+        )
         props = _props_by_name(node)
         actions = props.get("action", [])
         triggers = props.get("trigger", [])
@@ -756,11 +647,11 @@ def wire_valarm_structural_validity(pair: WirePair) -> list[str]:
                     errors.append(
                         f"{node.path}: ACTION=DISPLAY requires exactly one DESCRIPTION"
                     )
-                for forbidden in _DISPLAY_FORBIDDEN_PROPS:
-                    if props.get(forbidden):
-                        errors.append(
-                            f"{node.path}: ACTION=DISPLAY forbids {forbidden.upper()}"
-                        )
+                errors.extend(
+                    f"{node.path}: ACTION=DISPLAY forbids {forbidden.upper()}"
+                    for forbidden in _DISPLAY_FORBIDDEN_PROPS
+                    if props.get(forbidden)
+                )
             elif action == "EMAIL":
                 if len(props.get("description", [])) != 1:
                     errors.append(
@@ -779,11 +670,11 @@ def wire_valarm_structural_validity(pair: WirePair) -> list[str]:
                     errors.append(
                         f"{node.path}: ACTION=AUDIO allows at most one ATTACH"
                     )
-                for forbidden in _AUDIO_FORBIDDEN_PROPS:
-                    if props.get(forbidden):
-                        errors.append(
-                            f"{node.path}: ACTION=AUDIO forbids {forbidden.upper()}"
-                        )
+                errors.extend(
+                    f"{node.path}: ACTION=AUDIO forbids {forbidden.upper()}"
+                    for forbidden in _AUDIO_FORBIDDEN_PROPS
+                    if props.get(forbidden)
+                )
     return errors
 
 
@@ -793,11 +684,29 @@ _JOURNAL_FORBIDDEN_PROPS = ("dtend", "due", "duration")
 
 def _parse_utc_dt_instant(raw: str) -> datetime.datetime | None:
     """Parse a valid RFC 5545 UTC DATE-TIME into a naive UTC datetime for ordering."""
-    if not _is_valid_ical_datetime(raw, require_utc=True):
+    parts = _parse_ical_datetime_parts(raw, require_utc=True)
+    if parts is None:
         return None
-    y, mo, d = int(raw[0:4]), int(raw[4:6]), int(raw[6:8])
-    hh, mm, ss = int(raw[9:11]), int(raw[11:13]), min(int(raw[13:15]), 59)
-    return datetime.datetime(y, mo, d, hh, mm, ss)
+    y, mo, d, hh, mm, ss = parts
+    return datetime.datetime(y, mo, d, hh, mm, min(ss, 59))
+
+
+def _check_uid_and_dtstamp(
+    node: ComponentNode, props: dict[str, list[AbnfProperty]]
+) -> list[str]:
+    """Validate the required single UID and UTC DTSTAMP on VFREEBUSY/VJOURNAL."""
+    errors: list[str] = []
+    uids = props.get("uid", [])
+    if len(uids) != 1 or not uids[0].value.strip():
+        errors.append(
+            f"{node.path}: must have exactly one non-empty UID, got {len(uids)}"
+        )
+    dtstamps = props.get("dtstamp", [])
+    if len(dtstamps) != 1 or not _is_valid_ical_datetime(
+        dtstamps[0].value, require_utc=True
+    ):
+        errors.append(f"{node.path}: must have exactly one UTC DTSTAMP")
+    return errors
 
 
 def _check_vfreebusy_period(path: str, token: str) -> list[str]:
@@ -830,21 +739,13 @@ def _check_vfreebusy_period(path: str, token: str) -> list[str]:
 
 def wire_vfreebusy_structural_validity(pair: WirePair) -> list[str]:
     """I-W-009: Every VFREEBUSY satisfies RFC 5545 §3.6.4 / §3.8.2.6 constraints."""
-    roots, errors = _parse_component_tree(pair.ics_after)
-    for node, _ in _iter_nodes(roots):
+    tree = parse_component_tree(pair.ics_after)
+    errors = list(tree.errors)
+    for node, _ in iter_component_nodes(tree.roots):
         if node.kind != "VFREEBUSY":
             continue
         props = _props_by_name(node)
-        uids = props.get("uid", [])
-        if len(uids) != 1 or not uids[0].value.strip():
-            errors.append(
-                f"{node.path}: must have exactly one non-empty UID, got {len(uids)}"
-            )
-        dtstamps = props.get("dtstamp", [])
-        if len(dtstamps) != 1 or not _is_valid_ical_datetime(
-            dtstamps[0].value, require_utc=True
-        ):
-            errors.append(f"{node.path}: must have exactly one UTC DTSTAMP")
+        errors.extend(_check_uid_and_dtstamp(node, props))
 
         bounds: dict[str, datetime.datetime] = {}
         for key in ("dtstart", "dtend"):
@@ -891,21 +792,13 @@ def wire_vfreebusy_structural_validity(pair: WirePair) -> list[str]:
 
 def wire_vjournal_structural_validity(pair: WirePair) -> list[str]:
     """I-W-010: Every VJOURNAL satisfies RFC 5545 §3.6.3 / §3.8.1.11 constraints."""
-    roots, errors = _parse_component_tree(pair.ics_after)
-    for node, _ in _iter_nodes(roots):
+    tree = parse_component_tree(pair.ics_after)
+    errors = list(tree.errors)
+    for node, _ in iter_component_nodes(tree.roots):
         if node.kind != "VJOURNAL":
             continue
         props = _props_by_name(node)
-        uids = props.get("uid", [])
-        if len(uids) != 1 or not uids[0].value.strip():
-            errors.append(
-                f"{node.path}: must have exactly one non-empty UID, got {len(uids)}"
-            )
-        dtstamps = props.get("dtstamp", [])
-        if len(dtstamps) != 1 or not _is_valid_ical_datetime(
-            dtstamps[0].value, require_utc=True
-        ):
-            errors.append(f"{node.path}: must have exactly one UTC DTSTAMP")
+        errors.extend(_check_uid_and_dtstamp(node, props))
 
         statuses = props.get("status", [])
         if len(statuses) > 1:
@@ -928,11 +821,11 @@ def wire_vjournal_structural_validity(pair: WirePair) -> list[str]:
                     f"{node.path}/{key}: must be UTC DATE-TIME, got {vals[0].value!r}"
                 )
 
-        for forbidden in _JOURNAL_FORBIDDEN_PROPS:
-            if props.get(forbidden):
-                errors.append(
-                    f"{node.path}: VJOURNAL forbids {forbidden.upper()} (RFC 5545 §3.6.3)"
-                )
+        errors.extend(
+            f"{node.path}: VJOURNAL forbids {forbidden.upper()} (RFC 5545 §3.6.3)"
+            for forbidden in _JOURNAL_FORBIDDEN_PROPS
+            if props.get(forbidden)
+        )
     return errors
 
 

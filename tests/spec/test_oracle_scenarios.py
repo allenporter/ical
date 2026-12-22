@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from .checks.harness import ALL_INVARIANTS, CheckedStore
+from .checks.harness import ALL_INVARIANTS, CheckedStore, StoreBackend
 from .checks.registry import check_state
 from .oracle.policy import (
     ALL_POLICIES,
@@ -20,7 +20,6 @@ from .oracle.policy import (
     SplitFutureOverrideMode,
     is_policy_compatible,
 )
-from .oracle.store import ReferenceStore
 from .scenario_runner import execute_scenario
 from .schema import (
     RULES_DIR,
@@ -46,7 +45,7 @@ EDIT_EXDATE_POLICIES = [
 ]
 
 
-def assert_rfc_invariants(store: ReferenceStore, label: str) -> list[dict[str, Any]]:
+def assert_rfc_invariants(store: StoreBackend, label: str) -> list[dict[str, Any]]:
     """Assert all state invariants (`I-C-*`, `I-K-*`) and return the expanded timeline.
 
     Stores built as `CheckedStore` additionally check every TRANSITION invariant on
