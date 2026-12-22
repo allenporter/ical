@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from ical.alarm import Alarm, Related
 from ical.calendar import Calendar
 from ical.calendar_stream import CalendarStream, IcsCalendarStream
+from ical.compat import enable_compat_mode
 from ical.event import Event, EventStatus
 from ical.exceptions import CalendarParseError
 from ical.types.recur import Recur
@@ -1060,3 +1061,48 @@ def test_event_rejects_dtend_before_dtstart(
     """Event rejects dtend earlier than dtstart (#705)."""
     with pytest.raises(CalendarParseError, match="must not be earlier than start time"):
         Event(summary="Inverted", start=start, end=end)
+
+
+def test_event_ics_inverted_dtend_strict_vs_compat() -> None:
+    """ICS VEVENT with DTEND < DTSTART fails in strict mode and drops DTEND in compat mode."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:inverted-dt@example.com\r\n"
+        "SUMMARY:Inverted Datetime\r\n"
+        "DTSTART:20250501T100000Z\r\n"
+        "DTEND:20250501T090000Z\r\n"
+        "DTSTAMP:20250501T000000Z\r\n"
+        "END:VEVENT\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:inverted-date@example.com\r\n"
+        "SUMMARY:Inverted Date\r\n"
+        "DTSTART;VALUE=DATE:20250502\r\n"
+        "DTEND;VALUE=DATE:20250501\r\n"
+        "DTSTAMP:20250501T000000Z\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError, match="must not be earlier than start time"):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+    with enable_compat_mode(ics) as compat_ics:
+        cal = IcsCalendarStream.calendar_from_ics(compat_ics)
+    assert len(cal.events) == 2
+    assert cal.events[0].dtend is None
+    assert cal.events[0].computed_duration == timedelta(0)
+    assert cal.events[1].dtend is None
+    assert cal.events[1].computed_duration == timedelta(days=1)
+
+
+def test_event_validate_assignment_rejects_inverted_dtend() -> None:
+    """Assigning dtend earlier than dtstart raises ValidationError."""
+    event = Event(
+        summary="Meeting",
+        start=datetime(2025, 5, 1, 9, 0, tzinfo=UTC),
+        end=datetime(2025, 5, 1, 10, 0, tzinfo=UTC),
+    )
+    with pytest.raises(ValidationError, match="must not be earlier than start time"):
+        event.dtend = datetime(2025, 5, 1, 8, 0, tzinfo=UTC)

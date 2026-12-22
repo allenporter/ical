@@ -45,6 +45,7 @@ def enable_compat_mode(ics: str) -> Generator[str]:
     # for all calendars, plus provider-specific flags for Exchange and Google.
     options = CompatOptions(
         same_day_dtend=True,
+        inverted_dtend=True,
         allow_invalid_dates=True,
         duration=True,
         duration_dtend=True,
