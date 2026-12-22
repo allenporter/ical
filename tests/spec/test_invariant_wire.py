@@ -44,9 +44,9 @@ from ical.types import (
 )
 
 from .ical_bridge import execute_scenario_on_ical, ical_compatible_scenarios
-from .invariant_harness import ALL_INVARIANTS
-from .invariant_registry import run_wire_check
-from .invariant_wire import WirePair
+from .checks.harness import ALL_INVARIANTS
+from .checks.registry import run_wire_check
+from .checks.wire import WirePair
 
 _INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
 _INV_WIRE_ABNF = _INV_BY_ID["I-W-001"]

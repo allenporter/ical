@@ -6,14 +6,14 @@ from typing import Any
 
 import pytest
 
-from .invariant_harness import CheckedStore
-from .oracle_policy import (
+from .checks.harness import CheckedStore
+from .oracle.policy import (
     TEST_POLICIES,
     PolicyConfig,
     SeriesEditOverrideMode,
     SplitFutureOverrideMode,
 )
-from .reference_oracle import ReferenceStore
+from .oracle.store import ReferenceStore
 from .test_oracle_scenarios import EDIT_EXDATE_POLICIES, assert_rfc_invariants
 
 

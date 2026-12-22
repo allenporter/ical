@@ -28,10 +28,10 @@ from ical.todo import Todo, TodoStatus
 from ical.types import Period, Range, Recur, RecurrenceId, RelatedTo, RelationshipType
 from ical.types.duration import DurationEncoder
 
-from .invariant_harness import CheckedStore
-from .oracle_canonical import DEFAULT_DTSTAMP
-from .oracle_duration import parse_rfc5545_duration
-from .oracle_policy import (
+from .checks.harness import CheckedStore
+from .oracle.canonical import DEFAULT_DTSTAMP
+from .oracle.duration import parse_rfc5545_duration
+from .oracle.policy import (
     ParentDeleteCascadeMode,
     PolicyConfig,
     SeriesEditOverrideMode,
@@ -41,13 +41,13 @@ from .oracle_policy import (
     StoreError as OracleStoreError,
     is_policy_compatible,
 )
-from .oracle_temporal import (
+from .oracle.temporal import (
     ParsedTemporal,
     format_canonical_rid,
     format_stored_rid,
     parse_temporal,
 )
-from .reference_oracle import ReferenceStore
+from .oracle.store import ReferenceStore
 from .scenario_runner import (
     _project_components,
     _project_timeline,

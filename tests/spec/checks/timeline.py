@@ -13,7 +13,7 @@ import dataclasses
 import datetime
 from typing import Any
 
-from .invariant_common import (
+from .common import (
     REVISION_KEYS,
     Component,
     has_recurrence,
@@ -22,9 +22,9 @@ from .invariant_common import (
     items,
     try_parse,
 )
-from .oracle_duration import try_parse_duration
-from .oracle_policy import StoreError
-from .oracle_temporal import (
+from ..oracle.duration import try_parse_duration
+from ..oracle.policy import StoreError
+from ..oracle.temporal import (
     ParsedTemporal,
     add_temporal_duration,
     align_rid_to_master,

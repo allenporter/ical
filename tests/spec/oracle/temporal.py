@@ -13,8 +13,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dateutil import rrule as du_rrule
 
-from .oracle_duration import parse_rfc5545_duration
-from .oracle_policy import StoreError
+from .duration import parse_rfc5545_duration
+from .policy import StoreError
 
 IANA_BRACKET_RE = re.compile(
     r"^(?P<iso>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?P<offset>[+-]\d{2}:\d{2}|Z))\[(?P<tzid>[^\]]+)\]$"

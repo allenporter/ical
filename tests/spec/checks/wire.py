@@ -14,13 +14,13 @@ import datetime
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .abnf_grammar import (
+from .abnf import (
     AbnfProperty,
     check_property_parameters_preserved,
     parse_ics_abnf,
     validate_ics_wire_format,
 )
-from .oracle_duration import try_parse_duration
+from ..oracle.duration import try_parse_duration
 
 
 @dataclass(frozen=True)

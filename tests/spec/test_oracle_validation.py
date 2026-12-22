@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from .invariant_harness import CheckedStore
-from .oracle_policy import (
+from .checks.harness import CheckedStore
+from .oracle.policy import (
     PolicyConfig,
     SeriesRescheduleExceptionMode,
     SplitFutureOverrideMode,

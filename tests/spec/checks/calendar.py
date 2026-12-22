@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from .invariant_common import (
+from .common import (
     CheckContext,
     Component,
     extract_raw_tzid,
@@ -21,8 +21,8 @@ from .invariant_common import (
     main_of,
     try_parse,
 )
-from .oracle_policy import StoreError
-from .oracle_temporal import (
+from ..oracle.policy import StoreError
+from ..oracle.temporal import (
     align_rid_to_master,
     expand_component_candidates,
     format_canonical_rid,

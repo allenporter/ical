@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from .invariant_calendar import CALENDAR_CHECKS
-from .invariant_common import CheckContext, Component, Transition, items
-from .invariant_component import COMPONENT_CHECKS
-from .invariant_schema import InvariantExample, InvariantScope, SpecInvariant
-from .invariant_transition import TRANSITION_CHECKS
-from .invariant_wire import WIRE_CHECKS, WirePair
+from .calendar import CALENDAR_CHECKS
+from .common import CheckContext, Component, Transition, items
+from .component import COMPONENT_CHECKS
+from .schema import InvariantExample, InvariantScope, SpecInvariant
+from .transition import TRANSITION_CHECKS
+from .wire import WIRE_CHECKS, WirePair
 
 REGISTRY_SCOPES: dict[str, InvariantScope] = {
     **dict.fromkeys(COMPONENT_CHECKS, InvariantScope.COMPONENT),

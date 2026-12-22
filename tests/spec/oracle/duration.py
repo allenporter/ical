@@ -12,7 +12,7 @@ import datetime
 import re
 from typing import Any
 
-from .oracle_policy import StoreError
+from .policy import StoreError
 
 _DURATION_RE = re.compile(
     r"^(?P<sign>[+-])?P"

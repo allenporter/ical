@@ -20,8 +20,8 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from .oracle_policy import StoreError
-from .oracle_temporal import (
+from ..oracle.policy import StoreError
+from ..oracle.temporal import (
     IANA_BRACKET_RE,
     ICAL_PROP_TZID_RE,
     ParsedTemporal,

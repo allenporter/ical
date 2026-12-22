@@ -14,18 +14,18 @@ from collections.abc import Callable
 import copy
 from typing import Any, Protocol
 
-from .invariant_common import (
+from .common import (
     CheckContext,
     Component,
     Transition,
     is_legacy_segment,
     is_override,
 )
-from .invariant_registry import check_state, check_transition
-from .invariant_schema import SpecInvariant, load_invariants
-from .oracle_canonical import DEFAULT_DTSTAMP
-from .oracle_policy import PolicyConfig, StoreError
-from .reference_oracle import ReferenceStore
+from .registry import check_state, check_transition
+from .schema import SpecInvariant, load_invariants
+from ..oracle.canonical import DEFAULT_DTSTAMP
+from ..oracle.policy import PolicyConfig, StoreError
+from ..oracle.store import ReferenceStore
 
 ALL_INVARIANTS: list[SpecInvariant] = load_invariants()
 _SIMPLE_OPS = {"add": "add", "add_todo": "add", "edit": "edit", "delete": "delete"}

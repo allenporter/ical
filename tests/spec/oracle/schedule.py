@@ -11,10 +11,10 @@ import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from .oracle_canonical import canonical_temporal_list, canonical_temporal_str
-from .oracle_duration import coerce_duration_for_date, parse_rfc5545_duration
-from .oracle_policy import StoreError
-from .oracle_temporal import (
+from .canonical import canonical_temporal_list, canonical_temporal_str
+from .duration import coerce_duration_for_date, parse_rfc5545_duration
+from .policy import StoreError
+from .temporal import (
     ParsedTemporal,
     add_temporal_duration,
     align_rid_to_master,
