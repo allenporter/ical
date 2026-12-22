@@ -116,11 +116,11 @@ def test_parse_success_calendar_labs(filename: pathlib.Path) -> None:
     ],
 )
 def test_make_compat_not_enabled(ics: str) -> None:
-    """Test to read golden files and verify they are parsed."""
+    """Test that Exchange-specific compat flags are not enabled for other PRODIDs."""
     with enable_compat_mode(ics) as compat_ics:
         assert compat_ics == ics
         assert not timezone_compat.is_allow_invalid_timezones_enabled()
-        assert not timezone_compat.is_extended_timezones_enabled()
+        assert not get_parse_context().compat.exchange_midnight_recurrence_id
 
 
 def test_make_compat_always_enabled_flags() -> None:
@@ -131,6 +131,7 @@ def test_make_compat_always_enabled_flags() -> None:
         assert duration_compat.is_duration_compat_enabled()
         assert duration_dtend_compat.is_duration_dtend_compat_enabled()
         assert dtstart_dtend_compat.is_dtstart_dtend_compat_enabled()
+        assert timezone_compat.is_extended_timezones_enabled()
         assert get_parse_context().compat.allow_missing_alarm_description
         assert get_parse_context().compat.floating_dtstart_until
 
@@ -186,4 +187,4 @@ def test_prodid_does_not_match_across_newlines() -> None:
     )
     with enable_compat_mode(ics):
         assert not timezone_compat.is_allow_invalid_timezones_enabled()
-        assert not timezone_compat.is_extended_timezones_enabled()
+        assert not get_parse_context().compat.exchange_midnight_recurrence_id
