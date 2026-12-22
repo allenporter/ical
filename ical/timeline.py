@@ -14,8 +14,9 @@ from .timespan import Timespan
 from .iter import (
     SortableItemTimeline,
     SortableItemValue,
+    SortedItemIterable,
 )
-from .util import normalize_datetime, to_utc
+from .util import local_timezone, normalize_datetime, to_utc
 from .recur_adapter import merge_and_expand_items, ItemType
 
 __all__ = ["Timeline", "generic_timeline"]
@@ -32,7 +33,7 @@ Supports iteration and range queries such as
 
 def calendar_timeline(events: list[Event], tzinfo: datetime.tzinfo) -> Timeline:
     """Create a timeline for events on a calendar, including recurrence."""
-    return Timeline(merge_and_expand_items(events, tzinfo), tzinfo)
+    return generic_timeline(events, tzinfo)
 
 
 def generic_timeline(
@@ -97,4 +98,7 @@ def materialize_timeline(
             if item.key.start_utc > start_utc or item.key.end_utc > start_utc:
                 items.append(SortableItemValue(item.key, item.item))
 
-    return SortableItemTimeline[ItemType](items, tzinfo)
+    return SortableItemTimeline[ItemType](
+        SortedItemIterable(lambda: items, tzinfo or local_timezone()),
+        tzinfo,
+    )

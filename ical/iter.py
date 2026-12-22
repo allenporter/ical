@@ -322,6 +322,7 @@ class LazyCachedIterable(Iterable[T]):
         self._cache: list[T] = []
         self._iter: Iterator[T] | None = None
         self._exhausted = False
+        self._error: Exception | None = None
         self._lock = threading.Lock()
 
     def _advance_locked(self) -> bool:
@@ -332,8 +333,11 @@ class LazyCachedIterable(Iterable[T]):
             val = next(self._iter)
         except StopIteration:
             self._exhausted = True
+            self._iter = None
             return False
-        except Exception:
+        except Exception as err:
+            self._error = err
+            self._exhausted = True
             self._iter = None
             raise
         self._cache.append(val)
@@ -351,6 +355,8 @@ class LazyCachedIterable(Iterable[T]):
                 ):
                     if not self._advance_locked():
                         break
+        if self._error is not None and (not self._cache or predicate(self._cache[-1])):
+            raise self._error
         return self._cache
 
     def __iter__(self) -> Iterator[T]:
@@ -367,6 +373,8 @@ class LazyCachedIterable(Iterable[T]):
             with self._lock:
                 if idx < len(self._cache):
                     val = self._cache[idx]
+                elif self._error is not None:
+                    raise self._error
                 elif self._exhausted or not self._advance_locked():
                     return
                 else:
@@ -717,22 +725,6 @@ class RecurIterable(SeekableIterable[T]):
             yield self._item_cb(dtvalue)
 
 
-class MergedIterator(Iterator[T]):
-    """An iterator with a merged sorted view of the underlying sorted iterators."""
-
-    def __init__(self, iters: list[Iterator[T]]):
-        """Initialize MergedIterator."""
-        self._merged: Iterator[T] = heapq.merge(*cast(list[Iterator[Any]], iters))
-
-    def __iter__(self) -> Iterator[T]:
-        """Return this iterator."""
-        return self
-
-    def __next__(self) -> T:
-        """Produce the next item from the merged set."""
-        return next(self._merged)
-
-
 class MergedIterable(SeekableIterable[T]):
     """An iterator that merges results from underlying sorted iterables."""
 
@@ -741,15 +733,20 @@ class MergedIterable(SeekableIterable[T]):
         self._iters = iters
 
     def __iter__(self) -> Iterator[T]:
-        return MergedIterator([iter(it) for it in self._iters])
+        return heapq.merge(*cast(list[Iterator[Any]], [iter(it) for it in self._iters]))
 
     def iter_after(self, cutoff: datetime.datetime) -> Iterator[T]:
         """Return a merged iterator fast-forwarded toward ``cutoff``."""
-        return MergedIterator(
-            [
-                it.iter_after(cutoff) if isinstance(it, SeekableIterable) else iter(it)
-                for it in self._iters
-            ]
+        return heapq.merge(
+            *cast(
+                list[Iterator[Any]],
+                [
+                    it.iter_after(cutoff)
+                    if isinstance(it, SeekableIterable)
+                    else iter(it)
+                    for it in self._iters
+                ],
+            )
         )
 
 
@@ -909,13 +906,7 @@ class SortableItemTimeline(Iterable[T]):
     ) -> Iterator[T]:
         """Return an iterator containing events active at the specified instant."""
         timespan = Timespan.of(instant, instant, self._tzinfo)
-        try:
-            source = self._iter_after(
-                timespan.start_utc - datetime.timedelta(seconds=1)
-            )
-        except OverflowError:
-            source = self._iterable
-        for item in source:
+        for item in self._iter_after(timespan.start):
             if item.key.includes(timespan):
                 yield item.item
             elif item.key.start_utc > timespan.start_utc:

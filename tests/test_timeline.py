@@ -1354,3 +1354,29 @@ def test_inverted_item_does_not_truncate_overlapping_or_materialize() -> None:
     assert [e.summary for e in materialize_timeline(tl, w_start, stop=w_end)] == [
         "Valid After"
     ]
+
+
+def test_materialize_timeline_is_seekable() -> None:
+    """Materialized timelines use SortedItemIterable for O(log N) range queries."""
+    events = [
+        Event(
+            summary=f"Day {day}",
+            start=datetime.datetime(2025, 5, day, 9, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2025, 5, day, 10, 0, tzinfo=datetime.UTC),
+        )
+        for day in range(1, 11)
+    ]
+    tl = calendar_timeline(events, datetime.UTC)
+    mat = materialize_timeline(
+        tl,
+        datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC),
+        stop=datetime.datetime(2025, 5, 11, 0, 0, tzinfo=datetime.UTC),
+    )
+    assert isinstance(mat._iterable, iter_mod.SeekableIterable)
+    assert [e.summary for e in mat.on_date(datetime.date(2025, 5, 7))] == ["Day 7"]
+    assert [
+        e.summary
+        for e in mat.at_instant(
+            datetime.datetime(2025, 5, 7, 9, 0, tzinfo=datetime.UTC)
+        )
+    ] == ["Day 7"]
