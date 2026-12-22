@@ -11,11 +11,12 @@ from unittest.mock import patch
 from freezegun import freeze_time
 import pytest
 
+from ical.calendar import Calendar
 from ical.exceptions import CalendarParseError
+from ical.store import TodoStore
 from ical.timeline import generic_timeline
 from ical.todo import Todo, TodoStatus
 from ical.types.recur import Frequency, Recur
-from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.types import Period, Uri
 from ical.recur_adapter import merge_and_expand_items
@@ -669,3 +670,32 @@ def test_recurring_todo_without_due_or_duration(
     expanded = list(generic_timeline([todo], tzinfo=datetime.UTC))
     assert [item.dtstart for item in expanded] == expected
     assert all(item.due is None for item in expanded)
+
+
+def test_recurring_todo_without_due_via_store_and_rdate() -> None:
+    """TodoStore.todo_list() and RDATE-only recurring Todo work without due/duration."""
+    cal = Calendar()
+    store = TodoStore(cal)
+    store.add(
+        Todo(
+            uid="rrule-no-due",
+            summary="Daily check-in",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+    items = list(store.todo_list())
+    assert len(items) == 1
+    assert items[0].dtstart == datetime.datetime(2025, 5, 3, 9, 0, tzinfo=datetime.UTC)
+    assert items[0].due is None
+
+    rdate_todo = Todo(
+        summary="RDATE-only todo",
+        dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+        rdate=[datetime.datetime(2025, 5, 4, 9, 0, tzinfo=datetime.UTC)],
+    )
+    expanded = list(generic_timeline([rdate_todo], tzinfo=datetime.UTC))
+    assert [item.dtstart for item in expanded] == [
+        datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2025, 5, 4, 9, 0, tzinfo=datetime.UTC),
+    ]

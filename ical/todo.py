@@ -343,10 +343,8 @@ class Todo(ComponentModel):
         data model has a single todo item, but the timeline evaluates the recurrence
         to expand and copy the item to multiple places on the timeline.
 
-        This is only valid for events where `recurring` is True.
+        This is only valid for todos where `recurring` is True.
         """
-        if not self.rrule and not self.rdate:
-            return None
         return as_rrule(self.rrule, self.rdate, self.exdate, self.dtstart)
 
     _validate_duration_unit = model_validator(mode="after")(validate_duration_unit)
