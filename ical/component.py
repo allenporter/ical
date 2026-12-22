@@ -44,9 +44,11 @@ if TYPE_CHECKING:
 
     from .event import Event
     from .journal import Journal
+    from .recurrence import Recurrences
     from .todo import Todo
 
     ModelT = TypeVar("ModelT", bound=Event | Journal | Todo)
+    RecurringT = TypeVar("RecurringT", bound=Event | Journal | Todo | Recurrences)
     ModelV = TypeVar("ModelV", bound=Event | Todo)
 
 _LOGGER = logging.getLogger(__name__)
@@ -165,7 +167,7 @@ def _validate_rdate_period(
     return period
 
 
-def validate_recurrence_dates(self: ModelT) -> ModelT:
+def validate_recurrence_dates(self: RecurringT) -> RecurringT:
     """Verify the recurrence dates have the correct types."""
     if not (dtstart := self.dtstart):
         return self

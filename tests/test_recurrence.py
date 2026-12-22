@@ -11,7 +11,6 @@ from ical.exceptions import CalendarParseError
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
-from ical.exceptions import RecurrenceError
 from ical.event import Event
 from ical.parsing.component import parse_content
 from ical.types.recur import Frequency, Recur, RecurrenceId
@@ -232,8 +231,8 @@ def test_as_rrule_without_date() -> None:
         list(recurrences.as_rrule())
 
 
-def test_rrule_failure() -> None:
-    """Test parsing a recurrence rule from a string."""
+def test_floating_exdate() -> None:
+    """A floating exclusion uses the start timezone."""
     recurrences = Recurrences.from_basic_contentlines(
         [
             "DTSTART:20220802T060000Z",
@@ -241,8 +240,28 @@ def test_rrule_failure() -> None:
             "EXDATE:20220803T060000",
         ]
     )
-    with pytest.raises(RecurrenceError, match="can't compare offset-naive"):
-        list(recurrences.as_rrule())
+    assert list(recurrences.as_rrule()) == [
+        datetime.datetime(2022, 8, day, 6, tzinfo=datetime.UTC) for day in (2, 4)
+    ]
+
+
+def test_floating_dates_with_supplied_start() -> None:
+    """Resolve floating times for each expansion without changing the source."""
+    recurrences = Recurrences.from_basic_contentlines(
+        [
+            "RRULE:FREQ=DAILY;UNTIL=20250310T090000",
+            "EXDATE:20250309T090000",
+            "RDATE:20250311T100000",
+        ]
+    )
+    for zone in ("America/New_York", "Europe/Berlin"):
+        tz = zoneinfo.ZoneInfo(zone)
+        start = datetime.datetime(2025, 3, 8, 9, tzinfo=tz)
+        assert list(recurrences.as_rrule(start)) == [
+            start,
+            datetime.datetime(2025, 3, 10, 9, tzinfo=tz),
+            datetime.datetime(2025, 3, 11, 10, tzinfo=tz),
+        ]
 
 
 def test_ics() -> None:
@@ -261,7 +280,7 @@ def test_ics() -> None:
     ]
 
 
-def test_mismatch_date_and_datetime_types() -> None:
+def test_date_uses_start_time_and_zone() -> None:
     """Test parsing a recurrence rule from a string."""
     recurrences = Recurrences.from_basic_contentlines(
         [
@@ -271,8 +290,9 @@ def test_mismatch_date_and_datetime_types() -> None:
             "RDATE:20220805",
         ]
     )
-    with pytest.raises(RecurrenceError):
-        list(recurrences.as_rrule())
+    assert list(recurrences.as_rrule()) == [
+        datetime.datetime(2022, 8, day, 6, tzinfo=datetime.UTC) for day in (1, 3, 4, 5)
+    ]
 
 
 @pytest.mark.parametrize(

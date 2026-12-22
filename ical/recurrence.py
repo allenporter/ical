@@ -23,7 +23,7 @@ from .parsing.component import ParsedComponent
 
 from .types.date_time import DateTimeEncoder
 from .types.recur import Frequency, Recur, RecurrenceId
-from .component import ComponentModel
+from .component import ComponentModel, adjust_recurrence_date, validate_recurrence_dates
 from .exceptions import CalendarParseError, RecurrenceError
 from ._iter_rrule import RulesetIterable, build_rrule, has_occurrence
 from .util import (
@@ -95,12 +95,16 @@ class Recurrences(ComponentModel):
             dtstart = self.dtstart
         if dtstart is None:
             raise ValueError("dtstart is required to generate recurrences")
-        return RulesetIterable(
-            dtstart,
-            [build_rrule(rule, dtstart) for rule in self.rrule],
-            self.rdate,
-            self.exdate,
-        )
+        # The caller can supply a different start on each expansion. Normalize
+        # on a copy so floating values remain reusable in another timezone.
+        dates = validate_recurrence_dates(self.model_copy(update={"dtstart": dtstart}))
+        rules = []
+        for rule in self.rrule:
+            if rule.until is not None:
+                until = adjust_recurrence_date(rule.until, dtstart)
+                rule = rule.model_copy(update={"until": until})
+            rules.append(build_rrule(rule, dtstart))
+        return RulesetIterable(dtstart, rules, dates.rdate, dates.exdate)
 
     def ics(self) -> list[str]:
         """Serialize the recurrence rules as strings."""
