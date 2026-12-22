@@ -422,6 +422,8 @@ class Todo(ComponentModel):
         if (fixed_due := disambiguate_fall_back_end(dtstart, due)) is not due:
             due = fixed_due
             self.due = due
+        # Compare elapsed UTC duration rather than wall-clock `due < dtstart`,
+        # which ignores PEP 495 fold when both datetimes share the same tzinfo.
         if elapsed_duration(dtstart, due) < datetime.timedelta(0):
             _LOGGER.debug(
                 "Due date %s is earlier than start date %s, adjusting start date",

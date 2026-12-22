@@ -227,6 +227,10 @@ class Period(BaseModel):
     @field_serializer("*")
     def _serialize_fields(self, value: Any, info: SerializationInfo) -> Any:
         """Serialize fields using registered ICS property encoders."""
+        # DateTimeEncoder serializes an ambiguous fold=1 datetime as UTC ('Z')
+        # because RFC 5545 TZID syntax cannot represent fold=1. Since a PERIOD
+        # shares one TZID across start/end, coerce both endpoints to UTC during
+        # ICS encoding so they stay timezone-consistent and round-trip losslessly.
         if (
             info.context
             and info.context.get("ics")
