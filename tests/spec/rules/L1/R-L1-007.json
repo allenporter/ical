@@ -68,14 +68,15 @@
           "recurrence_id": null
         }
       ],
-      "operation": {
-        "op": "delete_then_edit",
-        "delete": {
+      "operations": [
+        {
+          "op": "delete",
           "uid": "allday-series-1",
           "recurrence_id": "20250502",
           "range": "NONE"
         },
-        "edit": {
+        {
+          "op": "edit",
           "uid": "allday-series-1",
           "recurrence_id": "20250503",
           "range": "NONE",
@@ -83,7 +84,7 @@
             "summary": "Closing Day Conference"
           }
         }
-      },
+      ],
       "expected_components": [
         {
           "type": "VEVENT",

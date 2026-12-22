@@ -27,7 +27,7 @@ import pathlib
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .operation_schema import validate_operation_dict
 
@@ -128,14 +128,45 @@ class MiniScenarioVector(BaseModel):
     # never valid output of a write operation.
     legacy_input: bool = False
     initial_components: list[dict[str, Any]]
-    operation: dict[str, Any]
+    operation: dict[str, Any] | None = None
+    operations: list[dict[str, Any]] | None = None
     expected_components: list[dict[str, Any]] | None = None
     expected_timeline: list[dict[str, Any]]
 
     @field_validator("operation")
     @classmethod
-    def _check_operation_schema(cls, val: dict[str, Any]) -> dict[str, Any]:
-        return validate_operation_dict(val)
+    def _check_operation_schema(
+        cls, val: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        return validate_operation_dict(val) if val is not None else None
+
+    @field_validator("operations")
+    @classmethod
+    def _check_operations_schema(
+        cls, val: list[dict[str, Any]] | None
+    ) -> list[dict[str, Any]] | None:
+        if val is None:
+            return None
+        if not val:
+            raise ValueError("operations must contain at least one step")
+        validated = [validate_operation_dict(step) for step in val]
+        if len(validated) > 1 and any(step.get("op") == "expand" for step in validated):
+            raise ValueError("'expand' is not allowed inside multi-step operations")
+        return validated
+
+    @model_validator(mode="after")
+    def _check_exactly_one_operation_field(self) -> MiniScenarioVector:
+        if (self.operation is None) == (self.operations is None):
+            raise ValueError("Specify exactly one of 'operation' or 'operations'")
+        return self
+
+    @property
+    def resolved_operations(self) -> list[dict[str, Any]]:
+        """Return the ordered list of atomic operations for this scenario."""
+        if self.operations is not None:
+            return self.operations
+        assert self.operation is not None
+        return [self.operation]
 
 
 class ModeOption(BaseModel):
@@ -290,11 +321,14 @@ def verify_rule(
         errors.append(f"Rule {rule.id}: store_implication is too brief (<40 chars).")
     if not rule.scenarios:
         errors.append(f"Rule {rule.id}: must include at least 1 MiniScenarioVector.")
-    errors.extend(
-        f"Rule {rule.id} ({scen.name}): expected_components may only be null for op='expand'."
-        for scen in rule.scenarios
-        if scen.expected_components is None and scen.operation.get("op") != "expand"
-    )
+    for scen in rule.scenarios:
+        ops = scen.resolved_operations
+        if scen.expected_components is None and not (
+            len(ops) == 1 and ops[0].get("op") == "expand"
+        ):
+            errors.append(
+                f"Rule {rule.id} ({scen.name}): expected_components may only be null for op='expand'."
+            )
     errors.extend(verify_clean_room(rule))
     errors.extend(verify_mode_scoping(rule, load_modes() if modes is None else modes))
     return errors

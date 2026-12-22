@@ -39,10 +39,11 @@ from .ical_bridge import (
 from .checks.common import CheckContext
 from .checks.harness import ALL_INVARIANTS
 from .checks.registry import check_state, run_state_check
+from .operation_schema import scenario_operations
 from .oracle.policy import StoreError
 from .oracle.temporal import format_temporal_like, parse_temporal, shift_wall_clock
 from .oracle.store import ReferenceStore
-from .scenario_runner import dispatch_scenario_operation
+from .scenario_runner import dispatch_scenario_operations
 
 COMPATIBLE_SCENARIOS = ical_compatible_scenarios()
 SCENARIO_PARAMS = [
@@ -77,13 +78,13 @@ def _mirror_scenario_to_vtodo(scenario: dict[str, Any]) -> dict[str, Any]:
         _mirror_component_to_vtodo(c, is_patch=False)
         for c in mirrored.get("initial_components", [])
     ]
-    op = mirrored.get("operation", {})
-    if op.get("op") == "add":
-        op["default_type"] = "VTODO"
-    if isinstance(op.get("item"), dict):
-        op["item"] = _mirror_component_to_vtodo(op["item"], is_patch=False)
-    if isinstance(op.get("patch"), dict):
-        op["patch"] = _mirror_component_to_vtodo(op["patch"], is_patch=True)
+    for op in scenario_operations(mirrored):
+        if op.get("op") == "add":
+            op["default_type"] = "VTODO"
+        if isinstance(op.get("item"), dict):
+            op["item"] = _mirror_component_to_vtodo(op["item"], is_patch=False)
+        if isinstance(op.get("patch"), dict):
+            op["patch"] = _mirror_component_to_vtodo(op["patch"], is_patch=True)
     return mirrored
 
 
@@ -99,12 +100,12 @@ def _dict_is_vtodo(comp: dict[str, Any], default_type: str | None) -> bool:
 def _scenario_is_already_vtodo(scenario: dict[str, Any]) -> bool:
     """Return True if the scenario already targets a VTODO component."""
     comps = scenario.get("initial_components", [])
-    op = scenario.get("operation", {})
     return any(
         c.get("type") != "VTIMEZONE" and _dict_is_vtodo(c, None) for c in comps
-    ) or (
+    ) or any(
         isinstance(op.get("item"), dict)
         and _dict_is_vtodo(op["item"], op.get("default_type"))
+        for op in scenario_operations(scenario)
     )
 
 
@@ -152,11 +153,13 @@ def test_ical_invariants_on_scenarios(
         legacy_input=bool(scenario.get("legacy_input")),
         strict=False,
     )
-    if scenario["operation"].get("expect_error"):
-        with pytest.raises(ICAL_ERROR_TYPES):
-            dispatch_scenario_operation(store, scenario["operation"])
-    else:
-        dispatch_scenario_operation(store, scenario["operation"])
+    dispatch_scenario_operations(
+        store,
+        scenario,
+        error_types=ICAL_ERROR_TYPES,
+        check_error_message=False,
+        label="ical store",
+    )
     assert not store.violations, (
         f"{rule_id}[{idx}] ({name}) invariant violations: {store.violations}"
     )
@@ -199,11 +202,13 @@ def test_ical_vtodo_mirror_differential_and_invariants(
         legacy_input=bool(scenario.get("legacy_input")),
         strict=False,
     )
-    if scenario["operation"].get("expect_error"):
-        with pytest.raises(ICAL_ERROR_TYPES):
-            dispatch_scenario_operation(store, scenario["operation"])
-    else:
-        dispatch_scenario_operation(store, scenario["operation"])
+    dispatch_scenario_operations(
+        store,
+        scenario,
+        error_types=ICAL_ERROR_TYPES,
+        check_error_message=False,
+        label="ical store",
+    )
     assert not store.violations, (
         f"{rule_id}[{idx}] ({name}) VTODO invariant violations: {store.violations}"
     )

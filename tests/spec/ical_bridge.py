@@ -28,7 +28,7 @@ from ical.todo import Todo, TodoStatus
 from ical.types import Period, Range, Recur, RecurrenceId, RelatedTo, RelationshipType
 from ical.types.duration import DurationEncoder
 
-from .checks.harness import CheckedStore, StoreBackend
+from .checks.harness import CheckedStore
 from .oracle.canonical import DEFAULT_DTSTAMP
 from .oracle.duration import parse_rfc5545_duration
 from .oracle.policy import (
@@ -48,10 +48,12 @@ from .oracle.temporal import (
     parse_temporal,
 )
 from .oracle.store import ReferenceStore
+from .operation_schema import scenario_operations
 from .scenario_runner import (
     _project_components,
     _project_timeline,
-    dispatch_scenario_operation,
+    dispatch_scenario_operations,
+    dispatch_scenario_step,
 )
 from .schema import (
     RULES_DIR,
@@ -552,33 +554,19 @@ def ical_compatible_scenarios() -> list[tuple[str, int, str, dict[str, Any]]]:
     return result
 
 
-def _dispatch_with_expected_error(
-    store: StoreBackend,
-    op_dict: dict[str, Any],
-    error_types: tuple[type[Exception], ...],
-    label: str,
-) -> None:
-    """Dispatch a scenario operation, asserting an expected error when requested."""
-    expect_error = op_dict.get("expect_error")
-    if expect_error:
-        try:
-            dispatch_scenario_operation(store, op_dict)
-        except error_types:
-            return
-        raise AssertionError(
-            f"Expected {label} error ({expect_error!r}), but {label} succeeded"
-        )
-    dispatch_scenario_operation(store, op_dict)
-
-
 def execute_scenario_on_ical(
     scenario: dict[str, Any],
 ) -> tuple[IcalStoreBackend, list[dict[str, Any]], list[dict[str, Any]]]:
     """Execute a declarative scenario on `IcalStoreBackend` and return projected results."""
     init_comps = scenario.get("initial_components", [])
-    op_dict = scenario.get("operation", {})
     backend = IcalStoreBackend(init_comps)
-    _dispatch_with_expected_error(backend, op_dict, ICAL_ERROR_TYPES, "ical store")
+    dispatch_scenario_operations(
+        backend,
+        scenario,
+        error_types=ICAL_ERROR_TYPES,
+        check_error_message=False,
+        label="ical store",
+    )
     projected_comps = _project_components(
         backend.components, scenario.get("expected_components")
     )
@@ -593,9 +581,26 @@ def execute_scenario_on_both(
 ) -> tuple[IcalStoreBackend, ReferenceStore]:
     """Execute a scenario on both `IcalStoreBackend` and `ReferenceStore(policy=ICAL_POLICY)`."""
     init_comps = scenario.get("initial_components", [])
-    op_dict = scenario.get("operation", {})
     backend = IcalStoreBackend(init_comps)
     oracle = ReferenceStore(init_comps, policy=ICAL_POLICY)
-    _dispatch_with_expected_error(backend, op_dict, ICAL_ERROR_TYPES, "ical store")
-    _dispatch_with_expected_error(oracle, op_dict, (OracleStoreError,), "oracle")
+    ops = scenario_operations(scenario)
+    for step_idx, op_dict in enumerate(ops):
+        dispatch_scenario_step(
+            backend,
+            op_dict,
+            error_types=ICAL_ERROR_TYPES,
+            check_error_message=False,
+            label="ical store",
+        )
+        dispatch_scenario_step(
+            oracle,
+            op_dict,
+            error_types=(OracleStoreError,),
+            check_error_message=True,
+            label="oracle",
+        )
+        if step_idx < len(ops) - 1:
+            assert backend.expand_timeline() == oracle.expand_timeline(), (
+                f"Differential timeline mismatch after step {step_idx} ({op_dict.get('op')})"
+            )
     return backend, oracle
