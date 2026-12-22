@@ -1,0 +1,288 @@
+"""Read-time timeline slicing and shifting for ``RECURRENCE-ID;RANGE=THISANDFUTURE``.
+
+RFC 5545 Section 3.8.4.4 allows a sibling component sharing a ``UID`` to carry
+``RECURRENCE-ID;RANGE=THISANDFUTURE`` to override that occurrence and every
+subsequent occurrence of the recurring series:
+
+1. Occurrences strictly before the boundary continue to expand from the master.
+2. Each non-recurring ``THISANDFUTURE`` override becomes its own sorted stream
+   covering ``[lower, upper)``: it applies the override's properties, duration,
+   and date/wall-clock start shift while keeping each occurrence's original
+   unshifted ``RECURRENCE-ID``.
+3. Separate single-instance overrides (``Range.NONE``) are unaffected.
+4. A legacy recurring ``THISANDFUTURE`` component (carrying its own ``RRULE``
+   or ``RDATE``) truncates the prior master before its boundary and expands its
+   own recurrence rule.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+import datetime
+from typing import Generic, TypeVar
+
+from .event import Event
+from .iter import SeekableIterable, is_aware, shift_wall_clock
+from .journal import Journal
+from .todo import Todo
+from .types.recur import Range, RecurrenceId
+
+ItemType = TypeVar("ItemType", bound="Event | Todo | Journal")
+_DateOrDatetime = datetime.datetime | datetime.date
+ShiftFn = Callable[[_DateOrDatetime], _DateOrDatetime]
+
+
+def try_to_utc(dt: datetime.datetime) -> datetime.datetime | None:
+    """Convert an aware datetime to UTC, returning None on null offset or overflow."""
+    if dt.utcoffset() is None:
+        return None
+    try:
+        return dt.astimezone(datetime.UTC)
+    except OverflowError:
+        return None
+
+
+def _resolve_bound(
+    value: _DateOrDatetime,
+    series_dtstart: _DateOrDatetime,
+) -> _DateOrDatetime | None:
+    """Resolve a ``RECURRENCE-ID`` value into ``series_dtstart``'s coordinate space.
+
+    Returns a ``date`` for all-day series, a naive ``datetime`` for floating
+    series, a UTC ``datetime`` for zoned series, or ``None`` on type mismatch.
+    """
+    if not isinstance(series_dtstart, datetime.datetime):
+        return None if isinstance(value, datetime.datetime) else value
+    if not isinstance(value, datetime.datetime):
+        return None
+    if series_dtstart.tzinfo is None:
+        return value.replace(tzinfo=None)
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=series_dtstart.tzinfo)
+    return try_to_utc(value)
+
+
+def _is_at_or_after(dt: _DateOrDatetime, bound: _DateOrDatetime) -> bool:
+    """Return True if ``dt >= bound`` where ``bound`` was resolved for ``dt``'s series."""
+    if not isinstance(dt, datetime.datetime):
+        return not isinstance(bound, datetime.datetime) and dt >= bound
+    if not isinstance(bound, datetime.datetime):
+        return False
+    if dt.tzinfo is None or bound.tzinfo is None:
+        return dt.replace(tzinfo=None) >= bound.replace(tzinfo=None)
+    dt_utc = try_to_utc(dt)
+    return dt_utc is not None and dt_utc >= bound
+
+
+class _SlicedRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
+    """Wrap a recurrence iterable to yield only dates in ``[lower, upper)``."""
+
+    def __init__(
+        self,
+        recur: Iterable[_DateOrDatetime],
+        lower: _DateOrDatetime | None = None,
+        upper: _DateOrDatetime | None = None,
+        shift_delta: datetime.timedelta | None = None,
+    ) -> None:
+        """Initialize the sliced recurrence iterable."""
+        self._recur = recur
+        self._lower = lower
+        self._upper = upper
+        self._shift_delta = shift_delta
+
+    def __iter__(self) -> Iterator[_DateOrDatetime]:
+        """Iterate over dates in ``[lower, upper)``."""
+        return self._slice(self._recur)
+
+    def iter_after(self, cutoff: datetime.datetime) -> Iterator[_DateOrDatetime]:
+        """Fast-forward toward ``cutoff``, looking back if occurrences shift later."""
+        if not isinstance(self._recur, SeekableIterable):
+            return self._slice(self._recur)
+        if not self._shift_delta or self._shift_delta <= datetime.timedelta(0):
+            return self._slice(self._recur.iter_after(cutoff))
+        base = try_to_utc(cutoff) if cutoff.tzinfo is not None else cutoff
+        if base is None:
+            return self._slice(self._recur)
+        try:
+            # Look back by shift_delta + 2h DST margin so shifted
+            # occurrences landing after cutoff are not skipped.
+            eff = base - self._shift_delta - datetime.timedelta(hours=2)
+        except OverflowError:
+            return self._slice(self._recur)
+        return self._slice(self._recur.iter_after(eff))
+
+    def _slice(self, source: Iterable[_DateOrDatetime]) -> Iterator[_DateOrDatetime]:
+        for dt in source:
+            if self._upper is not None and _is_at_or_after(dt, self._upper):
+                break
+            if self._lower is not None and not _is_at_or_after(dt, self._lower):
+                continue
+            yield dt
+
+
+def _make_shifter(
+    bound: _DateOrDatetime,
+    override_dtstart: _DateOrDatetime | None,
+    master_dtstart: _DateOrDatetime,
+) -> tuple[ShiftFn | None, datetime.timedelta | None]:
+    """Return ``(shift_fn, delta)`` for a ``RANGE=THISANDFUTURE`` override.
+
+    Per RFC 5545 Section 3.8.4.4, when a ``RANGE=THISANDFUTURE`` override moves
+    its target instance's ``DTSTART``, every subsequent instance in that slice
+    must shift by the same date or wall-clock delta while keeping its original
+    unshifted ``RECURRENCE-ID``.
+    """
+    if override_dtstart is None:
+        return None, None
+    if not isinstance(bound, datetime.datetime) or not isinstance(
+        override_dtstart, datetime.datetime
+    ):
+        if isinstance(bound, datetime.datetime) or isinstance(
+            override_dtstart, datetime.datetime
+        ):
+            return None, None
+        delta = override_dtstart - bound
+        if not delta:
+            return None, None
+        return (lambda dt: shift_wall_clock(dt, delta, None, None)), delta
+
+    ov_tz = override_dtstart.tzinfo if is_aware(override_dtstart) else None
+    if ov_tz is not None:
+        ref_tz: datetime.tzinfo | None = ov_tz
+    elif isinstance(master_dtstart, datetime.datetime) and is_aware(master_dtstart):
+        ref_tz = master_dtstart.tzinfo
+    else:
+        ref_tz = None
+
+    if bound.tzinfo is not None and ref_tz is not None:
+        rid_wall = bound.astimezone(ref_tz).replace(tzinfo=None)
+    else:
+        rid_wall = bound.replace(tzinfo=None)
+    delta = override_dtstart.replace(tzinfo=None) - rid_wall
+
+    if ov_tz is None:
+        return (lambda dt: shift_wall_clock(dt, delta, None, None)), delta
+
+    bound_utc = bound if bound.tzinfo is not None else None
+    bound_fold = override_dtstart.fold
+
+    def shift_zoned(dt: _DateOrDatetime) -> _DateOrDatetime:
+        fold: int | None = None
+        if (
+            isinstance(dt, datetime.datetime)
+            and bound_utc is not None
+            and dt.tzinfo is not None
+            and try_to_utc(dt) == bound_utc
+        ):
+            fold = bound_fold
+        return shift_wall_clock(dt, delta, ov_tz, ov_tz, fold=fold)
+
+    return shift_zoned, delta
+
+
+def _parse_rid(item: Event | Todo | Journal) -> _DateOrDatetime | None:
+    """Parse an item's ``RECURRENCE-ID`` into a date or datetime, or None."""
+    if not item.recurrence_id:
+        return None
+    try:
+        return RecurrenceId.to_value(item.recurrence_id)
+    except ValueError:
+        return None
+
+
+@dataclass(frozen=True)
+class RecurringSlice(Generic[ItemType]):
+    """A single sorted recurrence stream ready for ``RecurAdapter`` / ``RecurIterable``."""
+
+    item: ItemType
+    dates: Iterable[_DateOrDatetime]
+    shift_dt: ShiftFn | None = None
+
+
+def plan_this_and_future_uid(
+    uid_items: list[ItemType],
+) -> tuple[list[RecurringSlice[ItemType]], list[ItemType]]:
+    """Plan recurring slices and standalone items for a UID with ``RANGE=THISANDFUTURE``."""
+    recurring_streams: list[tuple[ItemType, Iterable[_DateOrDatetime]]] = []
+    non_recurring_items: list[ItemType] = []
+    future_items: list[tuple[ItemType, _DateOrDatetime, bool]] = []
+
+    for item in uid_items:
+        recur = item.as_rrule()
+        if recur is not None:
+            recurring_streams.append((item, recur))
+        else:
+            non_recurring_items.append(item)
+
+        if item.recurrence_id and item.recurrence_id.range == Range.THIS_AND_FUTURE:
+            rid_val = _parse_rid(item)
+            if rid_val is not None:
+                future_items.append((item, rid_val, recur is not None))
+
+    consumed_ids: set[int] = set()
+    slices: list[RecurringSlice[ItemType]] = []
+
+    for series, recur in recurring_streams:
+        if series.dtstart is None:
+            slices.append(RecurringSlice(item=series, dates=recur))
+            continue
+
+        series_rid = _parse_rid(series)
+        series_bound = (
+            _resolve_bound(series_rid, series.dtstart)
+            if series_rid is not None
+            else None
+        )
+
+        applicable: list[tuple[_DateOrDatetime, ItemType, bool]] = []
+        for ov_item, rid_val, ov_is_recurring in future_items:
+            if ov_item is series:
+                continue
+            bound = _resolve_bound(rid_val, series.dtstart)
+            if bound is None:
+                continue
+            if series_bound is not None and (
+                bound == series_bound or not _is_at_or_after(bound, series_bound)
+            ):
+                continue
+            applicable.append((bound, ov_item, ov_is_recurring))
+
+        if not applicable:
+            slices.append(RecurringSlice(item=series, dates=recur))
+            continue
+
+        applicable.sort(key=lambda entry: entry[0])
+
+        # Master segment: everything strictly before the first THISANDFUTURE bound.
+        slices.append(
+            RecurringSlice(
+                item=series,
+                dates=_SlicedRecurrenceIterable(recur, upper=applicable[0][0]),
+            )
+        )
+
+        # Emit one shifted slice per non-recurring THISANDFUTURE override; stop at
+        # the first recurring THISANDFUTURE segment since it supersedes this rule.
+        for pos, (bound, ov_item, ov_is_recurring) in enumerate(applicable):
+            if ov_is_recurring:
+                break
+            consumed_ids.add(id(ov_item))
+            next_upper = applicable[pos + 1][0] if pos + 1 < len(applicable) else None
+            shift_fn, shift_delta = _make_shifter(
+                bound, ov_item.dtstart, series.dtstart
+            )
+            slices.append(
+                RecurringSlice(
+                    item=ov_item,
+                    dates=_SlicedRecurrenceIterable(
+                        recur, lower=bound, upper=next_upper, shift_delta=shift_delta
+                    ),
+                    shift_dt=shift_fn,
+                )
+            )
+
+    standalone_items = [
+        item for item in non_recurring_items if id(item) not in consumed_ids
+    ]
+    return slices, standalone_items

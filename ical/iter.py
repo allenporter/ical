@@ -209,6 +209,33 @@ def resolve_dst_gap(
     return dt
 
 
+def shift_wall_clock(
+    val: datetime.date | datetime.datetime,
+    delta: datetime.timedelta,
+    source_tz: datetime.tzinfo | None,
+    target_tz: datetime.tzinfo | None,
+    *,
+    fold: int | None = None,
+) -> datetime.date | datetime.datetime:
+    """Shift a date or datetime by ``delta`` in local wall-clock coordinates.
+
+    When ``val`` is timezone-aware and ``source_tz`` is provided, ``val`` is
+    projected into ``source_tz`` before extracting its local wall clock. If
+    ``target_tz`` is provided, it is attached to the shifted wall time and any
+    spring-forward DST gap is resolved forward. Pass ``fold`` explicitly to pin
+    PEP 495 ``fold`` (0 or 1); pass ``None`` to preserve the projected
+    datetime's ``fold``.
+    """
+    if not isinstance(val, datetime.datetime):
+        return val + delta
+    base = val.astimezone(source_tz) if is_aware(val) and source_tz is not None else val
+    eff_fold = base.fold if fold is None else fold
+    shifted_naive = base.replace(tzinfo=None) + delta
+    if target_tz is not None:
+        return resolve_dst_gap(shifted_naive.replace(tzinfo=target_tz, fold=eff_fold))
+    return shifted_naive
+
+
 class _DstGapConverter(Iterable[datetime.date | datetime.datetime]):
     """Resolve spring-forward DST gaps and preserve an explicit dtstart fold=1.
 
@@ -483,7 +510,7 @@ def _get_cached_ruleset(
         return cached
 
 
-def _is_aware(dt: datetime.datetime | datetime.date) -> TypeGuard[datetime.datetime]:
+def is_aware(dt: datetime.datetime | datetime.date) -> TypeGuard[datetime.datetime]:
     """Return True if dt is a timezone-aware datetime."""
     return (
         isinstance(dt, datetime.datetime)
@@ -496,7 +523,7 @@ def _all_aware(
     dates: Sequence[datetime.datetime | datetime.date],
 ) -> TypeGuard[Sequence[datetime.datetime]]:
     """Check for aware datetimes, leaving mixed date types to dateutil."""
-    return all(_is_aware(dt) for dt in dates)
+    return all(is_aware(dt) for dt in dates)
 
 
 def _to_utc_pair(
@@ -612,7 +639,7 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
             dates = [resolve_dst_gap(d) for d in dates]
 
         if (
-            _is_aware(self._dtstart)
+            is_aware(self._dtstart)
             and (
                 self._rdate
                 or self._exdate
@@ -661,7 +688,7 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
         if isinstance(self._dtstart, datetime.datetime):
             if self._dtstart.tzinfo is None:
                 return safe_cutoff.replace(tzinfo=None)
-            if _is_aware(safe_cutoff):
+            if is_aware(safe_cutoff):
                 # Bisect by instant even if the cutoff lands in a repeated hour.
                 return to_utc(safe_cutoff)
         return None

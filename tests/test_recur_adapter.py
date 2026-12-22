@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+from itertools import islice
 import zoneinfo
 
 import pytest
@@ -110,14 +111,6 @@ def _timeline(master: str, override: str, count: int = 5) -> list[tuple[str, str
             "2026-10-03T15:00:00+00:00",
         ),
         (
-            # The timeline only replaces the instance itself for a range; that
-            # is unchanged here, but the instance must still be matched.
-            _UTC,
-            "RECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000Z\n"
-            "DTSTART:20261003T090000Z\nDTEND:20261003T093000Z",
-            "2026-10-03T09:00:00+00:00",
-        ),
-        (
             # A floating series has no instant to compare, so a zoned
             # RECURRENCE-ID is matched by the wall time it was written in.
             _FLOATING,
@@ -150,7 +143,6 @@ def _timeline(master: str, override: str, count: int = 5) -> list[tuple[str, str
         "tzid-series-other-tzid-override",
         "utc-series-tzid-override",
         "utc-moved",
-        "utc-this-and-future",
         "floating-series-tzid-override",
         "floating-series-utc-override",
         "tzid-series-floating-override",
@@ -512,4 +504,339 @@ END:VCALENDAR
     assert by_uid["gap-end"] == [
         ("20260307T013000", "2026-03-07T01:30:00-05:00", "2026-03-07T02:30:00-05:00"),
         ("20260308T013000", "2026-03-08T01:30:00-05:00", "2026-03-08T03:30:00-04:00"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("master", "override", "expected"),
+    [
+        (
+            _UTC,
+            "RECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000Z\n"
+            "DTSTART:20261003T110000Z\nDTEND:20261003T120000Z",
+            [
+                ("2026-10-01T09:00:00+00:00", "Daily"),
+                ("2026-10-02T09:00:00+00:00", "Daily"),
+                ("2026-10-03T11:00:00+00:00", "Edited"),
+                ("2026-10-04T11:00:00+00:00", "Edited"),
+                ("2026-10-05T11:00:00+00:00", "Edited"),
+            ],
+        ),
+        (
+            _BERLIN,
+            "RECURRENCE-ID;RANGE=THISANDFUTURE:20261003T070000Z\n"
+            "DTSTART;TZID=Europe/Berlin:20261003T110000\n"
+            "DTEND;TZID=Europe/Berlin:20261003T113000",
+            [
+                ("2026-10-01T09:00:00+02:00", "Daily"),
+                ("2026-10-02T09:00:00+02:00", "Daily"),
+                ("2026-10-03T11:00:00+02:00", "Edited"),
+                ("2026-10-04T11:00:00+02:00", "Edited"),
+                ("2026-10-05T11:00:00+02:00", "Edited"),
+            ],
+        ),
+        (
+            _UTC,
+            "RECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000Z\n"
+            "DTSTART:20261003T090000Z\nDTEND:20261003T093000Z",
+            [
+                ("2026-10-01T09:00:00+00:00", "Daily"),
+                ("2026-10-02T09:00:00+00:00", "Daily"),
+                ("2026-10-03T09:00:00+00:00", "Edited"),
+                ("2026-10-04T09:00:00+00:00", "Edited"),
+                ("2026-10-05T09:00:00+00:00", "Edited"),
+            ],
+        ),
+        (
+            _BERLIN,
+            "RECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000\n"
+            "DTSTART;TZID=Europe/Berlin:20261003T110000\n"
+            "DTEND;TZID=Europe/Berlin:20261003T113000",
+            [
+                ("2026-10-01T09:00:00+02:00", "Daily"),
+                ("2026-10-02T09:00:00+02:00", "Daily"),
+                ("2026-10-03T11:00:00+02:00", "Edited"),
+                ("2026-10-04T11:00:00+02:00", "Edited"),
+                ("2026-10-05T11:00:00+02:00", "Edited"),
+            ],
+        ),
+        (
+            _FLOATING,
+            "RECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000\n"
+            "DTSTART:20261003T103000\nDTEND:20261003T110000",
+            [
+                ("2026-10-01T09:00:00", "Daily"),
+                ("2026-10-02T09:00:00", "Daily"),
+                ("2026-10-03T10:30:00", "Edited"),
+                ("2026-10-04T10:30:00", "Edited"),
+                ("2026-10-05T10:30:00", "Edited"),
+            ],
+        ),
+        (
+            _ALL_DAY,
+            "RECURRENCE-ID;RANGE=THISANDFUTURE;VALUE=DATE:20261003\n"
+            "DTSTART;VALUE=DATE:20261004\nDTEND;VALUE=DATE:20261005",
+            [
+                ("2026-10-01", "Daily"),
+                ("2026-10-02", "Daily"),
+                ("2026-10-04", "Edited"),
+                ("2026-10-05", "Edited"),
+                ("2026-10-06", "Edited"),
+            ],
+        ),
+        (
+            # Shifting earlier by 2 days interleaves with prior master instances
+            # and must still be yielded in chronological order.
+            _UTC,
+            "RECURRENCE-ID;RANGE=THISANDFUTURE:20261004T090000Z\n"
+            "DTSTART:20261002T080000Z\nDTEND:20261002T083000Z",
+            [
+                ("2026-10-01T09:00:00+00:00", "Daily"),
+                ("2026-10-02T08:00:00+00:00", "Edited"),
+                ("2026-10-02T09:00:00+00:00", "Daily"),
+                ("2026-10-03T08:00:00+00:00", "Edited"),
+                ("2026-10-03T09:00:00+00:00", "Daily"),
+            ],
+        ),
+    ],
+    ids=[
+        "utc-shift-later",
+        "tzid-series-utc-rid",
+        "utc-metadata-only",
+        "tzid-series-floating-rid",
+        "floating-shift-later",
+        "all-day-shift-later",
+        "utc-shift-earlier-interleaved",
+    ],
+)
+def test_this_and_future_replaces_and_shifts_subsequent_instances(
+    master: str, override: str, expected: list[tuple[str, str]]
+) -> None:
+    """RECURRENCE-ID;RANGE=THISANDFUTURE replaces and shifts all subsequent instances."""
+    assert _timeline(master, override) == expected
+
+
+def _ics_cal(uid: str, *vevents: str) -> Calendar:
+    """Build a Calendar from VEVENT property blocks sharing ``uid``."""
+    blocks = "\n".join(
+        f"BEGIN:VEVENT\nUID:{uid}\nDTSTAMP:20260901T000000Z\n{body}\nEND:VEVENT"
+        for body in vevents
+    )
+    return IcsCalendarStream.calendar_from_ics(
+        f"BEGIN:VCALENDAR\nPRODID:-//example//example//EN\nVERSION:2.0\n{blocks}\nEND:VCALENDAR\n"
+    )
+
+
+def test_this_and_future_preserves_recurrence_id_and_wall_time_across_dst() -> None:
+    """Shifted THISANDFUTURE instances keep original RECURRENCE-ID and wall time across DST."""
+    calendar = _ics_cal(
+        "dst-taf",
+        "SUMMARY:Daily\nDTSTART;TZID=Europe/Berlin:20261023T090000\n"
+        "DTEND;TZID=Europe/Berlin:20261023T093000\nRRULE:FREQ=DAILY;COUNT=4",
+        "SUMMARY:Shifted\nRECURRENCE-ID;RANGE=THISANDFUTURE;TZID=Europe/Berlin:20261024T090000\n"
+        "DTSTART;TZID=Europe/Berlin:20261024T110000\nDTEND;TZID=Europe/Berlin:20261024T120000",
+    )
+    berlin = zoneinfo.ZoneInfo("Europe/Berlin")
+    assert [
+        (ev.recurrence_id, ev.start.isoformat(), ev.end.isoformat(), ev.summary)
+        for ev in calendar.timeline_tz(berlin)
+    ] == [
+        (
+            "20261023T090000",
+            "2026-10-23T09:00:00+02:00",
+            "2026-10-23T09:30:00+02:00",
+            "Daily",
+        ),
+        (
+            "20261024T090000",
+            "2026-10-24T11:00:00+02:00",
+            "2026-10-24T12:00:00+02:00",
+            "Shifted",
+        ),
+        (
+            "20261025T090000",
+            "2026-10-25T11:00:00+01:00",
+            "2026-10-25T12:00:00+01:00",
+            "Shifted",
+        ),
+        (
+            "20261026T090000",
+            "2026-10-26T11:00:00+01:00",
+            "2026-10-26T12:00:00+01:00",
+            "Shifted",
+        ),
+    ]
+
+
+def test_this_and_future_does_not_impact_separate_single_override() -> None:
+    """Separate single-instance overrides are unaffected by RANGE=THISANDFUTURE (RFC 5545 §3.8.4.4)."""
+    calendar = _ics_cal(
+        "taf-single",
+        "SUMMARY:Master\nDTSTART:20261001T090000Z\nDTEND:20261001T100000Z\nRRULE:FREQ=DAILY;COUNT=5",
+        "SUMMARY:Future\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000Z\n"
+        "DTSTART:20261003T110000Z\nDTEND:20261003T120000Z",
+        "SUMMARY:Special Oct 4\nRECURRENCE-ID:20261004T090000Z\n"
+        "DTSTART:20261004T150000Z\nDTEND:20261004T160000Z",
+    )
+    assert [
+        (ev.start.isoformat(), ev.summary) for ev in calendar.timeline_tz(datetime.UTC)
+    ] == [
+        ("2026-10-01T09:00:00+00:00", "Master"),
+        ("2026-10-02T09:00:00+00:00", "Master"),
+        ("2026-10-03T11:00:00+00:00", "Future"),
+        ("2026-10-04T15:00:00+00:00", "Special Oct 4"),
+        ("2026-10-05T11:00:00+00:00", "Future"),
+    ]
+
+
+def test_multiple_this_and_future_overrides_chain_in_order() -> None:
+    """Multiple THISANDFUTURE overrides slice the series sequentially."""
+    calendar = _ics_cal(
+        "taf-chain",
+        "SUMMARY:Master\nDTSTART:20261001T090000Z\nDTEND:20261001T100000Z\nRRULE:FREQ=DAILY;COUNT=6",
+        "SEQUENCE:1\nSUMMARY:Phase 1\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000Z\n"
+        "DTSTART:20261003T110000Z\nDTEND:20261003T120000Z",
+        "SEQUENCE:2\nSUMMARY:Phase 2\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261005T090000Z\n"
+        "DTSTART:20261005T140000Z\nDTEND:20261005T150000Z",
+    )
+    assert [
+        (ev.start.isoformat(), ev.summary) for ev in calendar.timeline_tz(datetime.UTC)
+    ] == [
+        ("2026-10-01T09:00:00+00:00", "Master"),
+        ("2026-10-02T09:00:00+00:00", "Master"),
+        ("2026-10-03T11:00:00+00:00", "Phase 1"),
+        ("2026-10-04T11:00:00+00:00", "Phase 1"),
+        ("2026-10-05T14:00:00+00:00", "Phase 2"),
+        ("2026-10-06T14:00:00+00:00", "Phase 2"),
+    ]
+
+
+def test_this_and_future_on_unbounded_series_and_active_after() -> None:
+    """Unbounded series terminates before THISANDFUTURE and active_after respects shift."""
+    calendar = _ics_cal(
+        "taf-unbounded",
+        "SUMMARY:Master\nDTSTART:20261001T090000Z\nDTEND:20261001T100000Z\nRRULE:FREQ=DAILY",
+        "SUMMARY:Shifted\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000Z\n"
+        "DTSTART:20261003T140000Z\nDTEND:20261003T150000Z",
+    )
+    timeline = calendar.timeline_tz(datetime.UTC)
+    assert [(ev.start.isoformat(), ev.summary) for ev in islice(timeline, 5)] == [
+        ("2026-10-01T09:00:00+00:00", "Master"),
+        ("2026-10-02T09:00:00+00:00", "Master"),
+        ("2026-10-03T14:00:00+00:00", "Shifted"),
+        ("2026-10-04T14:00:00+00:00", "Shifted"),
+        ("2026-10-05T14:00:00+00:00", "Shifted"),
+    ]
+    # 12:00Z is after the unshifted 09:00Z..10:00Z slot on Oct 3, but before shifted 14:00Z..15:00Z.
+    after_noon = next(
+        timeline.active_after(
+            datetime.datetime(2026, 10, 3, 12, 0, tzinfo=datetime.UTC)
+        )
+    )
+    assert after_noon.summary == "Shifted"
+    assert after_noon.start == datetime.datetime(
+        2026, 10, 3, 14, 0, tzinfo=datetime.UTC
+    )
+
+
+def test_this_and_future_with_own_rrule_truncates_master() -> None:
+    """A recurring THISANDFUTURE component truncates the master before its boundary."""
+    calendar = _ics_cal(
+        "taf-rrule",
+        "SUMMARY:Master\nDTSTART:20261001T090000Z\nDTEND:20261001T100000Z\nRRULE:FREQ=DAILY;COUNT=5",
+        "SUMMARY:New Rule\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000Z\n"
+        "DTSTART:20261003T110000Z\nDTEND:20261003T120000Z\nRRULE:FREQ=DAILY;INTERVAL=2;COUNT=2",
+    )
+    assert [
+        (ev.start.isoformat(), ev.summary) for ev in calendar.timeline_tz(datetime.UTC)
+    ] == [
+        ("2026-10-01T09:00:00+00:00", "Master"),
+        ("2026-10-02T09:00:00+00:00", "Master"),
+        ("2026-10-03T11:00:00+00:00", "New Rule"),
+        ("2026-10-05T11:00:00+00:00", "New Rule"),
+    ]
+
+
+def test_orphan_this_and_future_without_master_is_preserved() -> None:
+    """A RANGE=THISANDFUTURE component without a recurring master is still emitted."""
+    calendar = _ics_cal(
+        "taf-orphan",
+        "SUMMARY:Orphan Future\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000Z\n"
+        "DTSTART:20261003T110000Z\nDTEND:20261003T120000Z",
+    )
+    assert [
+        (ev.start.isoformat(), ev.summary) for ev in calendar.timeline_tz(datetime.UTC)
+    ] == [("2026-10-03T11:00:00+00:00", "Orphan Future")]
+
+
+def test_this_and_future_recurring_segment_followed_by_non_recurring_override() -> None:
+    """Master stops at a recurring THISANDFUTURE segment and does not duplicate later overrides."""
+    calendar = _ics_cal(
+        "taf-rec-then-ov",
+        "SUMMARY:Master\nDTSTART:20261001T090000Z\nDTEND:20261001T100000Z\nRRULE:FREQ=DAILY;COUNT=6",
+        "SUMMARY:Segment 2\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000Z\n"
+        "DTSTART:20261003T110000Z\nDTEND:20261003T120000Z\nRRULE:FREQ=DAILY;COUNT=4",
+        "SUMMARY:Override 3\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261005T110000Z\n"
+        "DTSTART:20261005T140000Z\nDTEND:20261005T150000Z",
+    )
+    assert [
+        (ev.start.isoformat(), ev.summary) for ev in calendar.timeline_tz(datetime.UTC)
+    ] == [
+        ("2026-10-01T09:00:00+00:00", "Master"),
+        ("2026-10-02T09:00:00+00:00", "Master"),
+        ("2026-10-03T11:00:00+00:00", "Segment 2"),
+        ("2026-10-04T11:00:00+00:00", "Segment 2"),
+        ("2026-10-05T14:00:00+00:00", "Override 3"),
+        ("2026-10-06T14:00:00+00:00", "Override 3"),
+    ]
+
+
+def test_this_and_future_hourly_preserves_dst_fallback_fold1() -> None:
+    """Shifting an HOURLY series across fall-back DST preserves both fold=0 and fold=1."""
+    calendar = _ics_cal(
+        "taf-fold1",
+        "SUMMARY:Hourly\nDTSTART;TZID=America/New_York:20261101T000000\n"
+        "DTEND;TZID=America/New_York:20261101T003000\nRRULE:FREQ=HOURLY;COUNT=4",
+        "SUMMARY:Shifted\nRECURRENCE-ID;RANGE=THISANDFUTURE;TZID=America/New_York:20261101T000000\n"
+        "DTSTART;TZID=America/New_York:20261101T003000\nDTEND;TZID=America/New_York:20261101T010000",
+    )
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    assert [ev.start.isoformat() for ev in calendar.timeline_tz(ny)] == [
+        "2026-11-01T00:30:00-04:00",
+        "2026-11-01T01:30:00-04:00",
+        "2026-11-01T01:30:00-05:00",
+        "2026-11-01T02:30:00-05:00",
+    ]
+
+
+def test_this_and_future_mixed_floating_and_cross_zone_shift() -> None:
+    """Floating RECURRENCE-ID + UTC DTSTART and UTC RECURRENCE-ID + floating DTSTART shift accurately."""
+    cal1 = _ics_cal(
+        "taf-mixed-1",
+        "SUMMARY:Master\nDTSTART;TZID=Europe/Berlin:20261001T090000\n"
+        "DTEND;TZID=Europe/Berlin:20261001T100000\nRRULE:FREQ=DAILY;COUNT=3",
+        "SUMMARY:UTC Override\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261002T090000\n"
+        "DTSTART:20261002T110000Z\nDTEND:20261002T120000Z",
+    )
+    assert [
+        (ev.start.isoformat(), ev.summary) for ev in cal1.timeline_tz(datetime.UTC)
+    ] == [
+        ("2026-10-01T09:00:00+02:00", "Master"),
+        ("2026-10-02T11:00:00+00:00", "UTC Override"),
+        ("2026-10-03T11:00:00+00:00", "UTC Override"),
+    ]
+
+    cal2 = _ics_cal(
+        "taf-mixed-2",
+        "SUMMARY:Master\nDTSTART;TZID=America/New_York:20261001T090000\n"
+        "DTEND;TZID=America/New_York:20261001T100000\nRRULE:FREQ=DAILY;COUNT=3",
+        "SUMMARY:Floating Override\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261002T130000Z\n"
+        "DTSTART:20261002T110000\nDTEND:20261002T120000",
+    )
+    assert [
+        (ev.start.isoformat(), ev.summary) for ev in cal2.timeline_tz(datetime.UTC)
+    ] == [
+        ("2026-10-01T09:00:00-04:00", "Master"),
+        ("2026-10-02T11:00:00", "Floating Override"),
+        ("2026-10-03T11:00:00", "Floating Override"),
     ]

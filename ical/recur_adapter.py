@@ -6,7 +6,7 @@ for managing components from a list (e.g. grouping by uid).
 """
 
 import datetime
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Generic, TypeVar
 
 from .iter import (
@@ -19,7 +19,8 @@ from .iter import (
     LazySortableItem,
     SortableItem,
 )
-from .types.recur import RecurrenceId
+from ._recur_range import plan_this_and_future_uid, try_to_utc
+from .types.recur import Range, RecurrenceId
 from .types.period import Period
 from .event import Event
 from .todo import Todo
@@ -45,20 +46,10 @@ def _recurrence_id_for(dt: _DateOrDatetime) -> RecurrenceId:
         and dt.fold == 1
         and (offset := dt.utcoffset()) is not None
         and dt.replace(fold=0).utcoffset() != offset
-        and (utc := _to_utc(dt)) is not None
+        and (utc := try_to_utc(dt)) is not None
     ):
         dt = utc
     return RecurrenceId.__parse_property_value__(dt)
-
-
-def _to_utc(dt: datetime.datetime) -> datetime.datetime | None:
-    """Convert an aware datetime to UTC, returning None on null offset or overflow."""
-    if dt.utcoffset() is None:
-        return None
-    try:
-        return dt.astimezone(datetime.UTC)
-    except OverflowError:
-        return None
 
 
 class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
@@ -97,7 +88,7 @@ class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
             self._wall_times.add(value.replace(tzinfo=None))
             if value.tzinfo is None:
                 self._floating.add(value)
-            elif (utc := _to_utc(value)) is not None:
+            elif (utc := try_to_utc(value)) is not None:
                 self._instants.add(utc)
         self._has_exclusions = bool(self._dates or self._wall_times)
 
@@ -122,7 +113,7 @@ class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
             return dt in self._wall_times
         if self._floating and dt.replace(tzinfo=None) in self._floating:
             return True
-        if self._instants and (utc := _to_utc(dt)) is not None:
+        if self._instants and (utc := try_to_utc(dt)) is not None:
             return utc in self._instants
         return False
 
@@ -147,11 +138,13 @@ class RecurAdapter(Generic[ItemType]):
         self,
         item: ItemType,
         tzinfo: datetime.tzinfo | None = None,
+        shift_dt: Callable[[_DateOrDatetime], _DateOrDatetime] | None = None,
     ) -> None:
         """Initialize the RecurAdapter."""
         self._item = item
         self._duration = item.computed_duration
         self._tzinfo = tzinfo
+        self._shift_dt = shift_dt
         self._period_starts: dict[_DateOrDatetime, Period] = {}
         for p in self._item.rdate:
             if isinstance(p, Period):
@@ -164,11 +157,15 @@ class RecurAdapter(Generic[ItemType]):
         self, dtstart: datetime.datetime | datetime.date
     ) -> SortableItem[Timespan, ItemType]:
         """Return a lazy sortable item."""
+        orig_dtstart = dtstart
+        if self._shift_dt is not None:
+            dtstart = self._shift_dt(dtstart)
+
         if self._period_starts:
             dt_key = (
-                dtstart.replace(tzinfo=None)
-                if isinstance(dtstart, datetime.datetime) and dtstart.tzinfo
-                else dtstart
+                orig_dtstart.replace(tzinfo=None)
+                if isinstance(orig_dtstart, datetime.datetime) and orig_dtstart.tzinfo
+                else orig_dtstart
             )
             period = self._period_starts.get(dt_key)
         else:
@@ -192,7 +189,7 @@ class RecurAdapter(Generic[ItemType]):
             dtend = dtstart
 
         def build() -> ItemType:
-            recurrence_id = _recurrence_id_for(dtstart)
+            recurrence_id = _recurrence_id_for(orig_dtstart)
             updates: dict[str, object] = {
                 "dtstart": dtstart,
                 "recurrence_id": recurrence_id,
@@ -231,7 +228,10 @@ def merge_and_expand_items(
     This function handles the case where a recurring event has been modified
     by creating a separate event with a RECURRENCE-ID. The modified instance
     should replace the original instance from the recurrence expansion, not
-    appear as a duplicate.
+    appear as a duplicate. When the separate event also specifies
+    RANGE=THISANDFUTURE, it replaces and shifts that instance and all
+    subsequent instances while leaving separate single-instance overrides
+    untouched.
     """
     # Group by UID to find edited instances that override recurrence dates
     grouped = items_by_uid(items)
@@ -245,8 +245,39 @@ def merge_and_expand_items(
         exclude_ids = [
             item.recurrence_id
             for item in uid_items
-            if item.recurrence_id and not item.rrule and not item.rdate
+            if item.recurrence_id
+            and item.recurrence_id.range != Range.THIS_AND_FUTURE
+            and not item.rrule
+            and not item.rdate
         ]
+
+        # Imported calendars may carry RECURRENCE-ID;RANGE=THISANDFUTURE overrides
+        # (RFC 5545 Section 3.8.4.4) that replace and shift all subsequent instances
+        # of a recurring series. Split the series into one bounded, shifted stream
+        # per slice so each stream stays chronologically sorted for MergedIterable,
+        # while still excluding separate single-instance overrides.
+        if any(
+            item.recurrence_id and item.recurrence_id.range == Range.THIS_AND_FUTURE
+            for item in uid_items
+        ):
+            slices, standalone_items = plan_this_and_future_uid(uid_items)
+            iters.extend(
+                RecurIterable(
+                    RecurAdapter(
+                        recur_slice.item,
+                        tzinfo=tzinfo,
+                        shift_dt=recur_slice.shift_dt,
+                    ).get,
+                    FilteredRecurrenceIterable(recur_slice.dates, exclude_ids),
+                    recur_slice.item.computed_duration,
+                )
+                for recur_slice in slices
+            )
+            non_recurring.extend(
+                SortableItemValue(item.timespan_of(tzinfo), item)
+                for item in standalone_items
+            )
+            continue
 
         for item in uid_items:
             if not (recur := item.as_rrule()):

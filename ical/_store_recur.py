@@ -10,7 +10,7 @@ from typing import Any, TypeVar
 
 from .event import Event
 from .exceptions import StoreError
-from .iter import as_rrule, resolve_dst_gap
+from .iter import as_rrule, resolve_dst_gap, shift_wall_clock
 from .timezone import Timezone
 from .todo import Todo
 from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType
@@ -614,25 +614,6 @@ def _wall_clock_delta(
     return new_dt - old_dt
 
 
-def _shift_temporal_wall_clock(
-    val: datetime.date | datetime.datetime,
-    delta: datetime.timedelta,
-    old_tz: datetime.tzinfo | None,
-    new_tz: datetime.tzinfo | None,
-) -> datetime.date | datetime.datetime:
-    """Shift a date or datetime by delta in local wall-clock coordinates."""
-    if isinstance(val, datetime.datetime):
-        if val.tzinfo is not None and old_tz is not None:
-            local_naive = val.astimezone(old_tz).replace(tzinfo=None)
-        else:
-            local_naive = val.replace(tzinfo=None)
-        shifted = local_naive + delta
-        if new_tz is not None:
-            return resolve_dst_gap(shifted.replace(tzinfo=new_tz))
-        return shifted
-    return val + delta
-
-
 def _shift_rdate_wall_clock(
     val: datetime.date | datetime.datetime | Period,
     delta: datetime.timedelta,
@@ -641,13 +622,13 @@ def _shift_rdate_wall_clock(
 ) -> datetime.date | datetime.datetime | Period:
     """Shift an RDATE entry (date, datetime, or Period) in wall-clock time."""
     if isinstance(val, Period):
-        new_start = _shift_temporal_wall_clock(val.start, delta, old_tz, new_tz)
+        new_start = shift_wall_clock(val.start, delta, old_tz, new_tz, fold=0)
         assert isinstance(new_start, datetime.datetime)
         updates: dict[str, Any] = {"start": new_start}
         if val.end is not None:
-            updates["end"] = _shift_temporal_wall_clock(val.end, delta, old_tz, new_tz)
+            updates["end"] = shift_wall_clock(val.end, delta, old_tz, new_tz, fold=0)
         return val.model_copy(update=updates)
-    return _shift_temporal_wall_clock(val, delta, old_tz, new_tz)
+    return shift_wall_clock(val, delta, old_tz, new_tz, fold=0)
 
 
 def reanchor_first_instance_dtstart(
@@ -667,8 +648,8 @@ def reanchor_first_instance_dtstart(
     ):
         return patch_dtstart
     delta = _wall_clock_delta(old_slot, patch_dtstart)
-    return _shift_temporal_wall_clock(
-        store_dtstart, delta, tzinfo_of(store_dtstart), tzinfo_of(patch_dtstart)
+    return shift_wall_clock(
+        store_dtstart, delta, tzinfo_of(store_dtstart), tzinfo_of(patch_dtstart), fold=0
     )
 
 
@@ -710,9 +691,7 @@ def realign_schedule_for_dtstart(
 
     result = {}
     if isinstance(eff_rrule, Recur) and eff_rrule.until is not None:
-        shifted_until = _shift_temporal_wall_clock(
-            eff_rrule.until, delta, old_tz, new_tz
-        )
+        shifted_until = shift_wall_clock(eff_rrule.until, delta, old_tz, new_tz, fold=0)
         if isinstance(shifted_until, datetime.datetime) and new_tz is not None:
             shifted_until = shifted_until.astimezone(datetime.UTC)
         result["rrule"] = eff_rrule.model_copy(update={"until": shifted_until})
@@ -726,6 +705,6 @@ def realign_schedule_for_dtstart(
     eff_exdate = pending_update.get("exdate", store_item.exdate)
     if "exdate" not in partial_update and eff_exdate:
         result["exdate"] = [
-            _shift_temporal_wall_clock(ex, delta, old_tz, new_tz) for ex in eff_exdate
+            shift_wall_clock(ex, delta, old_tz, new_tz, fold=0) for ex in eff_exdate
         ]
     return result
