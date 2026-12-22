@@ -1569,7 +1569,8 @@
   DTSTART:19970714T170000Z
   DTEND:19970715T040000Z
   SUMMARY:Conference
-  DESCRIPTION:The Fall'98 Wild Wizards Conference - - Las Vegas\, NV\, USA
+  DESCRIPTION;ALTREP="cid:part1.0001@example.org":The Fall'98 Wild Wizards Co
+   nference - - Las Vegas\, NV\, USA
   END:VEVENT
   END:VCALENDAR
   '''
@@ -1738,7 +1739,7 @@
   RESOURCES:EASEL
   RESOURCES:PROJECTOR
   RESOURCES:VCR
-  RESOURCES:Nettoyeur haute pression
+  RESOURCES;LANGUAGE=fr:Nettoyeur haute pression
   REQUEST-STATUS:2.0;Success
   END:VEVENT
   END:VCALENDAR

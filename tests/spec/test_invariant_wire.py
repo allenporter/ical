@@ -276,24 +276,6 @@ _PARAM_MATRIX_CASES: list[tuple[str, str]] = [
     ),
 ]
 
-# Strict xfail burndown table for known I-W-002 parameter-loss bugs.
-_KNOWN_MATRIX_PARAM_LOSS: dict[str, str] = {
-    "vevent-summary-language": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vevent-summary-altrep": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vevent-summary-xparam": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vevent-description-language": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vevent-description-altrep": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vevent-location-altrep-language": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vevent-comment-language": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vevent-categories-language": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vevent-resources-language": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vevent-contact-altrep": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vtodo-summary-language": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vtodo-description-altrep": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vjournal-summary-language": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-    "vjournal-description-altrep": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
-}
-
 
 def _xfail_params(
     cases: list[tuple[str, Any]], known_xfails: dict[str, str]
@@ -313,7 +295,7 @@ def _xfail_params(
     ]
 
 
-_MATRIX_PARAMS = _xfail_params(_PARAM_MATRIX_CASES, _KNOWN_MATRIX_PARAM_LOSS)
+_MATRIX_PARAMS = [pytest.param(ics, id=case_id) for case_id, ics in _PARAM_MATRIX_CASES]
 
 # Golden ICS fixtures across tests/testdata/ and tests/examples/testdata/.
 _GOLDEN_FIXTURES = sorted(
@@ -334,20 +316,11 @@ _MALFORMED_PARAM_FIXTURES = {
     "tests/examples/testdata/google_calendar_invalid_offset.ics",
 }
 
-# Strict xfail burndown table for real RFC 5545 parameter-loss bugs in golden fixtures.
-_KNOWN_FIXTURE_PARAM_LOSS: dict[str, str] = {
-    "tests/testdata/description_altrep.ics": "TextEncoder drops ALTREP on DESCRIPTION",
-    "tests/testdata/event_resources.ics": "TextEncoder drops LANGUAGE on RESOURCES",
-}
-
-_FIXTURE_PARAM_CASES = _xfail_params(
-    [
-        (str(path), path)
-        for path in _GOLDEN_FIXTURES
-        if str(path) not in _MALFORMED_PARAM_FIXTURES
-    ],
-    _KNOWN_FIXTURE_PARAM_LOSS,
-)
+_FIXTURE_PARAM_CASES = [
+    pytest.param(path, id=str(path))
+    for path in _GOLDEN_FIXTURES
+    if str(path) not in _MALFORMED_PARAM_FIXTURES
+]
 
 _COMPATIBLE_SCENARIOS = ical_compatible_scenarios()
 _SCENARIO_PARAMS = [

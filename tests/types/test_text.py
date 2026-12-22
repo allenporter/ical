@@ -1,8 +1,10 @@
 """Tests for property values."""
 
+from pydantic import Field
+
 from ical.component import ComponentModel
 from ical.parsing.component import ParsedComponent
-from ical.parsing.property import ParsedProperty
+from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
 
 class Model(ComponentModel):
@@ -112,3 +114,64 @@ def test_text_literal_escaped_characters() -> None:
     # When decoded again, we get the exact same text_value back
     reparsed = Model.model_validate(encoded.as_dict())
     assert reparsed.text_value == model.text_value
+
+
+class MultiTextModel(ComponentModel):
+    """Model with single and repeated TEXT values."""
+
+    summary: str | None = None
+    resources: list[str] = Field(default_factory=list)
+
+
+def test_text_parameters_preserved_on_roundtrip() -> None:
+    """LANGUAGE, ALTREP, and X-* parameters on TEXT fields survive round-trip."""
+    component = ParsedComponent(
+        name="multi-text",
+        properties=[
+            ParsedProperty(
+                name="summary",
+                value="Réunion",
+                params=[
+                    ParsedPropertyParameter(name="LANGUAGE", values=["fr-FR"]),
+                    ParsedPropertyParameter(
+                        name="ALTREP", values=["http://example.com/s"]
+                    ),
+                    ParsedPropertyParameter(name="X-TAG", values=["urgent"]),
+                    ParsedPropertyParameter(name="VALUE", values=["TEXT"]),
+                ],
+            ),
+            ParsedProperty(name="resources", value="EASEL,PROJECTOR"),
+            ParsedProperty(
+                name="resources",
+                value="Projecteur",
+                params=[ParsedPropertyParameter(name="LANGUAGE", values=["fr"])],
+            ),
+        ],
+    )
+    model = MultiTextModel.model_validate(component.as_dict())
+    assert model.summary == "Réunion"
+    assert model.resources == ["EASEL", "PROJECTOR", "Projecteur"]
+    assert model.model_dump() == {
+        "summary": "Réunion",
+        "resources": ["EASEL", "PROJECTOR", "Projecteur"],
+    }
+
+    encoded = model.__encode_component_root__()
+    assert encoded.properties == [
+        ParsedProperty(
+            name="summary",
+            value="Réunion",
+            params=[
+                ParsedPropertyParameter(name="LANGUAGE", values=["fr-FR"]),
+                ParsedPropertyParameter(name="ALTREP", values=["http://example.com/s"]),
+                ParsedPropertyParameter(name="X-TAG", values=["urgent"]),
+            ],
+        ),
+        ParsedProperty(name="resources", value="EASEL"),
+        ParsedProperty(name="resources", value="PROJECTOR"),
+        ParsedProperty(
+            name="resources",
+            value="Projecteur",
+            params=[ParsedPropertyParameter(name="LANGUAGE", values=["fr"])],
+        ),
+    ]
