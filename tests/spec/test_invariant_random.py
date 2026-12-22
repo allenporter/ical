@@ -19,7 +19,7 @@ import pytest
 
 from .invariant_harness import CheckedStore
 from .oracle_policy import (
-    ALL_48_POLICIES,
+    ALL_POLICIES,
     PolicyConfig,
     StoreError,
 )
@@ -30,7 +30,7 @@ STEPS = 12
 NY = "America/New_York"
 LON = "Europe/London"
 
-POLICIES = ALL_48_POLICIES
+POLICIES = ALL_POLICIES
 
 INITIAL: list[dict[str, Any]] = [
     {

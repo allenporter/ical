@@ -11,7 +11,7 @@ import pytest
 
 from .invariant_harness import ALL_INVARIANTS, CheckedStore
 from .invariant_registry import check_state
-from .oracle_policy import ALL_48_POLICIES
+from .oracle_policy import ALL_POLICIES
 from .reference_oracle import (
     PolicyConfig,
     ReferenceStore,
@@ -107,7 +107,7 @@ def test_all_rule_scenarios(
 
     rule = RULES_BY_ID[rule_id]
     eff_modes = effective_scenario_modes(rule, rule.scenarios[scen_idx])
-    compatible = [p for p in ALL_48_POLICIES if is_policy_compatible(p, eff_modes)]
+    compatible = [p for p in ALL_POLICIES if is_policy_compatible(p, eff_modes)]
     assert compatible, f"No compatible PolicyConfig for {rule_id}[{scen_idx}]"
     for alt_policy in compatible:
         alt_comps, alt_tl = execute_scenario(scenario, policy=alt_policy)

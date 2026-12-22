@@ -21,12 +21,11 @@ import pytest
 
 from .invariant_harness import CheckedStore
 from .oracle_policy import (
-    ALL_48_POLICIES,
+    ALL_POLICIES,
     PolicyConfig,
     SeriesRescheduleExceptionMode,
     SplitFutureOverrideMode,
     StoreError,
-    policy_id,
 )
 
 NY = "America/New_York"
@@ -44,7 +43,7 @@ def test_o1_1_exhausted_rrule_with_later_rdates_split_and_delete() -> None:
             "rdate": ["2025-05-10T09:00:00", "2025-05-12T09:00:00"],
         }
     ]
-    for policy in ALL_48_POLICIES:
+    for policy in ALL_POLICIES:
         s_edit = CheckedStore(init, policy=policy)
         s_edit.edit(
             "exh-1",
@@ -81,7 +80,7 @@ def test_o1_2_split_at_off_pattern_rdate_preserves_rrule_weekday() -> None:
             "rdate": ["2025-05-07T09:00:00"],
         }
     ]
-    for policy in ALL_48_POLICIES:
+    for policy in ALL_POLICIES:
         store = CheckedStore(init, policy=policy)
         store.edit(
             "off-rd-1",
@@ -116,7 +115,7 @@ def test_o1_3_early_rdate_before_dtstart_split_and_first_instance() -> None:
             "rdate": ["2025-05-01T09:00:00"],
         }
     ]
-    for policy in ALL_48_POLICIES:
+    for policy in ALL_POLICIES:
         s_split = CheckedStore(init, policy=policy)
         s_split.edit(
             "early-rd-1",
@@ -152,7 +151,7 @@ def test_o1_3_early_rdate_before_dtstart_split_and_first_instance() -> None:
 
 def test_o1_4_truncate_rdate_only_series_with_surviving_prior_override() -> None:
     """Truncating an RDATE-only series when Day 1 has an override keeps main recurring (I-K-003)."""
-    for policy in ALL_48_POLICIES:
+    for policy in ALL_POLICIES:
         store = CheckedStore(policy=policy)
         store.add(
             {
@@ -185,7 +184,7 @@ def test_o1_4_truncate_rdate_only_series_with_surviving_prior_override() -> None
 
 def test_o2_duration_property_across_edit_split_and_date_coercion() -> None:
     """Components using DURATION (without DTEND/DUE) work across all edit/split/shift paths."""
-    for policy in ALL_48_POLICIES:
+    for policy in ALL_POLICIES:
         store = CheckedStore(policy=policy)
         store.add(
             {
@@ -259,7 +258,7 @@ def test_o3_strict_positive_bounds_and_vtodo_date_clamping() -> None:
 
 def test_o4_dst_fall_back_fold_and_spring_forward_gap() -> None:
     """Fall-back folds stay distinct and spring-forward gap splits/shifts preserve invariants."""
-    for policy in ALL_48_POLICIES:
+    for policy in ALL_POLICIES:
         s_fold = CheckedStore(policy=policy)
         s_fold.add(
             {
@@ -313,7 +312,7 @@ def test_o4_dst_fall_back_fold_and_spring_forward_gap() -> None:
 
 def test_o4_4_shift_with_series_dst_gap_override_collision_dedup() -> None:
     """SHIFT_WITH_SERIES deduplicates 02:30 (gap-folded) vs 03:30 overrides deterministically."""
-    for policy in ALL_48_POLICIES:
+    for policy in ALL_POLICIES:
         if (
             policy.series_reschedule_exception_mode
             != SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES
@@ -468,7 +467,7 @@ def test_o5_monotonicity_shift_meta_and_migration() -> None:
     )
 
 
-@pytest.mark.parametrize("policy", ALL_48_POLICIES, ids=policy_id)
+@pytest.mark.parametrize("policy", ALL_POLICIES, ids=[p.id for p in ALL_POLICIES])
 def test_first_instance_this_and_future_without_dtstart_applies_split_policy(
     policy: PolicyConfig,
 ) -> None:

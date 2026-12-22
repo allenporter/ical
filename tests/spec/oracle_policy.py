@@ -81,6 +81,17 @@ class PolicyConfig:
         ParentDeleteCascadeMode.CASCADE_DELETE
     )
 
+    @property
+    def id(self) -> str:
+        """Return a compact pytest ID summarizing all policy axes."""
+        return (
+            f"{self.series_edit_override_mode.value[:4]}-"
+            f"{self.single_edit_exdate_mode.value[:3]}-"
+            f"{self.series_reschedule_exception_mode.value[:5]}-"
+            f"{self.split_future_override_mode.value[:3]}-"
+            f"{self.parent_delete_cascade_mode.value[:4]}"
+        )
+
 
 def policy_from_modes(modes: dict[str, str] | None = None) -> PolicyConfig:
     """Build a PolicyConfig from a scenario's `modes` mapping, validating mode/option IDs."""
@@ -111,7 +122,7 @@ def is_policy_compatible(
     return True
 
 
-ALL_48_POLICIES: list[PolicyConfig] = [
+ALL_POLICIES: list[PolicyConfig] = [
     PolicyConfig(*combo)
     for combo in itertools.product(
         SeriesEditOverrideMode,
@@ -121,14 +132,3 @@ ALL_48_POLICIES: list[PolicyConfig] = [
         ParentDeleteCascadeMode,
     )
 ]
-
-
-def policy_id(policy: PolicyConfig) -> str:
-    """Return a compact pytest ID summarizing all 5 policy axes."""
-    return (
-        f"{policy.series_edit_override_mode.value[:4]}-"
-        f"{policy.single_edit_exdate_mode.value[:3]}-"
-        f"{policy.series_reschedule_exception_mode.value[:5]}-"
-        f"{policy.split_future_override_mode.value[:3]}-"
-        f"{policy.parent_delete_cascade_mode.value[:4]}"
-    )
