@@ -9,6 +9,7 @@ Runs all spec scenarios compatible with `ICAL_POLICY` against `IcalStoreBackend`
 
 from __future__ import annotations
 
+import copy
 import datetime
 from collections import deque
 from typing import Any
@@ -47,6 +48,76 @@ COMPATIBLE_SCENARIOS = ical_compatible_scenarios()
 SCENARIO_PARAMS = [
     pytest.param(rule_id, idx, name, scen, id=f"{rule_id}[{idx}]-{name}")
     for rule_id, idx, name, scen in COMPATIBLE_SCENARIOS
+]
+
+
+def _mirror_component_to_vtodo(
+    comp: dict[str, Any], *, is_patch: bool
+) -> dict[str, Any]:
+    """Convert a spec VEVENT component or patch dict into its VTODO equivalent."""
+    if comp.get("type") == "VTIMEZONE":
+        return copy.deepcopy(comp)
+    out: dict[str, Any] = {}
+    for key, val in comp.items():
+        if key == "type":
+            out[key] = "VTODO"
+        elif key == "dtend":
+            out["due"] = copy.deepcopy(val)
+        else:
+            out[key] = copy.deepcopy(val)
+    if not is_patch:
+        out["type"] = "VTODO"
+    return out
+
+
+def _mirror_scenario_to_vtodo(scenario: dict[str, Any]) -> dict[str, Any]:
+    """Mirror a VEVENT spec scenario to VTODO (`VEVENT` -> `VTODO`, `dtend` -> `due`)."""
+    mirrored = copy.deepcopy(scenario)
+    mirrored["initial_components"] = [
+        _mirror_component_to_vtodo(c, is_patch=False)
+        for c in mirrored.get("initial_components", [])
+    ]
+    op = mirrored.get("operation", {})
+    if op.get("op") == "add":
+        op["default_type"] = "VTODO"
+    if isinstance(op.get("item"), dict):
+        op["item"] = _mirror_component_to_vtodo(op["item"], is_patch=False)
+    if isinstance(op.get("patch"), dict):
+        op["patch"] = _mirror_component_to_vtodo(op["patch"], is_patch=True)
+    return mirrored
+
+
+def _dict_is_vtodo(comp: dict[str, Any], default_type: str | None) -> bool:
+    ctype = comp.get("type") or default_type
+    if ctype == "VTODO":
+        return True
+    if ctype == "VEVENT":
+        return False
+    return any(key in comp for key in ("due", "status", "completed"))
+
+
+def _scenario_is_already_vtodo(scenario: dict[str, Any]) -> bool:
+    """Return True if the scenario already targets a VTODO component."""
+    comps = scenario.get("initial_components", [])
+    op = scenario.get("operation", {})
+    return any(
+        c.get("type") != "VTIMEZONE" and _dict_is_vtodo(c, None) for c in comps
+    ) or (
+        isinstance(op.get("item"), dict)
+        and _dict_is_vtodo(op["item"], op.get("default_type"))
+    )
+
+
+VTODO_MIRROR_SCENARIO_PARAMS = [
+    pytest.param(
+        rule_id,
+        idx,
+        name,
+        _mirror_scenario_to_vtodo(scen),
+        id=f"{rule_id}[{idx}]-{name}-vtodo",
+    )
+    for rule_id, idx, name, scen in COMPATIBLE_SCENARIOS
+    if not _scenario_is_already_vtodo(scen)
 ]
 
 
@@ -113,6 +184,47 @@ def test_ical_differential_timeline_and_roundtrip(
     tz_violations = _vtimezone_offset_violations(rt_cal, rt_tl)
     assert not tz_violations, (
         f"{rule_id}[{idx}] ({name}) VTIMEZONE fidelity violations: {tz_violations}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("rule_id", "idx", "name", "scenario"), VTODO_MIRROR_SCENARIO_PARAMS
+)
+def test_ical_vtodo_mirror_differential_and_invariants(
+    rule_id: str, idx: int, name: str, scenario: dict[str, Any]
+) -> None:
+    """Mirror VEVENT spec scenarios to VTODO and verify TodoStore parity and invariants."""
+    store = make_checked_ical_store(
+        scenario.get("initial_components", []),
+        legacy_input=bool(scenario.get("legacy_input")),
+        strict=False,
+    )
+    if scenario["operation"].get("expect_error"):
+        with pytest.raises(ICAL_ERROR_TYPES):
+            dispatch_scenario_operation(store, scenario["operation"])
+    else:
+        dispatch_scenario_operation(store, scenario["operation"])
+    assert not store.violations, (
+        f"{rule_id}[{idx}] ({name}) VTODO invariant violations: {store.violations}"
+    )
+
+    backend, oracle = execute_scenario_on_both(scenario)
+    oracle_tl = oracle.expand_timeline()
+    ical_tl = backend.expand_timeline()
+    assert ical_tl == oracle_tl, (
+        f"{rule_id}[{idx}] ({name}) VTODO differential timeline mismatch"
+    )
+    rt_cal = roundtrip_ical_calendar(backend.calendar)
+    assert serialize_ical_calendar(rt_cal) == backend.components, (
+        f"{rule_id}[{idx}] ({name}) VTODO ICS round-trip component mismatch"
+    )
+    rt_tl = expand_ical_timeline(rt_cal)
+    assert rt_tl == oracle_tl, (
+        f"{rule_id}[{idx}] ({name}) VTODO ICS round-trip timeline mismatch"
+    )
+    tz_violations = _vtimezone_offset_violations(rt_cal, rt_tl)
+    assert not tz_violations, (
+        f"{rule_id}[{idx}] ({name}) VTODO VTIMEZONE fidelity violations: {tz_violations}"
     )
 
 
@@ -243,6 +355,105 @@ _BFS_SEEDS: dict[str, list[dict[str, Any]]] = {
             "sequence": 0,
         },
     ],
+    "todo_floating_rrule_rdate_exdate": [
+        {
+            "type": "VTODO",
+            "uid": "t-float",
+            "dtstart": "2026-04-01T10:00:00",
+            "due": "2026-04-01T11:00:00",
+            "summary": "TodoBase",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "rdate": ["2026-04-06T10:00:00"],
+            "exdate": ["2026-04-02T10:00:00"],
+            "sequence": 0,
+        },
+    ],
+    "todo_dst_spring_forward": [
+        {
+            "type": "VTODO",
+            "uid": "t-dst-sf",
+            "dtstart": "2026-03-07T01:30:00-05:00[America/New_York]",
+            "due": "2026-03-07T02:30:00-05:00[America/New_York]",
+            "summary": "TodoDST",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "sequence": 0,
+        },
+    ],
+    "todo_dst_fall_back": [
+        {
+            "type": "VTODO",
+            "uid": "t-dst-fb",
+            "dtstart": "2026-10-31T01:30:00-04:00[America/New_York]",
+            "due": "2026-10-31T02:30:00-04:00[America/New_York]",
+            "summary": "TodoFallBack",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "rdate": ["2026-11-01T01:30:00-05:00[America/New_York]"],
+            "sequence": 0,
+        },
+    ],
+    "todo_dst_hourly_fallback": [
+        {
+            "type": "VTODO",
+            "uid": "t-dst-hr",
+            "dtstart": "2026-11-01T00:30:00-04:00[America/New_York]",
+            "due": "2026-11-01T01:00:00-04:00[America/New_York]",
+            "summary": "TodoHourlyFB",
+            "rrule": "FREQ=HOURLY;COUNT=4",
+            "sequence": 0,
+        },
+    ],
+    "todo_all_day": [
+        {
+            "type": "VTODO",
+            "uid": "t-ad",
+            "dtstart": "2026-04-01",
+            "due": "2026-04-02",
+            "summary": "TodoAllDay",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "sequence": 0,
+        },
+    ],
+    "todo_duration_recurring": [
+        {
+            "type": "VTODO",
+            "uid": "t-dur",
+            "dtstart": "2026-03-07T01:30:00-05:00[America/New_York]",
+            "duration": "PT1H",
+            "summary": "TodoDurDST",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "sequence": 0,
+        },
+    ],
+    "todo_no_due_recurring": [
+        {
+            "type": "VTODO",
+            "uid": "t-nodue",
+            "dtstart": "2026-04-01T09:00:00Z",
+            "summary": "TodoNoDue",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "sequence": 0,
+        },
+    ],
+    "todo_parent_child": [
+        {
+            "type": "VTODO",
+            "uid": "tp1",
+            "dtstart": "2026-04-01T10:00:00Z",
+            "due": "2026-04-01T11:00:00Z",
+            "summary": "TodoParent",
+            "rrule": "FREQ=DAILY;COUNT=4",
+            "sequence": 0,
+        },
+        {
+            "type": "VTODO",
+            "uid": "tc1",
+            "dtstart": "2026-04-01T12:00:00Z",
+            "due": "2026-04-01T13:00:00Z",
+            "summary": "TodoChild",
+            "related_to": [{"uid": "tp1", "reltype": "PARENT"}],
+            "sequence": 0,
+        },
+    ],
     "parent_child": [
         {
             "type": "VEVENT",
@@ -294,7 +505,7 @@ def _temporal_instant_key(raw: str | None) -> str:
 
 def _timeline_key_from_entries(
     entries: list[dict[str, Any]], uid_reverse_map: dict[str, str]
-) -> list[tuple[str, str, str, str, str]]:
+) -> list[tuple[str, str, str, str, str, str, str]]:
     """Return a canonical, UID-mapped instant timeline key from expanded entries."""
     return sorted(
         (
@@ -303,6 +514,8 @@ def _timeline_key_from_entries(
             _temporal_instant_key(occ.get("dtend")),
             _temporal_instant_key(occ.get("due")),
             occ.get("summary") or "",
+            occ.get("status") or "",
+            _temporal_instant_key(occ.get("completed")),
         )
         for occ in entries
     )
@@ -310,7 +523,7 @@ def _timeline_key_from_entries(
 
 def _timeline_key(
     store: Any, uid_reverse_map: dict[str, str]
-) -> list[tuple[str, str, str, str, str]]:
+) -> list[tuple[str, str, str, str, str, str, str]]:
     """Return a canonical, UID-mapped timeline key for differential comparison."""
     return _timeline_key_from_entries(store.expand_timeline(), uid_reverse_map)
 
@@ -328,6 +541,8 @@ def _bfs_state_sig(store: ReferenceStore) -> tuple[Any, ...]:
                 c.get("due") or "",
                 c.get("duration") or "",
                 c.get("summary") or "",
+                c.get("status") or "",
+                c.get("completed") or "",
                 c.get("rrule") or "",
                 tuple(c.get("rdate", [])),
                 tuple(c.get("exdate", [])),
@@ -400,6 +615,15 @@ def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
         if is_todo:
             # RFC 5545 §3.6.2: VTODO DURATION requires DTSTART on the model.
             dur_edit["dtstart"] = first["dtstart"]
+            next_status = (
+                "NEEDS-ACTION" if first.get("status") == "COMPLETED" else "COMPLETED"
+            )
+            actions.append(
+                _edit(
+                    uid,
+                    {"status": next_status, "summary": f"Status-{step}"},
+                )
+            )
         actions.append(_edit(uid, dur_edit))
 
         to_date_patch = {
@@ -481,6 +705,18 @@ def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
                     "NONE",
                 )
             )
+            if is_todo:
+                occ_next_status = (
+                    "NEEDS-ACTION" if occ.get("status") == "COMPLETED" else "COMPLETED"
+                )
+                actions.append(
+                    _edit(
+                        uid,
+                        {"status": occ_next_status, "summary": f"OneStatus-{step}"},
+                        rid,
+                        "NONE",
+                    )
+                )
             actions.append(
                 _edit(
                     uid,
@@ -631,7 +867,7 @@ def test_ical_bfs_bounded_model_check(
     assert states_explored == max_states
 
 
-_THIS_AND_FUTURE_SEED: list[dict[str, Any]] = [
+_THIS_AND_FUTURE_EVENT_SEED: list[dict[str, Any]] = [
     {
         "type": "VEVENT",
         "uid": "taf-seed",
@@ -653,7 +889,36 @@ _THIS_AND_FUTURE_SEED: list[dict[str, Any]] = [
     },
 ]
 
+_THIS_AND_FUTURE_TODO_SEED: list[dict[str, Any]] = [
+    {
+        "type": "VTODO",
+        "uid": "taf-seed",
+        "summary": "Master",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "due": "2025-05-01T10:00:00Z",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "sequence": 0,
+    },
+    {
+        "type": "VTODO",
+        "uid": "taf-seed",
+        "summary": "Future Series",
+        "recurrence_id": "20250502T090000Z",
+        "recurrence_id_range": "THISANDFUTURE",
+        "dtstart": "2025-05-02T10:00:00Z",
+        "due": "2025-05-02T11:00:00Z",
+        "sequence": 1,
+    },
+]
 
+
+@pytest.mark.parametrize(
+    "seed",
+    [
+        pytest.param(_THIS_AND_FUTURE_EVENT_SEED, id="vevent"),
+        pytest.param(_THIS_AND_FUTURE_TODO_SEED, id="vtodo"),
+    ],
+)
 @pytest.mark.parametrize(
     ("op", "recurrence_id", "recurrence_range", "patch", "expected_timeline"),
     [
@@ -663,10 +928,10 @@ _THIS_AND_FUTURE_SEED: list[dict[str, Any]] = [
             "NONE",
             {"summary": "Day 2 Only"},
             [
-                ("2025-05-01T09:00:00+00:00", "Master"),
-                ("2025-05-02T10:00:00+00:00", "Day 2 Only"),
-                ("2025-05-03T10:00:00+00:00", "Future Series"),
-                ("2025-05-04T10:00:00+00:00", "Future Series"),
+                ("2025-05-01T09:00:00Z", "Master"),
+                ("2025-05-02T10:00:00Z", "Day 2 Only"),
+                ("2025-05-03T10:00:00Z", "Future Series"),
+                ("2025-05-04T10:00:00Z", "Future Series"),
             ],
             id="none_edit_at_boundary",
         ),
@@ -676,9 +941,9 @@ _THIS_AND_FUTURE_SEED: list[dict[str, Any]] = [
             "NONE",
             None,
             [
-                ("2025-05-01T09:00:00+00:00", "Master"),
-                ("2025-05-03T10:00:00+00:00", "Future Series"),
-                ("2025-05-04T10:00:00+00:00", "Future Series"),
+                ("2025-05-01T09:00:00Z", "Master"),
+                ("2025-05-03T10:00:00Z", "Future Series"),
+                ("2025-05-04T10:00:00Z", "Future Series"),
             ],
             id="none_delete_at_boundary",
         ),
@@ -688,10 +953,10 @@ _THIS_AND_FUTURE_SEED: list[dict[str, Any]] = [
             "NONE",
             {"location": "Room B"},
             [
-                ("2025-05-01T09:00:00+00:00", "Master"),
-                ("2025-05-02T10:00:00+00:00", "Future Series"),
-                ("2025-05-03T10:00:00+00:00", "Future Series"),
-                ("2025-05-04T10:00:00+00:00", "Future Series"),
+                ("2025-05-01T09:00:00Z", "Master"),
+                ("2025-05-02T10:00:00Z", "Future Series"),
+                ("2025-05-03T10:00:00Z", "Future Series"),
+                ("2025-05-04T10:00:00Z", "Future Series"),
             ],
             id="none_edit_after_boundary",
         ),
@@ -701,9 +966,9 @@ _THIS_AND_FUTURE_SEED: list[dict[str, Any]] = [
             "NONE",
             None,
             [
-                ("2025-05-01T09:00:00+00:00", "Master"),
-                ("2025-05-02T10:00:00+00:00", "Future Series"),
-                ("2025-05-04T10:00:00+00:00", "Future Series"),
+                ("2025-05-01T09:00:00Z", "Master"),
+                ("2025-05-02T10:00:00Z", "Future Series"),
+                ("2025-05-04T10:00:00Z", "Future Series"),
             ],
             id="none_delete_after_boundary",
         ),
@@ -713,16 +978,17 @@ _THIS_AND_FUTURE_SEED: list[dict[str, Any]] = [
             "THIS_AND_FUTURE",
             {"summary": "Day 3+"},
             [
-                ("2025-05-01T09:00:00+00:00", "Master"),
-                ("2025-05-02T10:00:00+00:00", "Future Series"),
-                ("2025-05-03T10:00:00+00:00", "Day 3+"),
-                ("2025-05-04T10:00:00+00:00", "Day 3+"),
+                ("2025-05-01T09:00:00Z", "Master"),
+                ("2025-05-02T10:00:00Z", "Future Series"),
+                ("2025-05-03T10:00:00Z", "Day 3+"),
+                ("2025-05-04T10:00:00Z", "Day 3+"),
             ],
             id="taf_edit_after_boundary",
         ),
     ],
 )
 def test_ical_store_mutations_with_range_this_and_future_override(
+    seed: list[dict[str, Any]],
     op: str,
     recurrence_id: str,
     recurrence_range: str,
@@ -730,7 +996,7 @@ def test_ical_store_mutations_with_range_this_and_future_override(
     expected_timeline: list[tuple[str, str]],
 ) -> None:
     """Store edits/deletes on a calendar with RANGE=THISANDFUTURE satisfy all invariants."""
-    backend = make_checked_ical_store(_THIS_AND_FUTURE_SEED, strict=False)
+    backend = make_checked_ical_store(seed, strict=False)
     if op == "edit":
         assert patch is not None
         backend.edit(
@@ -748,8 +1014,8 @@ def test_ical_store_mutations_with_range_this_and_future_override(
     assert not backend.violations, f"invariant violations: {backend.violations}"
     assert isinstance(backend.backend, IcalStoreBackend)
     actual = [
-        (ev.start.isoformat(), ev.summary or "")
-        for ev in backend.backend.calendar.timeline_tz(datetime.UTC)
+        (occ["dtstart"], occ["summary"] or "")
+        for occ in expand_ical_timeline(backend.backend.calendar)
     ]
     assert actual == expected_timeline
 
