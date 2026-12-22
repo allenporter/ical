@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import CoreSchema, core_schema
 
-from ical.parsing.property import ParsedProperty
+from ical.parsing.property import ParsedProperty, RE_CONTROL_CHARS
 
 from .data_types import DATA_TYPE
 
@@ -22,6 +22,8 @@ class Uri(str):
         """Parse a calendar user address."""
         if isinstance(value, ParsedProperty):
             value = value.value
+        if RE_CONTROL_CHARS.search(value):
+            raise ValueError(f"URI must not contain control characters: {value!r}")
         urlparse(value)
         return cls(value)
 

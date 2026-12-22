@@ -11,6 +11,7 @@ from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE
 from .parsing import parse_parameter_values
+from .text import TextEncoder
 
 
 @DATA_TYPE.register("RELATIONSHIP-TYPE")
@@ -59,7 +60,7 @@ class RelatedTo:
     def __parse_property_value__(cls, prop: Any) -> dict[str, Any]:
         """Parse a rfc5545 RELATED-TO value."""
         if isinstance(prop, ParsedProperty):
-            data: dict[str, Any] = {"uid": prop.value}
+            data: dict[str, Any] = {"uid": TextEncoder.__parse_property_value__(prop)}
             for param in prop.params or ():
                 if len(param.values) > 1:
                     raise ValueError("Expected only one value for RELATED-TO parameter")
@@ -73,7 +74,7 @@ class RelatedTo:
     def __encode_property__(cls, model_data: dict[str, Any]) -> ParsedProperty:
         """Encode the property."""
         model_data = dict(model_data)
-        prop = ParsedProperty(name="", value=model_data.pop("uid"))
+        prop = TextEncoder.__encode_property__(model_data.pop("uid"))
         if reltype := model_data.get("reltype"):
             prop.params = [
                 ParsedPropertyParameter(

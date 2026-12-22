@@ -150,3 +150,12 @@ def test_encode_reltype() -> None:
         value="example-uid@example.com",
         params=[ParsedPropertyParameter(name="RELTYPE", values=["SIBLING"])],
     )
+
+
+def test_related_to_text_escaping_roundtrip() -> None:
+    """RELATED-TO uses TEXT escaping for newlines and special characters."""
+    model = FakeModel(example=RelatedTo(uid="uid-1\nuid-2;a,b\\c"))
+    encoded = model.__encode_component_root__()
+    assert encoded.properties[0].value == r"uid-1\nuid-2\;a\,b\\c"
+    decoded = FakeModel.model_validate({"example": encoded.properties})
+    assert decoded.example.uid == "uid-1\nuid-2;a,b\\c"
