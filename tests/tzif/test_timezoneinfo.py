@@ -399,12 +399,14 @@ def test_tzinfo_fromutc_validation() -> None:
 
 
 def test_tzinfo_posix_rule_parity_with_zoneinfo_all_iana() -> None:
-    """Every IANA zone's TzInfo matches ZoneInfo once governed by its POSIX TZ rule (#704).
+    """Verify our timezone rules agree with Python's ZoneInfo for every IANA zone.
 
-    Loads stdlib ZoneInfo from the exact same ``tzdata`` bytes as ``timezoneinfo.read``
-    (avoiding OS vs ``tzdata`` version skew) and checks year 2090 (past explicit TZif
-    transition tables, including Ramadan schedules through 2087) across ±72h around
-    every DST transition.
+    Checks every timezone bundled in ``tzdata`` around its daylight-saving
+    transitions (plus four dates across the year) to catch off-by-one-day or
+    offset bugs. Uses year 2090 so both implementations are running their
+    recurring rule (after all hardcoded historical/Ramadan transition tables
+    end), and loads ``ZoneInfo`` from the same ``tzdata`` files to avoid
+    mismatches with the host OS timezone database.
     """
     mismatches: list[str] = []
     tzdata_zones = (

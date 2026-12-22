@@ -132,9 +132,12 @@ class RuleDate:
         )
 
     def rrule_dtstart(self, start: datetime.datetime) -> datetime.datetime:
-        """Return an rrule dtstart synchronized with ``rrule_str``."""
-        # Keep DTSTART aligned with rrule_str's unshifted BYDAY weekday (using
-        # time-of-day only) so VTIMEZONE observances do not drop their first year.
+        """Return an rrule dtstart synchronized with ``rrule_str``.
+
+        Keeps ``DTSTART`` aligned with ``rrule_str``'s unshifted ``BYDAY``
+        weekday (applying time-of-day only) so ``VTIMEZONE`` observances do not
+        drop their first year.
+        """
         base_start = start.replace(
             hour=0, minute=0, second=0, microsecond=0
         ) + datetime.timedelta(seconds=self.time.seconds)
