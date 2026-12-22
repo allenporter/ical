@@ -1,0 +1,51 @@
+{
+  "id": "I-W-010",
+  "title": "VJOURNAL Components Satisfy RFC 5545 Structural and Status Constraints",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.6.3",
+      "line_start": 3263,
+      "line_end": 3268,
+      "verbatim_quote": "jourprop   = *(\n           ;\n           ; The following are REQUIRED,\n           ; but MUST NOT occur more than once.\n           ;\n           dtstamp / uid /"
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.1.11",
+      "line_start": 5251,
+      "line_end": 5254,
+      "verbatim_quote": "statvalue-jour  = \"DRAFT\"        ;Indicates journal is draft.\n                / \"FINAL\"        ;Indicates journal is final.\n                / \"CANCELLED\"    ;Indicates journal is removed.\n;Status values for \"VJOURNAL\"."
+    }
+  ],
+  "statement": "Every VJOURNAL component carries a single non-empty UID and UTC DTSTAMP, restricts STATUS to DRAFT, FINAL, or CANCELLED, encodes optional CREATED and LAST-MODIFIED as UTC DATE-TIME, and carries no DTEND, DUE, or DURATION.",
+  "rationale": "VJOURNAL components represent descriptive journal notes rather than scheduled durations; invalid STATUS values or span properties (DTEND/DUE/DURATION) violate RFC 5545 Section 3.6.3.",
+  "check": "wire_vjournal_structural_validity",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valid_vjournal",
+      "description": "Valid VJOURNAL with UID, UTC DTSTAMP, and STATUS:FINAL.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nUID:j1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART;VALUE=DATE:20250501\r\nSUMMARY:Notes\r\nSTATUS:FINAL\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "vjournal_with_vevent_status",
+      "description": "CONFIRMED is a VEVENT status, not valid on VJOURNAL.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nUID:j2\r\nDTSTAMP:20250501T080000Z\r\nSTATUS:CONFIRMED\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vjournal_with_dtend",
+      "description": "DTEND is forbidden on VJOURNAL.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nUID:j3\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vjournal_missing_uid",
+      "description": "VJOURNAL without required UID.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nDTSTAMP:20250501T080000Z\r\nSUMMARY:Orphan note\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "audit_notes": []
+}
