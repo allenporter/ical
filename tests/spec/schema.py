@@ -18,8 +18,6 @@ Every rule is stored in its own standalone JSON file (`rules/<layer>/<rule_id>.j
    with no declaration are mode-independent and MUST hold under every option.
 """
 
-# pylint: disable=line-too-long
-
 from __future__ import annotations
 
 from enum import StrEnum
@@ -29,7 +27,7 @@ import pathlib
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .operation_schema import validate_operation_dict
 
@@ -194,9 +192,6 @@ class SpecRule(BaseModel):
     scenarios: list[MiniScenarioVector] = Field(default_factory=list)
     audit_status: AuditStatus = AuditStatus.PROPOSED
     audit_notes: list[str] = Field(default_factory=list)
-
-
-_RULE_LIST_ADAPTER = TypeAdapter(list[SpecRule])
 
 
 def _normalize_rfc_text(text: str) -> str:
@@ -429,16 +424,13 @@ def mode_coverage(
 
 
 def load_rules_from_path(path: pathlib.Path) -> list[SpecRule]:
-    """Load SpecRule(s) from a single-rule JSON file, multi-rule JSON file, or directory."""
+    """Load SpecRule(s) from a single-rule JSON file or directory."""
     if path.is_dir():
         rules: list[SpecRule] = []
         for child in sorted(path.rglob("*.json")):
             rules.extend(load_rules_from_path(child))
         return rules
-    text = path.read_text(encoding="utf-8")
-    if text.lstrip().startswith("["):
-        return _RULE_LIST_ADAPTER.validate_json(text)
-    return [SpecRule.model_validate_json(text)]
+    return [SpecRule.model_validate_json(path.read_text(encoding="utf-8"))]
 
 
 def load_all_scenarios(
@@ -454,22 +446,3 @@ def load_all_scenarios(
             }
             scenarios.append((rule.id, idx, scen.name, scen_dict))
     return scenarios
-
-
-def verify_path(path: pathlib.Path) -> tuple[int, list[str]]:
-    """Verify all rules in a file or directory. Returns (num_rules, list_of_errors)."""
-    try:
-        rules = load_rules_from_path(path)
-        modes = load_modes()
-    except Exception as exc:  # pylint: disable=broad-except
-        return 0, [str(exc)]
-    all_errors: list[str] = []
-    for mode in modes.values():
-        all_errors.extend(f"[mode {mode.id}] {e}" for e in verify_mode(mode))
-    seen_ids: set[str] = set()
-    for r in rules:
-        if r.id in seen_ids:
-            all_errors.append(f"Duplicate rule ID: {r.id}")
-        seen_ids.add(r.id)
-        all_errors.extend(f"[{r.id}] {e}" for e in verify_rule(r, modes))
-    return len(rules), all_errors

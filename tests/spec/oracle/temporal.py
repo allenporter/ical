@@ -5,6 +5,7 @@ Uses ONLY the Python standard library and `dateutil.rrule` (zero imports from `i
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import itertools
 import re
@@ -52,24 +53,16 @@ def attach_zone_preserving_fold(
     return roundtrip
 
 
+@dataclasses.dataclass(frozen=True)
 class ParsedTemporal:
     """Represents a parsed DATE or DATE-TIME with full timezone and offset metadata."""
 
-    def __init__(
-        self,
-        raw: str,
-        value: datetime.date | datetime.datetime,
-        is_date: bool,
-        kind: str,  # "DATE", "FLOATING", "UTC", "TZID", "OFFSET"
-        tzid: str | None = None,
-        prop_prefix: str | None = None,
-    ) -> None:
-        self.raw = raw
-        self.value = value
-        self.is_date = is_date
-        self.kind = kind
-        self.tzid = tzid
-        self.prop_prefix = prop_prefix
+    raw: str
+    value: datetime.date | datetime.datetime
+    is_date: bool
+    kind: str  # "DATE", "FLOATING", "UTC", "TZID", "OFFSET"
+    tzid: str | None = None
+    prop_prefix: str | None = None
 
     @property
     def dt_utc_or_naive(self) -> datetime.datetime:
@@ -93,8 +86,6 @@ def compute_temporal_duration(
     pt_start: ParsedTemporal, pt_end: ParsedTemporal
 ) -> datetime.timedelta:
     """Compute physical elapsed duration between two ParsedTemporals across DST boundaries."""
-    if pt_start.is_date and pt_end.is_date:
-        return pt_end.value - pt_start.value  # type: ignore[operator]
     return pt_end.dt_utc_or_naive - pt_start.dt_utc_or_naive
 
 
@@ -115,8 +106,10 @@ def compute_wall_clock_delta(
     pt_old: ParsedTemporal, pt_new: ParsedTemporal
 ) -> datetime.timedelta:
     """Compute wall-clock shift between two same-value-type ParsedTemporals."""
-    if pt_old.is_date and pt_new.is_date:
-        return pt_new.value - pt_old.value  # type: ignore[operator]
+    if not isinstance(pt_old.value, datetime.datetime) and not isinstance(
+        pt_new.value, datetime.datetime
+    ):
+        return pt_new.value - pt_old.value
     assert isinstance(pt_old.value, datetime.datetime)
     assert isinstance(pt_new.value, datetime.datetime)
     return pt_new.value.replace(tzinfo=None) - pt_old.value.replace(tzinfo=None)

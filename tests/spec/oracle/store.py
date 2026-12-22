@@ -7,6 +7,8 @@ standard library and `dateutil.rrule` (zero imports from `ical`).
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from contextlib import contextmanager
 import copy
 import datetime
 from typing import Any
@@ -33,8 +35,6 @@ from .policy import (
     SingleEditExdateMode,
     SplitFutureOverrideMode,
     StoreError,
-    is_policy_compatible,
-    policy_from_modes,
 )
 from .schedule import (
     adapted_rrule_for_anchor,
@@ -56,7 +56,6 @@ from .temporal import (
     _expand_rrule_occurrences,
     add_temporal_duration,
     align_rid_to_master,
-    compute_until_string,
     compute_wall_clock_delta,
     expand_component_candidates,
     format_canonical_rid,
@@ -64,8 +63,6 @@ from .temporal import (
     format_temporal_like,
     future_recurring_cutoff,
     parse_temporal,
-    replace_rrule_count,
-    replace_rrule_until,
     shift_this_and_future_temporal,
     temporal_class,
 )
@@ -88,28 +85,6 @@ _SCHEDULE_KEYS = frozenset(
         "last_modified",
     }
 )
-
-__all__ = [
-    "ParentDeleteCascadeMode",
-    "ParsedTemporal",
-    "PolicyConfig",
-    "ReferenceStore",
-    "SeriesEditOverrideMode",
-    "SeriesRescheduleExceptionMode",
-    "SingleEditExdateMode",
-    "SplitFutureOverrideMode",
-    "StoreError",
-    "align_rid_to_master",
-    "compute_until_string",
-    "expand_component_candidates",
-    "format_canonical_rid",
-    "format_temporal_like",
-    "is_policy_compatible",
-    "parse_temporal",
-    "policy_from_modes",
-    "replace_rrule_count",
-    "replace_rrule_until",
-]
 
 
 def _check_override_pair(
@@ -184,29 +159,15 @@ class ReferenceStore:
                 self.components.append(canon)
                 self._register_comp_timezones(canon)
 
-    _normalize_range = staticmethod(normalize_range)
-    _is_parent_relation = staticmethod(is_parent_relation)
-    _validate_related_to = staticmethod(validate_related_to)
-    _validate_component_state = staticmethod(validate_component_state)
-    _align_rrule_until_on_dtstart_change = staticmethod(
-        align_rrule_until_on_dtstart_change
-    )
-    _filter_valid_exdates = staticmethod(filter_valid_exdates)
-    _compute_duration = staticmethod(compute_component_duration)
-    _shift_comp_end_or_due = staticmethod(shift_comp_end_or_due)
-    _shift_override_in_place = staticmethod(shift_override_in_place)
-
-    def _canonicalize_component(
-        self,
-        comp: dict[str, Any],
-        *,
-        is_add: bool,
-        default_type: str | None = None,
-        now: str = DEFAULT_DTSTAMP,
-    ) -> dict[str, Any]:
-        return canonicalize_component(
-            comp, is_add=is_add, default_type=default_type, now=now
-        )
+    @contextmanager
+    def _transaction(self) -> Generator[None]:
+        """Snapshot components and roll back automatically on any exception."""
+        saved = copy.deepcopy(self.components)
+        try:
+            yield
+        except Exception:
+            self.components = saved
+            raise
 
     def _validate_uid_override_alignment(
         self, comp: dict[str, Any], *, require_main: bool = False
@@ -407,7 +368,7 @@ class ReferenceStore:
     def _bump_revision_metadata(comp: dict[str, Any], eff_now: str) -> None:
         """Increment sequence and monotonically update dtstamp and last_modified (I-T-005, I-T-006)."""
         old_seq = comp.get("sequence") or 0
-        comp["sequence"] = old_seq + 1 if old_seq else 1
+        comp["sequence"] = old_seq + 1
         mono_now = max_utc_timestamp(
             eff_now, comp.get("dtstamp"), comp.get("last_modified")
         )
@@ -679,7 +640,7 @@ class ReferenceStore:
             return None, coerce_duration_for_date(
                 target_seg["duration"], pt_future_start.is_date
             )
-        orig_dur = self._compute_duration(target_seg)
+        orig_dur = compute_component_duration(target_seg)
         if target_seg.get(end_key) is not None and orig_dur is not None:
             return (
                 format_temporal_like(
@@ -823,7 +784,7 @@ class ReferenceStore:
                 if ov in self.components:
                     self.components.remove(ov)
                 continue
-            self._validate_component_state(ov)
+            validate_component_state(ov)
             self._register_comp_timezones(ov)
             cur_ex = {
                 format_canonical_rid(align_rid_to_master(x, pt_future_start))
@@ -834,7 +795,7 @@ class ReferenceStore:
                 future_comp["exdate"].append(
                     format_temporal_like(pt_ov_rid.value, pt_future_start)
                 )
-        future_comp["exdate"] = self._filter_valid_exdates(future_comp)
+        future_comp["exdate"] = filter_valid_exdates(future_comp)
 
     def _apply_split_override_policy(
         self,
@@ -881,7 +842,7 @@ class ReferenceStore:
         for ov, _ in target_overrides:
             if ov in self.components:
                 self.components.remove(ov)
-        future_comp["exdate"] = self._filter_valid_exdates(future_comp)
+        future_comp["exdate"] = filter_valid_exdates(future_comp)
 
     def _edit_this_and_future(
         self,
@@ -927,8 +888,8 @@ class ReferenceStore:
             eff_now,
             has_surviving_overrides=has_prior_overrides,
         )
-        self._validate_component_state(target_seg)
-        self._validate_component_state(future_comp)
+        validate_component_state(target_seg)
+        validate_component_state(future_comp)
         self._register_comp_timezones(future_comp)
         self.components.insert(self.components.index(target_seg), future_comp)
 
@@ -947,7 +908,7 @@ class ReferenceStore:
         apply_patch_fields_in_place(comp, sub_patch)
         self._update_todo_completed(comp, sub_patch, old_s, old_c, eff_now)
         self._apply_in_place_edit_metadata(comp, eff_now)
-        self._validate_component_state(comp)
+        validate_component_state(comp)
         self._register_comp_timezones(comp)
 
     def _propagate_whole_series_patch(
@@ -1017,7 +978,7 @@ class ReferenceStore:
 
         grouped: dict[str, list[tuple[bool, str, dict[str, Any]]]] = {}
         for canon_old, ov in pre_keys:
-            was_gap = self._shift_override_in_place(
+            was_gap = shift_override_in_place(
                 ov, wall_delta, pt_old_start, pt_new_start
             )
             canon_new = format_canonical_rid(
@@ -1107,10 +1068,10 @@ class ReferenceStore:
                     master_comp["rrule"], pt_old_start, pt_new_start, until_delta
                 )
             else:
-                self._align_rrule_until_on_dtstart_change(
+                align_rrule_until_on_dtstart_change(
                     master_comp, pt_old_start, pt_new_start
                 )
-        self._shift_comp_end_or_due(master_comp, patch, orig_dur)
+        shift_comp_end_or_due(master_comp, patch, orig_dur)
 
     def _edit_whole_series(
         self,
@@ -1126,7 +1087,7 @@ class ReferenceStore:
             raise StoreError(
                 f"No master component found for whole-series edit of uid={uid!r}"
             )
-        orig_dur = self._compute_duration(master_comp)
+        orig_dur = compute_component_duration(master_comp)
         old_s, old_c = master_comp.get("status"), master_comp.get("completed")
         pt_old_start = (
             parse_temporal(master_comp["dtstart"], "dtstart")
@@ -1167,11 +1128,11 @@ class ReferenceStore:
                 master_comp, standalone_overrides, eff_patch, eff_now
             )
         else:
-            master_comp["exdate"] = self._filter_valid_exdates(master_comp)
+            master_comp["exdate"] = filter_valid_exdates(master_comp)
             self._propagate_whole_series_patch(
                 master_comp, standalone_overrides, eff_patch, eff_now
             )
-        self._validate_component_state(master_comp)
+        validate_component_state(master_comp)
         self._validate_uid_override_alignment(master_comp)
         self._register_comp_timezones(master_comp)
 
@@ -1215,7 +1176,7 @@ class ReferenceStore:
             "created": target_seg.get("created")
             or target_seg.get("dtstamp")
             or eff_now,
-            "sequence": old_seq + 1 if old_seq else 1,
+            "sequence": old_seq + 1,
             "last_modified": eff_now,
         }
         if is_todo:
@@ -1231,7 +1192,7 @@ class ReferenceStore:
                 eff_now,
             )
         if "related_to" in patch:
-            self._validate_related_to(patch)
+            validate_related_to(patch)
             override_comp["related_to"] = [
                 {"uid": str(r["uid"]), "reltype": str(r.get("reltype") or "PARENT")}
                 for r in (patch.get("related_to") or [])
@@ -1250,7 +1211,7 @@ class ReferenceStore:
         self, existing_ov: dict[str, Any], patch: dict[str, Any], eff_now: str
     ) -> None:
         """Update an already-forked standalone override in place (R-L2-006)."""
-        orig_dur = self._compute_duration(existing_ov)
+        orig_dur = compute_component_duration(existing_ov)
         old_s, old_c = existing_ov.get("status"), existing_ov.get("completed")
         clean_patch = {
             k: v
@@ -1261,10 +1222,10 @@ class ReferenceStore:
         existing_ov["rrule"] = None
         existing_ov["rdate"] = []
         existing_ov["exdate"] = []
-        self._shift_comp_end_or_due(existing_ov, clean_patch, orig_dur)
+        shift_comp_end_or_due(existing_ov, clean_patch, orig_dur)
         self._apply_in_place_edit_metadata(existing_ov, eff_now)
         self._update_todo_completed(existing_ov, clean_patch, old_s, old_c, eff_now)
-        self._validate_component_state(existing_ov)
+        validate_component_state(existing_ov)
         self._validate_uid_override_alignment(existing_ov, require_main=True)
         self._register_comp_timezones(existing_ov)
 
@@ -1311,7 +1272,7 @@ class ReferenceStore:
         override_comp = self._build_forked_override_comp(
             target_seg, patch, stored_rid, default_dtstart, eff_now
         )
-        self._validate_component_state(override_comp)
+        validate_component_state(override_comp)
         self._validate_uid_override_alignment(override_comp, require_main=True)
         self._ensure_unique_identity(
             override_comp["uid"], override_comp["recurrence_id"]
@@ -1330,8 +1291,6 @@ class ReferenceStore:
                 ex_list.append(default_dtstart)
                 target_seg["exdate"] = ex_list
                 self._bump_revision_metadata(target_seg, eff_now)
-            else:
-                target_seg["exdate"] = ex_list
         self.components.insert(self.components.index(target_seg), override_comp)
 
     def add(
@@ -1341,24 +1300,20 @@ class ReferenceStore:
         now: str = DEFAULT_DTSTAMP,
     ) -> dict[str, Any]:
         """Add a new VEVENT or VTODO component to the store (R-L5-001, R-L5-004..R-L5-009)."""
-        saved = copy.deepcopy(self.components)
-        try:
+        with self._transaction():
             if not isinstance(item, dict):
                 raise StoreError(f"Component item must be a dict, got {item!r}")
             eff_now = canonical_utc_timestamp(now, "now")
             assert eff_now is not None
-            out_comp = self._canonicalize_component(
+            out_comp = canonicalize_component(
                 item, is_add=True, default_type=default_type, now=eff_now
             )
-            self._validate_component_state(out_comp, allow_legacy=False)
+            validate_component_state(out_comp, allow_legacy=False)
             self._validate_uid_override_alignment(out_comp, require_main=True)
             self._ensure_unique_identity(out_comp["uid"], out_comp["recurrence_id"])
             self._register_comp_timezones(out_comp)
             self.components.append(out_comp)
             return out_comp
-        except Exception:
-            self.components = saved
-            raise
 
     def _delete_whole_uid_and_children(self, uid: str, eff_now: str) -> None:
         """Delete one UID plus PARENT-linked children per mode (R-L4-001, R-L5-007, R-L5-008, R-L5-009, R-L5-010, R-L5-011)."""
@@ -1372,7 +1327,7 @@ class ReferenceStore:
                 if comp.get("type") == "VTIMEZONE" or not c_uid or c_uid in delete_uids:
                     continue
                 if any(
-                    rel.get("uid") in delete_uids and self._is_parent_relation(rel)
+                    rel.get("uid") in delete_uids and is_parent_relation(rel)
                     for rel in (comp.get("related_to") or ())
                 ):
                     delete_uids.add(c_uid)
@@ -1390,7 +1345,7 @@ class ReferenceStore:
             kept_rels = [
                 r
                 for r in rels
-                if not (r.get("uid") in delete_uids and self._is_parent_relation(r))
+                if not (r.get("uid") in delete_uids and is_parent_relation(r))
             ]
             if len(kept_rels) != len(rels):
                 comp["related_to"] = kept_rels
@@ -1471,7 +1426,7 @@ class ReferenceStore:
             eff_now,
             has_surviving_overrides=has_prior_overrides,
         )
-        self._validate_component_state(target_seg)
+        validate_component_state(target_seg)
 
     def delete(
         self,
@@ -1481,9 +1436,8 @@ class ReferenceStore:
         now: str | None = None,
     ) -> None:
         """Delete a whole series, single occurrence, or THIS_AND_FUTURE range."""
-        saved = copy.deepcopy(self.components)
-        try:
-            norm_range = self._normalize_range(recurrence_range)
+        with self._transaction():
+            norm_range = normalize_range(recurrence_range)
             eff_now = canonical_utc_timestamp(now or DEFAULT_DTSTAMP, "now")
             assert eff_now is not None
             uid_comps, master_comp, recurring_segments, standalone_overrides = (
@@ -1505,9 +1459,6 @@ class ReferenceStore:
                 self._delete_this_and_future(
                     recurring_segments, standalone_overrides, recurrence_id, eff_now
                 )
-        except Exception:
-            self.components = saved
-            raise
 
     def edit(
         self,
@@ -1519,12 +1470,11 @@ class ReferenceStore:
         new_uid: str | None = None,
     ) -> None:
         """Edit a whole series, single occurrence, or THIS_AND_FUTURE range."""
-        saved = copy.deepcopy(self.components)
-        try:
+        with self._transaction():
             if not isinstance(patch, dict):
                 raise StoreError(f"patch must be a dict, got {patch!r}")
-            norm_range = self._normalize_range(recurrence_range)
-            self._validate_related_to(patch)
+            norm_range = normalize_range(recurrence_range)
+            validate_related_to(patch)
             for t_field in ("dtstart", "dtend", "due"):
                 if patch.get(t_field) is not None:
                     canonical_temporal_str(patch[t_field], t_field)
@@ -1574,9 +1524,6 @@ class ReferenceStore:
                     eff_now,
                     new_uid,
                 )
-        except Exception:
-            self.components = saved
-            raise
 
     @staticmethod
     def _build_timeline_entry(
@@ -1720,7 +1667,7 @@ class ReferenceStore:
             indexed_future.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
             for bound_instant, _, _, pt_bound, ov in indexed_future:
                 pt_ov_start = parse_temporal(ov["dtstart"], "dtstart")
-                ov_dur = self._compute_duration(ov)
+                ov_dur = compute_component_duration(ov)
                 matched_any = False
                 for rid_str, pt_slot in list(slot_pts.items()):
                     if pt_slot.is_date != pt_bound.is_date:
@@ -1759,7 +1706,7 @@ class ReferenceStore:
             )
             expanded_map[format_canonical_rid(pt_rid)] = (
                 parse_temporal(ov["dtstart"], "dtstart"),
-                self._compute_duration(ov),
+                compute_component_duration(ov),
                 ov,
             )
         return expanded_map, is_recurring_series
