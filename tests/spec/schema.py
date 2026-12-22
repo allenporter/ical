@@ -25,7 +25,6 @@ from __future__ import annotations
 from enum import StrEnum
 import functools
 import gzip
-import json
 import pathlib
 import re
 from typing import Any
@@ -427,26 +426,6 @@ def mode_coverage(
                     f"{rule.id}::{scen.name}"
                 )
     return coverage
-
-
-def save_rule_json(rule: SpecRule, path: pathlib.Path) -> None:
-    """Serialize a single SpecRule object to its own JSON file.
-
-    Empty `applies_under` and scenario `modes` are omitted so mode-independent
-    rules stay terse.
-    """
-    data = rule.model_dump(mode="json")
-    if not data["applies_under"]:
-        del data["applies_under"]
-    for scen in data["scenarios"]:
-        if not scen["modes"]:
-            del scen["modes"]
-        if not scen["legacy_input"]:
-            del scen["legacy_input"]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
 
 
 def load_rules_from_path(path: pathlib.Path) -> list[SpecRule]:
