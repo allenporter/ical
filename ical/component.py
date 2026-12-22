@@ -37,6 +37,7 @@ from pydantic import (
 )
 from pydantic.fields import FieldInfo
 
+from .parse_context import get_parse_context
 from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .parsing.component import ParsedComponent
 from .types.data_types import (
@@ -88,6 +89,18 @@ def adjust_recurrence_date(
             return until
         if dtstart.tzinfo is None:
             if date_value.tzinfo is not None:
+                if get_parse_context().compat.floating_dtstart_until:
+                    # RFC 5545 §3.3.10 requires a floating UNTIL when DTSTART
+                    # is floating, but some calendars (notably Apple iCloud)
+                    # emit a UTC UNTIL=...Z on floating events. Strip tzinfo
+                    # so recurrence expansion and serialization stay valid.
+                    _LOGGER.debug(
+                        "DTSTART %s is floating but UNTIL %s is timezone-aware; "
+                        "stripping tzinfo per compat mode",
+                        dtstart,
+                        date_value,
+                    )
+                    return date_value.replace(tzinfo=None)
                 raise ValueError("DTSTART is date local but UNTIL was not")
             return date_value
 
