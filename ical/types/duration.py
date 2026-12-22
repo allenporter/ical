@@ -14,9 +14,13 @@ DATETIME_PART = f"(?:{DATE_PART})?(?:{TIME_PART})?"
 WEEKS_PART = r"(?:(\d+)W)?"
 DURATION_REGEX = re.compile(f"([-+]?)P(?:{WEEKS_PART}{DATETIME_PART})$")
 
-COMPAT_TIME_PART = r"(?:T)?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?"
-COMPAT_DATETIME_PART = f"(?:{DATE_PART})?(?:{COMPAT_TIME_PART})?"
-COMPAT_DURATION_REGEX = re.compile(f"([-+]?)P(?:{WEEKS_PART}{COMPAT_DATETIME_PART})$")
+COMPAT_DATE_PART = r"(?:-?(\d+))D"
+COMPAT_TIME_PART = r"(?:T)?(?:-?(\d+)H)?(?:-?(\d+)M)?(?:-?(\d+)S)?"
+COMPAT_DATETIME_PART = f"(?:{COMPAT_DATE_PART})?(?:{COMPAT_TIME_PART})?"
+COMPAT_WEEKS_PART = r"(?:-?(\d+)W)?"
+COMPAT_DURATION_REGEX = re.compile(
+    f"([-+]?)P(?:{COMPAT_WEEKS_PART}{COMPAT_DATETIME_PART})$"
+)
 
 
 @DATA_TYPE.register("DURATION")
@@ -32,14 +36,24 @@ class DurationEncoder:
         """Parse a rfc5545 into a datetime.date."""
         if not isinstance(prop, ParsedProperty):
             raise ValueError(f"Expected ParsedProperty but was {prop}")
+        compat_enabled = get_parse_context().compat.duration
         match = DURATION_REGEX.fullmatch(prop.value)
-        if not match and get_parse_context().compat.duration:
+        if not match and compat_enabled:
             match = COMPAT_DURATION_REGEX.fullmatch(prop.value)
         if not match:
             raise ValueError(f"Expected value to match DURATION pattern: {prop.value}")
         sign, weeks, days, hours, minutes, seconds = match.groups()
-        if not any((weeks, days, hours, minutes, seconds)) or (
-            "T" in prop.value and not any((hours, minutes, seconds))
+        # In compat mode, tolerate a trailing 'T' after a date part (e.g. -P1DT)
+        # and repeated '-' signs on components of a negative duration (e.g.
+        # -P0DT-8H-30M), but reject bare P/PT or '-' inside a positive duration.
+        if (
+            not any((weeks, days, hours, minutes, seconds))
+            or (
+                not compat_enabled
+                and "T" in prop.value
+                and not any((hours, minutes, seconds))
+            )
+            or (sign != "-" and "-" in prop.value[1:])
         ):
             raise ValueError(f"Expected value to match DURATION pattern: {prop.value}")
         try:
