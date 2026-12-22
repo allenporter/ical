@@ -869,7 +869,7 @@ def test_timezone_for_dtend(
                 2022, 8, 29, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")
             ),
             end=datetime.datetime(
-                2022, 8, 29, 8, 30, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+                2022, 8, 29, 12, 30, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
             ),
         )
     )
@@ -882,7 +882,7 @@ def test_timezone_for_dtend(
         "mock-uid-1",
         Event(
             end=datetime.datetime(
-                2022, 8, 29, 8, 30, 0, tzinfo=zoneinfo.ZoneInfo("America/Denver")
+                2022, 8, 29, 10, 30, 0, tzinfo=zoneinfo.ZoneInfo("America/Denver")
             ),
         ),
     )

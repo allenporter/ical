@@ -550,7 +550,7 @@ X-WR-TIMEZONE:America/New_York
 BEGIN:VEVENT
 UID:event2
 DTSTART;TZID=America/Los_Angeles:20260709T090000
-DTEND:20260709T100000Z
+DTEND:20260709T170000Z
 END:VEVENT
 END:VCALENDAR"""
 
@@ -563,7 +563,7 @@ END:VCALENDAR"""
     assert event.dtstart == datetime.datetime(
         2026, 7, 9, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")
     )
-    assert event.dtend == datetime.datetime(2026, 7, 9, 10, 0, 0, tzinfo=datetime.UTC)
+    assert event.dtend == datetime.datetime(2026, 7, 9, 17, 0, 0, tzinfo=datetime.UTC)
 
 
 def test_parsing_no_impact_on_dates() -> None:

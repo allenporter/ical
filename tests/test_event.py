@@ -1030,3 +1030,33 @@ def test_event_floating_rdate_period_promoted_across_dst_fallback() -> None:
     assert period.end.astimezone(UTC) - period.start.astimezone(UTC) == timedelta(
         minutes=30
     )
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        pytest.param(date(2025, 5, 2), date(2025, 5, 1), id="date"),
+        pytest.param(
+            datetime(2025, 5, 1, 10, 0),
+            datetime(2025, 5, 1, 9, 0),
+            id="naive-datetime",
+        ),
+        pytest.param(
+            datetime(2025, 5, 1, 10, 0, tzinfo=UTC),
+            datetime(2025, 5, 1, 9, 0, tzinfo=UTC),
+            id="aware-utc",
+        ),
+        pytest.param(
+            datetime(2025, 5, 1, 9, 0, tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")),
+            datetime(2025, 5, 1, 10, 0, tzinfo=UTC),
+            id="cross-timezone-inverted",
+        ),
+    ],
+)
+def test_event_rejects_dtend_before_dtstart(
+    start: date | datetime,
+    end: date | datetime,
+) -> None:
+    """Event rejects dtend earlier than dtstart (#705)."""
+    with pytest.raises(CalendarParseError, match="must not be earlier than start time"):
+        Event(summary="Inverted", start=start, end=end)

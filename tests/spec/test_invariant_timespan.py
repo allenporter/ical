@@ -12,6 +12,7 @@ import pytest
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
+from ical.exceptions import CalendarParseError
 from ical.timespan import Timespan
 from ical.types import Period
 
@@ -202,7 +203,7 @@ def test_timespan_includes_transitivity_lattice() -> None:
 
 def _build_boundary_calendar() -> Calendar:
     """Build a calendar mixing normal, zero-duration, touching, and inverted events."""
-    return Calendar(
+    cal = Calendar(
         events=[
             Event(
                 uid="normal-0-2",
@@ -231,14 +232,17 @@ def _build_boundary_calendar() -> Calendar:
                 summary="Zero at 04",
                 start=_LATTICE_TIMES[4],
             ),
-            Event(
-                uid="inverted-3-1",
-                summary="Inverted 03-01",
-                start=_LATTICE_TIMES[3],
-                end=_LATTICE_TIMES[1],
-            ),
         ]
     )
+    cal.events.append(
+        Event.model_construct(
+            uid="inverted-3-1",
+            summary="Inverted 03-01",
+            dtstart=_LATTICE_TIMES[3],
+            dtend=_LATTICE_TIMES[1],
+        )
+    )
+    return cal
 
 
 def test_checked_timeline_exhaustive_lattice_windows() -> None:
@@ -570,25 +574,21 @@ def test_dst_fallback_custom_vtimezone_disambiguates_end() -> None:
 
 def test_dst_fallback_does_not_mask_genuinely_inverted_or_zero_duration() -> None:
     """Disambiguation only applies when fold=1 changes offset and resolves inversion."""
-    # 1. Genuinely inverted outside a fold hour -> stays fold=0 (not masked)
-    non_fold = Event(
-        summary="Inverted non-fold",
-        start=datetime.datetime(2023, 11, 5, 10, 0, tzinfo=LA),
-        end=datetime.datetime(2023, 11, 5, 9, 0, tzinfo=LA),
-    )
-    assert isinstance(non_fold.dtend, datetime.datetime)
-    assert non_fold.dtend.fold == 0
-    assert non_fold.computed_duration == datetime.timedelta(hours=-1)
+    # 1. Genuinely inverted outside a fold hour -> rejected (not masked)
+    with pytest.raises(CalendarParseError, match="must not be earlier than start time"):
+        Event(
+            summary="Inverted non-fold",
+            start=datetime.datetime(2023, 11, 5, 10, 0, tzinfo=LA),
+            end=datetime.datetime(2023, 11, 5, 9, 0, tzinfo=LA),
+        )
 
-    # 2. End in fold hour but still earlier than start even with fold=1 -> stays fold=0
-    still_earlier = Event(
-        summary="Still inverted even with fold=1",
-        start=datetime.datetime(2023, 11, 5, 3, 0, tzinfo=LA),
-        end=datetime.datetime(2023, 11, 5, 1, 15, tzinfo=LA),
-    )
-    assert isinstance(still_earlier.dtend, datetime.datetime)
-    assert still_earlier.dtend.fold == 0
-    assert still_earlier.computed_duration < datetime.timedelta(0)
+    # 2. End in fold hour but still earlier than start even with fold=1 -> rejected
+    with pytest.raises(CalendarParseError, match="must not be earlier than start time"):
+        Event(
+            summary="Still inverted even with fold=1",
+            start=datetime.datetime(2023, 11, 5, 3, 0, tzinfo=LA),
+            end=datetime.datetime(2023, 11, 5, 1, 15, tzinfo=LA),
+        )
 
     # 3. Equal ambiguous start/end -> stays zero-duration fold=0 per RFC 5545 §3.3.5
     zero_dur = Event(
