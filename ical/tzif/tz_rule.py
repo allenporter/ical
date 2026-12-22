@@ -55,9 +55,12 @@ def _parse_time(values: dict[str, Any]) -> datetime.timedelta | None:
         hour = hour[1:]
     minutes = values.get("minutes") or "0"
     seconds = values.get("seconds") or "0"
-    return datetime.timedelta(
-        seconds=sign * (int(hour) * 60 * 60 + int(minutes) * 60 + int(seconds))
-    )
+    try:
+        return datetime.timedelta(
+            seconds=sign * (int(hour) * 60 * 60 + int(minutes) * 60 + int(seconds))
+        )
+    except OverflowError as err:
+        raise ValueError(f"TZ rule offset out of range: {values}") from err
 
 
 @dataclass
