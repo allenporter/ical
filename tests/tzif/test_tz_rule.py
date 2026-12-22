@@ -310,6 +310,7 @@ def test_rule_date_as_rrule_negative_and_overflow_times(
         pytest.param("<-04>4<-03>,M9.1.6/24,M4.1.6/24", id="america-santiago-24h"),
         pytest.param("TEST0TDST,M3.1.0/-1,M2.5.0/24", id="month-boundary-feb-leap"),
         pytest.param("TEST0TDST,M2.5.0/-1,M1.1.0/-1", id="feb-neg-and-jan-dec-wrap"),
+        pytest.param("TEST0TDST,M4.4.4/72,M10.5.0/0", id="week4-next-month-overflow"),
     ],
 )
 def test_rrule_observances_matches_as_rrule_across_years(tz_str: str) -> None:

@@ -772,8 +772,7 @@ def test_from_tzif_vtimezone_transition_parity_with_zoneinfo(
 ) -> None:
     """Verify Timezone.from_tzif matches ZoneInfo around every DST transition."""
     result = timezoneinfo.read(tz_id)
-    if result.rule is None:
-        return
+    assert result.rule is not None
     ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(tz_id))
     zi = zoneinfo.ZoneInfo(tz_id)
 
