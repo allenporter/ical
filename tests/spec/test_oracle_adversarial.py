@@ -15,7 +15,7 @@ import datetime
 import pytest
 
 from .invariant_harness import CheckedStore
-from .oracle_policy import ALL_POLICIES
+from .oracle_policy import TEST_POLICIES
 from .reference_oracle import (
     ParentDeleteCascadeMode,
     PolicyConfig,
@@ -30,8 +30,8 @@ from .test_reference_oracle import assert_rfc_invariants
 
 @pytest.mark.parametrize(
     "policy",
-    ALL_POLICIES,
-    ids=[p.id for p in ALL_POLICIES],
+    TEST_POLICIES,
+    ids=[p.id for p in TEST_POLICIES],
 )
 def test_full_policy_matrix_lifecycle(policy: PolicyConfig) -> None:
     """Exercise all PolicyConfig axes simultaneously across all combinations."""

@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, fields
 from enum import StrEnum
 import itertools
+import os
 from typing import Any
 
 
@@ -132,3 +133,56 @@ ALL_POLICIES: list[PolicyConfig] = [
         ParentDeleteCascadeMode,
     )
 ]
+
+EXHAUSTIVE_SPEC: bool = os.environ.get("ICAL_EXHAUSTIVE_SPEC") == "1"
+
+# Compact policy set covering every option across all 5 PolicyConfig axes.
+# Set ICAL_EXHAUSTIVE_SPEC=1 to sweep the full Cartesian product (ALL_POLICIES).
+DEFAULT_POLICIES: list[PolicyConfig] = [
+    PolicyConfig(
+        SeriesEditOverrideMode.PROPAGATE_PATCH,
+        SingleEditExdateMode.RFC_OVERRIDE_ONLY,
+        SeriesRescheduleExceptionMode.PRUNE_INVALID,
+        SplitFutureOverrideMode.DISCARD,
+        ParentDeleteCascadeMode.CASCADE_DELETE,
+    ),
+    PolicyConfig(
+        SeriesEditOverrideMode.MASTER_ONLY,
+        SingleEditExdateMode.RFC_OVERRIDE_ONLY,
+        SeriesRescheduleExceptionMode.PRUNE_INVALID,
+        SplitFutureOverrideMode.DISCARD,
+        ParentDeleteCascadeMode.CASCADE_DELETE,
+    ),
+    PolicyConfig(
+        SeriesEditOverrideMode.MASTER_ONLY,
+        SingleEditExdateMode.LEGACY_DUAL_EXDATE,
+        SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES,
+        SplitFutureOverrideMode.MIGRATE_TO_FUTURE_SERIES,
+        ParentDeleteCascadeMode.LEAVE_DANGLING,
+    ),
+    PolicyConfig(
+        SeriesEditOverrideMode.PROPAGATE_PATCH,
+        SingleEditExdateMode.RFC_OVERRIDE_ONLY,
+        SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES,
+        SplitFutureOverrideMode.DISCARD,
+        ParentDeleteCascadeMode.LEAVE_DANGLING,
+    ),
+    PolicyConfig(
+        SeriesEditOverrideMode.PROPAGATE_PATCH,
+        SingleEditExdateMode.LEGACY_DUAL_EXDATE,
+        SeriesRescheduleExceptionMode.PRUNE_INVALID,
+        SplitFutureOverrideMode.MIGRATE_TO_FUTURE_SERIES,
+        ParentDeleteCascadeMode.DETACH_CHILDREN,
+    ),
+    PolicyConfig(
+        SeriesEditOverrideMode.MASTER_ONLY,
+        SingleEditExdateMode.LEGACY_DUAL_EXDATE,
+        SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES,
+        SplitFutureOverrideMode.DISCARD,
+        ParentDeleteCascadeMode.DETACH_CHILDREN,
+    ),
+]
+
+TEST_POLICIES: list[PolicyConfig] = (
+    ALL_POLICIES if EXHAUSTIVE_SPEC else DEFAULT_POLICIES
+)

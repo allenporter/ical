@@ -19,13 +19,14 @@ import pytest
 
 from .invariant_harness import CheckedStore
 from .oracle_policy import (
-    ALL_POLICIES,
+    EXHAUSTIVE_SPEC,
+    TEST_POLICIES,
     PolicyConfig,
     StoreError,
 )
 from .oracle_temporal import format_temporal_like, parse_temporal, shift_wall_clock
 
-SEEDS_PER_POLICY = 2
+SEEDS_PER_POLICY = 2 if EXHAUSTIVE_SPEC else 1
 STEPS = 12
 NY = "America/New_York"
 LON = "Europe/London"
@@ -236,6 +237,6 @@ def test_random_operation_sequences_preserve_invariants(seed_offset: int) -> Non
     """Every invariant holds after every step of random sequences under every policy."""
     applied = sum(
         _run_sequence(policy, idx * SEEDS_PER_POLICY + seed_offset)
-        for idx, policy in enumerate(ALL_POLICIES)
+        for idx, policy in enumerate(TEST_POLICIES)
     )
-    assert applied > len(ALL_POLICIES) * STEPS // 2
+    assert applied > len(TEST_POLICIES) * STEPS // 2

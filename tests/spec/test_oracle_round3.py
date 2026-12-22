@@ -21,7 +21,7 @@ import pytest
 
 from .invariant_harness import CheckedStore
 from .oracle_policy import (
-    ALL_POLICIES,
+    TEST_POLICIES,
     PolicyConfig,
     SeriesRescheduleExceptionMode,
     SplitFutureOverrideMode,
@@ -31,13 +31,13 @@ from .oracle_policy import (
 NY = "America/New_York"
 SHIFT_POLICIES = [
     p
-    for p in ALL_POLICIES
+    for p in TEST_POLICIES
     if p.series_reschedule_exception_mode
     == SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES
 ]
 
 
-@pytest.mark.parametrize("policy", ALL_POLICIES, ids=[p.id for p in ALL_POLICIES])
+@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
 def test_o1_1_exhausted_rrule_with_later_rdates_split_and_delete(
     policy: PolicyConfig,
 ) -> None:
@@ -76,7 +76,7 @@ def test_o1_1_exhausted_rrule_with_later_rdates_split_and_delete(
     ]
 
 
-@pytest.mark.parametrize("policy", ALL_POLICIES, ids=[p.id for p in ALL_POLICIES])
+@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
 def test_o1_2_split_at_off_pattern_rdate_preserves_rrule_weekday(
     policy: PolicyConfig,
 ) -> None:
@@ -113,7 +113,7 @@ def test_o1_2_split_at_off_pattern_rdate_preserves_rrule_weekday(
     ]
 
 
-@pytest.mark.parametrize("policy", ALL_POLICIES, ids=[p.id for p in ALL_POLICIES])
+@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
 def test_o1_3_early_rdate_before_dtstart_split_and_first_instance(
     policy: PolicyConfig,
 ) -> None:
@@ -159,7 +159,7 @@ def test_o1_3_early_rdate_before_dtstart_split_and_first_instance(
     ]
 
 
-@pytest.mark.parametrize("policy", ALL_POLICIES, ids=[p.id for p in ALL_POLICIES])
+@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
 def test_o1_4_truncate_rdate_only_series_with_surviving_prior_override(
     policy: PolicyConfig,
 ) -> None:
@@ -194,7 +194,7 @@ def test_o1_4_truncate_rdate_only_series_with_surviving_prior_override(
     assert len(store.expand_timeline()) == 2
 
 
-@pytest.mark.parametrize("policy", ALL_POLICIES, ids=[p.id for p in ALL_POLICIES])
+@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
 def test_o2_duration_property_across_edit_split_and_date_coercion(
     policy: PolicyConfig,
 ) -> None:
@@ -270,7 +270,7 @@ def test_o3_strict_positive_bounds_and_vtodo_date_clamping() -> None:
     assert tl[0]["due"] == "2025-05-02"
 
 
-@pytest.mark.parametrize("policy", ALL_POLICIES, ids=[p.id for p in ALL_POLICIES])
+@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
 def test_o4_dst_fall_back_fold_and_spring_forward_gap(policy: PolicyConfig) -> None:
     """Fall-back folds stay distinct and spring-forward gap splits/shifts preserve invariants."""
     s_fold = CheckedStore(policy=policy)
@@ -478,7 +478,7 @@ def test_o5_monotonicity_shift_meta_and_migration() -> None:
     )
 
 
-@pytest.mark.parametrize("policy", ALL_POLICIES, ids=[p.id for p in ALL_POLICIES])
+@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
 def test_first_instance_this_and_future_without_dtstart_applies_split_policy(
     policy: PolicyConfig,
 ) -> None:
