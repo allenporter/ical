@@ -34,9 +34,8 @@ _TZ_FIELDS = ("dtstart", "dtend", "due", "recurrence_id")
 _TZ_LIST_FIELDS = ("rdate", "exdate")
 
 
-def unique_identity(components: list[Component], ctx: CheckContext) -> list[str]:
+def unique_identity(components: list[Component], _ctx: CheckContext) -> list[str]:
     """(UID, RECURRENCE-ID) is unique across the calendar."""
-    del ctx
     seen: set[tuple[str, str]] = set()
     errors: list[str] = []
     for comp in items(components):
@@ -47,9 +46,8 @@ def unique_identity(components: list[Component], ctx: CheckContext) -> list[str]
     return errors
 
 
-def single_main_per_uid(components: list[Component], ctx: CheckContext) -> list[str]:
+def single_main_per_uid(components: list[Component], _ctx: CheckContext) -> list[str]:
     """Each UID has at most one main component (no RECURRENCE-ID)."""
-    del ctx
     counts: dict[str, int] = {}
     for comp in items(components):
         if comp.get("recurrence_id") is None:
@@ -60,10 +58,9 @@ def single_main_per_uid(components: list[Component], ctx: CheckContext) -> list[
 
 
 def override_has_recurring_main(
-    components: list[Component], ctx: CheckContext
+    components: list[Component], _ctx: CheckContext
 ) -> list[str]:
     """Every override has a recurring main component of the same type and UID."""
-    del ctx
     errors: list[str] = []
     for comp in items(components):
         if not is_override(comp):
@@ -79,10 +76,9 @@ def override_has_recurring_main(
 
 
 def override_rid_matches_main_form(
-    components: list[Component], ctx: CheckContext
+    components: list[Component], _ctx: CheckContext
 ) -> list[str]:
     """An override's RECURRENCE-ID has the main DTSTART's value type and floating-ness."""
-    del ctx
     errors: list[str] = []
     for comp in items(components):
         main = main_of(components, str(comp.get("uid")))
@@ -129,15 +125,17 @@ def override_rid_is_candidate(
                 for c in items(components)
                 if c.get("uid") == uid and is_legacy_segment(c)
             ]
-        try:
-            pt_main = try_parse(main["dtstart"], "dtstart")
-            assert pt_main is not None
-            key = format_canonical_rid(
-                align_rid_to_master(comp["recurrence_id"], pt_main)
-            )
-            ok = key in _candidate_keys(gens)
-        except (StoreError, ValueError, AssertionError):
+        pt_main = try_parse(main.get("dtstart"), "dtstart")
+        if pt_main is None:
             ok = False
+        else:
+            try:
+                key = format_canonical_rid(
+                    align_rid_to_master(comp["recurrence_id"], pt_main)
+                )
+                ok = key in _candidate_keys(gens)
+            except (StoreError, ValueError):
+                ok = False
         if not ok:
             errors.append(
                 f"override {label(comp)} is not a candidate occurrence of its main"
@@ -154,9 +152,8 @@ def _referenced_tzids(comp: Component) -> set[str]:
     return {tzid for raw in values if (tzid := extract_raw_tzid(raw)) is not None}
 
 
-def vtimezone_coverage(components: list[Component], ctx: CheckContext) -> list[str]:
+def vtimezone_coverage(components: list[Component], _ctx: CheckContext) -> list[str]:
     """A unique, non-empty VTIMEZONE exists for every TZID referenced by a component."""
-    del ctx
     defined: set[str] = set()
     errors: list[str] = []
     for comp in components:
@@ -179,10 +176,9 @@ def vtimezone_coverage(components: list[Component], ctx: CheckContext) -> list[s
 
 
 def override_dtstart_matches_main_form(
-    components: list[Component], ctx: CheckContext
+    components: list[Component], _ctx: CheckContext
 ) -> list[str]:
     """Every override's DTSTART matches its main DTSTART's value type and floating-ness."""
-    del ctx
     errors: list[str] = []
     for comp in items(components):
         main = main_of(components, str(comp.get("uid")))
@@ -220,10 +216,9 @@ def _raw_rel_targets(comp: Component, reltype: str) -> tuple[list[str], list[str
 
 
 def related_to_split_graph_valid(
-    components: list[Component], ctx: CheckContext
+    components: list[Component], _ctx: CheckContext
 ) -> list[str]:
     """RELATED-TO NEXT/FIRST split chains are acyclic, non-self-referential, and linear."""
-    del ctx
     errors: list[str] = []
     next_edge: dict[str, str] = {}
     first_edge: dict[str, str] = {}

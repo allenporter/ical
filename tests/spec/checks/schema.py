@@ -7,7 +7,7 @@ and carries positive examples (MUST pass) and negative examples (MUST fail) so t
 predicate can be vacuous. Citations are verified byte-for-byte exactly like rules.
 
 Id scheme: `I-C-###` component scope, `I-K-###` calendar scope, `I-T-###` transition
-scope.
+scope, `I-W-###` wire scope.
 """
 
 from __future__ import annotations

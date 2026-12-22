@@ -218,23 +218,11 @@ def oracle_query_ids(
     w_end: datetime.datetime | None = None,
 ) -> list[str]:
     """Compute the expected ordered item IDs for a timeline query."""
-    if kind in (QueryKind.OVERLAPPING, QueryKind.ON_DATE):
+    if kind in (QueryKind.OVERLAPPING, QueryKind.ON_DATE) or (
+        kind == QueryKind.MATERIALIZE and w_end is not None
+    ):
         if w_end is None:
             raise ValueError(f"{kind.value} requires w_end")
-        if w_end <= w_start:
-            return []
-        window = Interval(w_start, w_end)
-        return [
-            item_id for span, item_id in universe if oracle_intersects(span, window)
-        ]
-
-    if kind == QueryKind.MATERIALIZE:
-        if w_end is None:
-            return [
-                item_id
-                for span, item_id in universe
-                if span.start_utc > w_start or span.end_utc > w_start
-            ]
         if w_end <= w_start:
             return []
         window = Interval(w_start, w_end)
@@ -257,7 +245,7 @@ def oracle_query_ids(
     if kind == QueryKind.START_AFTER:
         return [item_id for span, item_id in universe if span.start_utc > w_start]
 
-    if kind == QueryKind.ACTIVE_AFTER:
+    if kind in (QueryKind.ACTIVE_AFTER, QueryKind.MATERIALIZE):
         return [
             item_id
             for span, item_id in universe
@@ -308,18 +296,16 @@ def check_timeline_window_laws(
     violations: list[str] = []
 
     # Law 1: Empty/inverted window emptiness
-    for (start, end), ids in overlapping_map.items():
-        if end <= start and ids:
-            violations.append(
-                f"empty/inverted overlapping({start.isoformat()}, {end.isoformat()}) "
-                f"returned {list(ids)}"
-            )
-    for (start, end), ids in included_map.items():
-        if end <= start and ids:
-            violations.append(
-                f"empty/inverted included({start.isoformat()}, {end.isoformat()}) "
-                f"returned {list(ids)}"
-            )
+    for label, result_map in (
+        ("overlapping", overlapping_map),
+        ("included", included_map),
+    ):
+        for (start, end), ids in result_map.items():
+            if end <= start and ids:
+                violations.append(
+                    f"empty/inverted {label}({start.isoformat()}, {end.isoformat()}) "
+                    f"returned {list(ids)}"
+                )
 
     # Law 2: Containment: included(s, e) <= overlapping(s, e)
     for window, inc_ids in included_map.items():
