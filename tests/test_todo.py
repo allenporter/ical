@@ -603,3 +603,32 @@ def test_todo_end_and_computed_duration_without_dtstart() -> None:
     todo = Todo.model_construct(duration=datetime.timedelta(hours=1))
     assert todo.end is None
     assert todo.computed_duration == datetime.timedelta(hours=1)
+
+
+def test_todo_dst_fallback_due_disambiguation_and_fold1_preserved() -> None:
+    """Todo across DST fall-back disambiguates due to fold=1 and preserves dtstart (#769)."""
+    la = zoneinfo.ZoneInfo("America/Los_Angeles")
+    # Ambiguous fold=0 inputs (as parsed from ICS) disambiguate due -> fold=1
+    from_fold0 = Todo(
+        summary="Fall-Back Todo",
+        dtstart=datetime.datetime(2023, 11, 5, 1, 45, tzinfo=la, fold=0),
+        due=datetime.datetime(2023, 11, 5, 1, 15, tzinfo=la, fold=0),
+    )
+    assert isinstance(from_fold0.dtstart, datetime.datetime)
+    assert isinstance(from_fold0.due, datetime.datetime)
+    assert from_fold0.dtstart == datetime.datetime(
+        2023, 11, 5, 1, 45, tzinfo=la, fold=0
+    )
+    assert from_fold0.due.fold == 1
+    assert from_fold0.computed_duration == datetime.timedelta(minutes=30)
+
+    # Explicit fold=1 due must not be treated as due < dtstart (wall-clock bug)
+    explicit_fold1 = Todo(
+        summary="Explicit fold=1 Todo",
+        dtstart=datetime.datetime(2023, 11, 5, 1, 45, tzinfo=la, fold=0),
+        due=datetime.datetime(2023, 11, 5, 1, 15, tzinfo=la, fold=1),
+    )
+    assert explicit_fold1.dtstart == datetime.datetime(
+        2023, 11, 5, 1, 45, tzinfo=la, fold=0
+    )
+    assert explicit_fold1.computed_duration == datetime.timedelta(minutes=30)

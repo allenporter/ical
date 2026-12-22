@@ -36,6 +36,7 @@ from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .parsing.component import ParsedComponent
 from .types.data_types import DATA_TYPE, get_field_type_info, serialize_field
 from .types.period import Period
+from .util import disambiguate_fall_back_end
 from .exceptions import CalendarParseError
 
 if TYPE_CHECKING:
@@ -155,11 +156,11 @@ def _validate_rdate_period(
     dtstart: datetime.datetime,
 ) -> Period:
     if period.start.tzinfo is None and dtstart.tzinfo is not None:
-        updates: dict[str, Any] = {
-            "start": period.start.replace(tzinfo=dtstart.tzinfo),
-        }
+        new_start = period.start.replace(tzinfo=dtstart.tzinfo)
+        updates: dict[str, Any] = {"start": new_start}
         if period.end is not None:
-            updates["end"] = period.end.replace(tzinfo=dtstart.tzinfo)
+            new_end = period.end.replace(tzinfo=dtstart.tzinfo)
+            updates["end"] = disambiguate_fall_back_end(new_start, new_end)
         return period.model_copy(update=updates)
     return period
 

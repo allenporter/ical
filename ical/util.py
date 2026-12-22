@@ -89,6 +89,20 @@ def elapsed_duration(
     return end - start
 
 
+@overload
+def add_elapsed_duration(
+    start: datetime.datetime,
+    duration: datetime.timedelta,
+) -> datetime.datetime: ...
+
+
+@overload
+def add_elapsed_duration(
+    start: datetime.date,
+    duration: datetime.timedelta,
+) -> datetime.date: ...
+
+
 def add_elapsed_duration(
     start: datetime.date | datetime.datetime,
     duration: datetime.timedelta,
@@ -103,6 +117,54 @@ def add_elapsed_duration(
     if isinstance(start, datetime.datetime) and start.tzinfo is not None:
         return (start.astimezone(datetime.UTC) + duration).astimezone(start.tzinfo)
     return start + duration
+
+
+@overload
+def disambiguate_fall_back_end(
+    start: datetime.datetime,
+    end: datetime.datetime,
+) -> datetime.datetime: ...
+
+
+@overload
+def disambiguate_fall_back_end(
+    start: datetime.date | datetime.datetime,
+    end: datetime.date | datetime.datetime,
+) -> datetime.date | datetime.datetime: ...
+
+
+def disambiguate_fall_back_end(
+    start: datetime.date | datetime.datetime,
+    end: datetime.date | datetime.datetime,
+) -> datetime.date | datetime.datetime:
+    """Resolve an ambiguous end time across a daylight-saving fall-back.
+
+    When clocks fall back (for example, 01:00-01:59 happens twice), iCalendar
+    local timestamps have no way to say whether a time refers to the first pass
+    (``fold=0``) or the second pass (``fold=1``), so parsed times default to
+    the first pass. For an event that starts during the first pass and ends
+    during the second (e.g., 01:45 -> 01:15), parsing both as the first pass
+    makes ``end`` look earlier than ``start``.
+
+    If ``end`` is earlier than ``start`` in UTC, falls in a repeated fall-back
+    hour, and moving it to the second pass (``fold=1``) puts it at or after
+    ``start``, return ``end.replace(fold=1)``. Otherwise return ``end``
+    unchanged.
+    """
+    if (
+        not isinstance(start, datetime.datetime)
+        or not isinstance(end, datetime.datetime)
+        or start.tzinfo is None
+        or end.tzinfo is None
+        or end.fold != 0
+    ):
+        return end
+    if to_utc(end) >= to_utc(start):
+        return end
+    end_fold1 = end.replace(fold=1)
+    if end_fold1.utcoffset() != end.utcoffset() and to_utc(end_fold1) >= to_utc(start):
+        return end_fold1
+    return end
 
 
 @overload
