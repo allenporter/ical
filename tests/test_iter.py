@@ -29,6 +29,8 @@ from ical.iter import (
     RulesetIterable,
     SortableItemValue,
     SortedItemIterable,
+    as_rrule,
+    has_occurrence,
 )
 from ical.timespan import Timespan
 from ical.types.period import Period
@@ -1096,3 +1098,11 @@ def test_sorted_item_iterable_concurrent_queries() -> None:
 
     for result in results:
         assert result == expected
+
+
+def test_has_occurrence_date_max_does_not_overflow() -> None:
+    """has_occurrence with datetime.date.max on a datetime series returns False."""
+    start = datetime.datetime(2025, 1, 1, 9, 0, tzinfo=_UTC)
+    recur = as_rrule(Recur.from_rrule("FREQ=DAILY;COUNT=3"), [], [], start)
+    assert recur is not None
+    assert has_occurrence(recur, datetime.date.max) is False

@@ -212,12 +212,44 @@ class GenericStore(Generic[_T]):
         When deleting individual instances, the range property may specify
         if deletion of just a specific instance, or a range of instances.
         """
-        self._delete(
-            uid,
-            recurrence_id=recurrence_id,
-            recurrence_range=recurrence_range,
-            cascade=True,
+        if self._is_first_instance_split(uid, recurrence_id, recurrence_range):
+            # Deleting from the first instance onward removes the entire series
+            # (master and all standalone overrides).
+            recurrence_id = None
+
+        include_exdates = (
+            recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE
         )
+        items_to_delete: list[_T] = [
+            item
+            for _, item in match_items(
+                self._items, uid, recurrence_id, include_exdates=include_exdates
+            )
+        ]
+        if not items_to_delete:
+            raise self._exc(
+                f"No existing item with uid/recurrence_id: {uid}/{recurrence_id}"
+            )
+
+        truncated_master: _T | None = None
+        for store_item in items_to_delete:
+            updated = self._apply_delete(store_item, recurrence_id, recurrence_range)
+            if updated is not None and updated.recurrence_id is None:
+                truncated_master = updated
+
+        if (
+            recurrence_id is not None
+            and recurrence_range == Range.THIS_AND_FUTURE
+            and truncated_master is not None
+            and truncated_master.dtstart is not None
+        ):
+            self._purge_future_overrides(
+                uid, truncated_master, truncated_master.dtstart, recurrence_id
+            )
+
+        # Cascade-delete PARENT-related children only when the entire UID is removed.
+        if not any(item.uid == uid for item in self._items):
+            self._cascade_delete_children(uid)
 
     def _find_master(self, uid: str) -> _T | None:
         """Return the master component (recurrence_id is None) for uid, if any."""
@@ -286,60 +318,22 @@ class GenericStore(Generic[_T]):
             ex for ex in exdates if comparable_in_series(ex, tzinfo) not in discarded
         ]
 
-    def _delete(
+    def _is_first_instance_split(
         self,
         uid: str,
-        recurrence_id: str | None = None,
-        recurrence_range: Range = Range.NONE,
-        *,
-        cascade: bool = True,
-    ) -> _T | None:
-        if recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE:
-            # Deleting from the first instance onward removes the entire series
-            # (master and all standalone overrides).
-            master = self._find_master(uid)
-            if (
-                master is not None
-                and master.recurring
-                and master.dtstart is not None
-                and is_first_instance(master, master.dtstart, recurrence_id)
-            ):
-                recurrence_id = None
-
-        include_exdates = (
-            recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE
+        recurrence_id: str | None,
+        recurrence_range: Range,
+    ) -> bool:
+        """Return True if a THIS_AND_FUTURE operation targets the series's first instance."""
+        if recurrence_id is None or recurrence_range != Range.THIS_AND_FUTURE:
+            return False
+        master = self._find_master(uid)
+        return (
+            master is not None
+            and master.recurring
+            and master.dtstart is not None
+            and is_first_instance(master, master.dtstart, recurrence_id)
         )
-        items_to_delete: list[_T] = [
-            item
-            for _, item in match_items(
-                self._items, uid, recurrence_id, include_exdates=include_exdates
-            )
-        ]
-        if not items_to_delete:
-            raise self._exc(
-                f"No existing item with uid/recurrence_id: {uid}/{recurrence_id}"
-            )
-
-        truncated_master: _T | None = None
-        for store_item in items_to_delete:
-            updated = self._apply_delete(store_item, recurrence_id, recurrence_range)
-            if updated is not None and updated.recurrence_id is None:
-                truncated_master = updated
-
-        if (
-            recurrence_id is not None
-            and recurrence_range == Range.THIS_AND_FUTURE
-            and truncated_master is not None
-            and truncated_master.dtstart is not None
-        ):
-            truncated_master = self._purge_future_overrides(
-                uid, truncated_master, truncated_master.dtstart, recurrence_id
-            )
-
-        # Cascade-delete PARENT-related children only when the entire UID is removed.
-        if cascade and not any(item.uid == uid for item in self._items):
-            self._cascade_delete_children(uid)
-        return truncated_master
 
     def _cascade_delete_children(self, parent_uid: str) -> None:
         """Remove items that reference parent_uid with reltype PARENT."""
@@ -426,18 +420,11 @@ class GenericStore(Generic[_T]):
         when encoded.
         """
         first_instance_rid: str | None = None
-        if recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE:
+        if self._is_first_instance_split(uid, recurrence_id, recurrence_range):
             # Editing from the first instance onward is equivalent to editing
             # the entire series in place (no split needed).
-            master = self._find_master(uid)
-            if (
-                master is not None
-                and master.recurring
-                and master.dtstart is not None
-                and is_first_instance(master, master.dtstart, recurrence_id)
-            ):
-                first_instance_rid = recurrence_id
-                recurrence_id = None
+            first_instance_rid = recurrence_id
+            recurrence_id = None
 
         include_exdates = (
             recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE
@@ -622,6 +609,7 @@ class GenericStore(Generic[_T]):
         """Split a recurring series at recurrence_id into a new-UID segment."""
         partial_update, update = _base_update(store_item, item)
         split_uid: str | None = None
+        split_dt: datetime.date | datetime.datetime | None = None
         if store_item.recurring:
             split_uid = self._resolve_split_uid(item)
             update.update(
@@ -640,10 +628,8 @@ class GenericStore(Generic[_T]):
             update.update(shift_end_or_due(store_item, dtstart, partial_update))
             if store_item.dtstart is not None:
                 tzinfo = tzinfo_of(store_item.dtstart)
-                split_norm = comparable_in_series(
-                    parse_rid_with_default_tz(recurrence_id, store_item.dtstart),
-                    tzinfo,
-                )
+                split_dt = parse_rid_with_default_tz(recurrence_id, store_item.dtstart)
+                split_norm = comparable_in_series(split_dt, tzinfo)
                 # If the original RRULE already ended strictly before split_dt
                 # (e.g., splitting at a later RDATE), drop the dead RRULE.
                 if (
@@ -701,31 +687,61 @@ class GenericStore(Generic[_T]):
                     )
                     update["rrule"] = eff_rrule.model_copy(update={"count": new_count})
 
+        if not store_item.recurring or store_item.dtstart is None or split_dt is None:
+            new_item, new_timezones = self._finalize_item(
+                cast(_T, store_item.copy_and_validate(update=update))
+            )
+            self._timezones.extend(new_timezones)
+            self._items[store_index] = new_item
+            return
+
+        trunc_updates: dict[str, Any] = {
+            **truncate_item_before(store_item, store_item.dtstart, split_dt),
+            **self._revision_update(store_item),
+        }
+        future_overrides = (
+            self._future_overrides(store_item.uid, store_item.dtstart, recurrence_id)
+            if store_item.uid is not None
+            else []
+        )
+        # Keep master recurring if a prior override still references it so the
+        # timeline suppresses master's DTSTART in favor of the override.
+        eff_dtstart = trunc_updates.get("dtstart", store_item.dtstart)
+        eff_rrule = trunc_updates.get("rrule", store_item.rrule)
+        eff_rdate = trunc_updates.get("rdate", store_item.rdate)
+        future_ids = {id(ov) for ov in future_overrides}
+        if not (eff_rrule or eff_rdate) and any(
+            other.uid == store_item.uid
+            and other.recurrence_id is not None
+            and id(other) not in future_ids
+            for other in self._items
+        ):
+            trunc_updates["rdate"] = [eff_dtstart]
+
+        if split_uid is not None:
+            orig_rels, new_rels = link_split_segments(
+                store_item,
+                update.get("related_to", store_item.related_to),
+                split_uid,
+            )
+            trunc_updates["related_to"] = orig_rels
+            update["related_to"] = new_rels
+
         new_item, new_timezones = self._finalize_item(
             cast(_T, store_item.copy_and_validate(update=update))
         )
-        truncated_master = self._delete(
-            store_item.uid,
-            recurrence_id=recurrence_id,
-            recurrence_range=Range.THIS_AND_FUTURE,
-            cascade=False,
+        truncated_master, trunc_timezones = self._finalize_item(
+            cast(_T, store_item.copy_and_validate(update=trunc_updates))
         )
-        if truncated_master is not None and split_uid is not None:
-            orig_rels, new_rels = link_split_segments(
-                truncated_master, new_item, split_uid
-            )
-            truncated_master = self._replace_item(
-                truncated_master, {"related_to": orig_rels}
-            )
-            new_item = cast(
-                _T, new_item.copy_and_validate(update={"related_to": new_rels})
-            )
-        insert_index = (
-            self._items.index(truncated_master)
-            if truncated_master is not None
-            else min(store_index, len(self._items))
-        )
-        self._timezones.extend(new_timezones)
+        self._items[store_index] = truncated_master
+        for ov in future_overrides:
+            self._items.remove(ov)
+        insert_index = self._items.index(truncated_master)
+        seen_tz_ids = {tz.tz_id for tz in self._timezones}
+        for tz in (*new_timezones, *trunc_timezones):
+            if tz.tz_id not in seen_tz_ids:
+                self._timezones.append(tz)
+                seen_tz_ids.add(tz.tz_id)
         self._items.insert(insert_index, new_item)
 
 

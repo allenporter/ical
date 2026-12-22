@@ -24,15 +24,13 @@ from .parsing.component import ParsedComponent
 from .types.date_time import DateTimeEncoder
 from .types.recur import Frequency, Recur, RecurrenceId
 from .component import ComponentModel
-from .exceptions import CalendarParseError
-from .iter import RulesetIterable, build_rrule
+from .exceptions import CalendarParseError, RecurrenceError
+from .iter import RulesetIterable, build_rrule, has_occurrence
 from .util import (
-    is_aware,
     parse_date_and_datetime,
     parse_date_and_datetime_list,
     parse_rdate_list,
     resolve_dst_gap,
-    to_utc,
 )
 from .types.period import Period
 
@@ -162,16 +160,10 @@ def _has_occurrence(
         [],
         exdate,
     )
-    candidate_aware = is_aware(candidate)
-    target = to_utc(candidate) if candidate_aware else candidate
-    for occ in ruleset.iter_after(candidate):
-        if isinstance(occ, datetime.datetime):
-            current = to_utc(occ) if candidate_aware else occ
-            if current == target:
-                return True
-            if current > target:
-                return False
-    return False
+    try:
+        return has_occurrence(ruleset, candidate)
+    except RecurrenceError:
+        return False
 
 
 def normalize_recurrence_ids(events: list[Event]) -> None:

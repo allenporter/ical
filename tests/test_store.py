@@ -3045,8 +3045,20 @@ def test_re_edit_todo_override_dtstart_preserves_due_duration(
             datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
             datetime.datetime(2025, 5, 5, 23, 59, 59, tzinfo=datetime.UTC),
         ),
+        (
+            datetime.date(2025, 5, 1),
+            datetime.date(2025, 5, 2),
+            "FREQ=DAILY;UNTIL=20250505",
+            datetime.datetime(
+                2025, 5, 1, 18, 0, tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")
+            ),
+            datetime.datetime(
+                2025, 5, 1, 19, 0, tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")
+            ),
+            datetime.datetime(2025, 5, 6, 6, 59, 59, tzinfo=datetime.UTC),
+        ),
     ],
-    ids=["datetime_to_date", "date_to_floating", "date_to_utc"],
+    ids=["datetime_to_date", "date_to_floating", "date_to_utc", "date_to_zoned"],
 )
 def test_whole_series_dtstart_type_transition_realigns_until(
     calendar: Calendar,
@@ -3071,6 +3083,79 @@ def test_whole_series_dtstart_type_transition_realigns_until(
     store.edit("until-align", Event(dtstart=new_start, dtend=new_end))
     assert calendar.events[0].rrule is not None
     assert calendar.events[0].rrule.until == expected_until
+
+
+def test_store_match_subdaily_uses_seekable_lookup(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Looking up a non-matching recurrence_id on a long minutely series stays fast."""
+    store.add(
+        Event(
+            uid="minutely-1",
+            summary="Tick",
+            dtstart=datetime.datetime(2020, 1, 1, 0, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2020, 1, 1, 0, 1, tzinfo=datetime.UTC),
+            rrule=Recur.from_rrule("FREQ=MINUTELY"),
+        )
+    )
+    with pytest.raises(EventStoreError):
+        store.delete("minutely-1", recurrence_id="20250601T000030Z")
+
+
+def test_edit_this_and_future_is_atomic_on_error(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """A failed THIS_AND_FUTURE edit leaves the original series untouched."""
+    store.add(
+        Event(
+            uid="atomic-split",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30, tzinfo=datetime.UTC),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+    before_events = list(calendar.events)
+    bad_tz = datetime.timezone(datetime.timedelta(hours=5, minutes=45), name="Not/ATz")
+    with pytest.raises(EventStoreError):
+        store.edit(
+            "atomic-split",
+            Event(
+                dtstart=datetime.datetime(2025, 5, 3, 10, 0, tzinfo=bad_tz),
+                dtend=datetime.datetime(2025, 5, 3, 10, 30, tzinfo=bad_tz),
+            ),
+            recurrence_id="20250503T090000Z",
+            recurrence_range=Range.THIS_AND_FUTURE,
+        )
+    assert calendar.events == before_events
+
+
+def test_edit_this_and_future_does_not_duplicate_missing_vtimezone(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Splitting a zoned series with no existing VTIMEZONE adds only one VTIMEZONE."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    calendar.events.append(
+        Event(
+            uid="no-vtz-split",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=ny),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30, tzinfo=ny),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+    assert calendar.timezones == []
+
+    store.edit(
+        "no-vtz-split",
+        Event(summary="Updated"),
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
 
 
 def test_whole_series_edit_master_only_leaves_valid_override_untouched(
@@ -4521,28 +4606,26 @@ def test_edit_mismatched_temporal_class_recurrence_id_on_unbounded_date_rule(
         )
 
 
-def test_edit_far_future_recurrence_id_enforces_max_scan_date_after_iterations(
+def test_edit_far_future_recurrence_id_seeks_directly(
+    calendar: Calendar,
     store: EventStore,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Far-future recurrence_id enforces rolling max scan date once iteration threshold is hit."""
-    monkeypatch.setattr("ical._store_recur._MAX_SCAN_ITERATIONS", 5)
-    monkeypatch.setattr("ical._store_recur._MAX_SCAN_DAYS", 30)
-    today = datetime.date.today()
-    start = datetime.datetime.combine(today, datetime.time(10, 0), tzinfo=datetime.UTC)
+    """Editing a far-future occurrence succeeds via seekable lookup without full scan."""
+    start = datetime.datetime(2025, 1, 1, 10, 0, tzinfo=datetime.UTC)
     store.add(
         Event(
-            uid="far-future-cap",
+            uid="far-future-seek",
             summary="Daily",
             dtstart=start,
             dtend=start + datetime.timedelta(hours=1),
             rrule=Recur.from_rrule("FREQ=DAILY"),
         )
     )
-    far_future = (start + datetime.timedelta(days=60)).strftime("%Y%m%dT%H%M%SZ")
-    with pytest.raises(EventStoreError, match="No existing item with uid"):
-        store.edit(
-            "far-future-cap",
-            Event(summary="Updated"),
-            recurrence_id=far_future,
-        )
+    far_future = "21500615T100000Z"
+    store.edit(
+        "far-future-seek",
+        Event(summary="Updated"),
+        recurrence_id=far_future,
+    )
+    override = next(e for e in calendar.events if e.recurrence_id == far_future)
+    assert override.summary == "Updated"
