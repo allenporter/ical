@@ -1,6 +1,7 @@
 """Tests for the tzif library."""
 
 import datetime
+from importlib import resources
 from typing import Any
 from unittest.mock import patch
 import zoneinfo
@@ -395,3 +396,64 @@ def test_tzinfo_fromutc_validation() -> None:
         tz.fromutc("2023-11-05")  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValueError, match=r"dt\.tzinfo is not self"):
         tz.fromutc(datetime.datetime(2023, 11, 5, 9, 0, tzinfo=other))
+
+
+def test_tzinfo_posix_rule_parity_with_zoneinfo_all_iana() -> None:
+    """Every IANA zone's TzInfo matches ZoneInfo once governed by its POSIX TZ rule (#704).
+
+    Loads stdlib ZoneInfo from the exact same ``tzdata`` bytes as ``timezoneinfo.read``
+    (avoiding OS vs ``tzdata`` version skew) and checks year 2090 (past explicit TZif
+    transition tables, including Ramadan schedules through 2087) across ±72h around
+    every DST transition.
+    """
+    mismatches: list[str] = []
+    tzdata_zones = (
+        resources.files("tzdata")
+        .joinpath("zones")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
+    for key in sorted(tzdata_zones):
+        result = timezoneinfo.read(key)
+        assert result.rule is not None
+        tz = timezoneinfo.TzInfo(result.rule, key)
+        parts = key.split("/")
+        package = ".".join(["tzdata.zoneinfo", *parts[:-1]])
+        with resources.files(package).joinpath(parts[-1]).open("rb") as tzdata_file:
+            zi = zoneinfo.ZoneInfo.from_file(tzdata_file, key=key)
+
+        sample_utcs: list[datetime.datetime] = [
+            datetime.datetime(2090, month, 15, 12, 0, tzinfo=datetime.UTC)
+            for month in (1, 4, 7, 10)
+        ]
+        for rule_date in (result.rule.dst_start, result.rule.dst_end):
+            if not isinstance(rule_date, tz_rule.RuleDate):
+                continue
+            trans_local = next(iter(rule_date.as_rrule(datetime.datetime(2090, 1, 1))))
+            trans_approx_utc = (
+                trans_local.replace(tzinfo=datetime.UTC) - result.rule.std.offset
+            )
+            sample_utcs.extend(
+                trans_approx_utc + datetime.timedelta(hours=delta_h)
+                for delta_h in range(-72, 73, 2)
+            )
+
+        for u in sample_utcs:
+            local_tz = u.astimezone(tz)
+            local_zi = u.astimezone(zi)
+            if (
+                local_tz.utcoffset() != local_zi.utcoffset()
+                or local_tz.dst() != local_zi.dst()
+                or local_tz.fold != local_zi.fold
+            ):
+                mismatches.append(
+                    f"{key} @ {u.isoformat()}: "
+                    f"TzInfo=({local_tz.utcoffset()}, dst={local_tz.dst()}, fold={local_tz.fold}) != "
+                    f"ZoneInfo=({local_zi.utcoffset()}, dst={local_zi.dst()}, fold={local_zi.fold})"
+                )
+                break
+
+    assert not mismatches, (
+        f"Found {len(mismatches)} IANA zones disagreeing with ZoneInfo:\n"
+        + "\n".join(mismatches[:20])
+    )
