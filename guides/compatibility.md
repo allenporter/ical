@@ -28,8 +28,8 @@ Some providers represent all-day events with a `DTEND` that falls on the same da
 * **Fixup (`same_day_dtend_compat`)**: Shifts the `DTEND` forward by one day to properly represent the event duration.
 
 ### Invalid Windows Timezones
-Microsoft Exchange and Outlook often output Windows-specific timezone names (e.g., "Eastern Standard Time") or entirely omit `VTIMEZONE` blocks for these timezones.
-* **Fixup (`timezone_compat`)**: Uses heuristics to map these proprietary `TZID` strings to standard IANA timezones and gracefully handles missing definitions.
+Microsoft Exchange and Outlook often output Windows-specific timezone names (e.g., "Eastern Standard Time" or "W. Europe Standard Time") or entirely omit `VTIMEZONE` blocks for these timezones — including when Outlook invitations are re-served by non-Exchange CalDAV servers.
+* **Fixup (`timezone_compat`)**: Maps known Windows `TZID` names to standard IANA timezones (`extended_timezones`, enabled for all producers in compat mode) and gracefully handles unrecognized custom definitions for Exchange calendars (`allow_invalid_timezones`).
 
 ### Exchange Midnight Recurrence Identifiers
 
@@ -76,8 +76,8 @@ As part of auditing this module (see [issue #637](https://github.com/allenporter
 
 Instead of using a blanket "lenient mode" that disables all validation, `ical.compat` splits its fixups into two tiers inside `enable_compat_mode(ics)`:
 
-1. **Broadly safe fixups (always enabled in compat mode)**: Common, low-risk deviations seen across many generators (`same_day_dtend_compat`, `date_compat`, `allow_missing_alarm_description`, `floating_dtstart_until`, `duration_compat`, `duration_dtend_compat`, and `dtstart_dtend_compat`).
-2. **`PRODID`-scoped fixups**: Provider-specific or riskier relaxations that are only turned on when the calendar's `PRODID` header matches a known generator — `timezone_compat` for `Microsoft Exchange Server` (`dtstart_until_compat` for `Google Inc//Google Calendar` is retained as a backwards-compatible no-op since `DATE` `UNTIL` coercion is now always on). This prevents a relaxation meant for one provider from masking genuine bugs in another.
+1. **Broadly safe fixups (always enabled in compat mode)**: Common, low-risk deviations seen across many generators (`same_day_dtend_compat`, `date_compat`, `allow_missing_alarm_description`, `floating_dtstart_until`, `extended_timezones`, `duration_compat`, `duration_dtend_compat`, and `dtstart_dtend_compat`).
+2. **`PRODID`-scoped fixups**: Provider-specific or riskier relaxations that are only turned on when the calendar's `PRODID` header matches a known generator — `allow_invalid_timezones` and `recurrence_id_compat` for `Microsoft Exchange Server` (`dtstart_until_compat` for `Google Inc//Google Calendar` is retained as a backwards-compatible no-op since `DATE` `UNTIL` coercion is now always on). This prevents a relaxation meant for one provider from masking genuine bugs in another.
 
 The compatibility layer stores active options in a thread- and async-safe `ParseContext` (`contextvars.ContextVar`) via a context manager (`contextlib.contextmanager`) to enable these fixups during parsing without modifying global state. This design ensures that parsing operations in asynchronous environments (like `asyncio`) remain safe and isolated.
 
