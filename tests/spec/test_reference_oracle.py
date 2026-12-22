@@ -36,7 +36,7 @@ ALL_RULES = load_rules_from_path(RULES_DIR)
 ALL_SCENARIOS = load_all_scenarios()
 RULES_BY_ID = {r.id: r for r in ALL_RULES}
 
-ALL_POLICY_CONFIGS = [
+EDIT_EXDATE_POLICIES = [
     PolicyConfig(
         series_edit_override_mode=s_mode,
         single_edit_exdate_mode=e_mode,
@@ -46,17 +46,6 @@ ALL_POLICY_CONFIGS = [
         SingleEditExdateMode,
     )
 ]
-
-
-def policy_params(policies: list[PolicyConfig]) -> list[Any]:
-    """Parametrize policies with readable ids."""
-    return [
-        pytest.param(
-            p,
-            id=f"{p.series_edit_override_mode.value}-{p.single_edit_exdate_mode.value}",
-        )
-        for p in policies
-    ]
 
 
 def assert_rfc_invariants(store: ReferenceStore, label: str) -> list[dict[str, Any]]:
@@ -171,7 +160,9 @@ def test_invalid_operations_raise_store_error_without_mutation() -> None:
         )
 
 
-@pytest.mark.parametrize("policy", policy_params(ALL_POLICY_CONFIGS))
+@pytest.mark.parametrize(
+    "policy", EDIT_EXDATE_POLICIES, ids=[p.id for p in EDIT_EXDATE_POLICIES]
+)
 def test_multi_step_chain_timed_tzid_across_policy_configs(
     policy: PolicyConfig,
 ) -> None:
@@ -261,7 +252,9 @@ def test_multi_step_chain_timed_tzid_across_policy_configs(
     assert uids == {"tz-chain-1", "tz-chain-1-split-20250505T090000"}
 
 
-@pytest.mark.parametrize("policy", policy_params(ALL_POLICY_CONFIGS))
+@pytest.mark.parametrize(
+    "policy", EDIT_EXDATE_POLICIES, ids=[p.id for p in EDIT_EXDATE_POLICIES]
+)
 def test_multi_step_chain_allday_overrides_and_relations_across_policy_configs(
     policy: PolicyConfig,
 ) -> None:
