@@ -238,13 +238,8 @@ class Timezone(ComponentModel):
         if rule.dst:
             dst_offset = rule.dst.offset
 
-        std_timezone_info = Observance(
-            tz_name=[rule.std.name],
-            tz_offset_to=UtcOffset(offset=rule.std.offset),
-            tz_offset_from=UtcOffset(dst_offset),
-            dtstart=start,
-        )
-        daylight = []
+        standard: list[Observance] = []
+        daylight: list[Observance] = []
         if (
             rule.dst
             and rule.dst_start
@@ -252,22 +247,40 @@ class Timezone(ComponentModel):
             and rule.dst_end
             and isinstance(rule.dst_end, tz_rule.RuleDate)
         ):
-            std_timezone_info.rrule = Recur.model_validate(
-                Recur.__parse_property_value__(rule.dst_end.rrule_str)
-            )
-            std_timezone_info.dtstart = rule.dst_end.rrule_dtstart(start)
-            daylight.append(
+            for obs_start, rrule_str in rule.dst_end.rrule_observances(start):
+                standard.append(
+                    Observance(
+                        tz_name=[rule.std.name],
+                        tz_offset_to=UtcOffset(offset=rule.std.offset),
+                        tz_offset_from=UtcOffset(dst_offset),
+                        rrule=Recur.model_validate(
+                            Recur.__parse_property_value__(rrule_str)
+                        ),
+                        dtstart=obs_start,
+                    )
+                )
+            for obs_start, rrule_str in rule.dst_start.rrule_observances(start):
+                daylight.append(
+                    Observance(
+                        tz_name=[rule.dst.name],
+                        tz_offset_to=UtcOffset(offset=rule.dst.offset),
+                        tz_offset_from=UtcOffset(offset=rule.std.offset),
+                        rrule=Recur.model_validate(
+                            Recur.__parse_property_value__(rrule_str)
+                        ),
+                        dtstart=obs_start,
+                    )
+                )
+        else:
+            standard.append(
                 Observance(
-                    tz_name=[rule.dst.name],
-                    tz_offset_to=UtcOffset(offset=rule.dst.offset),
-                    tz_offset_from=UtcOffset(offset=rule.std.offset),
-                    rrule=Recur.model_validate(
-                        Recur.__parse_property_value__(rule.dst_start.rrule_str)
-                    ),
-                    dtstart=rule.dst_start.rrule_dtstart(start),
+                    tz_name=[rule.std.name],
+                    tz_offset_to=UtcOffset(offset=rule.std.offset),
+                    tz_offset_from=UtcOffset(dst_offset),
+                    dtstart=start,
                 )
             )
-        return Timezone(tzid=key, standard=[std_timezone_info], daylight=daylight)
+        return Timezone(tzid=key, standard=standard, daylight=daylight)
 
     def _observances(
         self,

@@ -18,6 +18,7 @@ from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.store import EventStore
 from ical.timezone import IcsTimezoneInfo, Observance, Timezone
+from ical.tzif import timezoneinfo, tz_rule
 from ical.types import Range, UtcOffset
 from ical.types.recur import Frequency, Recur, Weekday, WeekdayValue
 from ical.tzif.timezoneinfo import TimezoneInfoError
@@ -762,6 +763,44 @@ def test_from_tzif_vtimezone_offset_fidelity(
         if ics_tz.utcoffset(probe := dt.replace(fold=fold)) != zi.utcoffset(probe)
     ]
     assert mismatches == []
+
+
+@pytest.mark.parametrize("tz_id", _ALL_IANA_ZONES)
+def test_from_tzif_vtimezone_transition_parity_with_zoneinfo(
+    tz_id: str,
+    tzdata_zoneinfo: None,
+) -> None:
+    """Verify Timezone.from_tzif matches ZoneInfo around every DST transition."""
+    result = timezoneinfo.read(tz_id)
+    if result.rule is None:
+        return
+    ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(tz_id))
+    zi = zoneinfo.ZoneInfo(tz_id)
+
+    mismatches: list[
+        tuple[str, int, datetime.timedelta | None, datetime.timedelta | None]
+    ] = []
+    for rule_date in (result.rule.dst_start, result.rule.dst_end):
+        if not isinstance(rule_date, tz_rule.RuleDate):
+            continue
+        # Test both a regular year (2090) and a year where Oct 31 is Thursday (2097)
+        # to cover month-boundary transitions like Africa/Cairo's M10.5.4/24.
+        for year in (2090, 2097):
+            trans_local = next(iter(rule_date.as_rrule(datetime.datetime(year, 1, 1))))
+            for delta_m in (-60, -1, 0, 1, 30, 60, 120):
+                wall = trans_local + datetime.timedelta(minutes=delta_m)
+                for fold in (0, 1):
+                    probe = wall.replace(fold=fold)
+                    if ics_tz.utcoffset(probe) != zi.utcoffset(probe):
+                        mismatches.append(
+                            (
+                                wall.isoformat(),
+                                fold,
+                                ics_tz.utcoffset(probe),
+                                zi.utcoffset(probe),
+                            )
+                        )
+    assert mismatches == [], f"{tz_id} transition mismatches: {mismatches[:5]}"
 
 
 @pytest.mark.parametrize("tz_id", _ALL_IANA_ZONES)

@@ -3,6 +3,7 @@
 import datetime
 from typing import Any
 
+from dateutil import rrule as du_rrule
 import pytest
 
 from ical.tzif import tz_rule
@@ -297,3 +298,41 @@ def test_rule_date_as_rrule_negative_and_overflow_times(
 
     end_rrule = rule.dst_end.as_rrule(jan1)
     assert next(iter(end_rrule)) == expected_end
+
+
+@pytest.mark.parametrize(
+    "tz_str",
+    [
+        pytest.param("IST-2IDT,M3.4.4/26,M10.5.0", id="asia-jerusalem-26h"),
+        pytest.param("<-02>2<-01>,M3.5.0/-1,M10.5.0/0", id="america-nuuk-neg-1h"),
+        pytest.param("EET-2EEST,M4.5.5/0,M10.5.4/24", id="africa-cairo-24h"),
+        pytest.param("EET-2EEST,M3.4.4/50,M10.4.4/50", id="asia-gaza-50h"),
+        pytest.param("<-04>4<-03>,M9.1.6/24,M4.1.6/24", id="america-santiago-24h"),
+        pytest.param("TEST0TDST,M3.1.0/-1,M2.5.0/24", id="month-boundary-feb-leap"),
+        pytest.param("TEST0TDST,M2.5.0/-1,M1.1.0/-1", id="feb-neg-and-jan-dec-wrap"),
+    ],
+)
+def test_rrule_observances_matches_as_rrule_across_years(tz_str: str) -> None:
+    """Verify rrule_observances expands identically to as_rrule across 2020-2040."""
+    rule = tz_rule.parse_tz_rule(tz_str)
+    assert isinstance(rule.dst_start, tz_rule.RuleDate)
+    assert isinstance(rule.dst_end, tz_rule.RuleDate)
+    start = datetime.datetime(2020, 1, 1)
+    end = datetime.datetime(2040, 12, 31, 23, 59, 59)
+
+    for rule_date in (rule.dst_start, rule.dst_end):
+        expected: list[datetime.datetime] = []
+        for dt in rule_date.as_rrule(start):
+            if dt > end:
+                break
+            if dt >= start:
+                expected.append(dt)
+
+        actual: list[datetime.datetime] = []
+        for obs_start, rrule_str in rule_date.rrule_observances(start):
+            for dt in du_rrule.rrulestr(rrule_str, dtstart=obs_start):
+                if dt > end:
+                    break
+                actual.append(dt)
+        actual.sort()
+        assert actual == expected

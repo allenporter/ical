@@ -38,6 +38,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _ZERO = datetime.timedelta(seconds=0)
 _DEFAULT_TIME_DELTA = datetime.timedelta(hours=2)
+_DAYS_IN_MONTH = (0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
 
 def _parse_time(values: dict[str, Any]) -> datetime.timedelta | None:
@@ -155,6 +156,79 @@ class RuleDate:
                 )
             )
         )
+
+    def rrule_observances(
+        self, start: datetime.datetime
+    ) -> list[tuple[datetime.datetime, str]]:
+        """Return ``(dtstart, rrule_str)`` pairs representing this transition in RFC 5545.
+
+        When ``self.time`` falls within ``[00:00, 24:00)``, a single ``BYDAY=nWW``
+        rule suffices. When POSIX extended hours shift the transition across day
+        or month boundaries (e.g. ``M3.4.4/26``, ``M10.5.4/24``, ``M3.5.0/-1``),
+        the shifted 7-day calendar window is expressed with ``BYDAY`` +
+        ``BYMONTHDAY`` (splitting into two observances when it straddles a month
+        boundary, so their union fires on the exact transition day every year).
+        """
+        day_shift = self.time.days
+        if day_shift == 0:
+            return [(self.rrule_dtstart(start), self.rrule_str)]
+
+        base_start = start.replace(
+            hour=0, minute=0, second=0, microsecond=0
+        ) + datetime.timedelta(seconds=self.time.seconds)
+        shifted_weekday = rrule.weekdays[((self.day_of_week + day_shift) - 1) % 7]
+
+        buckets: dict[int, list[int]] = {}
+        if self.week_of_month == 5 and self.month == 2:
+            # February's length varies in leap years; use negative BYMONTHDAY
+            # offsets from month-end so the 7-day window stays exact every year.
+            for offset in range(-7 + day_shift, day_shift):
+                if offset < 0:
+                    buckets.setdefault(2, []).append(offset)
+                else:
+                    buckets.setdefault(3, []).append(offset + 1)
+        else:
+            month_len = _DAYS_IN_MONTH[self.month]
+            if self.week_of_month == 5:
+                lo, hi = month_len - 6 + day_shift, month_len + day_shift
+            else:
+                lo = 7 * (self.week_of_month - 1) + 1 + day_shift
+                hi = 7 * self.week_of_month + day_shift
+            prev_month = 12 if self.month == 1 else self.month - 1
+            next_month = 1 if self.month == 12 else self.month + 1
+            for day in range(lo, hi + 1):
+                if day < 1:
+                    # Negative BYMONTHDAY counts backward from prev_month end
+                    # (handles leap-year February automatically).
+                    buckets.setdefault(prev_month, []).append(day - 1)
+                elif day <= month_len:
+                    buckets.setdefault(self.month, []).append(day)
+                else:
+                    buckets.setdefault(next_month, []).append(day - month_len)
+
+        result: list[tuple[datetime.datetime, str]] = []
+        for bymonth, bymonthday in buckets.items():
+            rule_str = ";".join(
+                [
+                    "FREQ=YEARLY",
+                    f"BYMONTH={bymonth}",
+                    f"BYDAY={shifted_weekday}",
+                    f"BYMONTHDAY={','.join(str(d) for d in bymonthday)}",
+                ]
+            )
+            dtstart = next(
+                iter(
+                    rrule.rrule(
+                        freq=rrule.YEARLY,
+                        bymonth=bymonth,
+                        byweekday=shifted_weekday,
+                        bymonthday=bymonthday,
+                        dtstart=base_start,
+                    )
+                )
+            )
+            result.append((dtstart, rule_str))
+        return result
 
     @property
     def _rrule_byday(self) -> rrule.weekday:
