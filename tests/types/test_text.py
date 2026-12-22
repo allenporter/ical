@@ -120,6 +120,7 @@ class MultiTextModel(ComponentModel):
     """Model with single and repeated TEXT values."""
 
     summary: str | None = None
+    contacts: list[str] = Field(alias="contact", default_factory=list)
     resources: list[str] = Field(default_factory=list)
 
 
@@ -153,6 +154,7 @@ def test_text_parameters_preserved_on_roundtrip() -> None:
     assert model.resources == ["EASEL", "PROJECTOR", "Projecteur"]
     assert model.model_dump() == {
         "summary": "Réunion",
+        "contacts": [],
         "resources": ["EASEL", "PROJECTOR", "Projecteur"],
     }
 
@@ -174,4 +176,37 @@ def test_text_parameters_preserved_on_roundtrip() -> None:
             value="Projecteur",
             params=[ParsedPropertyParameter(name="LANGUAGE", values=["fr"])],
         ),
+    ]
+
+
+def test_text_parameters_copy_and_validate() -> None:
+    """copy_and_validate preserves params on untouched fields and drops them on updated fields."""
+    component = ParsedComponent(
+        name="multi-text",
+        properties=[
+            ParsedProperty(
+                name="summary",
+                value="Réunion",
+                params=[ParsedPropertyParameter(name="LANGUAGE", values=["fr-FR"])],
+            ),
+            ParsedProperty(
+                name="contact",
+                value="Jane Doe",
+                params=[
+                    ParsedPropertyParameter(
+                        name="ALTREP", values=["http://example.com/c"]
+                    )
+                ],
+            ),
+        ],
+    )
+    model = MultiTextModel.model_validate(component.as_dict())
+    copied = model.copy_and_validate({"contacts": ["John Smith"]})
+    assert copied.__encode_component_root__().properties == [
+        ParsedProperty(
+            name="summary",
+            value="Réunion",
+            params=[ParsedPropertyParameter(name="LANGUAGE", values=["fr-FR"])],
+        ),
+        ParsedProperty(name="contact", value="John Smith"),
     ]

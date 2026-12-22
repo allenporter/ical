@@ -269,7 +269,11 @@ class ComponentModel(BaseModel):
         # validation on the new object.
         copied = self.__class__(**new_item_copy.model_dump())
         if self._property_params:
-            updated_keys = set(update)
+            model_fields = type(self).model_fields
+            updated_keys = {
+                (field.alias or k) if (field := model_fields.get(k)) else k
+                for k in update
+            }
             copied._property_params = {
                 key: copy.deepcopy(params)
                 for key, params in self._property_params.items()
@@ -400,16 +404,12 @@ class ComponentModel(BaseModel):
                             and idx < len(key_params)
                             and (item_params := key_params[idx])
                         ):
-                            existing = {p.name.upper() for p in prop.params or ()}
-                            extra_params = [
+                            prop.params = [
                                 ParsedPropertyParameter(
                                     name=p["name"], values=p["values"]
                                 )
                                 for p in item_params
-                                if p["name"].upper() not in existing
                             ]
-                            if extra_params:
-                                prop.params = [*(prop.params or ()), *extra_params]
                         if (
                             key == "rdate"
                             and isinstance(value, dict)
