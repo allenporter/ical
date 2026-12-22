@@ -23,7 +23,6 @@ from ical.iter import (
     CachedTransitionTimeline,
     LazyCachedIterable,
     MergedIterable,
-    MergedIterator,
     RecurIterable,
     RecurrenceError,
     RulesetIterable,
@@ -37,7 +36,6 @@ from ical.types.period import Period
 from ical.types.recur import Frequency, Recur
 
 EMPTY_LIST: list[bool] = []
-EMPTY_ITERATOR_LIST: list[Iterator[bool]] = []
 EMPTY_ITERABLE_LIST: list[Iterable[bool]] = []
 
 
@@ -48,13 +46,31 @@ def test_merged_empty() -> None:
         next(iter(MergedIterable(EMPTY_ITERABLE_LIST)))
 
     with pytest.raises(StopIteration):
-        next(iter(MergedIterator(EMPTY_ITERATOR_LIST)))
+        next(iter(MergedIterable([EMPTY_LIST, EMPTY_LIST])))
 
-    with pytest.raises(StopIteration):
-        next(MergedIterator(EMPTY_ITERATOR_LIST))
 
-    with pytest.raises(StopIteration):
-        next(MergedIterator([iter(EMPTY_LIST), iter(EMPTY_LIST)]))
+def test_lazy_cached_iterable_mid_stream_exception_does_not_duplicate() -> None:
+    """A mid-stream exception must not reset _iter and duplicate cached prefix items."""
+
+    def failing_source() -> Iterator[int]:
+        yield 1
+        yield 2
+        raise RuntimeError("boom")
+
+    cached = LazyCachedIterable(failing_source())
+    seen: list[int] = []
+    with pytest.raises(RuntimeError, match="boom"):
+        seen.extend(cached)
+    assert seen == [1, 2]
+
+    seen_again: list[int] = []
+    with pytest.raises(RuntimeError, match="boom"):
+        seen_again.extend(cached)
+    assert seen_again == [1, 2]
+
+    with pytest.raises(RuntimeError, match="boom"):
+        cached.extend_through(lambda x: x < 5)
+    assert list(cached.extend_through(lambda x: x < 2)) == [1, 2]
 
 
 def test_merge_is_sorted() -> None:
