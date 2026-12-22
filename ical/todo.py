@@ -27,7 +27,7 @@ from .component import (
     validate_until_dtstart,
     validate_recurrence_dates,
 )
-from .exceptions import CalendarParseError, ParameterValueError
+from .exceptions import ParameterValueError
 from ._iter_rrule import as_rrule
 from .timespan import Timespan
 from .types import (
@@ -347,10 +347,6 @@ class Todo(ComponentModel):
         """
         if not self.rrule and not self.rdate:
             return None
-        if self.due is None and self.duration is None:
-            raise CalendarParseError(
-                "Todo must have a due date or duration to be recurring"
-            )
         return as_rrule(self.rrule, self.rdate, self.exdate, self.dtstart)
 
     _validate_duration_unit = model_validator(mode="after")(validate_duration_unit)
