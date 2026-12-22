@@ -47,6 +47,7 @@ def enable_compat_mode(ics: str) -> Generator[str]:
         same_day_dtend=True,
         inverted_dtend=True,
         allow_invalid_dates=True,
+        allow_missing_alarm_description=True,
         duration=True,
         duration_dtend=True,
         dtstart_dtend=True,

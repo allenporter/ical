@@ -20,6 +20,7 @@ from ical.compat import (
     same_day_dtend_compat,
     timezone_compat,
 )
+from ical.parse_context import get_parse_context
 
 TESTDATA_PATH = pathlib.Path("tests/compat/testdata/")
 
@@ -130,6 +131,7 @@ def test_make_compat_always_enabled_flags() -> None:
         assert duration_compat.is_duration_compat_enabled()
         assert duration_dtend_compat.is_duration_dtend_compat_enabled()
         assert dtstart_dtend_compat.is_dtstart_dtend_compat_enabled()
+        assert get_parse_context().compat.allow_missing_alarm_description
 
 
 def test_non_iana_timezone_roundtrip() -> None:

@@ -23,6 +23,7 @@ class CompatOptions:
     """Compatibility flags for relaxing strict RFC 5545 parsing."""
 
     allow_invalid_dates: bool = False
+    allow_missing_alarm_description: bool = False
     dtstart_dtend: bool = False
     dtstart_until: bool = False
     duration: bool = False
@@ -37,6 +38,8 @@ class CompatOptions:
         """Return a new CompatOptions with flags enabled in either instance."""
         return CompatOptions(
             allow_invalid_dates=self.allow_invalid_dates or other.allow_invalid_dates,
+            allow_missing_alarm_description=self.allow_missing_alarm_description
+            or other.allow_missing_alarm_description,
             dtstart_dtend=self.dtstart_dtend or other.dtstart_dtend,
             dtstart_until=self.dtstart_until or other.dtstart_until,
             duration=self.duration or other.duration,
