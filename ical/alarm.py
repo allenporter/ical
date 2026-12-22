@@ -4,7 +4,7 @@ import datetime
 import logging
 from typing import Any, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from .component import ComponentModel
 from .parsing.component import ParsedComponent
@@ -104,6 +104,16 @@ class Alarm(ComponentModel):
     """Associate a document object with the alarm."""
 
     extras: list[ExtraProperty] = Field(default_factory=list)
+
+    @field_validator("trigger", mode="after")
+    @classmethod
+    def _normalize_absolute_trigger_utc(
+        cls, value: datetime.timedelta | datetime.datetime
+    ) -> datetime.timedelta | datetime.datetime:
+        """Normalize absolute DATE-TIME triggers to UTC per RFC 5545 §3.8.6.3."""
+        if isinstance(value, datetime.datetime):
+            return to_utc(normalize_datetime(value))
+        return value
 
     @model_validator(mode="after")
     def parse_display_required_fields(self) -> Self:

@@ -686,7 +686,7 @@ def test_wire_invariant_valarm_matrix_valid(ics_in: str) -> None:
 # Strict xfail burndown table for real RFC 5545 VALARM violations re-emitted by ical.
 _KNOWN_FIXTURE_VALARM_VIOLATIONS: dict[str, str] = {
     "tests/testdata/duration_negative.ics": (
-        "ical re-emits negative mixed-unit VALARM DURATION (-P1W6DT15H)"
+        "ical deliberately preserves negative VALARM DURATION (-P13DT15H) for #477 compat"
     ),
 }
 
@@ -859,21 +859,11 @@ _VALARM_MODEL_EDGE_CASES: list[tuple[str, Callable[[], Event]]] = [
     ),
 ]
 
-_KNOWN_VALARM_MODEL_VIOLATIONS: dict[str, str] = {
-    "alarm-non-utc-trigger": (
-        "Alarm emits TZID on non-UTC absolute TRIGGER instead of UTC (RFC 5545 §3.8.6.3)"
-    ),
-    "alarm-naive-trigger": (
-        "Alarm accepts and emits floating absolute TRIGGER instead of UTC (RFC 5545 §3.8.6.3)"
-    ),
-}
 
-_VALARM_MODEL_EDGE_PARAMS = _xfail_params(
-    _VALARM_MODEL_EDGE_CASES, _KNOWN_VALARM_MODEL_VIOLATIONS
+@pytest.mark.parametrize(
+    "event_factory",
+    [pytest.param(fn, id=case_id) for case_id, fn in _VALARM_MODEL_EDGE_CASES],
 )
-
-
-@pytest.mark.parametrize("event_factory", _VALARM_MODEL_EDGE_PARAMS)
 def test_wire_invariant_valarm_model_encoding_edge_cases(
     event_factory: Callable[[], Event],
 ) -> None:
