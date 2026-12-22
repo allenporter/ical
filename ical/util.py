@@ -137,18 +137,18 @@ def disambiguate_fall_back_end(
     start: datetime.date | datetime.datetime,
     end: datetime.date | datetime.datetime,
 ) -> datetime.date | datetime.datetime:
-    """Disambiguate an ambiguous fall-back end datetime from fold=0 to fold=1.
+    """Resolve an ambiguous end time across a daylight-saving fall-back.
 
-    RFC 5545 ``TZID`` DATE-TIME syntax cannot encode PEP 495 ``fold=1``, so
-    parsed local times default to ``fold=0``. When an interval straddles a DST
-    fall-back transition (e.g., ``01:45`` -> ``01:15``), parsing ``end`` as
-    ``fold=0`` produces ``to_utc(end) < to_utc(start)`` even though the same
-    wall-clock time with ``fold=1`` lies at or after ``start``.
+    When clocks fall back (for example, 01:00-01:59 happens twice), iCalendar
+    local timestamps have no way to say whether a time refers to the first pass
+    (``fold=0``) or the second pass (``fold=1``), so parsed times default to
+    the first pass. For an event that starts during the first pass and ends
+    during the second (e.g., 01:45 -> 01:15), parsing both as the first pass
+    makes ``end`` look earlier than ``start``.
 
-    Returns ``end.replace(fold=1)`` only when both endpoints are timezone-aware
-    datetimes, ``end.fold == 0``, ``to_utc(end) < to_utc(start)``, ``end`` lands
-    in a repeated DST fold hour (``fold=1`` changes its UTC offset), and
-    ``to_utc(end.replace(fold=1)) >= to_utc(start)``. Otherwise returns ``end``
+    If ``end`` is earlier than ``start`` in UTC, falls in a repeated fall-back
+    hour, and moving it to the second pass (``fold=1``) puts it at or after
+    ``start``, return ``end.replace(fold=1)``. Otherwise return ``end``
     unchanged.
     """
     if (
