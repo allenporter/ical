@@ -19,6 +19,7 @@ from syrupy import SnapshotAssertion
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
+from ical.exceptions import CalendarParseError
 from ical.todo import Todo
 from ical.store import (
     EventStore,
@@ -869,7 +870,7 @@ def test_timezone_for_dtend(
                 2022, 8, 29, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")
             ),
             end=datetime.datetime(
-                2022, 8, 29, 8, 30, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+                2022, 8, 29, 12, 30, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
             ),
         )
     )
@@ -882,7 +883,7 @@ def test_timezone_for_dtend(
         "mock-uid-1",
         Event(
             end=datetime.datetime(
-                2022, 8, 29, 8, 30, 0, tzinfo=zoneinfo.ZoneInfo("America/Denver")
+                2022, 8, 29, 10, 30, 0, tzinfo=zoneinfo.ZoneInfo("America/Denver")
             ),
         ),
     )
@@ -891,6 +892,25 @@ def test_timezone_for_dtend(
     assert calendar.timezones[0].tz_id == "America/Los_Angeles"
     assert calendar.timezones[1].tz_id == "America/New_York"
     assert calendar.timezones[2].tz_id == "America/Denver"
+
+
+def test_edit_rejects_inverted_dtend_atomically(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Editing dtend earlier than dtstart fails without mutating the stored event."""
+    orig_start = datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC)
+    orig_end = datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC)
+    store.add(Event(uid="uid-1", summary="Meeting", start=orig_start, end=orig_end))
+
+    with pytest.raises(CalendarParseError, match="must not be earlier than start time"):
+        store.edit(
+            "uid-1",
+            Event(end=datetime.datetime(2025, 5, 1, 8, 0, tzinfo=datetime.UTC)),
+        )
+
+    assert calendar.events[0].dtstart == orig_start
+    assert calendar.events[0].dtend == orig_end
 
 
 def test_timezone_offset_not_supported(

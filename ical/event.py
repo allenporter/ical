@@ -514,6 +514,30 @@ class Event(ComponentModel):
         return self
 
     @model_validator(mode="after")
+    def _validate_dtend_not_before_dtstart(self) -> Self:
+        """Validate that dtend is not earlier than dtstart."""
+        if not (dtstart := self.dtstart) or not (dtend := self.dtend):
+            return self
+        if elapsed_duration(dtstart, dtend) < datetime.timedelta(0):
+            if get_parse_context().compat.inverted_dtend:
+                # RFC 5545 3.8.2.2 requires DTEND > DTSTART, but a single broken
+                # VEVENT in a remote feed should not fail the whole calendar in
+                # compat mode. Drop dtend so the event falls back to RFC 5545
+                # 3.6.1's no-DTEND default (1 day for DATE, instant for DATE-TIME).
+                _LOGGER.warning(
+                    "Event has dtend (%s) earlier than dtstart (%s); "
+                    "dropping dtend per compat mode",
+                    dtend,
+                    dtstart,
+                )
+                self.dtend = None
+            else:
+                raise ValueError(
+                    f"End time {dtend} must not be earlier than start time {dtstart}"
+                )
+        return self
+
+    @model_validator(mode="after")
     def _validate_one_end_or_duration(self) -> Self:
         """Validate that only one of duration or end date may be set."""
         if self.dtend is not None and self.duration is not None:

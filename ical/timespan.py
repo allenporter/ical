@@ -107,9 +107,8 @@ class Timespan:
     def _is_valid(self) -> bool:
         """Return True if this timespan is non-inverted (start <= end).
 
-        TODO(#705): Inverted Timespans can still be constructed by unvalidated
-        Event dtend < dtstart; revisit whether Timespan.__init__ can enforce
-        start <= end once that is fixed.
+        Inverted Timespans can still be constructed directly (e.g., inverted
+        query windows), so predicates treat them as empty.
         """
         return self._start_utc <= self._end_utc
 

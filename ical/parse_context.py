@@ -28,6 +28,7 @@ class CompatOptions:
     duration: bool = False
     duration_dtend: bool = False
     same_day_dtend: bool = False
+    inverted_dtend: bool = False
     allow_invalid_timezones: bool = False
     extended_timezones: bool = False
     exchange_midnight_recurrence_id: bool = False
@@ -41,6 +42,7 @@ class CompatOptions:
             duration=self.duration or other.duration,
             duration_dtend=self.duration_dtend or other.duration_dtend,
             same_day_dtend=self.same_day_dtend or other.same_day_dtend,
+            inverted_dtend=self.inverted_dtend or other.inverted_dtend,
             allow_invalid_timezones=self.allow_invalid_timezones
             or other.allow_invalid_timezones,
             extended_timezones=self.extended_timezones or other.extended_timezones,

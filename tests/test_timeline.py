@@ -33,7 +33,7 @@ def fake_calendar(num_events: int, num_instances: int) -> Calendar:
             Event(
                 summary=f"Event {i}",
                 start=datetime.date(2022, 2, 1) + delta,
-                end=datetime.date(2000, 2, 2) + delta,
+                end=datetime.date(2022, 2, 2) + delta,
                 rrule=Recur.from_rrule(f"FREQ=DAILY;COUNT={num_instances}"),
             )
         )
@@ -1332,12 +1332,13 @@ def test_empty_and_inverted_query_windows_return_empty(
 
 def test_inverted_item_does_not_truncate_overlapping_or_materialize() -> None:
     """An inverted item inside a query window must not cause early break."""
-    cal = Calendar(
-        events=[
-            Event(
+    cal = Calendar()
+    cal.events.extend(
+        [
+            Event.model_construct(
                 summary="Inverted",
-                start=datetime.datetime(2025, 5, 1, 10, 30, tzinfo=datetime.UTC),
-                end=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                dtstart=datetime.datetime(2025, 5, 1, 10, 30, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
             ),
             Event(
                 summary="Valid After",
