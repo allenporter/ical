@@ -268,6 +268,8 @@ class ComponentModel(BaseModel):
         # Create a new object using the constructor to ensure we're performing
         # validation on the new object.
         copied = self.__class__(**new_item_copy.model_dump())
+        # Carry forward preserved TEXT property parameters for untouched fields,
+        # dropping any whose value was replaced in `update` (keyed by ICS alias).
         if self._property_params:
             model_fields = type(self).model_fields
             updated_keys = {
