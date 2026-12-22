@@ -258,3 +258,66 @@ def test_timespan_rejects_uninitialized_tzinfo() -> None:
             datetime.datetime(2025, 5, 1, 9, 0, tzinfo=UTC),
             datetime.datetime(2025, 5, 1, 10, 0, tzinfo=_NullOffsetTz()),
         )
+
+
+def test_zero_duration_boundary_predicates() -> None:
+    """Zero-duration spans denote singleton instants and exclude half-open end."""
+    window = Timespan(
+        datetime.datetime(2025, 5, 1, 9, 0, tzinfo=UTC),
+        datetime.datetime(2025, 5, 1, 10, 0, tzinfo=UTC),
+    )
+    at_start = Timespan(
+        datetime.datetime(2025, 5, 1, 9, 0, tzinfo=UTC),
+        datetime.datetime(2025, 5, 1, 9, 0, tzinfo=UTC),
+    )
+    at_end = Timespan(
+        datetime.datetime(2025, 5, 1, 10, 0, tzinfo=UTC),
+        datetime.datetime(2025, 5, 1, 10, 0, tzinfo=UTC),
+    )
+
+    # Zero-duration at inclusive start belongs to window
+    assert at_start.intersects(window)
+    assert window.intersects(at_start)
+    assert at_start.is_included_in(window)
+    assert at_start.starts_within(window)
+    assert at_start.ends_within(window)
+
+    # Zero-duration at exclusive end does not belong to window
+    assert not at_end.intersects(window)
+    assert not window.intersects(at_end)
+    assert not at_end.is_included_in(window)
+    assert not at_end.starts_within(window)
+    assert not at_end.ends_within(window)
+
+    # Co-located zero-duration instants intersect and include each other
+    same_instant = Timespan(
+        datetime.datetime(2025, 5, 1, 9, 0, tzinfo=UTC),
+        datetime.datetime(2025, 5, 1, 9, 0, tzinfo=UTC),
+    )
+    assert at_start.intersects(same_instant)
+    assert at_start.includes(same_instant)
+    assert at_start.is_included_in(same_instant)
+    assert at_start.starts_within(same_instant)
+    assert at_start.ends_within(same_instant)
+    assert not at_start.intersects(at_end)
+
+
+def test_inverted_timespan_predicates_return_false() -> None:
+    """Inverted spans (end < start) denote the empty set across all predicates."""
+    window = Timespan(
+        datetime.datetime(2025, 5, 1, 9, 0, tzinfo=UTC),
+        datetime.datetime(2025, 5, 1, 12, 0, tzinfo=UTC),
+    )
+    inverted = Timespan(
+        datetime.datetime(2025, 5, 1, 11, 0, tzinfo=UTC),
+        datetime.datetime(2025, 5, 1, 10, 0, tzinfo=UTC),
+    )
+    assert not inverted.intersects(window)
+    assert not window.intersects(inverted)
+    assert not window.includes(inverted)
+    assert not inverted.includes(window)
+    assert not inverted.is_included_in(window)
+    assert not window.is_included_in(inverted)
+    assert not inverted.starts_within(window)
+    assert not inverted.ends_within(window)
+    assert not inverted.intersects(inverted)

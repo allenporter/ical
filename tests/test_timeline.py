@@ -1244,3 +1244,112 @@ def test_benchmark_reused_timeline_non_recurring_active_after(
     result = benchmark(lookup_next)
     assert result is not None
     assert result.summary == f"Event {num_events - 5}"
+
+
+def test_zero_duration_at_exclusive_end_excluded() -> None:
+    """Zero-duration events at the exclusive end of a window are excluded (#768)."""
+    cal = Calendar(
+        events=[
+            Event(
+                summary="Midnight Nov 6",
+                start=datetime.datetime(2023, 11, 6, 0, 0, tzinfo=datetime.UTC),
+            )
+        ]
+    )
+    tl = cal.timeline_tz(datetime.UTC)
+    nov5 = datetime.datetime(2023, 11, 5, 0, 0, tzinfo=datetime.UTC)
+    nov6 = datetime.datetime(2023, 11, 6, 0, 0, tzinfo=datetime.UTC)
+
+    assert [e.summary for e in tl.on_date(datetime.date(2023, 11, 5))] == []
+    assert [e.summary for e in tl.on_date(datetime.date(2023, 11, 6))] == [
+        "Midnight Nov 6"
+    ]
+    assert [e.summary for e in tl.overlapping(nov5, nov6)] == []
+    assert [e.summary for e in tl.included(nov5, nov6)] == []
+    assert [e.summary for e in materialize_timeline(tl, nov5, stop=nov6)] == []
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        pytest.param(
+            datetime.datetime(2023, 11, 5, 12, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2023, 11, 5, 12, 0, tzinfo=datetime.UTC),
+            id="empty-window",
+        ),
+        pytest.param(
+            datetime.datetime(2023, 11, 5, 13, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2023, 11, 5, 12, 0, tzinfo=datetime.UTC),
+            id="inverted-window",
+        ),
+        pytest.param(
+            datetime.datetime(
+                2023,
+                11,
+                5,
+                1,
+                55,
+                tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles"),
+                fold=0,
+            ),
+            datetime.datetime(
+                2023,
+                11,
+                5,
+                1,
+                20,
+                tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles"),
+                fold=0,
+            ),
+            id="dst-fallback-inverted-window",
+        ),
+    ],
+)
+def test_empty_and_inverted_query_windows_return_empty(
+    start: datetime.datetime,
+    end: datetime.datetime,
+) -> None:
+    """Empty (end == start) or inverted (end < start) windows return empty (#768)."""
+    cal = Calendar(
+        events=[
+            Event(
+                summary="All-day Nov 5",
+                start=datetime.date(2023, 11, 5),
+                end=datetime.date(2023, 11, 6),
+            ),
+            Event(
+                summary="Instant noon",
+                start=datetime.datetime(2023, 11, 5, 12, 0, tzinfo=datetime.UTC),
+            ),
+        ]
+    )
+    tz = start.tzinfo or datetime.UTC
+    tl = cal.timeline_tz(tz)
+    assert list(tl.overlapping(start, end)) == []
+    assert list(tl.included(start, end)) == []
+    assert list(materialize_timeline(tl, start, stop=end)) == []
+
+
+def test_inverted_item_does_not_truncate_overlapping_or_materialize() -> None:
+    """An inverted item inside a query window must not cause early break."""
+    cal = Calendar(
+        events=[
+            Event(
+                summary="Inverted",
+                start=datetime.datetime(2025, 5, 1, 10, 30, tzinfo=datetime.UTC),
+                end=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            ),
+            Event(
+                summary="Valid After",
+                start=datetime.datetime(2025, 5, 1, 11, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(2025, 5, 1, 11, 30, tzinfo=datetime.UTC),
+            ),
+        ]
+    )
+    tl = cal.timeline_tz(datetime.UTC)
+    w_start = datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC)
+    w_end = datetime.datetime(2025, 5, 1, 12, 0, tzinfo=datetime.UTC)
+    assert [e.summary for e in tl.overlapping(w_start, w_end)] == ["Valid After"]
+    assert [e.summary for e in materialize_timeline(tl, w_start, stop=w_end)] == [
+        "Valid After"
+    ]

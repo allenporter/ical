@@ -890,10 +890,12 @@ class SortableItemTimeline(Iterable[T]):
         The end date is exclusive.
         """
         timespan = Timespan.of(start, end, self._tzinfo)
+        if timespan.start_utc >= timespan.end_utc:
+            return
         for item in self._iter_after(timespan.start):
             if item.key.is_included_in(timespan):
                 yield item.item
-            elif item.key.start_utc > timespan.end_utc:
+            elif item.key.start_utc >= timespan.end_utc:
                 break
 
     def overlapping(
@@ -906,10 +908,12 @@ class SortableItemTimeline(Iterable[T]):
         The end date is exclusive.
         """
         timespan = Timespan.of(start, end, self._tzinfo)
+        if timespan.start_utc >= timespan.end_utc:
+            return
         for item in self._iter_after(timespan.start):
             if item.key.intersects(timespan):
                 yield item.item
-            elif item.key > timespan:
+            elif item.key.start_utc >= timespan.end_utc:
                 break
 
     def start_after(
@@ -949,7 +953,7 @@ class SortableItemTimeline(Iterable[T]):
         for item in source:
             if item.key.includes(timespan):
                 yield item.item
-            elif item.key > timespan:
+            elif item.key.start_utc > timespan.start_utc:
                 break
 
     def on_date(self, day: datetime.date) -> Iterator[T]:

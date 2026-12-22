@@ -152,10 +152,6 @@ def test_checked_timeline_canary_strict_mode_and_anonymous_events() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known #768: Timespan half-open/zero-duration/inverted boundary bugs",
-)
 def test_timespan_exhaustive_lattice_pairs() -> None:
     """Verify every (a, b) pair on the 5-point lattice (normal, zero, inverted)."""
     spans = _all_lattice_spans()
@@ -243,10 +239,6 @@ def _build_boundary_calendar() -> Calendar:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known #768: Timeline overlapping/included/materialize boundary bugs",
-)
 def test_checked_timeline_exhaustive_lattice_windows() -> None:
     """Exhaustively query all (start, end) lattice pairs through CheckedTimeline."""
     cal = _build_boundary_calendar()
@@ -269,10 +261,6 @@ def test_checked_timeline_exhaustive_lattice_windows() -> None:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known #768: zero-duration midnight leak and empty/inverted query windows",
-)
 def test_checked_timeline_dst_fallback_and_midnight_zero_duration() -> None:
     """Verify zero-duration midnight and DST fall-back inverted query windows (#768)."""
     cal = Calendar(
@@ -338,10 +326,6 @@ _TIMELINE_BFS_SEEDS: dict[str, list[dict[str, Any]]] = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known #768: BFS boundary sweeps hit empty/inverted/zero-duration bugs",
-)
 @pytest.mark.parametrize(
     ("seed_name", "seed"),
     list(_TIMELINE_BFS_SEEDS.items()),

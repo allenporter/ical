@@ -105,33 +105,48 @@ class Timespan:
 
     def starts_within(self, other: Timespan) -> bool:
         """Return True if this timespan starts while the other timespan is active."""
+        if self._end_utc < self._start_utc or other._end_utc < other._start_utc:
+            return False
+        if other._start_utc == other._end_utc:
+            return self._start_utc == self._end_utc == other._start_utc
         return other._start_utc <= self._start_utc < other._end_utc
 
     def ends_within(self, other: Timespan) -> bool:
         """Return True if this timespan ends while the other event is active."""
+        if self._end_utc < self._start_utc or other._end_utc < other._start_utc:
+            return False
+        if other._start_utc == other._end_utc:
+            return self._start_utc == self._end_utc == other._start_utc
+        if self._start_utc == self._end_utc:
+            return other._start_utc <= self._start_utc < other._end_utc
         return other._start_utc < self._end_utc <= other._end_utc
 
     def intersects(self, other: Timespan) -> bool:
         """Return True if this timespan overlaps with the other event."""
-        return (
-            other._start_utc <= self._start_utc < other._end_utc
-            or other._start_utc < self._end_utc <= other._end_utc
-            or self._start_utc <= other._start_utc < self._end_utc
-            or self._start_utc < other._end_utc <= self._end_utc
-        )
+        if self._end_utc < self._start_utc or other._end_utc < other._start_utc:
+            return False
+        if self._start_utc == self._end_utc:
+            if other._start_utc == other._end_utc:
+                return self._start_utc == other._start_utc
+            return other._start_utc <= self._start_utc < other._end_utc
+        if other._start_utc == other._end_utc:
+            return self._start_utc <= other._start_utc < self._end_utc
+        return self._start_utc < other._end_utc and other._start_utc < self._end_utc
 
     def includes(self, other: Timespan) -> bool:
         """Return True if the other timespan starts and ends within this event."""
+        if self._end_utc < self._start_utc or other._end_utc < other._start_utc:
+            return False
         if self._start_utc == self._end_utc:
             return self._start_utc == other._start_utc == other._end_utc
         return (
             self._start_utc <= other._start_utc < self._end_utc
-            and self._start_utc <= other._end_utc <= self._end_utc
+            and other._end_utc <= self._end_utc
         )
 
     def is_included_in(self, other: Timespan) -> bool:
         """Return True if this timespan starts and ends within the other event."""
-        return other._start_utc <= self._start_utc and self._end_utc <= other._end_utc
+        return other.includes(self)
 
     def __eq__(self, other: Any) -> bool:
         if not isinstance(other, Timespan):

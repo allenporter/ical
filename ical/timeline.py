@@ -74,6 +74,8 @@ def materialize_timeline(
     start_dt = normalize_datetime(start, tzinfo)
     if stop:
         timespan = Timespan(start_dt, normalize_datetime(stop, tzinfo))
+        if timespan.start_utc >= timespan.end_utc:
+            return SortableItemTimeline[ItemType]([], tzinfo)
         start_utc = timespan.start_utc
     elif max_number_of_events is not None:
         timespan = None
@@ -88,7 +90,7 @@ def materialize_timeline(
         if timespan:
             if item.key.intersects(timespan):
                 items.append(SortableItemValue(item.key, item.item))
-            elif item.key > timespan:
+            elif item.key.start_utc >= timespan.end_utc:
                 break
         else:
             # No stop specified, so include all events active after start.
