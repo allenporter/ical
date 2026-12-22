@@ -26,7 +26,7 @@ from .event import Event
 from .todo import Todo
 from .journal import Journal
 from .timespan import Timespan
-from .util import add_elapsed_duration, try_to_utc
+from .util import add_elapsed_duration, elapsed_duration, try_to_utc
 
 
 ItemType = TypeVar("ItemType", bound="Event | Todo | Journal")
@@ -107,6 +107,13 @@ class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
                 yield dt
 
 
+def _period_key(dt: _DateOrDatetime) -> _DateOrDatetime | None:
+    """Return the lookup key for a Period RDATE start (UTC instant for aware datetimes)."""
+    if isinstance(dt, datetime.datetime) and dt.tzinfo is not None:
+        return try_to_utc(dt)
+    return dt
+
+
 class RecurAdapter(Generic[ItemType]):
     """An adapter that expands an Event instance for a recurrence rule.
 
@@ -129,10 +136,9 @@ class RecurAdapter(Generic[ItemType]):
         self._period_starts: dict[_DateOrDatetime, Period] = {}
         for p in self._item.rdate:
             if isinstance(p, Period):
-                start = p.start
-                if isinstance(start, datetime.datetime) and start.tzinfo:
-                    start = start.replace(tzinfo=None)
-                self._period_starts[start] = p
+                key = _period_key(p.start)
+                if key is not None:
+                    self._period_starts[key] = p
 
     def get(
         self, dtstart: datetime.datetime | datetime.date
@@ -142,18 +148,18 @@ class RecurAdapter(Generic[ItemType]):
         if self._shift_dt is not None:
             dtstart = self._shift_dt(dtstart)
 
+        period: Period | None = None
         if self._period_starts:
-            dt_key = (
-                orig_dtstart.replace(tzinfo=None)
-                if isinstance(orig_dtstart, datetime.datetime) and orig_dtstart.tzinfo
-                else orig_dtstart
-            )
-            period = self._period_starts.get(dt_key)
-        else:
-            period = None
+            dt_key = _period_key(orig_dtstart)
+            if dt_key is not None:
+                period = self._period_starts.get(dt_key)
 
         dtend: _DateOrDatetime
-        if period:
+        if period and self._shift_dt is not None:
+            dtend = add_elapsed_duration(
+                dtstart, elapsed_duration(period.start, period.end_value)
+            )
+        elif period:
             dtend = period.end_value
         elif self._duration:
             dtend = add_elapsed_duration(dtstart, self._duration)
