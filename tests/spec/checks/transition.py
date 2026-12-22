@@ -180,10 +180,20 @@ def taf_metadata_edit_preserves_slots(t: Transition) -> list[str]:
         return [maps]
     uid = str(t.operation["uid"])
     new_uids = _uids(t.after) - _uids(t.before)
-    before = Counter(o.slot for k, o in maps[0].items() if k[0] == uid)
-    after = Counter(
-        o.slot for k, o in maps[1].items() if k[0] == uid or k[0] in new_uids
+    has_taf_override = any(
+        c.get("uid") == uid and c.get("recurrence_id_range") == "THISANDFUTURE"
+        for c in items(t.before)
     )
+    if has_taf_override:
+        before = Counter(o.start for k, o in maps[0].items() if k[0] == uid)
+        after = Counter(
+            o.start for k, o in maps[1].items() if k[0] == uid or k[0] in new_uids
+        )
+    else:
+        before = Counter(o.slot for k, o in maps[0].items() if k[0] == uid)
+        after = Counter(
+            o.slot for k, o in maps[1].items() if k[0] == uid or k[0] in new_uids
+        )
     errors = [f"slot {s.isoformat()} lost" for s in sorted((before - after).elements())]
     errors += [
         f"slot {s.isoformat()} gained or duplicated"

@@ -29,6 +29,7 @@ import datetime
 import logging
 from typing import Any, Generic, TypeVar, cast
 
+from ._recur_range import active_this_and_future_override
 from ._store_recur import (
     align_recurrence_id_value,
     aligned_recurrence_id,
@@ -42,6 +43,7 @@ from ._store_recur import (
     rdate_start,
     realign_schedule_for_dtstart,
     reanchor_first_instance_dtstart,
+    recurrence_id_matches,
     remaining_rrule_count,
     shift_end_or_due,
     truncate_item_before,
@@ -146,6 +148,15 @@ class GenericStore(Generic[_T]):
         updated = cast(_T, store_item.copy_and_validate(update=update))
         self._items[idx] = updated
         return updated
+
+    def _add_timezones(self, *tz_lists: Iterable[Timezone]) -> None:
+        """Append new VTIMEZONEs to ``self._timezones`` without duplicates."""
+        seen_ids = {tz.tz_id for tz in self._timezones}
+        for tz_list in tz_lists:
+            for tz in tz_list:
+                if tz.tz_id not in seen_ids:
+                    self._timezones.append(tz)
+                    seen_ids.add(tz.tz_id)
 
     def _finalize_item(self, new_item: _T) -> tuple[_T, list[Timezone]]:
         """Prune invalid EXDATEs and resolve needed VTIMEZONEs without mutating state."""
@@ -376,6 +387,17 @@ class GenericStore(Generic[_T]):
         recurrence_id: str | None = None,
         recurrence_range: Range = Range.NONE,
     ) -> _T | None:
+        # Deleting a single instance at a RANGE=THISANDFUTURE override's boundary
+        # must leave the THISANDFUTURE override intact for subsequent instances;
+        # the master's EXDATE suppresses the single boundary occurrence.
+        if (
+            recurrence_id
+            and recurrence_range == Range.NONE
+            and store_item.recurrence_id is not None
+            and store_item.recurrence_id.range == Range.THIS_AND_FUTURE
+        ):
+            return None
+
         # Deleting all instances in the series, a standalone override, or the
         # first instance of a recurring segment with Range.THIS_AND_FUTURE.
         if (
@@ -471,16 +493,27 @@ class GenericStore(Generic[_T]):
             return
 
         if recurrence_range == Range.NONE:
-            # Prefer an existing standalone override over the master series so
-            # re-editing an override updates it in place without creating duplicates.
-            target = next(
+            # Prefer an existing single-instance override over the master series
+            # so re-editing an override updates it in place without creating
+            # duplicates. Never edit a RANGE=THISANDFUTURE override in place on
+            # a Range.NONE edit, since that would mutate all future instances.
+            single_override = next(
                 (
                     (idx, itm)
                     for idx, itm in matched
-                    if itm.recurrence_id is not None and not itm.recurring
+                    if itm.recurrence_id is not None
+                    and itm.recurrence_id.range != Range.THIS_AND_FUTURE
+                    and not itm.recurring
                 ),
-                matched[0],
+                None,
             )
+            if single_override is not None:
+                target = single_override
+            else:
+                target = next(
+                    ((idx, itm) for idx, itm in matched if itm.recurring),
+                    matched[0],
+                )
             self._edit_single_instance(target[0], target[1], item, recurrence_id)
             return
 
@@ -573,39 +606,108 @@ class GenericStore(Generic[_T]):
     ) -> None:
         """Apply a Range.NONE edit: update an override in place or fork a new one."""
         partial_update, update = _base_update(store_item, item)
-        # Single-instance overrides never carry recurrence properties.
-        update["rrule"] = None
-        update["rdate"] = []
-        update["exdate"] = []
+        # Changing the recurrence rule of a single instance in a recurring series
+        # (or on a single-instance override) is not allowed.
+        if item.rrule:
+            rrule_changed = (
+                store_item.rrule is None
+                or item.rrule.as_rrule_str() != store_item.rrule.as_rrule_str()
+            )
+            if (store_item.recurring and rrule_changed) or (
+                store_item.recurrence_id is not None and not store_item.recurring
+            ):
+                raise self._exc(
+                    f"Can't update single instance with rrule (rrule={item.rrule})"
+                )
+
+        base_item = store_item
+        taf_at_boundary: _T | None = None
+        taf_shift_fn: (
+            Callable[
+                [datetime.datetime | datetime.date], datetime.datetime | datetime.date
+            ]
+            | None
+        ) = None
+        slot: datetime.datetime | datetime.date | None = None
+        if store_item.recurring or store_item.recurrence_id is not None:
+            # Single-instance overrides never carry recurrence properties.
+            update["rrule"] = None
+            update["rdate"] = []
+            update["exdate"] = []
         if store_item.recurring:
+            slot = align_recurrence_id_value(recurrence_id, store_item.dtstart)
+            taf = active_this_and_future_override(self._items, store_item, slot)
+            if taf is not None:
+                base_item, taf_shift_fn = taf
+                if base_item.recurrence_id is not None and recurrence_id_matches(
+                    base_item.recurrence_id, recurrence_id, store_item.dtstart
+                ):
+                    taf_at_boundary = base_item
+            effective_slot = taf_shift_fn(slot) if taf_shift_fn is not None else slot
             update["uid"] = store_item.uid
             update["recurrence_id"] = aligned_recurrence_id(
                 recurrence_id, store_item.dtstart
             )
-            dtstart = partial_update.get("dtstart") or align_recurrence_id_value(
-                recurrence_id, store_item.dtstart
-            )
+            dtstart = partial_update.get("dtstart") or effective_slot
             update["dtstart"] = dtstart
-            update.update(shift_end_or_due(store_item, dtstart, partial_update))
+            update.update(shift_end_or_due(base_item, dtstart, partial_update))
         elif partial_update.get("dtstart") is not None:
             update.update(
                 shift_end_or_due(store_item, partial_update["dtstart"], partial_update)
             )
 
-        # Changing the recurrence rule of a single item in the middle of the series
-        # is not allowed. It is allowed to convert a single instance item to recurring.
-        if (
-            item.rrule
-            and store_item.rrule
-            and item.rrule.as_rrule_str() != store_item.rrule.as_rrule_str()
-        ):
-            raise self._exc(
-                f"Can't update single instance with rrule (rrule={item.rrule})"
-            )
-
         new_item, new_timezones = self._finalize_item(
-            cast(_T, store_item.copy_and_validate(update=update))
+            cast(_T, base_item.copy_and_validate(update=update))
         )
+        # If a RANGE=THISANDFUTURE override sits at this exact boundary, advance
+        # its RECURRENCE-ID to the next occurrence (or replace it if none
+        # remain) so the calendar never has two components with the same
+        # (UID, RECURRENCE-ID) (RFC 5545 / I-K-001).
+        if taf_at_boundary is not None and slot is not None:
+            tzinfo = tzinfo_of(store_item.dtstart)
+            slot_key = comparable_in_series(slot, tzinfo)
+            rrule_iter = as_rrule(
+                store_item.rrule,
+                store_item.rdate,
+                store_item.exdate,
+                store_item.dtstart,
+            )
+            next_occ = next(
+                (
+                    occ
+                    for occ in (rrule_iter or ())
+                    if comparable_in_series(occ, tzinfo) > slot_key
+                ),
+                None,
+            )
+            taf_idx = self._items.index(taf_at_boundary)
+            if next_occ is None:
+                self._timezones.extend(new_timezones)
+                self._items[taf_idx] = new_item
+                return
+            next_base_rid = RecurrenceId.from_value(next_occ)
+            next_rid = RecurrenceId(
+                str(next_base_rid),
+                tzinfo=next_base_rid.tzinfo,
+                range=Range.THIS_AND_FUTURE,
+            )
+            next_start = (
+                taf_shift_fn(next_occ) if taf_shift_fn is not None else next_occ
+            )
+            adv_updates: dict[str, Any] = {
+                "recurrence_id": next_rid,
+                "dtstart": next_start,
+                **shift_end_or_due(taf_at_boundary, next_start, {}),
+                **self._revision_update(taf_at_boundary),
+            }
+            advanced_taf, adv_timezones = self._finalize_item(
+                cast(_T, taf_at_boundary.copy_and_validate(update=adv_updates))
+            )
+            self._items[taf_idx] = advanced_taf
+            self._add_timezones(new_timezones, adv_timezones)
+            self._items.insert(store_index, new_item)
+            return
+
         self._timezones.extend(new_timezones)
         if store_item.recurrence_id is not None and not store_item.recurring:
             self._items[store_index] = new_item
@@ -624,6 +726,7 @@ class GenericStore(Generic[_T]):
         partial_update, update = _base_update(store_item, item)
         split_uid: str | None = None
         split_dt: datetime.date | datetime.datetime | None = None
+        new_base_item = store_item
         if store_item.recurring:
             split_uid = self._resolve_split_uid(item)
             update.update(
@@ -635,11 +738,37 @@ class GenericStore(Generic[_T]):
                     "last_modified": None,
                 }
             )
-            dtstart = partial_update.get("dtstart") or align_recurrence_id_value(
-                recurrence_id, store_item.dtstart
-            )
+            orig_slot = align_recurrence_id_value(recurrence_id, store_item.dtstart)
+            taf = active_this_and_future_override(self._items, store_item, orig_slot)
+            effective_slot = orig_slot
+            duration_source = store_item
+            if taf is not None:
+                taf_override, shift_fn = taf
+                duration_source = taf_override
+                inherited_props = taf_override.model_dump(
+                    exclude={
+                        "uid",
+                        "recurrence_id",
+                        "rrule",
+                        "rdate",
+                        "exdate",
+                        "related_to",
+                        "dtstamp",
+                        "created",
+                        "last_modified",
+                        "sequence",
+                        "dtstart",
+                        "dtend",
+                        "due",
+                        "duration",
+                    }
+                )
+                new_base_item = cast(_T, store_item.model_copy(update=inherited_props))
+                if shift_fn is not None:
+                    effective_slot = shift_fn(orig_slot)
+            dtstart = partial_update.get("dtstart") or effective_slot
             update["dtstart"] = dtstart
-            update.update(shift_end_or_due(store_item, dtstart, partial_update))
+            update.update(shift_end_or_due(duration_source, dtstart, partial_update))
             if store_item.dtstart is not None:
                 tzinfo = tzinfo_of(store_item.dtstart)
                 split_dt = parse_rid_with_default_tz(recurrence_id, store_item.dtstart)
@@ -676,10 +805,10 @@ class GenericStore(Generic[_T]):
                             future_exdates,
                         )
                     update["exdate"] = future_exdates
-                if partial_update.get("dtstart") is not None:
-                    orig_slot = align_recurrence_id_value(
-                        recurrence_id, store_item.dtstart
-                    )
+                if (
+                    partial_update.get("dtstart") is not None
+                    or effective_slot != orig_slot
+                ):
                     update.update(
                         realign_schedule_for_dtstart(
                             orig_slot,
@@ -702,6 +831,12 @@ class GenericStore(Generic[_T]):
                     update["rrule"] = eff_rrule.model_copy(update={"count": new_count})
 
         if not store_item.recurring or store_item.dtstart is None or split_dt is None:
+            if not store_item.recurring and partial_update.get("dtstart") is not None:
+                update.update(
+                    shift_end_or_due(
+                        store_item, partial_update["dtstart"], partial_update
+                    )
+                )
             new_item, new_timezones = self._finalize_item(
                 cast(_T, store_item.copy_and_validate(update=update))
             )
@@ -742,7 +877,7 @@ class GenericStore(Generic[_T]):
             update["related_to"] = new_rels
 
         new_item, new_timezones = self._finalize_item(
-            cast(_T, store_item.copy_and_validate(update=update))
+            cast(_T, new_base_item.copy_and_validate(update=update))
         )
         truncated_master, trunc_timezones = self._finalize_item(
             cast(_T, store_item.copy_and_validate(update=trunc_updates))
@@ -751,11 +886,7 @@ class GenericStore(Generic[_T]):
         for ov in future_overrides:
             self._items.remove(ov)
         insert_index = self._items.index(truncated_master)
-        seen_tz_ids = {tz.tz_id for tz in self._timezones}
-        for tz in (*new_timezones, *trunc_timezones):
-            if tz.tz_id not in seen_tz_ids:
-                self._timezones.append(tz)
-                seen_tz_ids.add(tz.tz_id)
+        self._add_timezones(new_timezones, trunc_timezones)
         self._items.insert(insert_index, new_item)
 
 

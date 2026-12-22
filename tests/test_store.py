@@ -4629,3 +4629,157 @@ def test_edit_far_future_recurrence_id_seeks_directly(
     )
     override = next(e for e in calendar.events if e.recurrence_id == far_future)
     assert override.summary == "Updated"
+
+
+def test_single_edit_and_delete_preserve_this_and_future_override(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Range.NONE edit/delete at a RANGE=THISANDFUTURE boundary preserves future instances."""
+    calendar.events.append(
+        Event(
+            uid="taf-store",
+            summary="Master",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+    calendar.events.append(
+        Event(
+            uid="taf-store",
+            summary="Future Series",
+            recurrence_id=RecurrenceId(
+                "20250502T090000Z", tzinfo=datetime.UTC, range=Range.THIS_AND_FUTURE
+            ),
+            dtstart=datetime.datetime(2025, 5, 2, 9, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+        )
+    )
+
+    store.edit(
+        "taf-store",
+        Event(summary="Day 2 Only"),
+        recurrence_id="20250502T090000Z",
+        recurrence_range=Range.NONE,
+    )
+    assert [
+        (ev.start.day, ev.summary) for ev in calendar.timeline_tz(datetime.UTC)
+    ] == [
+        (1, "Master"),
+        (2, "Day 2 Only"),
+        (3, "Future Series"),
+        (4, "Future Series"),
+    ]
+
+    store.delete(
+        "taf-store",
+        recurrence_id="20250502T090000Z",
+        recurrence_range=Range.NONE,
+    )
+    assert [
+        (ev.start.day, ev.summary) for ev in calendar.timeline_tz(datetime.UTC)
+    ] == [
+        (1, "Master"),
+        (3, "Future Series"),
+        (4, "Future Series"),
+    ]
+
+
+def test_single_edit_rejects_rrule_on_rdate_only_master(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Adding an RRULE on a Range.NONE edit of an RDATE-only series raises."""
+    store.add(
+        Event(
+            uid="rdate-only-edit",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+            rdate=[datetime.datetime(2025, 5, 3, 9, 0, tzinfo=datetime.UTC)],
+        )
+    )
+    with pytest.raises(
+        EventStoreError, match="Can't update single instance with rrule"
+    ):
+        store.edit(
+            "rdate-only-edit",
+            Event(rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2")),
+            recurrence_id="20250503T090000Z",
+            recurrence_range=Range.NONE,
+        )
+
+
+def test_orphaned_override_this_and_future_dtstart_edit_shifts_dtend(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Editing dtstart on an orphaned override with THIS_AND_FUTURE shifts dtend."""
+    calendar.events.append(
+        Event(
+            uid="orphan-taf",
+            summary="Orphan",
+            recurrence_id=RecurrenceId("20250502T090000Z", tzinfo=datetime.UTC),
+            dtstart=datetime.datetime(2025, 5, 2, 9, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+        )
+    )
+    store.edit(
+        "orphan-taf",
+        Event(dtstart=datetime.datetime(2025, 5, 2, 11, 0, tzinfo=datetime.UTC)),
+        recurrence_id="20250502T090000Z",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    assert calendar.events[0].dtstart == datetime.datetime(
+        2025, 5, 2, 11, 0, tzinfo=datetime.UTC
+    )
+    assert calendar.events[0].dtend == datetime.datetime(
+        2025, 5, 2, 12, 0, tzinfo=datetime.UTC
+    )
+
+
+def test_single_edit_before_and_on_last_this_and_future_override(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Editing before a THISANDFUTURE bound ignores it; editing on the last occurrence replaces it."""
+    calendar.events.append(
+        Event(
+            uid="taf-last",
+            summary="Master",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+        )
+    )
+    calendar.events.append(
+        Event(
+            uid="taf-last",
+            summary="Future Last",
+            recurrence_id=RecurrenceId(
+                "20250502T090000Z", tzinfo=datetime.UTC, range=Range.THIS_AND_FUTURE
+            ),
+            dtstart=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2025, 5, 2, 11, 0, tzinfo=datetime.UTC),
+        )
+    )
+
+    store.edit(
+        "taf-last",
+        Event(summary="Day 1 Edited"),
+        recurrence_id="20250501T090000Z",
+        recurrence_range=Range.NONE,
+    )
+    store.edit(
+        "taf-last",
+        Event(summary="Day 2 Final"),
+        recurrence_id="20250502T090000Z",
+        recurrence_range=Range.NONE,
+    )
+    assert [
+        (ev.start.isoformat(), ev.summary) for ev in calendar.timeline_tz(datetime.UTC)
+    ] == [
+        ("2025-05-01T09:00:00+00:00", "Day 1 Edited"),
+        ("2025-05-02T10:00:00+00:00", "Day 2 Final"),
+    ]
