@@ -21,7 +21,7 @@ from .common import (
 )
 from ..oracle.duration import try_parse_duration
 from ..oracle.policy import StoreError
-from ..oracle.temporal import ParsedTemporal, _safe_rrulestr
+from ..oracle.temporal import ParsedTemporal, safe_rrulestr
 
 ComponentCheck = Callable[[Component, CheckContext], list[str]]
 
@@ -198,12 +198,12 @@ def exdate_rdate_align_with_dtstart(comp: Component, ctx: CheckContext) -> list[
     errors: list[str] = []
     for key in ("exdate", "rdate"):
         vals = comp.get(key)
-        if not vals:
-            if vals is not None and not isinstance(vals, list):
-                errors.append(f"{label(comp)}: {key} must be a list")
+        if vals is None:
             continue
         if not isinstance(vals, list):
             errors.append(f"{label(comp)}: {key} must be a list")
+        elif not vals:
+            continue
         elif pt_s is None:
             errors.append(f"{label(comp)}: {key} requires a valid dtstart")
         else:
@@ -233,7 +233,7 @@ def _rrule_syntax_errors(comp: Component) -> list[str]:
     try:
         list(
             itertools.islice(
-                _safe_rrulestr(stripped, datetime.datetime(2025, 1, 1, 9, 0)), 1
+                safe_rrulestr(stripped, datetime.datetime(2025, 1, 1, 9, 0)), 1
             )
         )
     except StoreError as exc:

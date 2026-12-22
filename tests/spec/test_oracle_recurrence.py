@@ -13,11 +13,10 @@ from .oracle.policy import (
     SeriesEditOverrideMode,
     SplitFutureOverrideMode,
 )
-from .oracle.store import ReferenceStore
 from .test_oracle_scenarios import EDIT_EXDATE_POLICIES, assert_rfc_invariants
 
 
-def _setup_cross_boundary_store(policy: PolicyConfig) -> ReferenceStore:
+def _setup_cross_boundary_store(policy: PolicyConfig) -> CheckedStore:
     """Create a 5-day series with two cross-boundary rescheduled overrides (Thu->Mon, Tue->Fri)."""
     base_init = [
         {

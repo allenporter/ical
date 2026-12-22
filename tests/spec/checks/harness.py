@@ -3,8 +3,8 @@
 * `check_scenario_vectors` applies COMPONENT/CALENDAR invariants to a scenario's
   `initial_components` and `expected_components`, and TRANSITION invariants to
   (initial -> expected) for simple operations.
-* `CheckedStore` wraps `ReferenceStore` (or any pluggable `StoreBackend` factory in
-  Phase 2) and checks every state and transition invariant around each operation,
+* `CheckedStore` wraps `ReferenceStore` (or any pluggable `StoreBackend` factory)
+  and checks every state and transition invariant around each operation,
   including failure atomicity and input-permutation order independence.
 """
 
@@ -34,7 +34,9 @@ _SIMPLE_OPS = {"add": "add", "add_todo": "add", "edit": "edit", "delete": "delet
 class StoreBackend(Protocol):
     """Minimal store protocol checked by `CheckedStore` (ReferenceStore or real store)."""
 
-    components: list[dict[str, Any]]
+    @property
+    def components(self) -> list[dict[str, Any]]:
+        """Return the current components in the store."""
 
     def add(self, item: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
         """Add a component to the store."""
@@ -44,6 +46,9 @@ class StoreBackend(Protocol):
 
     def delete(self, uid: str, *args: Any, **kwargs: Any) -> Any:
         """Delete a component or recurrence scope from the store."""
+
+    def expand_timeline(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        """Expand the store's components into timeline occurrences."""
 
 
 def _swap_main_and_override(components: list[Component]) -> list[Component] | None:
@@ -85,7 +90,7 @@ def _new_legacy_segments(before: list[Component], after: list[Component]) -> lis
     ]
 
 
-class CheckedStore(ReferenceStore):
+class CheckedStore:
     """Store harness asserting all state and transition invariants on every write."""
 
     def __init__(
@@ -100,27 +105,31 @@ class CheckedStore(ReferenceStore):
     ) -> None:
         self._store_factory = store_factory
         self._error_types = error_types
-        self._backend: StoreBackend | None = None
+        self.policy = policy or PolicyConfig()
         if store_factory is not None:
-            super().__init__([], policy)
-            self._backend = store_factory(copy.deepcopy(initial_components or []))
-            self.components = self._backend.components
+            self._backend: StoreBackend = store_factory(
+                copy.deepcopy(initial_components or [])
+            )
         else:
-            super().__init__(initial_components, policy)
+            self._backend = ReferenceStore(initial_components, self.policy)
         self.legacy_input = legacy_input
         self.strict = strict
         self.violations: list[str] = []
-        self._report(check_state(ALL_INVARIANTS, self._current_state(), self._ctx()))
+        self._report(check_state(ALL_INVARIANTS, self.components, self._ctx()))
 
     @property
-    def backend(self) -> StoreBackend | None:
-        """Return the underlying custom StoreBackend, if any."""
+    def backend(self) -> StoreBackend:
+        """Return the underlying StoreBackend."""
         return self._backend
 
-    def _current_state(self) -> list[Component]:
-        if self._backend is not None:
-            self.components = self._backend.components
-        return self.components
+    @property
+    def components(self) -> list[dict[str, Any]]:
+        """Return the current components from the underlying StoreBackend."""
+        return self._backend.components
+
+    def expand_timeline(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        """Expand the underlying store's timeline."""
+        return self._backend.expand_timeline(*args, **kwargs)
 
     def _ctx(self) -> CheckContext:
         return CheckContext(legacy_input=self.legacy_input)
@@ -149,15 +158,14 @@ class CheckedStore(ReferenceStore):
     def _checked(
         self, operation: dict[str, Any], call: Callable[[StoreBackend], Any]
     ) -> Any:
-        target: StoreBackend = self._backend if self._backend is not None else self
-        before = copy.deepcopy(self._current_state())
+        before = copy.deepcopy(self.components)
         failure: Exception | None = None
         result: Any = None
         try:
-            result = call(target)
+            result = call(self._backend)
         except self._error_types as exc:
             failure = exc
-        after = copy.deepcopy(self._current_state())
+        after = copy.deepcopy(self.components)
         transition = Transition(
             before=before,
             operation=operation,
@@ -185,36 +193,18 @@ class CheckedStore(ReferenceStore):
         """Add a component, checking invariants."""
         return self._checked(
             {"op": "add", "item": item},
-            lambda s: (
-                ReferenceStore.add(s, item, default_type=default_type, now=now)
-                if isinstance(s, ReferenceStore)
-                else s.add(item, default_type=default_type, now=now)
-            ),
+            lambda s: s.add(item, default_type=default_type, now=now),
         )
 
     def edit(self, uid: str, patch: dict[str, Any], *args: Any, **kwargs: Any) -> None:
         """Edit a component, checking invariants."""
         op = _op_dict("edit", uid, *args, patch=patch, **kwargs)
-        self._checked(
-            op,
-            lambda s: (
-                ReferenceStore.edit(s, uid, patch, *args, **kwargs)
-                if isinstance(s, ReferenceStore)
-                else s.edit(uid, patch, *args, **kwargs)
-            ),
-        )
+        self._checked(op, lambda s: s.edit(uid, patch, *args, **kwargs))
 
     def delete(self, uid: str, *args: Any, **kwargs: Any) -> None:
         """Delete a component or occurrences, checking invariants."""
         op = _op_dict("delete", uid, *args, **kwargs)
-        self._checked(
-            op,
-            lambda s: (
-                ReferenceStore.delete(s, uid, *args, **kwargs)
-                if isinstance(s, ReferenceStore)
-                else s.delete(uid, *args, **kwargs)
-            ),
-        )
+        self._checked(op, lambda s: s.delete(uid, *args, **kwargs))
 
 
 def _op_dict(kind: str, uid: str, *args: Any, **kwargs: Any) -> dict[str, Any]:

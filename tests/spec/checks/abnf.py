@@ -36,6 +36,7 @@ RFC5545_MAX_LINE_OCTETS = 75
 
 # RFC 6868 Section 3 circumflex-escaping pattern for parameter values.
 _RFC6868_DECODE_RE = re.compile(r"\^(.)")
+_PHYSICAL_LINE_RE = re.compile(r"([^\r\n]*)(\r\n|\r|\n)")
 
 
 class WireViolationKind(enum.Enum):
@@ -125,12 +126,10 @@ def _build_contentline_grammar() -> ParserElement:
     Every ParserElement uses ``.leave_whitespace()`` so whitespace is handled
     explicitly per RFC 5545 without mutating pyparsing's global defaults.
     """
-    # Note: x-name is syntactically a subset of iana-token, so matching x-name
-    # first preserves the ABNF structure while accepting all valid tokens.
-    x_name = Regex(r"[Xx]-(?:[A-Za-z0-9]{3,}-)?[A-Za-z0-9-]+").leave_whitespace()
-    iana_token = Regex(r"[A-Za-z0-9-]+").leave_whitespace()
-    name = (x_name | iana_token).leave_whitespace()
-    param_name = (x_name | iana_token).leave_whitespace()
+    # x-name is syntactically a subset of iana-token, so one token regex covers both.
+    token = Regex(r"[A-Za-z0-9-]+").leave_whitespace()
+    name = token
+    param_name = token
 
     # CONTROL = %x00-08 / %x0A-1F / %x7F (HTAB %x09 is WSP and allowed).
     qsafe_chars = Regex(r'[^\x00-\x08\x0a-\x1f\x7f"]*').leave_whitespace()
@@ -203,42 +202,22 @@ def _split_physical_lines(ics: str) -> list[tuple[int, str, str]]:
     """
     result: list[tuple[int, str, str]] = []
     pos = 0
-    line_num = 1
-    length = len(ics)
-    while pos < length:
-        cr = ics.find("\r", pos)
-        lf = ics.find("\n", pos)
-        if cr == -1 and lf == -1:
-            result.append((line_num, ics[pos:], ""))
-            break
-        if cr != -1 and (lf == -1 or cr < lf):
-            if cr + 1 < length and ics[cr + 1] == "\n":
-                result.append((line_num, ics[pos:cr], "\r\n"))
-                pos = cr + 2
-            else:
-                result.append((line_num, ics[pos:cr], "\r"))
-                pos = cr + 1
-        else:
-            result.append((line_num, ics[pos:lf], "\n"))
-            pos = lf + 1
-        line_num += 1
+    for line_num, match in enumerate(_PHYSICAL_LINE_RE.finditer(ics), start=1):
+        result.append((line_num, match.group(1), match.group(2)))
+        pos = match.end()
+    if pos < len(ics):
+        result.append((len(result) + 1, ics[pos:], ""))
     return result
 
 
-def unfold_ics_lines(ics: str, *, strict_crlf: bool = False) -> list[tuple[int, str]]:
+def unfold_ics_lines(ics: str) -> list[tuple[int, str]]:
     """Unfold physical lines per RFC 5545 Section 3.1, returning ``(start_line, line)``."""
-    physical = _split_physical_lines(ics)
     unfolded: list[tuple[int, str]] = []
-    for line_num, body, _ending in physical:
+    for line_num, body, _ending in _split_physical_lines(ics):
         if body.startswith((" ", "\t")) and unfolded:
-            # RFC 5545 §3.1: unfolding removes CRLF + single linear whitespace.
-            # When strict_crlf=True, only fold continuations preceded by CRLF
-            # are unfolded; otherwise LF continuations are also unfolded.
-            prev_ending = physical[line_num - 2][2]
-            if not strict_crlf or prev_ending == "\r\n":
-                prev_start, prev_body = unfolded[-1]
-                unfolded[-1] = (prev_start, prev_body + body[1:])
-                continue
+            prev_start, prev_body = unfolded[-1]
+            unfolded[-1] = (prev_start, prev_body + body[1:])
+            continue
         if body:
             unfolded.append((line_num, body))
     return unfolded
@@ -247,13 +226,12 @@ def unfold_ics_lines(ics: str, *, strict_crlf: bool = False) -> list[tuple[int, 
 def parse_ics_abnf(
     ics: str,
     *,
-    strict_crlf: bool = False,
     decode_caret_escapes: bool = False,
 ) -> list[AbnfProperty]:
     """Unfold and parse all content lines in an ICS stream via the ABNF grammar."""
     return [
         parse_contentline_abnf(line, decode_caret_escapes=decode_caret_escapes)
-        for _line_num, line in unfold_ics_lines(ics, strict_crlf=strict_crlf)
+        for _line_num, line in unfold_ics_lines(ics)
     ]
 
 
@@ -298,7 +276,7 @@ def validate_ics_wire_format(
                 )
 
     stack: list[tuple[int, str]] = []
-    for start_line, line in unfold_ics_lines(ics, strict_crlf=False):
+    for start_line, line in unfold_ics_lines(ics):
         try:
             prop = parse_contentline_abnf(line)
         except ValueError as err:
@@ -349,32 +327,107 @@ def validate_ics_wire_format(
     return violations
 
 
+@dataclass
+class ComponentNode:
+    """A component node parsed from an ICS stream."""
+
+    kind: str
+    path: str
+    props: list[AbnfProperty]
+    children: list[ComponentNode]
+
+
+@dataclass(frozen=True)
+class ComponentTree:
+    """Parsed ICS component hierarchy plus any stray top-level properties or balance errors."""
+
+    roots: list[ComponentNode]
+    stray_properties: list[AbnfProperty]
+    errors: list[str]
+
+
+def _build_component_tree(parsed: list[AbnfProperty]) -> ComponentTree:
+    """Build a ComponentTree from ABNF-parsed properties, tracking BEGIN/END balance."""
+    roots: list[ComponentNode] = []
+    stack: list[ComponentNode] = []
+    child_counts: list[dict[str, int]] = [{}]
+    stray_properties: list[AbnfProperty] = []
+    errors: list[str] = []
+
+    for prop in parsed:
+        if prop.name == "begin":
+            comp = prop.value.upper()
+            sibling = child_counts[-1]
+            idx = sibling.get(comp, 0)
+            sibling[comp] = idx + 1
+            parent_path = stack[-1].path if stack else ""
+            path = f"{parent_path}/{comp}[{idx}]" if parent_path else f"{comp}[{idx}]"
+            node = ComponentNode(kind=comp, path=path, props=[], children=[])
+            if stack:
+                stack[-1].children.append(node)
+            else:
+                roots.append(node)
+            stack.append(node)
+            child_counts.append({})
+        elif prop.name == "end":
+            end_comp = prop.value.upper()
+            if not stack:
+                errors.append(f"unexpected END:{end_comp} with empty stack")
+                continue
+            top = stack.pop()
+            child_counts.pop()
+            if end_comp != top.kind:
+                errors.append(f"mismatched END:{end_comp} for BEGIN:{top.kind}")
+        elif stack:
+            stack[-1].props.append(prop)
+        else:
+            stray_properties.append(prop)
+
+    errors.extend(
+        f"unclosed BEGIN:{unclosed.kind} missing END:{unclosed.kind}"
+        for unclosed in reversed(stack)
+    )
+    return ComponentTree(roots=roots, stray_properties=stray_properties, errors=errors)
+
+
+def parse_component_tree(ics: str) -> ComponentTree:
+    """Parse raw ICS into a ComponentTree, reporting ABNF or BEGIN/END errors."""
+    try:
+        parsed = parse_ics_abnf(ics, decode_caret_escapes=True)
+    except ValueError as err:
+        return ComponentTree(
+            roots=[], stray_properties=[], errors=[f"ABNF parse error: {err}"]
+        )
+    return _build_component_tree(parsed)
+
+
+def iter_component_nodes(
+    nodes: list[ComponentNode], parent: ComponentNode | None = None
+) -> list[tuple[ComponentNode, ComponentNode | None]]:
+    """Return ``(node, parent)`` pairs in pre-order traversal."""
+    out: list[tuple[ComponentNode, ComponentNode | None]] = []
+    for node in nodes:
+        out.append((node, parent))
+        out.extend(iter_component_nodes(node.children, node))
+    return out
+
+
+def walk_component_properties(ics: str) -> list[tuple[str, AbnfProperty]]:
+    """Parse ICS via ABNF and return ``(component_path, prop)`` for non-BEGIN/END props."""
+    tree = _build_component_tree(parse_ics_abnf(ics, decode_caret_escapes=True))
+    out: list[tuple[str, AbnfProperty]] = [("", prop) for prop in tree.stray_properties]
+    for node, _ in iter_component_nodes(tree.roots):
+        out.extend((node.path, prop) for prop in node.props)
+    return out
+
+
 def _index_component_properties(
     ics: str,
 ) -> dict[tuple[str, str], list[AbnfProperty]]:
     """Index ABNF-parsed properties by ``(component_path, property_name)``."""
     indexed: dict[tuple[str, str], list[AbnfProperty]] = {}
-    path_stack: list[str] = []
-    child_counts: list[dict[str, int]] = [{}]
-
-    for prop in parse_ics_abnf(ics, strict_crlf=False, decode_caret_escapes=True):
-        if prop.name == "begin":
-            comp = prop.value.upper()
-            counts = child_counts[-1]
-            idx = counts.get(comp, 0)
-            counts[comp] = idx + 1
-            path_stack.append(f"{comp}[{idx}]")
-            child_counts.append({})
-            continue
-        if prop.name == "end":
-            if path_stack:
-                path_stack.pop()
-                child_counts.pop()
-            continue
-
-        comp_path = "/".join(path_stack)
+    for comp_path, prop in walk_component_properties(ics):
         indexed.setdefault((comp_path, prop.name), []).append(prop)
-
     return indexed
 
 

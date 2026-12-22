@@ -77,13 +77,6 @@ def check_transition(
     ]
 
 
-def check_wire(invariants: Iterable[SpecInvariant], pair: WirePair) -> list[str]:
-    """Apply every WIRE invariant to a raw ICS wire pair."""
-    return [
-        f"[{inv.id}] {err}" for inv in invariants for err in run_wire_check(inv, pair)
-    ]
-
-
 def run_example(inv: SpecInvariant, example: InvariantExample) -> list[str]:
     """Evaluate one positive/negative example of an invariant; returns its violations."""
     if inv.scope == InvariantScope.WIRE:

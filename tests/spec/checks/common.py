@@ -3,7 +3,7 @@
 The invariant layer states properties that MUST hold for every calendar state
 (`COMPONENT` / `CALENDAR` scope) and for every operation (`TRANSITION` scope),
 independently of any particular scenario. Predicates use ONLY the Python standard
-library and the clean-room temporal primitives in `oracle_temporal` (which in turn use
+library and the clean-room temporal primitives in `oracle/temporal.py` (which in turn use
 only `dateutil`); they never import the reference store's write paths.
 
 Terminology used throughout (and in rule text):

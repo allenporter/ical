@@ -1,11 +1,11 @@
-"""Wire-format & ICS round-trip invariant sweeps (`I-W-001` through `I-W-008`).
+"""Wire-format & ICS round-trip invariant sweeps (`I-W-001` through `I-W-010`).
 
 Applies the first-class ``WIRE`` invariants across:
 1. A spec-derived RFC 5545 / RFC 6868 / RFC 7986 component x property x parameter
    matrix (with a strict ``xfail`` burndown table for known parameter-loss bugs)
    and a TEXT-escaping matrix (``I-W-004``).
-2. All 46 golden ``.ics`` fixtures in ``tests/testdata/`` and
-   ``tests/examples/testdata/`` (``I-W-001`` through ``I-W-008``).
+2. Golden ``.ics`` fixtures in ``tests/testdata/`` and
+   ``tests/examples/testdata/`` (``I-W-001`` through ``I-W-010``).
 3. ``Timezone.from_tzif`` generated ``VTIMEZONE`` blocks (``I-W-007``).
 4. All ``ICAL_POLICY``-compatible spec scenarios (``I-W-002`` through ``I-W-008``).
 5. A synthetic ``VALARM`` matrix covering ``DISPLAY``, ``EMAIL``, ``AUDIO``,
@@ -293,18 +293,26 @@ _KNOWN_MATRIX_PARAM_LOSS: dict[str, str] = {
     "vjournal-description-altrep": "TextEncoder drops LANGUAGE/ALTREP/X-* parameters",
 }
 
-_MATRIX_PARAMS = [
-    pytest.param(
-        ics,
-        id=case_id,
-        marks=(
-            pytest.mark.xfail(strict=True, reason=_KNOWN_MATRIX_PARAM_LOSS[case_id])
-            if case_id in _KNOWN_MATRIX_PARAM_LOSS
-            else ()
-        ),
-    )
-    for case_id, ics in _PARAM_MATRIX_CASES
-]
+
+def _xfail_params(
+    cases: list[tuple[str, Any]], known_xfails: dict[str, str]
+) -> list[Any]:
+    """Wrap ``(case_id, value)`` pairs as pytest params with strict xfails."""
+    return [
+        pytest.param(
+            value,
+            id=case_id,
+            marks=(
+                pytest.mark.xfail(strict=True, reason=known_xfails[case_id])
+                if case_id in known_xfails
+                else ()
+            ),
+        )
+        for case_id, value in cases
+    ]
+
+
+_MATRIX_PARAMS = _xfail_params(_PARAM_MATRIX_CASES, _KNOWN_MATRIX_PARAM_LOSS)
 
 # Golden ICS fixtures across tests/testdata/ and tests/examples/testdata/.
 _GOLDEN_FIXTURES = sorted(
@@ -329,19 +337,14 @@ _KNOWN_FIXTURE_PARAM_LOSS: dict[str, str] = {
     "tests/examples/testdata/google_calendar_invalid_offset.ics": "EXDATE drops VALUE=DATE when DTSTART is DATETIME",
 }
 
-_FIXTURE_PARAM_CASES = [
-    pytest.param(
-        path,
-        id=str(path),
-        marks=(
-            pytest.mark.xfail(strict=True, reason=_KNOWN_FIXTURE_PARAM_LOSS[str(path)])
-            if str(path) in _KNOWN_FIXTURE_PARAM_LOSS
-            else ()
-        ),
-    )
-    for path in _GOLDEN_FIXTURES
-    if str(path) not in _MALFORMED_PARAM_FIXTURES
-]
+_FIXTURE_PARAM_CASES = _xfail_params(
+    [
+        (str(path), path)
+        for path in _GOLDEN_FIXTURES
+        if str(path) not in _MALFORMED_PARAM_FIXTURES
+    ],
+    _KNOWN_FIXTURE_PARAM_LOSS,
+)
 
 _COMPATIBLE_SCENARIOS = ical_compatible_scenarios()
 _SCENARIO_PARAMS = [
@@ -408,18 +411,26 @@ def test_wire_invariant_golden_fixtures_preserve_parameters(
     _GOLDEN_FIXTURES,
     ids=[str(p) for p in _GOLDEN_FIXTURES],
 )
-def test_wire_invariant_golden_fixtures_idempotent(
-    fixture_path: pathlib.Path,
-) -> None:
-    """I-W-003: Every golden ICS fixture converges on a second round-trip."""
-    _ics_in, _cal1, ics1 = _load_golden_fixture(fixture_path)
+def test_wire_invariants_golden_fixtures(fixture_path: pathlib.Path) -> None:
+    """I-W-001, I-W-003..007, I-W-009, I-W-010 hold on every golden ICS fixture."""
+    ics_in, cal, ics1 = _load_golden_fixture(fixture_path)
+    ics_crlf = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
     cal2 = IcsCalendarStream.calendar_from_ics(ics1)
     ics2 = IcsCalendarStream.calendar_to_ics(cal2)
-    errors = run_wire_check(
-        _INV_ROUNDTRIP_IDEMPOTENT,
-        WirePair(ics_before=ics1, ics_after=ics2),
-    )
-    assert not errors, errors
+
+    checks = [
+        (_INV_WIRE_ABNF, WirePair(ics_after=ics_crlf)),
+        (_INV_ROUNDTRIP_IDEMPOTENT, WirePair(ics_before=ics1, ics_after=ics2)),
+        (_INV_TEXT_ESCAPING, WirePair(ics_before=ics_in, ics_after=ics1)),
+        (_INV_CALENDAR_NESTING, WirePair(ics_after=ics1)),
+        (_INV_NO_DST_GAP, WirePair(ics_after=ics1)),
+        (_INV_VTIMEZONE_VALID, WirePair(ics_after=ics1)),
+        (_INV_VFREEBUSY_VALID, WirePair(ics_after=ics1)),
+        (_INV_VJOURNAL_VALID, WirePair(ics_after=ics1)),
+    ]
+    for inv, pair in checks:
+        errors = run_wire_check(inv, pair)
+        assert not errors, f"{fixture_path} {inv.id}: {errors}"
 
 
 @pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), _SCENARIO_PARAMS)
@@ -527,80 +538,6 @@ def test_wire_invariant_text_escaping_matrix(ics_in: str) -> None:
         _INV_TEXT_ESCAPING,
         WirePair(ics_before=ics_in, ics_after=ics_out),
     )
-    assert not errors, errors
-
-
-@pytest.mark.parametrize(
-    "fixture_path",
-    _GOLDEN_FIXTURES,
-    ids=[str(p) for p in _GOLDEN_FIXTURES],
-)
-def test_wire_invariant_golden_fixtures_text_escaping(
-    fixture_path: pathlib.Path,
-) -> None:
-    """I-W-004: Golden ICS fixtures preserve valid RFC 5545 TEXT escaping on round-trip."""
-    ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
-    errors = run_wire_check(
-        _INV_TEXT_ESCAPING,
-        WirePair(ics_before=ics_in, ics_after=ics_out),
-    )
-    assert not errors, errors
-
-
-@pytest.mark.parametrize(
-    "fixture_path",
-    _GOLDEN_FIXTURES,
-    ids=[str(p) for p in _GOLDEN_FIXTURES],
-)
-def test_wire_invariant_golden_fixtures_abnf_crlf(
-    fixture_path: pathlib.Path,
-) -> None:
-    """I-W-001: Serialized golden ICS fixtures with EncodeOptions(crlf=True) satisfy RFC 5545 §3.1."""
-    _ics_in, cal, _ics_out = _load_golden_fixture(fixture_path)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    errors = run_wire_check(_INV_WIRE_ABNF, WirePair(ics_after=ics_out))
-    assert not errors, errors
-
-
-@pytest.mark.parametrize(
-    "fixture_path",
-    _GOLDEN_FIXTURES,
-    ids=[str(p) for p in _GOLDEN_FIXTURES],
-)
-def test_wire_invariant_golden_fixtures_calendar_nesting(
-    fixture_path: pathlib.Path,
-) -> None:
-    """I-W-005: Serialized golden ICS fixtures have valid VCALENDAR headers and nesting."""
-    _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
-    errors = run_wire_check(_INV_CALENDAR_NESTING, WirePair(ics_after=ics_out))
-    assert not errors, errors
-
-
-@pytest.mark.parametrize(
-    "fixture_path",
-    _GOLDEN_FIXTURES,
-    ids=[str(p) for p in _GOLDEN_FIXTURES],
-)
-def test_wire_invariant_golden_fixtures_no_dst_gap(
-    fixture_path: pathlib.Path,
-) -> None:
-    """I-W-006: Serialized golden ICS fixtures emit no spring-forward DST gap times."""
-    _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
-    errors = run_wire_check(_INV_NO_DST_GAP, WirePair(ics_after=ics_out))
-    assert not errors, errors
-
-
-@pytest.mark.parametrize(
-    "fixture_path",
-    _GOLDEN_FIXTURES,
-    ids=[str(p) for p in _GOLDEN_FIXTURES],
-)
-def test_wire_invariant_golden_fixtures_vtimezone_valid(
-    fixture_path: pathlib.Path,
-) -> None:
-    """I-W-007: Serialized VTIMEZONE blocks in golden fixtures satisfy RFC 5545 §3.6.5."""
-    _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
-    errors = run_wire_check(_INV_VTIMEZONE_VALID, WirePair(ics_after=ics_out))
     assert not errors, errors
 
 
@@ -752,20 +689,14 @@ _KNOWN_FIXTURE_VALARM_VIOLATIONS: dict[str, str] = {
     ),
 }
 
-_FIXTURE_VALARM_CASES = [
-    pytest.param(
-        path,
-        id=str(path),
-        marks=(
-            pytest.mark.xfail(
-                strict=True, reason=_KNOWN_FIXTURE_VALARM_VIOLATIONS[str(path)]
-            )
-            if str(path) in _KNOWN_FIXTURE_VALARM_VIOLATIONS
-            else ()
-        ),
-    )
-    for path in _GOLDEN_FIXTURES
-]
+_FIXTURE_VALARM_CASES = _xfail_params(
+    [
+        (str(path), path)
+        for path in _GOLDEN_FIXTURES
+        if "BEGIN:VALARM" in path.read_text("utf-8").upper()
+    ],
+    _KNOWN_FIXTURE_VALARM_VIOLATIONS,
+)
 
 
 @pytest.mark.parametrize("fixture_path", _FIXTURE_VALARM_CASES)
@@ -775,34 +706,6 @@ def test_wire_invariant_golden_fixtures_valarm_valid(
     """I-W-008: Serialized VALARM blocks in golden fixtures satisfy RFC 5545 §3.6.6."""
     _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
     errors = run_wire_check(_INV_VALARM_VALID, WirePair(ics_after=ics_out))
-    assert not errors, errors
-
-
-@pytest.mark.parametrize(
-    "fixture_path",
-    _GOLDEN_FIXTURES,
-    ids=[str(p) for p in _GOLDEN_FIXTURES],
-)
-def test_wire_invariant_golden_fixtures_vfreebusy_valid(
-    fixture_path: pathlib.Path,
-) -> None:
-    """I-W-009: Serialized VFREEBUSY blocks in golden fixtures satisfy RFC 5545 §3.6.4."""
-    _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
-    errors = run_wire_check(_INV_VFREEBUSY_VALID, WirePair(ics_after=ics_out))
-    assert not errors, errors
-
-
-@pytest.mark.parametrize(
-    "fixture_path",
-    _GOLDEN_FIXTURES,
-    ids=[str(p) for p in _GOLDEN_FIXTURES],
-)
-def test_wire_invariant_golden_fixtures_vjournal_valid(
-    fixture_path: pathlib.Path,
-) -> None:
-    """I-W-010: Serialized VJOURNAL blocks in golden fixtures satisfy RFC 5545 §3.6.3."""
-    _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
-    errors = run_wire_check(_INV_VJOURNAL_VALID, WirePair(ics_after=ics_out))
     assert not errors, errors
 
 
@@ -897,20 +800,9 @@ _KNOWN_WIRE_ENCODE_VIOLATIONS: dict[str, str] = {
     "classification-newline": "Classification emits raw string with newlines",
 }
 
-_WIRE_ENCODE_EDGE_PARAMS = [
-    pytest.param(
-        event_factory,
-        id=case_id,
-        marks=(
-            pytest.mark.xfail(
-                strict=True, reason=_KNOWN_WIRE_ENCODE_VIOLATIONS[case_id]
-            )
-            if case_id in _KNOWN_WIRE_ENCODE_VIOLATIONS
-            else ()
-        ),
-    )
-    for case_id, event_factory in _WIRE_ENCODE_EDGE_CASES
-]
+_WIRE_ENCODE_EDGE_PARAMS = _xfail_params(
+    _WIRE_ENCODE_EDGE_CASES, _KNOWN_WIRE_ENCODE_VIOLATIONS
+)
 
 
 @pytest.mark.parametrize("event_factory", _WIRE_ENCODE_EDGE_PARAMS)
@@ -975,20 +867,9 @@ _KNOWN_VALARM_MODEL_VIOLATIONS: dict[str, str] = {
     ),
 }
 
-_VALARM_MODEL_EDGE_PARAMS = [
-    pytest.param(
-        event_factory,
-        id=case_id,
-        marks=(
-            pytest.mark.xfail(
-                strict=True, reason=_KNOWN_VALARM_MODEL_VIOLATIONS[case_id]
-            )
-            if case_id in _KNOWN_VALARM_MODEL_VIOLATIONS
-            else ()
-        ),
-    )
-    for case_id, event_factory in _VALARM_MODEL_EDGE_CASES
-]
+_VALARM_MODEL_EDGE_PARAMS = _xfail_params(
+    _VALARM_MODEL_EDGE_CASES, _KNOWN_VALARM_MODEL_VIOLATIONS
+)
 
 
 @pytest.mark.parametrize("event_factory", _VALARM_MODEL_EDGE_PARAMS)
