@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from dateutil import rrule as du_rrule
 
 from .oracle_duration import parse_rfc5545_duration
-from .oracle_policy import PolicyConfig as PolicyConfig, StoreError
+from .oracle_policy import StoreError
 from .oracle_tz import (
     COMPACT_DT_RE,
     IANA_BRACKET_RE,
@@ -43,7 +43,6 @@ __all__ = [
     "ICAL_PROP_TZID_RE",
     "MAX_OCCURRENCES",
     "ParsedTemporal",
-    "PolicyConfig",
     "StoreError",
     "_expand_rrule_occurrences",
     "_safe_rrulestr",

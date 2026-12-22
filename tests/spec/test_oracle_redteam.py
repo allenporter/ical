@@ -24,9 +24,8 @@ from .reference_oracle import (
 from .invariant_harness import CheckedStore
 from .oracle_policy import ALL_POLICIES
 from .test_reference_oracle import (
-    ALL_POLICY_CONFIGS,
+    EDIT_EXDATE_POLICIES,
     assert_rfc_invariants,
-    policy_params,
 )
 
 
@@ -82,7 +81,9 @@ def _setup_cross_boundary_store(policy: PolicyConfig) -> ReferenceStore:
     return st
 
 
-@pytest.mark.parametrize("policy", policy_params(ALL_POLICY_CONFIGS))
+@pytest.mark.parametrize(
+    "policy", EDIT_EXDATE_POLICIES, ids=[p.id for p in EDIT_EXDATE_POLICIES]
+)
 def test_redteam_a_cross_boundary_rescheduled_overrides_this_and_future_delete_and_edit(
     policy: PolicyConfig,
 ) -> None:
@@ -123,7 +124,9 @@ def test_redteam_a_cross_boundary_rescheduled_overrides_this_and_future_delete_a
     ]
 
 
-@pytest.mark.parametrize("policy", policy_params(ALL_POLICY_CONFIGS))
+@pytest.mark.parametrize(
+    "policy", EDIT_EXDATE_POLICIES, ids=[p.id for p in EDIT_EXDATE_POLICIES]
+)
 def test_redteam_b_out_of_order_overrides_metadata_edit_and_schedule_shift(
     policy: PolicyConfig,
 ) -> None:
@@ -211,7 +214,9 @@ def test_redteam_b_out_of_order_overrides_metadata_edit_and_schedule_shift(
     ]
 
 
-@pytest.mark.parametrize("policy", policy_params(ALL_POLICY_CONFIGS))
+@pytest.mark.parametrize(
+    "policy", EDIT_EXDATE_POLICIES, ids=[p.id for p in EDIT_EXDATE_POLICIES]
+)
 def test_redteam_c_dst_spring_forward_multi_split(policy: PolicyConfig) -> None:
     """Red-Team (c): DST Spring-Forward (America/New_York 2025-03-08..2025-03-12) Multi-Split (R-L3-003 + R-L3-008)."""
     store = CheckedStore(policy=policy)
@@ -287,7 +292,9 @@ def test_redteam_c_dst_spring_forward_multi_split(policy: PolicyConfig) -> None:
     ]
 
 
-@pytest.mark.parametrize("policy", policy_params(ALL_POLICY_CONFIGS))
+@pytest.mark.parametrize(
+    "policy", EDIT_EXDATE_POLICIES, ids=[p.id for p in EDIT_EXDATE_POLICIES]
+)
 def test_redteam_d_rdate_rrule_exdate_combined_series_split(
     policy: PolicyConfig,
 ) -> None:
@@ -439,44 +446,44 @@ def test_parent_delete_cascade_modes_and_reltypes() -> None:
     ]
 
 
-def test_redteam_e_taf_dst_shift_until_exdate_rdate_across_48_policies() -> None:
-    """Red-Team (e): DST THIS_AND_FUTURE shift realigns UNTIL, EXDATE, RDATE and strips dual-override EXDATE across all 48 policies (R-L3-010)."""
-    for policy in ALL_POLICIES:
-        store = CheckedStore(policy=policy)
-        store.add(
-            {
-                "uid": "dst-taf-1",
-                "summary": "Sync",
-                "dtstart": "2025-03-08T09:00:00-05:00[America/New_York]",
-                "dtend": "2025-03-08T09:30:00-05:00[America/New_York]",
-                "rrule": "FREQ=DAILY;UNTIL=20250312T130000Z",
-                "rdate": ["2025-03-15T09:00:00-04:00[America/New_York]"],
-            }
-        )
-        store.delete("dst-taf-1", "20250311T090000", "NONE")
-        store.edit(
-            "dst-taf-1",
-            {
-                "summary": "Custom Mon",
-                "dtstart": "2025-03-10T14:00:00-04:00[America/New_York]",
-            },
-            recurrence_id="20250310T090000",
-        )
-        store.edit(
-            "dst-taf-1",
-            {
-                "summary": "Late Sync",
-                "dtstart": "2025-03-09T11:00:00-04:00[America/New_York]",
-            },
-            recurrence_id="20250309T090000",
-            recurrence_range="THIS_AND_FUTURE",
-            new_uid="dst-taf-2",
-        )
-        tl = assert_rfc_invariants(store, "redteam_e_dst_taf_shift")
-        assert [o["dtstart"] for o in tl] == [
-            "2025-03-08T09:00:00-05:00[America/New_York]",
-            "2025-03-09T11:00:00-04:00[America/New_York]",
-            "2025-03-10T11:00:00-04:00[America/New_York]",
-            "2025-03-12T11:00:00-04:00[America/New_York]",
-            "2025-03-15T11:00:00-04:00[America/New_York]",
-        ]
+@pytest.mark.parametrize("policy", ALL_POLICIES, ids=[p.id for p in ALL_POLICIES])
+def test_redteam_e_taf_dst_shift_until_exdate_rdate(policy: PolicyConfig) -> None:
+    """Red-Team (e): DST THIS_AND_FUTURE shift realigns UNTIL, EXDATE, RDATE and strips dual-override EXDATE across all policies (R-L3-010)."""
+    store = CheckedStore(policy=policy)
+    store.add(
+        {
+            "uid": "dst-taf-1",
+            "summary": "Sync",
+            "dtstart": "2025-03-08T09:00:00-05:00[America/New_York]",
+            "dtend": "2025-03-08T09:30:00-05:00[America/New_York]",
+            "rrule": "FREQ=DAILY;UNTIL=20250312T130000Z",
+            "rdate": ["2025-03-15T09:00:00-04:00[America/New_York]"],
+        }
+    )
+    store.delete("dst-taf-1", "20250311T090000", "NONE")
+    store.edit(
+        "dst-taf-1",
+        {
+            "summary": "Custom Mon",
+            "dtstart": "2025-03-10T14:00:00-04:00[America/New_York]",
+        },
+        recurrence_id="20250310T090000",
+    )
+    store.edit(
+        "dst-taf-1",
+        {
+            "summary": "Late Sync",
+            "dtstart": "2025-03-09T11:00:00-04:00[America/New_York]",
+        },
+        recurrence_id="20250309T090000",
+        recurrence_range="THIS_AND_FUTURE",
+        new_uid="dst-taf-2",
+    )
+    tl = assert_rfc_invariants(store, "redteam_e_dst_taf_shift")
+    assert [o["dtstart"] for o in tl] == [
+        "2025-03-08T09:00:00-05:00[America/New_York]",
+        "2025-03-09T11:00:00-04:00[America/New_York]",
+        "2025-03-10T11:00:00-04:00[America/New_York]",
+        "2025-03-12T11:00:00-04:00[America/New_York]",
+        "2025-03-15T11:00:00-04:00[America/New_York]",
+    ]

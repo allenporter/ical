@@ -7,7 +7,7 @@ import enum
 
 import pytest
 
-from .oracle_temporal import PolicyConfig
+from .oracle_policy import PolicyConfig
 from .schema import (
     MiniScenarioVector,
     RULES_DIR,
