@@ -57,6 +57,8 @@ _INV_CALENDAR_NESTING = _INV_BY_ID["I-W-005"]
 _INV_NO_DST_GAP = _INV_BY_ID["I-W-006"]
 _INV_VTIMEZONE_VALID = _INV_BY_ID["I-W-007"]
 _INV_VALARM_VALID = _INV_BY_ID["I-W-008"]
+_INV_VFREEBUSY_VALID = _INV_BY_ID["I-W-009"]
+_INV_VJOURNAL_VALID = _INV_BY_ID["I-W-010"]
 
 
 def _wrap_component(component: str, body_lines: list[str], extra: str = "") -> str:
@@ -773,6 +775,34 @@ def test_wire_invariant_golden_fixtures_valarm_valid(
     """I-W-008: Serialized VALARM blocks in golden fixtures satisfy RFC 5545 §3.6.6."""
     _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
     errors = run_wire_check(_INV_VALARM_VALID, WirePair(ics_after=ics_out))
+    assert not errors, errors
+
+
+@pytest.mark.parametrize(
+    "fixture_path",
+    _GOLDEN_FIXTURES,
+    ids=[str(p) for p in _GOLDEN_FIXTURES],
+)
+def test_wire_invariant_golden_fixtures_vfreebusy_valid(
+    fixture_path: pathlib.Path,
+) -> None:
+    """I-W-009: Serialized VFREEBUSY blocks in golden fixtures satisfy RFC 5545 §3.6.4."""
+    _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
+    errors = run_wire_check(_INV_VFREEBUSY_VALID, WirePair(ics_after=ics_out))
+    assert not errors, errors
+
+
+@pytest.mark.parametrize(
+    "fixture_path",
+    _GOLDEN_FIXTURES,
+    ids=[str(p) for p in _GOLDEN_FIXTURES],
+)
+def test_wire_invariant_golden_fixtures_vjournal_valid(
+    fixture_path: pathlib.Path,
+) -> None:
+    """I-W-010: Serialized VJOURNAL blocks in golden fixtures satisfy RFC 5545 §3.6.3."""
+    _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
+    errors = run_wire_check(_INV_VJOURNAL_VALID, WirePair(ics_after=ics_out))
     assert not errors, errors
 
 

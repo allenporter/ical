@@ -787,6 +787,155 @@ def wire_valarm_structural_validity(pair: WirePair) -> list[str]:
     return errors
 
 
+_JOURNAL_STATUSES = frozenset({"DRAFT", "FINAL", "CANCELLED"})
+_JOURNAL_FORBIDDEN_PROPS = ("dtend", "due", "duration")
+
+
+def _parse_utc_dt_instant(raw: str) -> datetime.datetime | None:
+    """Parse a valid RFC 5545 UTC DATE-TIME into a naive UTC datetime for ordering."""
+    if not _is_valid_ical_datetime(raw, require_utc=True):
+        return None
+    y, mo, d = int(raw[0:4]), int(raw[4:6]), int(raw[6:8])
+    hh, mm, ss = int(raw[9:11]), int(raw[11:13]), min(int(raw[13:15]), 59)
+    return datetime.datetime(y, mo, d, hh, mm, ss)
+
+
+def _check_vfreebusy_period(path: str, token: str) -> list[str]:
+    if "/" not in token:
+        return [f"{path}/freebusy: PERIOD missing '/' separator: {token!r}"]
+    start_raw, end_raw = token.split("/", 1)
+    start_dt = _parse_utc_dt_instant(start_raw)
+    if start_dt is None:
+        return [
+            f"{path}/freebusy: PERIOD start must be UTC DATE-TIME, got {start_raw!r}"
+        ]
+    if end_raw.startswith(("P", "+P")):
+        dur = try_parse_duration(end_raw)
+        if dur is None or dur.delta.total_seconds() <= 0:
+            return [
+                f"{path}/freebusy: PERIOD duration must be positive, got {end_raw!r}"
+            ]
+        return []
+    end_dt = _parse_utc_dt_instant(end_raw)
+    if end_dt is None:
+        return [
+            f"{path}/freebusy: PERIOD end must be UTC DATE-TIME or positive DURATION, got {end_raw!r}"
+        ]
+    if end_dt <= start_dt:
+        return [
+            f"{path}/freebusy: PERIOD end {end_raw!r} must be later than start {start_raw!r}"
+        ]
+    return []
+
+
+def wire_vfreebusy_structural_validity(pair: WirePair) -> list[str]:
+    """I-W-009: Every VFREEBUSY satisfies RFC 5545 §3.6.4 / §3.8.2.6 constraints."""
+    roots, errors = _parse_component_tree(pair.ics_after)
+    for node, _ in _iter_nodes(roots):
+        if node.kind != "VFREEBUSY":
+            continue
+        props = _props_by_name(node)
+        uids = props.get("uid", [])
+        if len(uids) != 1 or not uids[0].value.strip():
+            errors.append(
+                f"{node.path}: must have exactly one non-empty UID, got {len(uids)}"
+            )
+        dtstamps = props.get("dtstamp", [])
+        if len(dtstamps) != 1 or not _is_valid_ical_datetime(
+            dtstamps[0].value, require_utc=True
+        ):
+            errors.append(f"{node.path}: must have exactly one UTC DTSTAMP")
+
+        bounds: dict[str, datetime.datetime] = {}
+        for key in ("dtstart", "dtend"):
+            vals = props.get(key, [])
+            if len(vals) > 1:
+                errors.append(
+                    f"{node.path}: {key.upper()} must not occur more than once"
+                )
+            elif len(vals) == 1:
+                prop = vals[0]
+                prop_path = f"{node.path}/{key}"
+                if _has_param(prop, "TZID"):
+                    errors.append(
+                        f"{prop_path}: TZID is forbidden on VFREEBUSY {key.upper()}"
+                    )
+                raw_val_type, p_errs = _single_param_value(prop, "VALUE", prop_path)
+                errors.extend(p_errs)
+                val_type = (raw_val_type or "DATE-TIME").upper()
+                parsed = (
+                    _parse_utc_dt_instant(prop.value)
+                    if val_type == "DATE-TIME"
+                    else None
+                )
+                if parsed is None:
+                    errors.append(
+                        f"{prop_path}: VFREEBUSY {key.upper()} must be UTC DATE-TIME, got {prop.value!r}"
+                    )
+                else:
+                    bounds[key] = parsed
+        if (
+            "dtstart" in bounds
+            and "dtend" in bounds
+            and bounds["dtend"] <= bounds["dtstart"]
+        ):
+            errors.append(f"{node.path}: DTEND must be strictly later than DTSTART")
+
+        for fb in props.get("freebusy", []):
+            if _has_param(fb, "TZID"):
+                errors.append(f"{node.path}/freebusy: TZID is forbidden on FREEBUSY")
+            for token in fb.value.split(","):
+                errors.extend(_check_vfreebusy_period(node.path, token))
+    return errors
+
+
+def wire_vjournal_structural_validity(pair: WirePair) -> list[str]:
+    """I-W-010: Every VJOURNAL satisfies RFC 5545 §3.6.3 / §3.8.1.11 constraints."""
+    roots, errors = _parse_component_tree(pair.ics_after)
+    for node, _ in _iter_nodes(roots):
+        if node.kind != "VJOURNAL":
+            continue
+        props = _props_by_name(node)
+        uids = props.get("uid", [])
+        if len(uids) != 1 or not uids[0].value.strip():
+            errors.append(
+                f"{node.path}: must have exactly one non-empty UID, got {len(uids)}"
+            )
+        dtstamps = props.get("dtstamp", [])
+        if len(dtstamps) != 1 or not _is_valid_ical_datetime(
+            dtstamps[0].value, require_utc=True
+        ):
+            errors.append(f"{node.path}: must have exactly one UTC DTSTAMP")
+
+        statuses = props.get("status", [])
+        if len(statuses) > 1:
+            errors.append(f"{node.path}: STATUS must not occur more than once")
+        elif len(statuses) == 1 and statuses[0].value.upper() not in _JOURNAL_STATUSES:
+            errors.append(
+                f"{node.path}/status: invalid VJOURNAL STATUS {statuses[0].value!r}"
+            )
+
+        for key in ("created", "last-modified"):
+            vals = props.get(key, [])
+            if len(vals) > 1:
+                errors.append(
+                    f"{node.path}: {key.upper()} must not occur more than once"
+                )
+            elif len(vals) == 1 and not _is_valid_ical_datetime(
+                vals[0].value, require_utc=True
+            ):
+                errors.append(
+                    f"{node.path}/{key}: must be UTC DATE-TIME, got {vals[0].value!r}"
+                )
+
+        for forbidden in _JOURNAL_FORBIDDEN_PROPS:
+            if props.get(forbidden):
+                errors.append(
+                    f"{node.path}: VJOURNAL forbids {forbidden.upper()} (RFC 5545 §3.6.3)"
+                )
+    return errors
+
+
 WIRE_CHECKS: dict[str, Callable[[WirePair], list[str]]] = {
     "wire_abnf_and_structure": wire_abnf_and_structure,
     "wire_parameters_preserved": wire_parameters_preserved,
@@ -796,4 +945,6 @@ WIRE_CHECKS: dict[str, Callable[[WirePair], list[str]]] = {
     "wire_tzid_datetimes_valid_no_dst_gap": wire_tzid_datetimes_valid_no_dst_gap,
     "wire_vtimezone_internal_validity": wire_vtimezone_internal_validity,
     "wire_valarm_structural_validity": wire_valarm_structural_validity,
+    "wire_vfreebusy_structural_validity": wire_vfreebusy_structural_validity,
+    "wire_vjournal_structural_validity": wire_vjournal_structural_validity,
 }

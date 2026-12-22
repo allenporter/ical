@@ -1,0 +1,44 @@
+{
+  "id": "I-W-009",
+  "title": "VFREEBUSY Components Satisfy RFC 5545 Structural and UTC Constraints",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.2.6",
+      "line_start": 5665,
+      "line_end": 5667,
+      "verbatim_quote": "Description:  These time periods can be specified as either a start\nand end DATE-TIME or a start DATE-TIME and DURATION.  The date and\ntime MUST be a UTC time format."
+    }
+  ],
+  "statement": "Every VFREEBUSY component carries a single non-empty UID and UTC DTSTAMP, uses UTC DATE-TIME for optional DTSTART/DTEND (with DTEND strictly later than DTSTART when both are present), and encodes every FREEBUSY period with a UTC start and either a later UTC end or a positive DURATION.",
+  "rationale": "Non-UTC timestamps or inverted/zero-length FREEBUSY periods violate RFC 5545 Sections 3.6.4 and 3.8.2.6 and corrupt scheduling availability calculations.",
+  "check": "wire_vfreebusy_structural_validity",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valid_vfreebusy_with_utc_periods",
+      "description": "Valid VFREEBUSY with UTC DTSTART/DTEND and both start/end and start/duration FREEBUSY periods.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T170000Z\r\nFREEBUSY;FBTYPE=BUSY:20250501T090000Z/20250501T100000Z,20250501T110000Z/PT30M\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "non_utc_freebusy_period",
+      "description": "FREEBUSY period with floating start/end violates RFC 5545 Section 3.8.2.6.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb2\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T090000/20250501T100000\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dtend_not_after_dtstart",
+      "description": "VFREEBUSY DTEND equal to DTSTART violates RFC 5545.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb3\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T090000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "inverted_freebusy_period",
+      "description": "FREEBUSY period whose end precedes its start.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb4\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T100000Z/20250501T090000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "audit_notes": []
+}
