@@ -27,6 +27,7 @@ import zoneinfo
 
 import pytest
 
+from ical.alarm import Alarm
 from ical.calendar import Calendar
 from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.event import Event
@@ -37,6 +38,7 @@ from ical.types import (
     Classification,
     Conference,
     ExtraProperty,
+    ExtraPropertyParameter,
     Image,
     RelatedTo,
 )
@@ -833,6 +835,18 @@ _WIRE_ENCODE_EDGE_CASES: list[tuple[str, Callable[[], Event]]] = [
         lambda: _base_event(extras=[ExtraProperty(name="X_BAD", value="ok")]),
     ),
     (
+        "extra-param-invalid-name",
+        lambda: _base_event(
+            extras=[
+                ExtraProperty(
+                    name="X-OK",
+                    value="ok",
+                    params=[ExtraPropertyParameter(name="X_BAD", values=["1"])],
+                )
+            ]
+        ),
+    ),
+    (
         "classification-newline",
         lambda: _base_event(classification=Classification("X-CUSTOM\nBAD")),
     ),
@@ -849,6 +863,7 @@ _KNOWN_WIRE_ENCODE_VIOLATIONS: dict[str, str] = {
     "image-uri-newline": "Image.__encode_property__ emits raw uri with newlines",
     "extra-property-newline": "ExtraPropertyEncoder emits raw value with newlines",
     "extra-property-invalid-name": "ExtraPropertyEncoder emits invalid ABNF property name",
+    "extra-param-invalid-name": "ExtraPropertyEncoder emits invalid ABNF parameter name",
     "classification-newline": "Classification emits raw string with newlines",
 }
 
@@ -876,4 +891,82 @@ def test_wire_invariant_model_encoding_edge_cases(
     cal = Calendar(events=[event_factory()])
     ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
     errors = run_wire_check(_INV_WIRE_ABNF, WirePair(ics_after=ics_out))
+    assert not errors, errors
+
+
+# Python-model VALARM encoding edge cases checked against I-W-008 (RFC 5545 §3.6.6 / §3.8.6.3).
+_VALARM_MODEL_EDGE_CASES: list[tuple[str, Callable[[], Event]]] = [
+    (
+        "alarm-utc-trigger",
+        lambda: _base_event(
+            alarm=[
+                Alarm(
+                    action="DISPLAY",
+                    description="Hi",
+                    trigger=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                )
+            ]
+        ),
+    ),
+    (
+        "alarm-non-utc-trigger",
+        lambda: _base_event(
+            alarm=[
+                Alarm(
+                    action="DISPLAY",
+                    description="Hi",
+                    trigger=datetime.datetime(
+                        2025, 5, 1, 9, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+                    ),
+                )
+            ]
+        ),
+    ),
+    (
+        "alarm-naive-trigger",
+        lambda: _base_event(
+            alarm=[
+                Alarm(
+                    action="DISPLAY",
+                    description="Hi",
+                    trigger=datetime.datetime(2025, 5, 1, 9, 0),
+                )
+            ]
+        ),
+    ),
+]
+
+_KNOWN_VALARM_MODEL_VIOLATIONS: dict[str, str] = {
+    "alarm-non-utc-trigger": (
+        "Alarm emits TZID on non-UTC absolute TRIGGER instead of UTC (RFC 5545 §3.8.6.3)"
+    ),
+    "alarm-naive-trigger": (
+        "Alarm accepts and emits floating absolute TRIGGER instead of UTC (RFC 5545 §3.8.6.3)"
+    ),
+}
+
+_VALARM_MODEL_EDGE_PARAMS = [
+    pytest.param(
+        event_factory,
+        id=case_id,
+        marks=(
+            pytest.mark.xfail(
+                strict=True, reason=_KNOWN_VALARM_MODEL_VIOLATIONS[case_id]
+            )
+            if case_id in _KNOWN_VALARM_MODEL_VIOLATIONS
+            else ()
+        ),
+    )
+    for case_id, event_factory in _VALARM_MODEL_EDGE_CASES
+]
+
+
+@pytest.mark.parametrize("event_factory", _VALARM_MODEL_EDGE_PARAMS)
+def test_wire_invariant_valarm_model_encoding_edge_cases(
+    event_factory: Callable[[], Event],
+) -> None:
+    """I-W-008: Serializing Alarm models produces RFC 5545 §3.6.6 / §3.8.6.3 compliant VALARM."""
+    cal = Calendar(events=[event_factory()])
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    errors = run_wire_check(_INV_VALARM_VALID, WirePair(ics_after=ics_out))
     assert not errors, errors
