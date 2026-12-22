@@ -65,14 +65,19 @@ In benchmarks on a calendar with 1,000 recurring series, the first (cold) range 
 
 ## Instance Overrides (`RECURRENCE-ID`) and Exclusions (`EXDATE`)
 
-In RFC 5545, modifying a single occurrence of a recurring event does not rewrite the `RRULE`. Instead, the calendar stores a second `VEVENT` with the same `UID` and a `RECURRENCE-ID` identifying the original start time of the occurrence it replaces.
+In RFC 5545, modifying a single occurrence of a recurring event does not rewrite the `RRULE`. Instead, the calendar stores a second `VEVENT` with the same `UID` and a `RECURRENCE-ID` identifying the original start time of the occurrence it replaces. External calendars and iTIP feeds may also include `RECURRENCE-ID;RANGE=THISANDFUTURE` components that override and shift an occurrence and all subsequent occurrences of the same `UID`.
 
 When `merge_and_expand_items()` builds a timeline:
 
 1. It groups all components in the calendar by `UID`.
-2. For each `UID`, it collects the `recurrence_id` of every edited single instance (components that have a `recurrence_id` and no `rrule`) into a `frozenset`.
-3. It wraps the parent series' recurrence iterable in `FilteredRecurrenceIterable`, which suppresses any generated timestamp matching an overridden `recurrence_id`.
-4. The edited `VEVENT` itself enters the non-recurring stream at its new start time, so it sorts into the timeline at the rescheduled slot without duplicating the original occurrence.
+2. For each `UID`, it collects single-instance overrides (components with `recurrence_id`, `range == Range.NONE`, and neither `rrule` nor `rdate`).
+3. It wraps each recurring series in `FilteredRecurrenceIterable`, which suppresses any generated timestamp matching an overridden `recurrence_id` (comparing zoned timestamps by UTC instant and floating timestamps by wall time).
+4. If the `UID` also contains `RECURRENCE-ID;RANGE=THISANDFUTURE` components (RFC 5545 §3.8.4.4), it resolves each boundary into the series's coordinate space and splits the series into separate sorted streams per slice:
+   - Occurrences strictly before the first `THISANDFUTURE` boundary expand from the master.
+   - Each non-recurring `THISANDFUTURE` slice applies the override's properties, duration, and wall-clock/date start shift (preserving DST wall time and PEP 495 `fold=1`) while keeping each occurrence's original unshifted `RECURRENCE-ID`. Because each slice is its own sorted stream, `MergedIterable` keeps the timeline chronologically ordered even when a `THISANDFUTURE` override shifts occurrences earlier.
+   - Separate single-instance (`Range.NONE`) overrides remain unaffected by `THISANDFUTURE` overlays.
+   - If a legacy `THISANDFUTURE` component carries its own `RRULE`/`RDATE`, it truncates the master before its boundary and expands its own rule.
+5. Non-recurring items (including single-instance overrides) enter a single `SortedItemIterable` at their scheduled start times so they merge cleanly into the timeline without duplicating original occurrences.
 
 Deleting a single occurrence is simpler: the parent `VEVENT` records the cancelled date in its `EXDATE` list, which `RulesetIterable` excludes during expansion.
 
@@ -80,11 +85,23 @@ Deleting a single occurrence is simpler: the parent `VEVENT` records the cancell
 
 ## Editing Recurring Series Safely with `EventStore`
 
-Mutating `cal.events` directly works for read-only scripts or simple creations, but editing a recurring event in an interactive calendar app requires keeping `UID`, `RECURRENCE-ID`, `EXDATE`, `UNTIL`, `SEQUENCE`, and `DTSTAMP` consistent. `EventStore` handles those transitions for you across three scopes:
+Mutating `cal.events` directly works for read-only scripts or simple creations, but editing a recurring event in an interactive calendar app requires keeping `UID`, `RECURRENCE-ID`, `EXDATE`, `UNTIL`, `SEQUENCE`, `RELATED-TO`, and `DTSTAMP` consistent. `EventStore` handles those transitions for you across three scopes:
 
 - **Single occurrence (`recurrence_id` + `Range.NONE`)**: Deleting adds the date to the parent's `EXDATE`. Editing inserts a separate override `VEVENT` with that `RECURRENCE-ID`, leaving the parent's `EXDATE` untouched so timeline expansion suppresses the original slot in favor of the override.
-- **This and all future occurrences (`recurrence_id` + `Range.THIS_AND_FUTURE`)**: Truncates the original series by clearing `COUNT` and setting `UNTIL` to the day before the split point. For edits, it also creates a new recurring series starting at the split point with the updated fields.
-- **Entire series (omit `recurrence_id`)**: Updates or deletes the parent `VEVENT` along with any child/override instances linked to it.
+- **This and all future occurrences (`recurrence_id` + `Range.THIS_AND_FUTURE`)**: Truncates the original series by clearing `COUNT` and setting an inclusive `UNTIL` bound strictly before the split point (converting to UTC for zoned series and pruning any `RDATE`/`EXDATE` beyond the bound). For edits, it creates a **new recurring component with a fresh `UID`** starting at the split point and links the two segments via `RELATED-TO` (`RELTYPE=NEXT` on the truncated prior series, `RELTYPE=FIRST` on the new series) per RFC 8984 §4.1.3.
+- **Entire series (omit `recurrence_id`)**: Updates or deletes the parent `VEVENT` along with any single-instance overrides sharing that `UID`.
+
+### Write Side vs. Read Side: Why Both Exist
+
+`ical` deliberately separates **how recurring edits are written** (`EventStore` / `TodoStore`) from **how calendars are expanded at query time** (`Calendar.timeline` / `merge_and_expand_items`):
+
+| Concern | Write Side (`EventStore` / `TodoStore`) | Read / Query Side (`merge_and_expand_items`) |
+| --- | --- | --- |
+| **Role** | Mutates stored components safely (`add`, `edit`, `delete`) | Pure, lazy stream expansion over `SeekableIterable`s |
+| **Split model** | RFC 8984 / CalExt: truncates old master + mints a **new `UID`** linked via `RELATED-TO` (`NEXT`/`FIRST`) | Supports **both** new-UID splits and imported RFC 5545 `RECURRENCE-ID;RANGE=THISANDFUTURE` overlays |
+| **Why** | New-UID splits support arbitrary `RRULE` changes and avoid stacked `RANGE=THISANDFUTURE` ambiguity | External CalDAV/Exchange/iTIP feeds still emit `RECURRENCE-ID;RANGE=THISANDFUTURE` and legacy shared-UID splits on the wire |
+
+In short: the store always writes clean, unambiguous RFC 8984 splits, while the timeline query engine stays strictly read-only and faithfully expands whatever valid RFC 5545 or RFC 8984 recurrence representation it receives.
 
 ```python
 from datetime import date
