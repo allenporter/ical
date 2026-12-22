@@ -110,16 +110,13 @@ class RuleDate:
         midnight dates and add ``self.time`` to each occurrence.
         """
         dst_start_weekday = self._rrule_byday(self._rrule_week_of_month)
-        base_start = (
-            dtstart.replace(hour=0, minute=0, second=0, microsecond=0)
-            if dtstart is not None
-            else None
-        )
+        if dtstart:
+            dtstart = dtstart.replace(hour=0, minute=0, second=0, microsecond=0)
         base_rule = rrule.rrule(
             freq=rrule.YEARLY,
             bymonth=self.month,
             byweekday=dst_start_weekday,
-            dtstart=base_start,
+            dtstart=dtstart,
         )
         return _OffsetRRule(base_rule, self.time)
 
