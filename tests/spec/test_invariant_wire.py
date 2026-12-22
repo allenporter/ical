@@ -739,6 +739,16 @@ _WIRE_ENCODE_EDGE_CASES: list[tuple[str, Callable[[], Event]]] = [
         lambda: _base_event(related_to=[RelatedTo(uid="uid-1\nuid-2")]),
     ),
     (
+        "extra-property-newline",
+        lambda: _base_event(
+            extras=[ExtraProperty(name="X-NOTE", value="line1\nline2")]
+        ),
+    ),
+]
+
+# Malformed Python-model inputs that must be rejected rather than emitting invalid ABNF.
+_WIRE_ENCODE_REJECT_CASES: list[tuple[str, Callable[[], Event]]] = [
+    (
         "uri-url-newline",
         lambda: _base_event(url="https://example.com/\nfoo"),
     ),
@@ -757,12 +767,6 @@ _WIRE_ENCODE_EDGE_CASES: list[tuple[str, Callable[[], Event]]] = [
     (
         "image-uri-newline",
         lambda: _base_event(image=[Image(uri="https://example.com\nfoo")]),
-    ),
-    (
-        "extra-property-newline",
-        lambda: _base_event(
-            extras=[ExtraProperty(name="X-NOTE", value="line1\nline2")]
-        ),
     ),
     (
         "extra-property-invalid-name",
@@ -786,27 +790,11 @@ _WIRE_ENCODE_EDGE_CASES: list[tuple[str, Callable[[], Event]]] = [
     ),
 ]
 
-# Strict xfail burndown table for known I-W-001 wire-encoding bugs.
-_KNOWN_WIRE_ENCODE_VIOLATIONS: dict[str, str] = {
-    "param-control-char": "_encode_parameter_value emits raw RFC 5545 CONTROL chars",
-    "related-to-newline": "RelatedTo.__encode_property__ emits raw uid without TextEncoder",
-    "uri-url-newline": "Uri accepts and emits raw newlines/control chars",
-    "cal-address-uri-newline": "CalAddress.__encode_property__ emits raw uri with newlines",
-    "conference-uri-newline": "Conference.__encode_property__ emits raw uri with newlines",
-    "attachment-uri-newline": "Attachment.__encode_property__ emits raw uri with newlines",
-    "image-uri-newline": "Image.__encode_property__ emits raw uri with newlines",
-    "extra-property-newline": "ExtraPropertyEncoder emits raw value with newlines",
-    "extra-property-invalid-name": "ExtraPropertyEncoder emits invalid ABNF property name",
-    "extra-param-invalid-name": "ExtraPropertyEncoder emits invalid ABNF parameter name",
-    "classification-newline": "Classification emits raw string with newlines",
-}
 
-_WIRE_ENCODE_EDGE_PARAMS = _xfail_params(
-    _WIRE_ENCODE_EDGE_CASES, _KNOWN_WIRE_ENCODE_VIOLATIONS
+@pytest.mark.parametrize(
+    "event_factory",
+    [pytest.param(fn, id=case_id) for case_id, fn in _WIRE_ENCODE_EDGE_CASES],
 )
-
-
-@pytest.mark.parametrize("event_factory", _WIRE_ENCODE_EDGE_PARAMS)
 def test_wire_invariant_model_encoding_edge_cases(
     event_factory: Callable[[], Event],
 ) -> None:
@@ -815,6 +803,19 @@ def test_wire_invariant_model_encoding_edge_cases(
     ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
     errors = run_wire_check(_INV_WIRE_ABNF, WirePair(ics_after=ics_out))
     assert not errors, errors
+
+
+@pytest.mark.parametrize(
+    "event_factory",
+    [pytest.param(fn, id=case_id) for case_id, fn in _WIRE_ENCODE_REJECT_CASES],
+)
+def test_wire_invariant_model_encoding_rejects_invalid_inputs(
+    event_factory: Callable[[], Event],
+) -> None:
+    """I-W-001: Malformed URIs, names, and tokens are rejected instead of emitting invalid ABNF."""
+    with pytest.raises((CalendarParseError, ValueError)):
+        cal = Calendar(events=[event_factory()])
+        IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
 
 
 # Python-model VALARM encoding edge cases checked against I-W-008 (RFC 5545 §3.6.6 / §3.8.6.3).

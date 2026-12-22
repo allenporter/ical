@@ -3,7 +3,7 @@
 import enum
 from typing import Self
 
-from ical.parsing.property import ParsedProperty
+from ical.parsing.property import ParsedProperty, RE_CONTROL_CHARS
 
 from .data_types import DATA_TYPE
 
@@ -50,6 +50,15 @@ class Classification(ExtensibleEnum):
     PUBLIC = "PUBLIC"
     PRIVATE = "PRIVATE"
     CONFIDENTIAL = "CONFIDENTIAL"
+
+    @classmethod
+    def _missing_(cls, value: object) -> Self | None:
+        """Allow non-standard classification values without control characters."""
+        if isinstance(value, str) and RE_CONTROL_CHARS.search(value):
+            raise ValueError(
+                f"Classification must not contain control characters: {value!r}"
+            )
+        return super()._missing_(value)
 
     @classmethod
     def __parse_property_value__(cls, prop: ParsedProperty) -> Self | None:

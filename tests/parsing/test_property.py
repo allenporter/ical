@@ -246,3 +246,13 @@ def test_lowercase_parameter_names() -> None:
         ParsedPropertyParameter(name="TZID", values=["America/New_York"]),
         ParsedPropertyParameter(name="VALUE", values=["DATE-TIME"]),
     ]
+
+
+def test_parameter_encoding_strips_control_chars() -> None:
+    """RFC 5545 CONTROL characters are stripped from encoded parameter values."""
+    prop = ParsedProperty(
+        name="ORGANIZER",
+        value="mailto:a@b.com",
+        params=[ParsedPropertyParameter(name="CN", values=["Alice\x00\x07Smith"])],
+    )
+    assert prop.ics() == "ORGANIZER;CN=AliceSmith:mailto:a@b.com"

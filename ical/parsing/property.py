@@ -78,7 +78,7 @@ def _encode_parameter_value(value: str) -> str:
     value = value.replace("^", "^^")
     value = value.replace("\n", "^n")
     value = value.replace('"', "^'")
-    return value
+    return RE_CONTROL_CHARS.sub("", value)
 
 
 def _find_first(
