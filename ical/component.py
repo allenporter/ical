@@ -16,11 +16,12 @@ in the opposite direction to encode back to ICS.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import copy
 import datetime
 from functools import cache
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import (
     BaseModel,
@@ -44,9 +45,11 @@ if TYPE_CHECKING:
 
     from .event import Event
     from .journal import Journal
+    from .recurrence import Recurrences
     from .todo import Todo
+    from .types.recur import Recur
 
-    ModelT = TypeVar("ModelT", bound=Event | Journal | Todo)
+    ModelT = TypeVar("ModelT", bound=Event | Journal | Todo | Recurrences)
     ModelV = TypeVar("ModelV", bound=Event | Todo)
 
 _LOGGER = logging.getLogger(__name__)
@@ -98,15 +101,32 @@ def adjust_recurrence_date(
     return date_value
 
 
-def validate_until_dtstart(self: ModelT) -> ModelT:
-    """Verify the until time and dtstart are the same."""
-    if not (rule := self.rrule) or not rule.until or not (dtstart := self.dtstart):
-        return self
+def adjust_rule_until(
+    rule: Recur,
+    dtstart: datetime.datetime | datetime.date,
+) -> Recur:
+    """Return a rule whose UNTIL matches dtstart, copying only when changed."""
+    if not rule.until:
+        return rule
     adjusted_until = adjust_recurrence_date(rule.until, dtstart)
     if adjusted_until != rule.until or type(adjusted_until) is not type(rule.until):
         rule = copy.copy(rule)
         rule.until = adjusted_until
-        self.__dict__["rrule"] = rule
+    return rule
+
+
+def validate_until_dtstart(self: ModelT) -> ModelT:
+    """Verify the until time and dtstart are the same."""
+    if not (dtstart := self.dtstart) or not (rrule := self.rrule):
+        return self
+    if isinstance(rrule, list):
+        adjusted_rules = [adjust_rule_until(rule, dtstart) for rule in rrule]
+        if any(a is not b for a, b in zip(adjusted_rules, rrule, strict=True)):
+            self.__dict__["rrule"] = adjusted_rules
+        return self
+    adjusted_rule = adjust_rule_until(rrule, dtstart)
+    if adjusted_rule is not rrule:
+        self.__dict__["rrule"] = adjusted_rule
     return self
 
 
@@ -165,6 +185,42 @@ def _validate_rdate_period(
     return period
 
 
+@overload
+def align_recurrence_dates(
+    date_values: Sequence[datetime.datetime | datetime.date],
+    dtstart: datetime.datetime | datetime.date,
+) -> list[datetime.datetime | datetime.date]: ...
+
+
+@overload
+def align_recurrence_dates(
+    date_values: Sequence[datetime.datetime | datetime.date | Period],
+    dtstart: datetime.datetime | datetime.date,
+) -> list[datetime.datetime | datetime.date | Period]: ...
+
+
+def align_recurrence_dates(
+    date_values: Sequence[datetime.datetime | datetime.date | Period],
+    dtstart: datetime.datetime | datetime.date,
+) -> list[Any]:
+    """Return EXDATE/RDATE values aligned to dtstart's type and timezone."""
+    if isinstance(dtstart, datetime.datetime):
+        return [
+            _validate_rdate_period(date_value, dtstart)
+            if isinstance(date_value, Period)
+            else _as_datetime(date_value, dtstart)
+            for date_value in date_values
+        ]
+    aligned: list[datetime.datetime | datetime.date | Period] = []
+    for date_value in date_values:
+        if isinstance(date_value, Period):
+            raise ValueError(
+                "RDATE PERIOD values are not supported when DTSTART is a DATE"
+            )
+        aligned.append(_as_date(date_value, dtstart))
+    return aligned
+
+
 def validate_recurrence_dates(self: ModelT) -> ModelT:
     """Verify the recurrence dates have the correct types."""
     if not (dtstart := self.dtstart):
@@ -172,23 +228,7 @@ def validate_recurrence_dates(self: ModelT) -> ModelT:
     for field in ("exdate", "rdate"):
         if not (date_values := self.__dict__.get(field)):
             continue
-
-        if isinstance(dtstart, datetime.datetime):
-            self.__dict__[field] = [
-                _validate_rdate_period(date_value, dtstart)
-                if isinstance(date_value, Period)
-                else _as_datetime(date_value, dtstart)
-                for date_value in date_values
-            ]
-        else:
-            for date_value in date_values:
-                if isinstance(date_value, Period):
-                    raise ValueError(
-                        "RDATE PERIOD values are not supported when DTSTART is a DATE"
-                    )
-            self.__dict__[field] = [
-                _as_date(date_value, dtstart) for date_value in date_values
-            ]
+        self.__dict__[field] = align_recurrence_dates(date_values, dtstart)
     return self
 
 

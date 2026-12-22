@@ -767,13 +767,6 @@ def test_ical_store_mutations_with_range_this_and_future_override(
 _INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
 _INV_UNTIL_MATCHES_DTSTART = _INV_BY_ID["I-C-007"]
 _INV_EXDATE_RDATE_ALIGN = _INV_BY_ID["I-C-011"]
-_ISSUE_699_XFAIL = pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Recurrences does not run validate_until_dtstart / validate_recurrence_dates "
-        "to align or reject mismatched UNTIL, EXDATE, and RDATE values (#699)"
-    ),
-)
 
 
 def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
@@ -839,7 +832,6 @@ def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
                 "EXDATE:20250502T090000",
             ],
             id="utc-dtstart-floating-exdate",
-            marks=_ISSUE_699_XFAIL,
         ),
         pytest.param(
             [
@@ -848,7 +840,6 @@ def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
                 "EXDATE:20250502T090000",
             ],
             id="tzid-dtstart-floating-exdate",
-            marks=_ISSUE_699_XFAIL,
         ),
         pytest.param(
             [
@@ -856,7 +847,6 @@ def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
                 "RDATE:20250505T090000",
             ],
             id="tzid-dtstart-floating-rdate",
-            marks=_ISSUE_699_XFAIL,
         ),
         pytest.param(
             [
@@ -864,7 +854,6 @@ def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
                 "RDATE;VALUE=PERIOD:20250505T090000/PT1H",
             ],
             id="tzid-dtstart-floating-rdate-period",
-            marks=_ISSUE_699_XFAIL,
         ),
         pytest.param(
             [
@@ -872,7 +861,6 @@ def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
                 "RRULE:FREQ=DAILY;UNTIL=20250503T090000",
             ],
             id="tzid-dtstart-floating-until",
-            marks=_ISSUE_699_XFAIL,
         ),
         pytest.param(
             [
@@ -881,7 +869,6 @@ def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
                 "EXDATE;VALUE=DATE:20250502",
             ],
             id="utc-dtstart-date-exdate",
-            marks=_ISSUE_699_XFAIL,
         ),
         pytest.param(
             [
@@ -889,7 +876,6 @@ def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
                 "RDATE;VALUE=DATE:20250505",
             ],
             id="utc-dtstart-date-rdate",
-            marks=_ISSUE_699_XFAIL,
         ),
         pytest.param(
             [
@@ -897,7 +883,6 @@ def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
                 "RRULE:FREQ=DAILY;UNTIL=20250503",
             ],
             id="utc-dtstart-date-until",
-            marks=_ISSUE_699_XFAIL,
         ),
         pytest.param(
             [
@@ -905,7 +890,6 @@ def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
                 "RRULE:FREQ=DAILY;UNTIL=20250503T090000",
             ],
             id="date-dtstart-datetime-until",
-            marks=_ISSUE_699_XFAIL,
         ),
         pytest.param(
             [
@@ -914,7 +898,6 @@ def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
                 "EXDATE:20250502T090000",
             ],
             id="date-dtstart-datetime-exdate",
-            marks=_ISSUE_699_XFAIL,
         ),
     ],
 )
@@ -949,7 +932,6 @@ def test_recurrences_align_until_exdate_rdate_with_dtstart(
                 "RRULE:FREQ=DAILY;UNTIL=20250503T090000Z",
             ],
             id="floating-dtstart-utc-until",
-            marks=_ISSUE_699_XFAIL,
         ),
         pytest.param(
             [
@@ -957,7 +939,6 @@ def test_recurrences_align_until_exdate_rdate_with_dtstart(
                 "RDATE;VALUE=PERIOD:20250503T090000/PT1H",
             ],
             id="date-dtstart-period-rdate",
-            marks=_ISSUE_699_XFAIL,
         ),
     ],
 )
