@@ -26,18 +26,16 @@ from ..oracle.temporal import ParsedTemporal, safe_rrulestr
 ComponentCheck = Callable[[Component, CheckContext], list[str]]
 
 
-def uid_present(comp: Component, ctx: CheckContext) -> list[str]:
+def uid_present(comp: Component, _ctx: CheckContext) -> list[str]:
     """Every VEVENT/VTODO has a non-empty UID (RFC 5545 Section 3.6.1 / 3.6.2)."""
-    del ctx
     uid = comp.get("uid")
     if isinstance(uid, str) and uid:
         return []
     return [f"component {label(comp)} has no non-empty UID"]
 
 
-def utc_timestamps(comp: Component, ctx: CheckContext) -> list[str]:
+def utc_timestamps(comp: Component, _ctx: CheckContext) -> list[str]:
     """DTSTAMP, CREATED, LAST-MODIFIED and COMPLETED are UTC date-times."""
-    del ctx
     errors: list[str] = []
     for key in ("dtstamp", "created", "last_modified", "completed"):
         raw = comp.get(key)
@@ -49,9 +47,8 @@ def utc_timestamps(comp: Component, ctx: CheckContext) -> list[str]:
     return errors
 
 
-def end_xor_duration(comp: Component, ctx: CheckContext) -> list[str]:
+def end_xor_duration(comp: Component, _ctx: CheckContext) -> list[str]:
     """DTEND/DUE never co-occur with DURATION, and DURATION is positive and valid."""
-    del ctx
     raw_dur = comp.get("duration")
     if raw_dur is None:
         return []
@@ -73,9 +70,8 @@ def end_xor_duration(comp: Component, ctx: CheckContext) -> list[str]:
     return errors
 
 
-def end_value_type_matches_start(comp: Component, ctx: CheckContext) -> list[str]:
+def end_value_type_matches_start(comp: Component, _ctx: CheckContext) -> list[str]:
     """DTEND/DUE have DTSTART's value type and are floating iff DTSTART is floating."""
-    del ctx
     pt_s = try_parse(comp.get("dtstart"), "dtstart")
     errors: list[str] = []
     for key in ("dtend", "due"):
@@ -89,9 +85,8 @@ def end_value_type_matches_start(comp: Component, ctx: CheckContext) -> list[str
     return errors
 
 
-def end_after_start(comp: Component, ctx: CheckContext) -> list[str]:
+def end_after_start(comp: Component, _ctx: CheckContext) -> list[str]:
     """DTEND and DUE are strictly later than DTSTART."""
-    del ctx
     pt_s = try_parse(comp.get("dtstart"), "dtstart")
     errors: list[str] = []
     for key in ("dtend", "due"):
@@ -121,9 +116,8 @@ def recurrence_id_excludes_recurrence_rules(
     ]
 
 
-def until_matches_dtstart(comp: Component, ctx: CheckContext) -> list[str]:
+def until_matches_dtstart(comp: Component, _ctx: CheckContext) -> list[str]:
     """RRULE UNTIL has DTSTART's value type; floating iff floating; else UTC."""
-    del ctx
     until_raw = rrule_parts(comp.get("rrule")).get("UNTIL")
     pt_s = try_parse(comp.get("dtstart"), "dtstart")
     if until_raw is None or pt_s is None:
@@ -144,9 +138,8 @@ def until_matches_dtstart(comp: Component, ctx: CheckContext) -> list[str]:
     return []
 
 
-def date_start_has_no_time_byparts(comp: Component, ctx: CheckContext) -> list[str]:
+def date_start_has_no_time_byparts(comp: Component, _ctx: CheckContext) -> list[str]:
     """A DATE DTSTART has no BYHOUR/BYMINUTE/BYSECOND rule parts."""
-    del ctx
     pt_s = try_parse(comp.get("dtstart"), "dtstart")
     if pt_s is None or not pt_s.is_date:
         return []
@@ -158,18 +151,16 @@ def date_start_has_no_time_byparts(comp: Component, ctx: CheckContext) -> list[s
     ]
 
 
-def count_until_exclusive(comp: Component, ctx: CheckContext) -> list[str]:
+def count_until_exclusive(comp: Component, _ctx: CheckContext) -> list[str]:
     """COUNT and UNTIL never occur in the same RRULE."""
-    del ctx
     parts = rrule_parts(comp.get("rrule"))
     if "COUNT" in parts and "UNTIL" in parts:
         return [f"{label(comp)}: RRULE has both COUNT and UNTIL"]
     return []
 
 
-def sequence_non_negative(comp: Component, ctx: CheckContext) -> list[str]:
+def sequence_non_negative(comp: Component, _ctx: CheckContext) -> list[str]:
     """SEQUENCE, when present, is a non-negative integer."""
-    del ctx
     seq = comp.get("sequence")
     if seq is None or (isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0):
         return []
@@ -191,9 +182,8 @@ def _check_recur_list_entry(
     return []
 
 
-def exdate_rdate_align_with_dtstart(comp: Component, ctx: CheckContext) -> list[str]:
+def exdate_rdate_align_with_dtstart(comp: Component, _ctx: CheckContext) -> list[str]:
     """EXDATE and RDATE entries parse cleanly and match DTSTART's temporal class."""
-    del ctx
     pt_s = try_parse(comp.get("dtstart"), "dtstart")
     errors: list[str] = []
     for key in ("exdate", "rdate"):
@@ -241,9 +231,8 @@ def _rrule_syntax_errors(comp: Component) -> list[str]:
     return []
 
 
-def component_fields_well_formed(comp: Component, ctx: CheckContext) -> list[str]:
+def component_fields_well_formed(comp: Component, _ctx: CheckContext) -> list[str]:
     """Component type, required DTSTART, scalar temporals, and RRULE syntax are valid."""
-    del ctx
     errors: list[str] = []
     comp_type = comp.get("type") or "VEVENT"
     if comp_type not in ("VEVENT", "VTODO"):
@@ -295,9 +284,8 @@ def _duplicate_rrule_keys(raw: str) -> list[str]:
     return dups
 
 
-def rrule_parts_compatible(comp: Component, ctx: CheckContext) -> list[str]:
+def rrule_parts_compatible(comp: Component, _ctx: CheckContext) -> list[str]:
     """RRULE parts obey RFC 5545 §3.3.10 FREQ/BYxxx/INTERVAL compatibility rules."""
-    del ctx
     raw = comp.get("rrule")
     if not raw or not isinstance(raw, str):
         return []
@@ -340,9 +328,8 @@ def rrule_parts_compatible(comp: Component, ctx: CheckContext) -> list[str]:
     return errors
 
 
-def component_property_domains_valid(comp: Component, ctx: CheckContext) -> list[str]:
+def component_property_domains_valid(comp: Component, _ctx: CheckContext) -> list[str]:
     """STATUS, PRIORITY, PERCENT-COMPLETE, and TRANSP obey RFC 5545 §3.8.1 / §3.8.2.7."""
-    del ctx
     errors: list[str] = []
     comp_type = comp.get("type") or "VEVENT"
     status = comp.get("status")
@@ -380,9 +367,8 @@ def component_property_domains_valid(comp: Component, ctx: CheckContext) -> list
     return errors
 
 
-def recurrence_id_range_valid(comp: Component, ctx: CheckContext) -> list[str]:
+def recurrence_id_range_valid(comp: Component, _ctx: CheckContext) -> list[str]:
     """RECURRENCE-ID RANGE parameter is only THISANDFUTURE and requires RECURRENCE-ID."""
-    del ctx
     raw_range = comp.get("recurrence_id_range")
     if raw_range is None or raw_range == "NONE":
         return []

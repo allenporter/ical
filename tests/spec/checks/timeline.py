@@ -20,6 +20,7 @@ from .common import (
     identity_key,
     is_override,
     items,
+    main_of,
     try_parse,
 )
 from ..oracle.duration import try_parse_duration
@@ -116,6 +117,21 @@ def _occurrence(
     )
 
 
+def _parse_override_temporals(
+    ov: Component, ref: ParsedTemporal | None
+) -> tuple[ParsedTemporal, ParsedTemporal]:
+    """Parse and align an override's RECURRENCE-ID and DTSTART."""
+    if not ov.get("dtstart"):
+        raise StoreError(f"override {ov.get('recurrence_id')!r} missing dtstart")
+    pt_rid = try_parse(ov["recurrence_id"], "recurrence_id")
+    pt_start = try_parse(ov["dtstart"], "dtstart")
+    if pt_rid is None or pt_start is None:
+        raise StoreError(f"unparsable override {ov.get('recurrence_id')!r}")
+    if ref is not None and ref.is_date == pt_rid.is_date:
+        pt_rid = align_rid_to_master(ov["recurrence_id"], ref)
+    return pt_rid, pt_start
+
+
 def _expand_uid(uid: str, comps: list[Component], out: OccurrenceMap) -> None:
     """Expand one UID's generators, then apply RANGE=THISANDFUTURE and single overrides."""
     generators = [c for c in comps if not is_override(c) and c.get("dtstart")]
@@ -150,32 +166,24 @@ def _expand_uid(uid: str, comps: list[Component], out: OccurrenceMap) -> None:
     ]
     if future_overrides:
         indexed_future: list[
-            tuple[datetime.datetime, int, int, ParsedTemporal, Component]
+            tuple[
+                datetime.datetime, int, int, ParsedTemporal, ParsedTemporal, Component
+            ]
         ] = []
         for idx, ov in enumerate(future_overrides):
-            if not ov.get("dtstart"):
-                raise StoreError(
-                    f"override {ov.get('recurrence_id')!r} missing dtstart"
-                )
-            pt_rid = try_parse(ov["recurrence_id"], "recurrence_id")
-            if pt_rid is None:
-                raise StoreError(f"unparsable override {ov.get('recurrence_id')!r}")
-            if ref is not None and ref.is_date == pt_rid.is_date:
-                pt_rid = align_rid_to_master(ov["recurrence_id"], ref)
+            pt_rid, pt_start = _parse_override_temporals(ov, ref)
             indexed_future.append(
                 (
                     pt_rid.dt_utc_or_naive,
                     int(ov.get("sequence") or 0),
                     idx,
                     pt_rid,
+                    pt_start,
                     ov,
                 )
             )
         indexed_future.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
-        for bound_instant, _, _, pt_bound, ov in indexed_future:
-            pt_start = try_parse(ov["dtstart"], "dtstart")
-            if pt_start is None:
-                raise StoreError(f"unparsable override {ov.get('recurrence_id')!r}")
+        for bound_instant, _, _, pt_bound, pt_start, ov in indexed_future:
             ov_dur = _duration(ov)
             matched_any = False
             for rid, pt_slot in list(slot_pts.items()):
@@ -195,14 +203,7 @@ def _expand_uid(uid: str, comps: list[Component], out: OccurrenceMap) -> None:
     for ov in comps:
         if not is_override(ov) or ov.get("recurrence_id_range") == "THISANDFUTURE":
             continue
-        if not ov.get("dtstart"):
-            raise StoreError(f"override {ov.get('recurrence_id')!r} missing dtstart")
-        pt_rid = try_parse(ov["recurrence_id"], "recurrence_id")
-        pt_start = try_parse(ov["dtstart"], "dtstart")
-        if pt_rid is None or pt_start is None:
-            raise StoreError(f"unparsable override {ov.get('recurrence_id')!r}")
-        if ref is not None and ref.is_date == pt_rid.is_date:
-            pt_rid = align_rid_to_master(ov["recurrence_id"], ref)
+        pt_rid, pt_start = _parse_override_temporals(ov, ref)
         out[(uid, format_canonical_rid(pt_rid))] = _occurrence(
             ov, pt_rid, pt_start, _duration(ov)
         )
@@ -237,17 +238,8 @@ def slot_instant(
     components: list[Component], uid: str, raw_rid: str
 ) -> datetime.datetime | None:
     """Resolve an operation's RECURRENCE-ID to an instant against the UID's main DTSTART."""
-    main = next(
-        (
-            c
-            for c in items(components)
-            if c.get("uid") == uid
-            and c.get("recurrence_id") is None
-            and c.get("dtstart")
-        ),
-        None,
-    )
-    if main is None:
+    main = main_of(components, uid)
+    if main is None or not main.get("dtstart"):
         return None
     pt_ref = try_parse(main["dtstart"], "dtstart")
     if pt_ref is None:

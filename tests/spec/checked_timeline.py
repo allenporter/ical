@@ -1,23 +1,23 @@
 """Test-time invariant wrapper around ``SortableItemTimeline`` (``CheckedTimeline``).
 
-Mirrors ``CheckedStore`` in ``invariant_harness.py``: wraps a production
+Mirrors ``CheckedStore`` in ``checks/harness.py``: wraps a production
 timeline, snapshots its bounded item universe from raw sorted iteration (never
 via the range-query methods under test), verifies raw sort order, and checks
 every query against the clean-room set-theoretic oracle in
-``invariant_timespan.py``.
+``checks/timespan.py``.
 """
 
 from __future__ import annotations
 
 import datetime
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 from ical.event import Event
 from ical.iter import SortableItemTimeline
 from ical.timeline import materialize_timeline
 from ical.timespan import Timespan
 
-from .invariant_timespan import (
+from .checks.timespan import (
     Interval,
     QueryKind,
     SpanRelations,
@@ -130,26 +130,36 @@ class CheckedTimeline:
                 f"horizon ({self._horizon_end_utc.isoformat()})"
             )
 
+    def _check_range_query(
+        self,
+        kind: QueryKind,
+        query_fn: Callable[
+            [datetime.date | datetime.datetime, datetime.date | datetime.datetime],
+            Iterable[Event],
+        ],
+        start: datetime.date | datetime.datetime,
+        end: datetime.date | datetime.datetime,
+    ) -> list[Event]:
+        w_start = _to_utc(start, self._tzinfo)
+        w_end = _to_utc(end, self._tzinfo)
+        self._check_within_horizon(max(w_start, w_end), f"{kind.value} bound")
+        result = list(query_fn(start, end))
+        self._record(
+            check_timeline_query(
+                self.universe, kind, w_start, w_end, self._ids_for(result)
+            )
+        )
+        return result
+
     def overlapping(
         self,
         start: datetime.date | datetime.datetime,
         end: datetime.date | datetime.datetime,
     ) -> list[Event]:
         """Run ``timeline.overlapping`` and verify against the clean-room oracle."""
-        w_start = _to_utc(start, self._tzinfo)
-        w_end = _to_utc(end, self._tzinfo)
-        self._check_within_horizon(max(w_start, w_end), "overlapping bound")
-        result = list(self._timeline.overlapping(start, end))
-        self._record(
-            check_timeline_query(
-                self.universe,
-                QueryKind.OVERLAPPING,
-                w_start,
-                w_end,
-                self._ids_for(result),
-            )
+        return self._check_range_query(
+            QueryKind.OVERLAPPING, self._timeline.overlapping, start, end
         )
-        return result
 
     def included(
         self,
@@ -157,20 +167,9 @@ class CheckedTimeline:
         end: datetime.date | datetime.datetime,
     ) -> list[Event]:
         """Run ``timeline.included`` and verify against the clean-room oracle."""
-        w_start = _to_utc(start, self._tzinfo)
-        w_end = _to_utc(end, self._tzinfo)
-        self._check_within_horizon(max(w_start, w_end), "included bound")
-        result = list(self._timeline.included(start, end))
-        self._record(
-            check_timeline_query(
-                self.universe,
-                QueryKind.INCLUDED,
-                w_start,
-                w_end,
-                self._ids_for(result),
-            )
+        return self._check_range_query(
+            QueryKind.INCLUDED, self._timeline.included, start, end
         )
-        return result
 
     def on_date(self, day: datetime.date) -> list[Event]:
         """Run ``timeline.on_date`` and verify against ``[day, day + 1d)``."""
@@ -205,11 +204,15 @@ class CheckedTimeline:
         )
         return result
 
-    def start_after(self, instant: datetime.date | datetime.datetime) -> list[Event]:
-        """Run ``timeline.start_after`` (bounded to horizon if set) and verify."""
+    def _check_after_query(
+        self,
+        kind: QueryKind,
+        query_fn: Callable[[datetime.date | datetime.datetime], Iterable[Event]],
+        instant: datetime.date | datetime.datetime,
+    ) -> list[Event]:
         t_utc = _to_utc(instant, self._tzinfo)
         result: list[Event] = []
-        for ev in self._timeline.start_after(instant):
+        for ev in query_fn(instant):
             if (
                 self._horizon_end_utc is not None
                 and _event_interval(ev, self._tzinfo).start_utc > self._horizon_end_utc
@@ -218,36 +221,22 @@ class CheckedTimeline:
             result.append(ev)
         self._record(
             check_timeline_query(
-                self.universe,
-                QueryKind.START_AFTER,
-                t_utc,
-                None,
-                self._ids_for(result),
+                self.universe, kind, t_utc, None, self._ids_for(result)
             )
         )
         return result
 
+    def start_after(self, instant: datetime.date | datetime.datetime) -> list[Event]:
+        """Run ``timeline.start_after`` (bounded to horizon if set) and verify."""
+        return self._check_after_query(
+            QueryKind.START_AFTER, self._timeline.start_after, instant
+        )
+
     def active_after(self, instant: datetime.date | datetime.datetime) -> list[Event]:
         """Run ``timeline.active_after`` (bounded to horizon if set) and verify."""
-        t_utc = _to_utc(instant, self._tzinfo)
-        result: list[Event] = []
-        for ev in self._timeline.active_after(instant):
-            if (
-                self._horizon_end_utc is not None
-                and _event_interval(ev, self._tzinfo).start_utc > self._horizon_end_utc
-            ):
-                break
-            result.append(ev)
-        self._record(
-            check_timeline_query(
-                self.universe,
-                QueryKind.ACTIVE_AFTER,
-                t_utc,
-                None,
-                self._ids_for(result),
-            )
+        return self._check_after_query(
+            QueryKind.ACTIVE_AFTER, self._timeline.active_after, instant
         )
-        return result
 
     def materialize(
         self,
@@ -336,14 +325,14 @@ class CheckedTimeline:
             self.start_after(t)
             self.active_after(t)
 
-            # Empty [t, t) and inverted [t, t - 1s)
-            for w_end in (t, t - one_sec):
-                overlapping_map[(t, w_end)] = self._ids_for(self.overlapping(t, w_end))
-                included_map[(t, w_end)] = self._ids_for(self.included(t, w_end))
-                self.materialize(t, stop=w_end)
-
-            # Right-touching [t - 1h, t) and left-touching [t, t + 1h)
-            for w_start, w_end in ((t - one_hour, t), (t, t + one_hour)):
+            # Empty [t, t), inverted [t, t - 1s), right-touching [t - 1h, t),
+            # and left-touching [t, t + 1h) windows
+            for w_start, w_end in (
+                (t, t),
+                (t, t - one_sec),
+                (t - one_hour, t),
+                (t, t + one_hour),
+            ):
                 if self._horizon_end_utc is not None and w_end > self._horizon_end_utc:
                     continue
                 overlapping_map[(w_start, w_end)] = self._ids_for(

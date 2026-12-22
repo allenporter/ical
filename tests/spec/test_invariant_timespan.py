@@ -15,7 +15,7 @@ from ical.timespan import Timespan
 
 from .checked_timeline import CheckedTimeline, timespan_relations
 from .ical_bridge import ICAL_ERROR_TYPES, IcalStoreBackend, make_checked_ical_store
-from .invariant_timespan import (
+from .checks.timespan import (
     Interval,
     QueryKind,
     SpanRelations,
