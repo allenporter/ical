@@ -162,7 +162,7 @@ def test_invalid_zoneinfo() -> None:
                 datetime.datetime(2024, 3, 30, 23, 59, 0),
                 datetime.datetime(2024, 10, 27, 1, 0, 0),
             ],
-            "<-01>",
+            "-01",
             datetime.timedelta(hours=-1),
         ),
         (
@@ -172,7 +172,7 @@ def test_invalid_zoneinfo() -> None:
                 datetime.datetime(2024, 7, 15, 12, 0, 0),
                 datetime.datetime(2024, 10, 27, 0, 59, 0),
             ],
-            "<+00>",
+            "+00",
             datetime.timedelta(hours=0),
         ),
     ],
@@ -445,8 +445,44 @@ def test_tzinfo_posix_rule_parity_with_zoneinfo(key: str) -> None:
             local_tz.utcoffset(),
             local_tz.dst(),
             local_tz.fold,
+            local_tz.tzname(),
         ) == (
             local_zi.utcoffset(),
             local_zi.dst(),
             local_zi.fold,
+            local_zi.tzname(),
         ), f"{key} @ {u.isoformat()}"
+
+
+@pytest.mark.parametrize("key", _TZDATA_ZONES)
+def test_tzinfo_local_fold_parity_with_zoneinfo(key: str) -> None:
+    """Verify TzInfo matches ZoneInfo on local wall-clock fold=0/fold=1 around transitions."""
+    result = timezoneinfo.read(key)
+    assert result.rule is not None
+    tz = timezoneinfo.TzInfo(result.rule, key)
+    parts = key.split("/")
+    package = ".".join(["tzdata.zoneinfo", *parts[:-1]])
+    with resources.files(package).joinpath(parts[-1]).open("rb") as tzdata_file:
+        zi = zoneinfo.ZoneInfo.from_file(tzdata_file, key=key)
+
+    mismatches: list[
+        tuple[str, int, datetime.timedelta | None, datetime.timedelta | None]
+    ] = []
+    for rule_date in (result.rule.dst_start, result.rule.dst_end):
+        if not isinstance(rule_date, tz_rule.RuleDate):
+            continue
+        trans_local = next(iter(rule_date.as_rrule(datetime.datetime(2090, 1, 1))))
+        for delta_m in (-60, -1, 0, 1, 30, 60, 120):
+            wall = trans_local + datetime.timedelta(minutes=delta_m)
+            for fold in (0, 1):
+                d_tz = wall.replace(tzinfo=tz, fold=fold)
+                d_zi = wall.replace(tzinfo=zi, fold=fold)
+                if (d_tz.utcoffset(), d_tz.dst(), d_tz.tzname()) != (
+                    d_zi.utcoffset(),
+                    d_zi.dst(),
+                    d_zi.tzname(),
+                ):
+                    mismatches.append(
+                        (wall.isoformat(), fold, d_tz.utcoffset(), d_zi.utcoffset())
+                    )
+    assert mismatches == [], f"{key} local fold mismatches: {mismatches[:5]}"
