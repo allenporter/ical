@@ -284,7 +284,7 @@ def test_rule_date_as_rrule_negative_and_overflow_times(
     expected_start: datetime.datetime,
     expected_end: datetime.datetime,
 ) -> None:
-    """RuleDate.as_rrule and rrule_dtstart preserve day shifts for time < 0 or >= 24h (#704)."""
+    """Verify daylight-saving rules shift to the previous or next day when the transition hour is negative or 24+."""
     rule = tz_rule.parse_tz_rule(tz_str)
     assert isinstance(rule.dst_start, tz_rule.RuleDate)
     assert isinstance(rule.dst_end, tz_rule.RuleDate)
