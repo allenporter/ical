@@ -126,3 +126,72 @@ def test_free_busy_requires_utc() -> None:
                 ),
             ],
         )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        pytest.param(
+            {
+                "start": datetime.datetime(2022, 8, 7, 5, 0, 0),
+                "end": datetime.datetime(2022, 8, 7, 6, 0, 0, tzinfo=datetime.UTC),
+            },
+            "Freebusy start time must be in UTC format",
+            id="naive-start",
+        ),
+        pytest.param(
+            {
+                "start": datetime.datetime(2022, 8, 7, 5, 0, 0, tzinfo=datetime.UTC),
+                "end": datetime.datetime(
+                    2022, 8, 7, 6, 0, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+                ),
+            },
+            "Freebusy end time must be in UTC format",
+            id="non-utc-end",
+        ),
+        pytest.param(
+            {
+                "start": datetime.date(2022, 8, 7),
+                "end": datetime.datetime(2022, 8, 8, 0, 0, 0, tzinfo=datetime.UTC),
+            },
+            "Freebusy start and end must both be date or both be datetime",
+            id="date-vs-datetime",
+        ),
+        pytest.param(
+            {
+                "start": datetime.datetime(2022, 8, 7, 6, 0, 0, tzinfo=datetime.UTC),
+                "end": datetime.datetime(2022, 8, 7, 5, 0, 0, tzinfo=datetime.UTC),
+            },
+            "must not be earlier than start time",
+            id="inverted-datetimes",
+        ),
+        pytest.param(
+            {
+                "start": datetime.date(2022, 8, 10),
+                "end": datetime.date(2022, 8, 7),
+            },
+            "must not be earlier than start time",
+            id="inverted-dates",
+        ),
+    ],
+)
+def test_freebusy_dtstart_dtend_validation(
+    kwargs: dict[str, datetime.date | datetime.datetime],
+    match: str,
+) -> None:
+    """FreeBusy validates dtstart/dtend UTC, type parity, and ordering (#705)."""
+    with pytest.raises(CalendarParseError, match=match):
+        FreeBusy(**kwargs)
+
+
+def test_freebusy_period_end_requires_utc() -> None:
+    """FreeBusy rejects a Period whose end is not UTC even if start has 0 offset (#705)."""
+    london = zoneinfo.ZoneInfo("Europe/London")
+    period = Period(
+        start=datetime.datetime(2025, 3, 30, 0, 30, 0, tzinfo=london),
+        end=datetime.datetime(2025, 3, 30, 2, 30, 0, tzinfo=london),
+    )
+    with pytest.raises(
+        CalendarParseError, match=r"Freebusy time must be in UTC format.*"
+    ):
+        FreeBusy(freebusy=[period])

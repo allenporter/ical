@@ -5,24 +5,27 @@
 from __future__ import annotations
 
 import datetime
-import logging
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 
-from pydantic import BeforeValidator, Field, field_validator
+from pydantic import BeforeValidator, Field, field_validator, model_validator
 
 
 from .component import ComponentModel
 from .types import CalAddress, ExtraProperty, Period, RequestStatus, Uri
 from .util import (
     dtstamp_factory,
+    elapsed_duration,
     normalize_datetime,
     parse_date_and_datetime,
     uid_factory,
 )
 
-_LOGGER = logging.getLogger(__name__)
-
 __all__ = ["FreeBusy"]
+
+
+def _is_utc(value: datetime.datetime) -> bool:
+    """Return True if value is a timezone-aware UTC datetime."""
+    return (offset := value.utcoffset()) is not None and offset.total_seconds() == 0
 
 
 class FreeBusy(ComponentModel):
@@ -115,22 +118,41 @@ class FreeBusy(ComponentModel):
 
     @property
     def computed_duration(self) -> datetime.timedelta | None:
-        """Return the event duration."""
+        """Return the free/busy duration."""
         if not self.end or not self.start:
             return None
-        return self.end - self.start
+        return elapsed_duration(self.start, self.end)
+
+    @model_validator(mode="after")
+    def _validate_dtstart_dtend(self) -> Self:
+        """Validate dtstart/dtend type parity, UTC requirement, and ordering."""
+        dtstart = self.dtstart
+        dtend = self.dtend
+        if isinstance(dtstart, datetime.datetime) and not _is_utc(dtstart):
+            raise ValueError(f"Freebusy start time must be in UTC format: {dtstart}")
+        if isinstance(dtend, datetime.datetime) and not _is_utc(dtend):
+            raise ValueError(f"Freebusy end time must be in UTC format: {dtend}")
+        if dtstart is not None and dtend is not None:
+            if isinstance(dtstart, datetime.datetime) != isinstance(
+                dtend, datetime.datetime
+            ):
+                raise ValueError(
+                    "Freebusy start and end must both be date or both be datetime"
+                )
+            if elapsed_duration(dtstart, dtend) < datetime.timedelta(0):
+                raise ValueError(
+                    f"End time {dtend} must not be earlier than start time {dtstart}"
+                )
+        return self
 
     @field_validator("freebusy")
     @classmethod
     def verify_freebusy_utc(cls, values: list[Period]) -> list[Period]:
         """Validate that the free/busy periods must be in UTC."""
-        _LOGGER.info("verify_freebusy_utc")
         for value in values:
-            if not value.start:
-                continue
-            if (
-                offset := value.start.utcoffset()
-            ) is None or offset.total_seconds() != 0:
+            if not _is_utc(value.start) or (
+                value.end is not None and not _is_utc(value.end)
+            ):
                 raise ValueError(f"Freebusy time must be in UTC format: {value}")
 
         return values
