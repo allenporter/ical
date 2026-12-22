@@ -24,8 +24,8 @@ __all__ = ["FreeBusy"]
 
 
 def _is_utc(value: datetime.datetime) -> bool:
-    """Return True if value is a timezone-aware UTC datetime."""
-    return (offset := value.utcoffset()) is not None and offset.total_seconds() == 0
+    """Return True if value uses UTC tzinfo (matching DateTimeEncoder 'Z' encoding)."""
+    return value.tzinfo == datetime.UTC
 
 
 class FreeBusy(ComponentModel):
@@ -139,20 +139,26 @@ class FreeBusy(ComponentModel):
                 raise ValueError(
                     "Freebusy start and end must both be date or both be datetime"
                 )
-            if elapsed_duration(dtstart, dtend) < datetime.timedelta(0):
+            if elapsed_duration(dtstart, dtend) <= datetime.timedelta(0):
                 raise ValueError(
-                    f"End time {dtend} must not be earlier than start time {dtstart}"
+                    f"End time {dtend} must be later than start time {dtstart}"
                 )
         return self
 
     @field_validator("freebusy")
     @classmethod
     def verify_freebusy_utc(cls, values: list[Period]) -> list[Period]:
-        """Validate that the free/busy periods must be in UTC."""
+        """Validate that the free/busy periods are UTC and have positive duration."""
         for value in values:
             if not _is_utc(value.start) or (
                 value.end is not None and not _is_utc(value.end)
             ):
                 raise ValueError(f"Freebusy time must be in UTC format: {value}")
+            if value.end is not None and value.end <= value.start:
+                raise ValueError(
+                    f"Freebusy period end must be later than start: {value}"
+                )
+            if value.duration is not None and value.duration <= datetime.timedelta(0):
+                raise ValueError(f"Freebusy period duration must be positive: {value}")
 
         return values

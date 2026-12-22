@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
+from ical.calendar import Calendar
+from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 from ical.freebusy import FreeBusy
 from ical.types import FreeBusyType, Period
@@ -159,18 +161,38 @@ def test_free_busy_requires_utc() -> None:
         ),
         pytest.param(
             {
+                "start": datetime.datetime(
+                    2025, 1, 15, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("Europe/London")
+                ),
+                "end": datetime.datetime(
+                    2025, 1, 15, 10, 0, 0, tzinfo=zoneinfo.ZoneInfo("Europe/London")
+                ),
+            },
+            "Freebusy start time must be in UTC format",
+            id="zero-offset-non-utc-zoneinfo",
+        ),
+        pytest.param(
+            {
                 "start": datetime.datetime(2022, 8, 7, 6, 0, 0, tzinfo=datetime.UTC),
                 "end": datetime.datetime(2022, 8, 7, 5, 0, 0, tzinfo=datetime.UTC),
             },
-            "must not be earlier than start time",
+            "must be later than start time",
             id="inverted-datetimes",
+        ),
+        pytest.param(
+            {
+                "start": datetime.datetime(2022, 8, 7, 5, 0, 0, tzinfo=datetime.UTC),
+                "end": datetime.datetime(2022, 8, 7, 5, 0, 0, tzinfo=datetime.UTC),
+            },
+            "must be later than start time",
+            id="equal-datetimes",
         ),
         pytest.param(
             {
                 "start": datetime.date(2022, 8, 10),
                 "end": datetime.date(2022, 8, 7),
             },
-            "must not be earlier than start time",
+            "must be later than start time",
             id="inverted-dates",
         ),
     ],
@@ -184,14 +206,113 @@ def test_freebusy_dtstart_dtend_validation(
         FreeBusy(**kwargs)
 
 
-def test_freebusy_period_end_requires_utc() -> None:
-    """FreeBusy rejects a Period whose end is not UTC even if start has 0 offset (#705)."""
-    london = zoneinfo.ZoneInfo("Europe/London")
-    period = Period(
-        start=datetime.datetime(2025, 3, 30, 0, 30, 0, tzinfo=london),
-        end=datetime.datetime(2025, 3, 30, 2, 30, 0, tzinfo=london),
+@pytest.mark.parametrize(
+    ("period", "match"),
+    [
+        pytest.param(
+            Period(
+                start=datetime.datetime(2025, 1, 15, 9, 0, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(
+                    2025, 1, 15, 10, 0, 0, tzinfo=zoneinfo.ZoneInfo("UTC")
+                ),
+            ),
+            r"Freebusy time must be in UTC format",
+            id="end-zoneinfo-utc",
+        ),
+        pytest.param(
+            Period(
+                start=datetime.datetime(
+                    2025, 1, 15, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("Europe/London")
+                ),
+                end=datetime.datetime(
+                    2025, 1, 15, 10, 0, 0, tzinfo=zoneinfo.ZoneInfo("Europe/London")
+                ),
+            ),
+            r"Freebusy time must be in UTC format",
+            id="zero-offset-london-winter",
+        ),
+        pytest.param(
+            Period(
+                start=datetime.datetime(2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(2025, 5, 1, 9, 0, 0, tzinfo=datetime.UTC),
+            ),
+            r"Freebusy period end must be later than start",
+            id="inverted-period",
+        ),
+        pytest.param(
+            Period(
+                start=datetime.datetime(2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC),
+            ),
+            r"Freebusy period end must be later than start",
+            id="zero-length-period-end",
+        ),
+        pytest.param(
+            Period(
+                start=datetime.datetime(2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC),
+                duration=datetime.timedelta(0),
+            ),
+            r"Freebusy period duration must be positive",
+            id="zero-duration-period",
+        ),
+        pytest.param(
+            Period(
+                start=datetime.datetime(2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC),
+                duration=datetime.timedelta(minutes=-30),
+            ),
+            r"Freebusy period duration must be positive",
+            id="negative-duration-period",
+        ),
+    ],
+)
+def test_freebusy_period_validation(period: Period, match: str) -> None:
+    """FreeBusy rejects non-UTC and non-positive FREEBUSY periods (#705)."""
+    with pytest.raises(CalendarParseError, match=match):
+        FreeBusy(freebusy=[period])
+
+
+def test_freebusy_ics_roundtrip_and_tzid_rejection() -> None:
+    """VFREEBUSY round-trips UTC periods and rejects TZID even at 0 offset (#705)."""
+    cal = Calendar(
+        freebusy=[
+            FreeBusy(
+                uid="fb-1",
+                start=datetime.datetime(2025, 5, 1, 8, 0, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(2025, 5, 1, 12, 0, 0, tzinfo=datetime.UTC),
+                freebusy=[
+                    Period(
+                        start=datetime.datetime(
+                            2025, 5, 1, 9, 0, 0, tzinfo=datetime.UTC
+                        ),
+                        end=datetime.datetime(
+                            2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC
+                        ),
+                    )
+                ],
+            )
+        ]
+    )
+    assert cal.freebusy[0].computed_duration == datetime.timedelta(hours=4)
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    rt = IcsCalendarStream.calendar_from_ics(ics)
+    assert rt.freebusy[0].computed_duration == datetime.timedelta(hours=4)
+    assert rt.freebusy[0].freebusy[0].end == datetime.datetime(
+        2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC
+    )
+
+    bad_ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VFREEBUSY\r\n"
+        "UID:fb-bad\r\n"
+        "DTSTAMP:20250115T000000Z\r\n"
+        "DTSTART;TZID=Europe/London:20250115T090000\r\n"
+        "DTEND;TZID=Europe/London:20250115T100000\r\n"
+        "END:VFREEBUSY\r\n"
+        "END:VCALENDAR\r\n"
     )
     with pytest.raises(
-        CalendarParseError, match=r"Freebusy time must be in UTC format.*"
+        CalendarParseError, match="Freebusy start time must be in UTC format"
     ):
-        FreeBusy(freebusy=[period])
+        IcsCalendarStream.calendar_from_ics(bad_ics)
