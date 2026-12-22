@@ -67,10 +67,10 @@ class DurationEncoder:
             duration = -duration
         parts.append("P")
         days = duration.days
-        weeks = int(days / 7)
-        days %= 7
-        if weeks > 0:
-            parts.append(f"{weeks}W")
+        # RFC 5545 §3.3.6: dur-week cannot be combined with dur-date / dur-time.
+        if days > 0 and days % 7 == 0 and duration.seconds == 0:
+            parts.append(f"{days // 7}W")
+            return "".join(parts)
         if days > 0:
             parts.append(f"{days}D")
         if duration.seconds != 0:

@@ -444,3 +444,55 @@ def test_absolute_trigger_omits_related_param_on_serialization() -> None:
     ics = IcsCalendarStream.calendar_to_ics(cal)
     assert "TRIGGER;VALUE=DATE-TIME:20250501T084500Z" in ics
     assert "RELATED=END" not in ics
+
+
+def test_absolute_trigger_non_utc_normalizes_to_utc() -> None:
+    """RFC 5545 §3.8.6.3: non-UTC aware absolute TRIGGER converts to UTC without TZID."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    alarm = Alarm(
+        action="DISPLAY",
+        description="Reminder",
+        trigger=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=ny),
+    )
+    assert alarm.trigger == datetime.datetime(2025, 5, 1, 13, 0, tzinfo=datetime.UTC)
+    cal = Calendar(
+        events=[
+            Event(
+                uid="abs-ny",
+                summary="Meeting",
+                dtstart=datetime.datetime(2025, 5, 1, 14, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 15, 0, tzinfo=datetime.UTC),
+                alarm=[alarm],
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "TRIGGER;VALUE=DATE-TIME:20250501T130000Z" in ics
+    assert "TZID" not in ics
+
+
+def test_absolute_trigger_naive_normalizes_to_utc() -> None:
+    """RFC 5545 §3.8.6.3: naive absolute TRIGGER converts to UTC without TZID."""
+    naive = datetime.datetime(2025, 5, 1, 9, 0)
+    alarm = Alarm(
+        action="DISPLAY",
+        description="Reminder",
+        trigger=naive,
+    )
+    assert isinstance(alarm.trigger, datetime.datetime)
+    assert alarm.trigger.tzinfo == datetime.UTC
+    cal = Calendar(
+        events=[
+            Event(
+                uid="abs-naive",
+                summary="Meeting",
+                dtstart=datetime.datetime(2025, 5, 1, 14, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 15, 0, tzinfo=datetime.UTC),
+                alarm=[alarm],
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    expected_utc = alarm.trigger.strftime("%Y%m%dT%H%M%SZ")
+    assert f"TRIGGER;VALUE=DATE-TIME:{expected_utc}" in ics
+    assert "TZID" not in ics
