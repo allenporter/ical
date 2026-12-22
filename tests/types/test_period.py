@@ -274,3 +274,63 @@ def test_period_validation_errors() -> None:
                 "end": "20220807T060000",
             }
         )
+
+
+def test_period_dst_fallback_disambiguation_end_value_and_encode() -> None:
+    """Period disambiguates fall-back end to fold=1, computes elapsed end_value, and encodes."""
+    la = zoneinfo.ZoneInfo("America/Los_Angeles")
+    period = Period(
+        start=datetime.datetime(2023, 11, 5, 1, 45, tzinfo=la, fold=0),
+        end=datetime.datetime(2023, 11, 5, 1, 15, tzinfo=la, fold=0),
+    )
+    assert period.end is not None
+    assert period.end.fold == 1
+    assert period.end.astimezone(datetime.UTC) - period.start.astimezone(
+        datetime.UTC
+    ) == datetime.timedelta(minutes=30)
+
+    # Encoding a fall-back fold=0 -> fold=1 period emits matching UTC endpoints
+    model = FakeModel(example=period)
+    encoded = model.__encode_component_root__()
+    assert encoded == ParsedComponent(
+        name="FakeModel",
+        properties=[
+            ParsedProperty(
+                name="example",
+                value="20231105T084500Z/20231105T091500Z",
+            )
+        ],
+    )
+
+    # Non-ICS model_dump preserves original tzinfo (does not coerce to UTC)
+    dumped = period.model_dump()
+    assert dumped["start"].tzinfo == la
+    assert dumped["end"].tzinfo == la
+    assert dumped["end"].fold == 1
+
+    # Encoding a period whose start is ambiguous fold=1 also emits matching UTC endpoints
+    start_fold1 = Period(
+        start=datetime.datetime(2023, 11, 5, 1, 45, tzinfo=la, fold=1),
+        end=datetime.datetime(2023, 11, 5, 2, 15, tzinfo=la, fold=0),
+    )
+    assert FakeModel(
+        example=start_fold1
+    ).__encode_component_root__() == ParsedComponent(
+        name="FakeModel",
+        properties=[
+            ParsedProperty(
+                name="example",
+                value="20231105T094500Z/20231105T101500Z",
+            )
+        ],
+    )
+
+    # Duration-based Period.end_value uses elapsed UTC arithmetic across fall-back
+    dur_period = Period(
+        start=datetime.datetime(2023, 11, 5, 1, 45, tzinfo=la, fold=0),
+        duration=datetime.timedelta(minutes=30),
+    )
+    assert dur_period.end_value == datetime.datetime(
+        2023, 11, 5, 1, 15, tzinfo=la, fold=1
+    )
+    assert dur_period.end_value.fold == 1

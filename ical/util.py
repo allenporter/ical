@@ -89,6 +89,20 @@ def elapsed_duration(
     return end - start
 
 
+@overload
+def add_elapsed_duration(
+    start: datetime.datetime,
+    duration: datetime.timedelta,
+) -> datetime.datetime: ...
+
+
+@overload
+def add_elapsed_duration(
+    start: datetime.date,
+    duration: datetime.timedelta,
+) -> datetime.date: ...
+
+
 def add_elapsed_duration(
     start: datetime.date | datetime.datetime,
     duration: datetime.timedelta,
@@ -103,6 +117,54 @@ def add_elapsed_duration(
     if isinstance(start, datetime.datetime) and start.tzinfo is not None:
         return (start.astimezone(datetime.UTC) + duration).astimezone(start.tzinfo)
     return start + duration
+
+
+@overload
+def disambiguate_fall_back_end(
+    start: datetime.datetime,
+    end: datetime.datetime,
+) -> datetime.datetime: ...
+
+
+@overload
+def disambiguate_fall_back_end(
+    start: datetime.date | datetime.datetime,
+    end: datetime.date | datetime.datetime,
+) -> datetime.date | datetime.datetime: ...
+
+
+def disambiguate_fall_back_end(
+    start: datetime.date | datetime.datetime,
+    end: datetime.date | datetime.datetime,
+) -> datetime.date | datetime.datetime:
+    """Disambiguate an ambiguous fall-back end datetime from fold=0 to fold=1.
+
+    RFC 5545 ``TZID`` DATE-TIME syntax cannot encode PEP 495 ``fold=1``, so
+    parsed local times default to ``fold=0``. When an interval straddles a DST
+    fall-back transition (e.g., ``01:45`` -> ``01:15``), parsing ``end`` as
+    ``fold=0`` produces ``to_utc(end) < to_utc(start)`` even though the same
+    wall-clock time with ``fold=1`` lies at or after ``start``.
+
+    Returns ``end.replace(fold=1)`` only when both endpoints are timezone-aware
+    datetimes, ``end.fold == 0``, ``to_utc(end) < to_utc(start)``, ``end`` lands
+    in a repeated DST fold hour (``fold=1`` changes its UTC offset), and
+    ``to_utc(end.replace(fold=1)) >= to_utc(start)``. Otherwise returns ``end``
+    unchanged.
+    """
+    if (
+        not isinstance(start, datetime.datetime)
+        or not isinstance(end, datetime.datetime)
+        or start.tzinfo is None
+        or end.tzinfo is None
+        or end.fold != 0
+    ):
+        return end
+    if to_utc(end) >= to_utc(start):
+        return end
+    end_fold1 = end.replace(fold=1)
+    if end_fold1.utcoffset() != end.utcoffset() and to_utc(end_fold1) >= to_utc(start):
+        return end_fold1
+    return end
 
 
 @overload

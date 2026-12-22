@@ -52,6 +52,7 @@ from .types import (
 )
 from .util import (
     add_elapsed_duration,
+    disambiguate_fall_back_end,
     dtstamp_factory,
     elapsed_duration,
     normalize_datetime,
@@ -510,6 +511,8 @@ class Event(ComponentModel):
             )
         if dtstart.tzinfo is not None and dtend.tzinfo is None:
             raise ValueError(f"Expected end datetime with timezone but was {dtend}")
+        if (fixed_end := disambiguate_fall_back_end(dtstart, dtend)) is not dtend:
+            self.dtend = fixed_end
         return self
 
     @model_validator(mode="after")

@@ -10,8 +10,10 @@ from typing import Any
 import pytest
 
 from ical.calendar import Calendar
+from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.timespan import Timespan
+from ical.types import Period
 
 from .checked_timeline import CheckedTimeline, timespan_relations
 from .ical_bridge import ICAL_ERROR_TYPES, IcalStoreBackend, make_checked_ical_store
@@ -402,3 +404,198 @@ def test_bfs_states_satisfy_timeline_half_open_invariants(
         f"Found timeline invariant violations in {len(violations)} BFS states:\n"
         + "\n".join(violations[:10])
     )
+
+
+# ---------------------------------------------------------------------------
+# DST fall-back DTSTART/DTEND non-inversion invariants (#769)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tzid", "start_ics", "end_ics", "expected_duration"),
+    [
+        pytest.param(
+            "America/Los_Angeles",
+            "20231105T014500",
+            "20231105T011500",
+            datetime.timedelta(minutes=30),
+            id="america-los-angeles-30m",
+        ),
+        pytest.param(
+            "America/New_York",
+            "20231105T014500",
+            "20231105T011500",
+            datetime.timedelta(minutes=30),
+            id="america-new-york-30m",
+        ),
+        pytest.param(
+            "Europe/London",
+            "20231029T014500",
+            "20231029T011500",
+            datetime.timedelta(minutes=30),
+            id="europe-london-30m",
+        ),
+        pytest.param(
+            "Australia/Sydney",
+            "20240407T024500",
+            "20240407T021500",
+            datetime.timedelta(minutes=30),
+            id="australia-sydney-30m",
+        ),
+    ],
+)
+def test_dst_fallback_parse_roundtrip_and_timeline_non_inversion(
+    tzid: str,
+    start_ics: str,
+    end_ics: str,
+    expected_duration: datetime.timedelta,
+) -> None:
+    """Parsed VEVENT/VTODO/Period straddling DST fall-back disambiguates end to fold=1."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:fallback-ev@example.com\r\n"
+        "SUMMARY:Fall-Back Event\r\n"
+        f"DTSTART;TZID={tzid}:{start_ics}\r\n"
+        f"DTEND;TZID={tzid}:{end_ics}\r\n"
+        f"RDATE;VALUE=PERIOD;TZID={tzid}:{start_ics}/{end_ics}\r\n"
+        "DTSTAMP:20231101T000000Z\r\n"
+        "END:VEVENT\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:fallback-todo@example.com\r\n"
+        "SUMMARY:Fall-Back Todo\r\n"
+        f"DTSTART;TZID={tzid}:{start_ics}\r\n"
+        f"DUE;TZID={tzid}:{end_ics}\r\n"
+        "DTSTAMP:20231101T000000Z\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    tz = zoneinfo.ZoneInfo(tzid)
+
+    # 1. Event disambiguates DTEND to fold=1 with positive elapsed duration
+    ev = cal.events[0]
+    assert isinstance(ev.dtstart, datetime.datetime)
+    assert isinstance(ev.dtend, datetime.datetime)
+    assert ev.dtstart.fold == 0
+    assert ev.dtend.fold == 1
+    assert ev.computed_duration == expected_duration
+    assert ev.timespan_of(tz).duration == expected_duration
+
+    # 2. Period in RDATE disambiguates end to fold=1
+    period = ev.rdate[0]
+    assert isinstance(period, Period)
+    assert period.end is not None
+    assert period.start.fold == 0
+    assert period.end.fold == 1
+    assert (
+        period.end.astimezone(UTC) - period.start.astimezone(UTC) == expected_duration
+    )
+
+    # 3. Todo disambiguates DUE to fold=1 and preserves DTSTART
+    todo = cal.todos[0]
+    assert isinstance(todo.dtstart, datetime.datetime)
+    assert isinstance(todo.due, datetime.datetime)
+    assert todo.dtstart.fold == 0
+    assert todo.due.fold == 1
+    assert todo.dtstart == ev.dtstart
+    assert todo.computed_duration == expected_duration
+
+    # 4. ICS round-trip preserves exact UTC instants for Event, Todo, and Period
+    rt_cal = IcsCalendarStream.calendar_from_ics(IcsCalendarStream.calendar_to_ics(cal))
+    rt_ev = rt_cal.events[0]
+    rt_todo = rt_cal.todos[0]
+    assert isinstance(rt_ev.dtstart, datetime.datetime)
+    assert isinstance(rt_ev.dtend, datetime.datetime)
+    assert rt_ev.dtstart.astimezone(UTC) == ev.dtstart.astimezone(UTC)
+    assert rt_ev.dtend.astimezone(UTC) == ev.dtend.astimezone(UTC)
+    assert rt_ev.computed_duration == expected_duration
+    assert isinstance(rt_todo.dtstart, datetime.datetime)
+    assert isinstance(rt_todo.due, datetime.datetime)
+    assert rt_todo.dtstart.astimezone(UTC) == todo.dtstart.astimezone(UTC)
+    assert rt_todo.due.astimezone(UTC) == todo.due.astimezone(UTC)
+    assert rt_todo.computed_duration == expected_duration
+
+    # 5. CheckedTimeline queries across the fall-back boundary satisfy all laws
+    checked = CheckedTimeline(cal.timeline_tz(tz), tz, strict=True)
+    midpoint_utc = ev.dtstart.astimezone(UTC) + expected_duration / 2
+    assert len(checked.at_instant(midpoint_utc)) >= 1
+    assert not checked.sweep_boundary_queries(
+        extra_points=[
+            ev.dtstart.astimezone(UTC),
+            midpoint_utc,
+            ev.dtend.astimezone(UTC),
+        ]
+    )
+
+
+def test_dst_fallback_custom_vtimezone_disambiguates_end() -> None:
+    """Custom VTIMEZONE (IcsTimezoneInfo) also disambiguates fall-back DTEND to fold=1."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VTIMEZONE\r\n"
+        "TZID:Custom/FallBack\r\n"
+        "BEGIN:DAYLIGHT\r\n"
+        "DTSTART:20230312T020000\r\n"
+        "TZOFFSETFROM:-0800\r\n"
+        "TZOFFSETTO:-0700\r\n"
+        "END:DAYLIGHT\r\n"
+        "BEGIN:STANDARD\r\n"
+        "DTSTART:20231105T020000\r\n"
+        "TZOFFSETFROM:-0700\r\n"
+        "TZOFFSETTO:-0800\r\n"
+        "END:STANDARD\r\n"
+        "END:VTIMEZONE\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:custom-vtz@example.com\r\n"
+        "SUMMARY:Custom VTZ Fall-Back\r\n"
+        "DTSTART;TZID=Custom/FallBack:20231105T014500\r\n"
+        "DTEND;TZID=Custom/FallBack:20231105T011500\r\n"
+        "DTSTAMP:20231101T000000Z\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    ev = cal.events[0]
+    assert isinstance(ev.dtstart, datetime.datetime)
+    assert isinstance(ev.dtend, datetime.datetime)
+    assert ev.dtstart.fold == 0
+    assert ev.dtend.fold == 1
+    assert ev.computed_duration == datetime.timedelta(minutes=30)
+
+
+def test_dst_fallback_does_not_mask_genuinely_inverted_or_zero_duration() -> None:
+    """Disambiguation only applies when fold=1 changes offset and resolves inversion."""
+    # 1. Genuinely inverted outside a fold hour -> stays fold=0 (not masked)
+    non_fold = Event(
+        summary="Inverted non-fold",
+        start=datetime.datetime(2023, 11, 5, 10, 0, tzinfo=LA),
+        end=datetime.datetime(2023, 11, 5, 9, 0, tzinfo=LA),
+    )
+    assert isinstance(non_fold.dtend, datetime.datetime)
+    assert non_fold.dtend.fold == 0
+    assert non_fold.computed_duration == datetime.timedelta(hours=-1)
+
+    # 2. End in fold hour but still earlier than start even with fold=1 -> stays fold=0
+    still_earlier = Event(
+        summary="Still inverted even with fold=1",
+        start=datetime.datetime(2023, 11, 5, 3, 0, tzinfo=LA),
+        end=datetime.datetime(2023, 11, 5, 1, 15, tzinfo=LA),
+    )
+    assert isinstance(still_earlier.dtend, datetime.datetime)
+    assert still_earlier.dtend.fold == 0
+    assert still_earlier.computed_duration < datetime.timedelta(0)
+
+    # 3. Equal ambiguous start/end -> stays zero-duration fold=0 per RFC 5545 §3.3.5
+    zero_dur = Event(
+        summary="Zero-duration in fold",
+        start=datetime.datetime(2023, 11, 5, 1, 30, tzinfo=LA, fold=0),
+        end=datetime.datetime(2023, 11, 5, 1, 30, tzinfo=LA, fold=0),
+    )
+    assert isinstance(zero_dur.dtend, datetime.datetime)
+    assert zero_dur.dtend.fold == 0
+    assert zero_dur.computed_duration == datetime.timedelta(0)

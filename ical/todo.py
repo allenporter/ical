@@ -49,6 +49,7 @@ from .types import (
 )
 from .util import (
     add_elapsed_duration,
+    disambiguate_fall_back_end,
     dtstamp_factory,
     elapsed_duration,
     normalize_datetime,
@@ -418,7 +419,10 @@ class Todo(ComponentModel):
         """Validate that the due property is later than dtstart."""
         if not (due := self.due) or not (dtstart := self.dtstart):
             return self
-        if due < dtstart:
+        if (fixed_due := disambiguate_fall_back_end(dtstart, due)) is not due:
+            due = fixed_due
+            self.due = due
+        if elapsed_duration(dtstart, due) < datetime.timedelta(0):
             _LOGGER.debug(
                 "Due date %s is earlier than start date %s, adjusting start date",
                 due,

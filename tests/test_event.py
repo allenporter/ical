@@ -976,3 +976,57 @@ def test_alarm_trigger_times_for_each_occurrence() -> None:
         datetime(2025, 7, 16, 14, 55, tzinfo=UTC),
         datetime(2025, 7, 17, 14, 55, tzinfo=UTC),
     ]
+
+
+def test_event_dst_fallback_dtend_disambiguated_to_fold1() -> None:
+    """ICS DTSTART/DTEND straddling DST fall-back disambiguates DTEND to fold=1 (#769)."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:across-fold@example.com\r\n"
+        "SUMMARY:30m Across Fall-Back\r\n"
+        "DTSTART;TZID=America/Los_Angeles:20231105T014500\r\n"
+        "DTEND;TZID=America/Los_Angeles:20231105T011500\r\n"
+        "DTSTAMP:20231101T000000Z\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    event = cal.events[0]
+    assert isinstance(event.dtstart, datetime)
+    assert isinstance(event.dtend, datetime)
+    assert event.dtstart.fold == 0
+    assert event.dtend.fold == 1
+    assert event.computed_duration == timedelta(minutes=30)
+    assert event.dtstart.astimezone(UTC) == datetime(2023, 11, 5, 8, 45, tzinfo=UTC)
+    assert event.dtend.astimezone(UTC) == datetime(2023, 11, 5, 9, 15, tzinfo=UTC)
+
+
+def test_event_floating_rdate_period_promoted_across_dst_fallback() -> None:
+    """Floating RDATE;VALUE=PERIOD promoted to aware dtstart.tzinfo disambiguates fold=1."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:floating-rdate@example.com\r\n"
+        "SUMMARY:Floating RDATE Period\r\n"
+        "DTSTART;TZID=America/Los_Angeles:20231105T014500\r\n"
+        "DTEND;TZID=America/Los_Angeles:20231105T011500\r\n"
+        "RDATE;VALUE=PERIOD:20231105T014500/20231105T011500\r\n"
+        "DTSTAMP:20231101T000000Z\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    event = cal.events[0]
+    period = event.rdate[0]
+    assert isinstance(period, Period)
+    assert period.end is not None
+    assert period.start.fold == 0
+    assert period.end.fold == 1
+    assert period.end.astimezone(UTC) - period.start.astimezone(UTC) == timedelta(
+        minutes=30
+    )

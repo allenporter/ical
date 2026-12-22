@@ -15,6 +15,7 @@ from pydantic import (
 )
 
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
+from ical.util import add_elapsed_duration, disambiguate_fall_back_end
 
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE, encode_model_property_params, serialize_field
@@ -76,7 +77,7 @@ class Period(BaseModel):
             return self.end
         if self.duration is None:
             raise ValueError("Invalid period missing both end and duration")
-        return self.start + self.duration
+        return add_elapsed_duration(self.start, self.duration)
 
     @model_validator(mode="after")
     def _validate_period(self) -> Self:
@@ -96,6 +97,10 @@ class Period(BaseModel):
                 raise ValueError(
                     f"Period start and end must have the same timezone: {self.start.tzinfo} != {self.end.tzinfo}"
                 )
+            if (
+                fixed_end := disambiguate_fall_back_end(self.start, self.end)
+            ) is not self.end:
+                self.end = fixed_end
         return self
 
     @model_validator(mode="before")
@@ -222,4 +227,21 @@ class Period(BaseModel):
     @field_serializer("*")
     def _serialize_fields(self, value: Any, info: SerializationInfo) -> Any:
         """Serialize fields using registered ICS property encoders."""
+        if (
+            info.context
+            and info.context.get("ics")
+            and isinstance(value, datetime.datetime)
+            and self.end is not None
+            and (_is_ambiguous_fold1(self.start) or _is_ambiguous_fold1(self.end))
+        ):
+            value = value.astimezone(datetime.UTC)
         return serialize_field(self, value, info)
+
+
+def _is_ambiguous_fold1(value: datetime.datetime) -> bool:
+    """Return True if value has fold=1 with a different offset than fold=0."""
+    return (
+        value.fold == 1
+        and (offset := value.utcoffset()) is not None
+        and value.replace(fold=0).utcoffset() != offset
+    )
