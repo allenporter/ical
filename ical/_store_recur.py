@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 import datetime
 from enum import Enum, auto
 import logging
 from typing import Any, TypeVar
 
+from .component import adjust_recurrence_date
 from .event import Event
 from .exceptions import StoreError
-from .iter import as_rrule
+from .iter import SeekableIterable, as_rrule, has_occurrence
 from .timezone import Timezone
 from .todo import Todo
 from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType
@@ -25,12 +26,6 @@ from .util import (
 _LOGGER = logging.getLogger(__name__)
 
 _T = TypeVar("_T", bound="Event | Todo")
-
-# After scanning this many occurrences, enforce a rolling max scan date so
-# far-future non-matching recurrence_ids cannot scan indefinitely while
-# low-frequency rules (e.g. FREQ=YEARLY) remain unrestricted.
-_MAX_SCAN_ITERATIONS = 10_000
-_MAX_SCAN_DAYS = 365 * 100
 
 
 class TemporalClass(Enum):
@@ -185,31 +180,17 @@ def _align_until_for_dtstart(
     """Realign RRULE UNTIL value type/awareness when DTSTART changes temporal class."""
     if rrule.until is None:
         return rrule
-    new_cls = temporal_class(new_dtstart)
     until = rrule.until
-    if new_cls == TemporalClass.DATE:
-        new_until: datetime.date | datetime.datetime = (
-            until.date() if isinstance(until, datetime.datetime) else until
-        )
-    elif new_cls == TemporalClass.FLOATING:
-        if isinstance(until, datetime.datetime):
+    if isinstance(until, datetime.datetime) and until.tzinfo is not None:
+        new_cls = temporal_class(new_dtstart)
+        if new_cls == TemporalClass.FLOATING:
             old_tz = tzinfo_of(old_dtstart)
-            if until.tzinfo is not None and old_tz is not None:
+            if old_tz is not None:
                 until = until.astimezone(old_tz)
-            new_until = until.replace(tzinfo=None)
-        else:
-            new_until = datetime.datetime.combine(until, datetime.time(23, 59, 59))
-    else:  # TemporalClass.AWARE
-        assert isinstance(new_dtstart, datetime.datetime)
-        assert new_dtstart.tzinfo is not None
-        if isinstance(until, datetime.datetime):
-            if until.tzinfo is None:
-                until = until.replace(tzinfo=new_dtstart.tzinfo)
-            new_until = until.astimezone(datetime.UTC)
-        else:
-            new_until = datetime.datetime.combine(
-                until, datetime.time(23, 59, 59), tzinfo=datetime.UTC
-            )
+            return rrule.model_copy(update={"until": until.replace(tzinfo=None)})
+        if new_cls == TemporalClass.AWARE:
+            return rrule.model_copy(update={"until": until.astimezone(datetime.UTC)})
+    new_until = adjust_recurrence_date(until, new_dtstart)
     return rrule.model_copy(update={"until": new_until})
 
 
@@ -258,43 +239,15 @@ def _match_item(
         "Expanding item %s %s to look for match of %s", uid, item.dtstart, recurrence_id
     )
     dtstart = align_recurrence_id_value(recurrence_id, item.dtstart)
-    target_class = temporal_class(dtstart)
-    target_tz = tzinfo_of(dtstart)
-    target_instant = comparable_in_series(dtstart, target_tz)
-    target_date = dtstart.date() if isinstance(dtstart, datetime.datetime) else dtstart
     rrule_iter = as_rrule(
         item.rrule,
         item.rdate,
         [] if include_exdates else item.exdate,
         item.dtstart,
     )
-    max_scan_date: datetime.date | None = None
-    for idx, dt in enumerate(rrule_iter or ()):
-        if idx >= _MAX_SCAN_ITERATIONS:
-            if max_scan_date is None:
-                max_scan_date = datetime.date.today() + datetime.timedelta(
-                    days=_MAX_SCAN_DAYS
-                )
-            dt_date = dt.date() if isinstance(dt, datetime.datetime) else dt
-            if dt_date > max_scan_date:
-                _LOGGER.debug(
-                    "Aborting scan, date %s is beyond max scan date %s",
-                    dt,
-                    max_scan_date,
-                )
-                break
-        if temporal_class(dt) == target_class:
-            dt_instant = comparable_in_series(dt, target_tz)
-            if dt_instant == target_instant:
-                _LOGGER.debug("Found expanded recurrence_id: %s", dt)
-                return True
-            if dt_instant > target_instant:
-                break
-        else:
-            dt_date = dt.date() if isinstance(dt, datetime.datetime) else dt
-            if dt_date > target_date + datetime.timedelta(days=1):
-                break
-    return False
+    if rrule_iter is None:
+        return False
+    return has_occurrence(rrule_iter, dtstart)
 
 
 def match_items(
@@ -331,14 +284,24 @@ def prune_invalid_exdates(
     dtstart: datetime.date | datetime.datetime | None,
 ) -> list[datetime.date | datetime.datetime]:
     """Remove EXDATE values that are no longer valid recurrence occurrences."""
-    if not dtstart or not (occurrences_iter := as_rrule(rrule, rdate, [], dtstart)):
+    if (
+        not exdate
+        or not dtstart
+        or not (occurrences_iter := as_rrule(rrule, rdate, [], dtstart))
+    ):
         return exdate
 
     tzinfo = tzinfo_of(dtstart)
     exdate_instants = [comparable_in_series(ex, tzinfo) for ex in exdate]
+    min_exdate_instant = min(exdate_instants)
     max_exdate_instant = max(exdate_instants)
+    source = (
+        occurrences_iter.iter_after(min_exdate_instant)
+        if isinstance(occurrences_iter, SeekableIterable)
+        else occurrences_iter
+    )
     allowed_occurrences = set()
-    for occ in occurrences_iter:
+    for occ in source:
         occ_instant = comparable_in_series(occ, tzinfo)
         if occ_instant > max_exdate_instant:
             break
@@ -361,19 +324,13 @@ def is_override_valid_for_master(
     raw_rid_val = RecurrenceId.to_value(override.recurrence_id)
     if temporal_class(raw_rid_val) != temporal_class(master.dtstart):
         return False
-    tzinfo = tzinfo_of(master.dtstart)
-    target = comparable_in_series(
-        align_recurrence_id_value(override.recurrence_id, master.dtstart), tzinfo
-    )
+    target = align_recurrence_id_value(override.recurrence_id, master.dtstart)
     # Check against the raw candidate set (ignoring master.exdate) so legacy
     # dual-EXDATE overrides remain valid across whole-series metadata edits.
-    for dt in as_rrule(master.rrule, master.rdate, [], master.dtstart) or ():
-        occ_instant = comparable_in_series(dt, tzinfo)
-        if occ_instant == target:
-            return True
-        if occ_instant > target:
-            break
-    return False
+    rrule_iter = as_rrule(master.rrule, master.rdate, [], master.dtstart)
+    if rrule_iter is None:
+        return False
+    return has_occurrence(rrule_iter, target)
 
 
 def is_first_instance(
@@ -529,7 +486,7 @@ def truncate_item_before(
 
 def link_split_segments(
     original: Event | Todo,
-    new_segment: Event | Todo,
+    new_related_to: Sequence[RelatedTo],
     new_uid: str,
 ) -> tuple[list[RelatedTo], list[RelatedTo]]:
     """Return (original_related_to, new_segment_related_to) for a split chain.
@@ -540,7 +497,7 @@ def link_split_segments(
     """
     inherited = [
         rel
-        for rel in new_segment.related_to
+        for rel in new_related_to
         if rel.reltype not in (RelationshipType.NEXT, RelationshipType.FIRST)
     ]
     old_next = [

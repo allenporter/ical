@@ -33,6 +33,7 @@ from dateutil import rrule
 
 from .timespan import Timespan
 from .util import (
+    comparable_in_series,
     is_aware,
     normalize_datetime,
     resolve_dst_gap,
@@ -961,6 +962,47 @@ def as_rrule(
         rdate,
         exdate,
     )
+
+
+def has_occurrence(
+    recur: Iterable[datetime.datetime | datetime.date],
+    target: datetime.datetime | datetime.date,
+) -> bool:
+    """Return True if ``target`` matches an occurrence in ``recur``.
+
+    Uses ``SeekableIterable.iter_after`` when available so checking membership
+    in long or sub-daily recurrence rules does not linearly scan from DTSTART.
+    """
+    target_is_dt = isinstance(target, datetime.datetime)
+    target_aware = is_aware(target)
+    target_tz = target.tzinfo if target_aware else None
+    target_key = comparable_in_series(target, target_tz)
+    target_date = target.date() if target_is_dt else target
+
+    if isinstance(recur, SeekableIterable):
+        cutoff = (
+            target
+            if target_is_dt
+            else datetime.datetime.combine(target, datetime.time())
+        )
+        source: Iterable[datetime.datetime | datetime.date] = recur.iter_after(cutoff)
+    else:
+        source = recur
+
+    for occ in source:
+        occ_is_dt = isinstance(occ, datetime.datetime)
+        occ_aware = is_aware(occ)
+        if occ_is_dt == target_is_dt and occ_aware == target_aware:
+            occ_key = comparable_in_series(occ, target_tz)
+            if occ_key == target_key:
+                return True
+            if occ_key > target_key:
+                return False
+        else:
+            occ_date = occ.date() if occ_is_dt else occ
+            if occ_date - target_date > datetime.timedelta(days=1):
+                return False
+    return False
 
 
 _TRANSITION_ONSET_KEY = operator.itemgetter(0)

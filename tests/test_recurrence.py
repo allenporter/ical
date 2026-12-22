@@ -14,8 +14,8 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import RecurrenceError
 from ical.event import Event
 from ical.parsing.component import parse_content
-from ical.types.recur import Frequency, Recur
-from ical.recurrence import Recurrences
+from ical.types.recur import Frequency, Recur, RecurrenceId
+from ical.recurrence import Recurrences, normalize_recurrence_ids
 from ical.types import Period
 
 
@@ -434,3 +434,28 @@ def test_rdate_with_datetime_objects() -> None:
     assert len(recurrences.rdate) == 2
     assert isinstance(recurrences.rdate[0], datetime.datetime)
     assert isinstance(recurrences.rdate[1], datetime.date)
+
+
+def test_normalize_recurrence_ids_handles_malformed_exdate() -> None:
+    """Malformed EXDATE on an aware series does not crash normalize_recurrence_ids."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    master = Event.model_construct(
+        uid="bad-exdate",
+        dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=ny),
+        dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=ny),
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        rdate=[],
+        exdate=[datetime.datetime(2025, 5, 2, 9, 0)],
+        recurrence_id=None,
+    )
+    override = Event.model_construct(
+        uid="bad-exdate",
+        dtstart=datetime.datetime(2025, 5, 2, 11, 0, tzinfo=ny),
+        dtend=datetime.datetime(2025, 5, 2, 12, 0, tzinfo=ny),
+        rrule=None,
+        rdate=[],
+        exdate=[],
+        recurrence_id=RecurrenceId("20250502T000000", tzinfo=ny),
+    )
+    normalize_recurrence_ids([master, override])
+    assert override.recurrence_id == "20250502T000000"

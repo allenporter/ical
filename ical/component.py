@@ -55,7 +55,7 @@ _LOGGER = logging.getLogger(__name__)
 ATTR_VALUE = "VALUE"
 
 
-def _adjust_recurrence_date(
+def adjust_recurrence_date(
     date_value: datetime.datetime | datetime.date,
     dtstart: datetime.datetime | datetime.date,
 ) -> datetime.datetime | datetime.date:
@@ -102,7 +102,7 @@ def validate_until_dtstart(self: ModelT) -> ModelT:
     """Verify the until time and dtstart are the same."""
     if not (rule := self.rrule) or not rule.until or not (dtstart := self.dtstart):
         return self
-    adjusted_until = _adjust_recurrence_date(rule.until, dtstart)
+    adjusted_until = adjust_recurrence_date(rule.until, dtstart)
     if adjusted_until != rule.until or type(adjusted_until) is not type(rule.until):
         rule = copy.copy(rule)
         rule.until = adjusted_until
