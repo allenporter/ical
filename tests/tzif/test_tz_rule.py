@@ -176,10 +176,10 @@ def test_invalid(tz_string: str) -> None:
 def test_tz_offset() -> None:
     """Test standard time offset with hours and minutes."""
     rule = tz_rule.parse_tz_rule("<-03>3<-02>,M3.5.0/-2,M10.5.0/-1")
-    assert rule.std.name == "<-03>"
+    assert rule.std.name == "-03"
     assert rule.std.offset == datetime.timedelta(hours=-3)
     assert rule.dst
-    assert rule.dst.name == "<-02>"
+    assert rule.dst.name == "-02"
     assert rule.dst.offset == datetime.timedelta(hours=-2)
     assert rule.dst_start
     assert isinstance(rule.dst_start, tz_rule.RuleDate)
@@ -198,10 +198,10 @@ def test_tz_offset() -> None:
 def test_iran_rule_offset() -> None:
     """Test a more complex timezone rule."""
     rule = tz_rule.parse_tz_rule("<+0330>-3:30<+0430>,J79/24,J263/24")
-    assert rule.std.name == "<+0330>"
+    assert rule.std.name == "+0330"
     assert rule.std.offset == datetime.timedelta(hours=3, minutes=30)
     assert rule.dst
-    assert rule.dst.name == "<+0430>"
+    assert rule.dst.name == "+0430"
     assert rule.dst.offset == datetime.timedelta(hours=4, minutes=30)
     assert rule.dst_start
     assert isinstance(rule.dst_start, tz_rule.RuleDay)

@@ -215,8 +215,13 @@ def _rule_occurrence_from_match(
 ) -> RuleOccurrence:
     """Create a rule occurrence from a regex match."""
     offset = _parse_time(match.groupdict())
+    name = match.group("name")
+    # RFC 8536 §3.3.1 / POSIX TZ: <...> are quoting delimiters around
+    # numeric/signed designations, not part of the timezone abbreviation.
+    if name.startswith("<") and name.endswith(">"):
+        name = name[1:-1]
     return RuleOccurrence(
-        name=match.group("name"),
+        name=name,
         offset=(_ZERO - offset) if offset is not None else default_offset,
     )
 
