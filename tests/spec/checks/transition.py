@@ -13,7 +13,7 @@ import datetime
 import json
 from typing import Any
 
-from .invariant_common import (
+from .common import (
     SCHEDULE_PATCH_KEYS,
     Component,
     Transition,
@@ -26,15 +26,15 @@ from .invariant_common import (
     rrule_parts,
     try_parse,
 )
-from .invariant_timeline import (
+from .timeline import (
     OccurrenceMap,
     dateless_items,
     expand_occurrences,
     slot_instant,
     slot_key,
 )
-from .oracle_duration import try_parse_duration
-from .oracle_policy import StoreError
+from ..oracle.duration import try_parse_duration
+from ..oracle.policy import StoreError
 
 TransitionCheck = Callable[[Transition], list[str]]
 

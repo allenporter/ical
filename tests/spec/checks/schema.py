@@ -19,8 +19,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .operation_schema import validate_operation_dict
-from .schema import (
+from ..operation_schema import validate_operation_dict
+from ..schema import (
     FORBIDDEN_IMPLEMENTATION_TERMS,
     SPEC_DIR,
     AuthorityLevel,

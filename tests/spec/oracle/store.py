@@ -11,7 +11,7 @@ import copy
 import datetime
 from typing import Any
 
-from .oracle_canonical import (
+from .canonical import (
     CORE_COMPONENT_KEYS,
     DEFAULT_DTSTAMP,
     apply_patch_fields_in_place,
@@ -24,8 +24,8 @@ from .oracle_canonical import (
     validate_component_state,
     validate_related_to,
 )
-from .oracle_duration import canonical_duration_str, coerce_duration_for_date
-from .oracle_policy import (
+from .duration import canonical_duration_str, coerce_duration_for_date
+from .policy import (
     ParentDeleteCascadeMode,
     PolicyConfig,
     SeriesEditOverrideMode,
@@ -36,7 +36,7 @@ from .oracle_policy import (
     is_policy_compatible,
     policy_from_modes,
 )
-from .oracle_schedule import (
+from .schedule import (
     adapted_rrule_for_anchor,
     adjust_first_instance_patch,
     align_rrule_until_on_dtstart_change,
@@ -51,7 +51,7 @@ from .oracle_schedule import (
     shift_temporal_list_wall_clock,
     truncate_segment_terms,
 )
-from .oracle_temporal import (
+from .temporal import (
     ParsedTemporal,
     _expand_rrule_occurrences,
     add_temporal_duration,

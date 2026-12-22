@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from .invariant_harness import ALL_INVARIANTS, CheckedStore
-from .invariant_registry import check_state
-from .oracle_policy import (
+from .checks.harness import ALL_INVARIANTS, CheckedStore
+from .checks.registry import check_state
+from .oracle.policy import (
     ALL_POLICIES,
     TEST_POLICIES,
     ParentDeleteCascadeMode,
@@ -20,7 +20,7 @@ from .oracle_policy import (
     SplitFutureOverrideMode,
     is_policy_compatible,
 )
-from .reference_oracle import ReferenceStore
+from .oracle.store import ReferenceStore
 from .scenario_runner import execute_scenario
 from .schema import (
     RULES_DIR,
@@ -104,10 +104,10 @@ def test_all_rule_scenarios(
 def test_full_rule_citation_coverage() -> None:
     """Verify clean-room oracle modules explicitly cite all spec rules."""
     oracle_files = sorted(
-        p
-        for p in SPEC_ENGINE_DIR.glob("*.py")
-        if p.name.startswith("oracle_")
-        or p.name in {"reference_oracle.py", "scenario_runner.py"}
+        [
+            *(SPEC_ENGINE_DIR / "oracle").glob("*.py"),
+            SPEC_ENGINE_DIR / "scenario_runner.py",
+        ]
     )
     combined_oracle_text = "".join(p.read_text(encoding="utf-8") for p in oracle_files)
     for rule in ALL_RULES:

@@ -6,8 +6,8 @@ import datetime
 
 import pytest
 
-from .invariant_harness import CheckedStore
-from .oracle_policy import (
+from .checks.harness import CheckedStore
+from .oracle.policy import (
     TEST_POLICIES,
     PolicyConfig,
     SeriesRescheduleExceptionMode,
@@ -15,7 +15,7 @@ from .oracle_policy import (
     SplitFutureOverrideMode,
     StoreError,
 )
-from .oracle_temporal import parse_temporal
+from .oracle.temporal import parse_temporal
 from .test_oracle_scenarios import EDIT_EXDATE_POLICIES, assert_rfc_invariants
 
 NY = "America/New_York"

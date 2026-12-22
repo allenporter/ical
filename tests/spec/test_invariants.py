@@ -15,13 +15,13 @@ from typing import Any
 
 import pytest
 
-from .invariant_common import Transition
-from .invariant_harness import ALL_INVARIANTS, CheckedStore, check_scenario_vectors
-from .invariant_registry import REGISTRY_SCOPES, check_transition, run_example
-from .invariant_schema import InvariantExample, SpecInvariant, verify_invariants
-from .invariant_timeline import expand_occurrences
-from .oracle_policy import TEST_POLICIES, PolicyConfig, StoreError, policy_from_modes
-from .reference_oracle import ReferenceStore
+from .checks.common import Transition
+from .checks.harness import ALL_INVARIANTS, CheckedStore, check_scenario_vectors
+from .checks.registry import REGISTRY_SCOPES, check_transition, run_example
+from .checks.schema import InvariantExample, SpecInvariant, verify_invariants
+from .checks.timeline import expand_occurrences
+from .oracle.policy import TEST_POLICIES, PolicyConfig, StoreError, policy_from_modes
+from .oracle.store import ReferenceStore
 from .scenario_runner import dispatch_scenario_operation
 from .schema import FORBIDDEN_IMPLEMENTATION_TERMS, SPEC_DIR, load_all_scenarios
 
@@ -38,7 +38,10 @@ _NON_CLEANROOM_FILES = {
     "test_invariants.py",
 }
 CLEANROOM_FILES = sorted(
-    p.name for p in SPEC_DIR.glob("*.py") if p.name not in _NON_CLEANROOM_FILES
+    p.relative_to(SPEC_DIR).as_posix()
+    for p in SPEC_DIR.rglob("*.py")
+    if p.name != "__init__.py"
+    and p.relative_to(SPEC_DIR).as_posix() not in _NON_CLEANROOM_FILES
 )
 
 

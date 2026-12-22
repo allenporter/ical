@@ -26,7 +26,7 @@ from ical.parsing.component import unfolded_lines
 from ical.parsing.property import ParsedProperty, parse_contentlines
 from ical.types import CalAddress, Recur
 
-from .abnf_grammar import (
+from .checks.abnf import (
     AbnfParameter,
     AbnfProperty,
     WireViolationKind,

@@ -10,10 +10,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from .invariant_harness import StoreBackend
-from .oracle_canonical import DEFAULT_DTSTAMP
-from .oracle_policy import PolicyConfig, StoreError, policy_from_modes
-from .oracle_temporal import (
+from .checks.harness import StoreBackend
+from .oracle.canonical import DEFAULT_DTSTAMP
+from .oracle.policy import PolicyConfig, StoreError, policy_from_modes
+from .oracle.temporal import (
     ParsedTemporal,
     align_rid_to_master,
     format_canonical_rid,
@@ -21,7 +21,7 @@ from .oracle_temporal import (
     parse_temporal,
     temporal_class,
 )
-from .reference_oracle import ReferenceStore
+from .oracle.store import ReferenceStore
 
 _TEMPORAL_SCALAR_KEYS = frozenset(
     {"dtstart", "dtend", "due", "dtstamp", "created", "last_modified", "completed"}

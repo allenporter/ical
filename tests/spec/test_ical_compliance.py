@@ -32,11 +32,11 @@ from .ical_bridge import (
     roundtrip_ical_calendar,
     serialize_ical_calendar,
 )
-from .invariant_harness import ALL_INVARIANTS
-from .invariant_registry import check_state
-from .oracle_policy import StoreError
-from .oracle_temporal import format_temporal_like, parse_temporal, shift_wall_clock
-from .reference_oracle import ReferenceStore
+from .checks.harness import ALL_INVARIANTS
+from .checks.registry import check_state
+from .oracle.policy import StoreError
+from .oracle.temporal import format_temporal_like, parse_temporal, shift_wall_clock
+from .oracle.store import ReferenceStore
 from .scenario_runner import dispatch_scenario_operation
 
 COMPATIBLE_SCENARIOS = ical_compatible_scenarios()

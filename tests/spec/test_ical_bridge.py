@@ -38,9 +38,9 @@ from .ical_bridge import (
     serialize_ical_component,
     setup_ical_calendar,
 )
-from .invariant_harness import ALL_INVARIANTS
-from .invariant_registry import check_state
-from .reference_oracle import ReferenceStore
+from .checks.harness import ALL_INVARIANTS
+from .checks.registry import check_state
+from .oracle.store import ReferenceStore
 from .scenario_runner import _project_components
 from .schema import load_all_scenarios
 

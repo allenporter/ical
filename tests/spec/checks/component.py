@@ -12,16 +12,16 @@ import itertools
 import re
 from typing import Any
 
-from .invariant_common import (
+from .common import (
     CheckContext,
     Component,
     label,
     rrule_parts,
     try_parse,
 )
-from .oracle_duration import try_parse_duration
-from .oracle_policy import StoreError
-from .oracle_temporal import ParsedTemporal, _safe_rrulestr
+from ..oracle.duration import try_parse_duration
+from ..oracle.policy import StoreError
+from ..oracle.temporal import ParsedTemporal, _safe_rrulestr
 
 ComponentCheck = Callable[[Component, CheckContext], list[str]]
 

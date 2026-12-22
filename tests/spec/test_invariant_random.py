@@ -17,14 +17,14 @@ from typing import Any
 
 import pytest
 
-from .invariant_harness import CheckedStore
-from .oracle_policy import (
+from .checks.harness import CheckedStore
+from .oracle.policy import (
     EXHAUSTIVE_SPEC,
     TEST_POLICIES,
     PolicyConfig,
     StoreError,
 )
-from .oracle_temporal import format_temporal_like, parse_temporal, shift_wall_clock
+from .oracle.temporal import format_temporal_like, parse_temporal, shift_wall_clock
 
 SEEDS_PER_POLICY = 2 if EXHAUSTIVE_SPEC else 1
 STEPS = 12

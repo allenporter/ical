@@ -11,9 +11,9 @@ import copy
 import datetime
 from typing import Any
 
-from .oracle_duration import canonical_duration_str, parse_rfc5545_duration
-from .oracle_policy import StoreError
-from .oracle_temporal import (
+from .duration import canonical_duration_str, parse_rfc5545_duration
+from .policy import StoreError
+from .temporal import (
     ParsedTemporal,
     expand_component_candidates,
     format_stored_rid,
