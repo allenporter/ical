@@ -29,11 +29,13 @@ ALL_SCENARIOS = load_all_scenarios()
 
 _NON_CLEANROOM_FILES = {
     "__init__.py",
+    "checked_timeline.py",
     "ical_bridge.py",
     "schema.py",
     "test_abnf_grammar.py",
     "test_ical_bridge.py",
     "test_ical_compliance.py",
+    "test_invariant_timespan.py",
     "test_invariant_wire.py",
     "test_invariants.py",
 }
