@@ -58,20 +58,21 @@
           ]
         }
       ],
-      "operation": {
-        "op": "edit_then_partial_delete",
-        "edit": {
+      "operations": [
+        {
+          "op": "edit",
           "uid": "parent-uid",
           "patch": {
             "summary": "Parent series (renamed)"
           }
         },
-        "delete": {
+        {
+          "op": "delete",
           "uid": "parent-uid",
           "recurrence_id": "20250502T090000",
           "range": "NONE"
         }
-      },
+      ],
       "expected_components": [
         {
           "uid": "parent-uid",

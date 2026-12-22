@@ -63,18 +63,24 @@
           "last_modified": null
         }
       ],
-      "operation": {
-        "op": "edit_twice",
-        "uid": "evt-1",
-        "first_patch": {
-          "summary": "Rev 1",
-          "dtstamp": "2025-05-01T08:10:00Z"
+      "operations": [
+        {
+          "op": "edit",
+          "uid": "evt-1",
+          "patch": {
+            "summary": "Rev 1",
+            "dtstamp": "2025-05-01T08:10:00Z"
+          }
         },
-        "second_patch": {
-          "summary": "Rev 2",
-          "dtstamp": "2025-05-01T08:20:00Z"
+        {
+          "op": "edit",
+          "uid": "evt-1",
+          "patch": {
+            "summary": "Rev 2",
+            "dtstamp": "2025-05-01T08:20:00Z"
+          }
         }
-      },
+      ],
       "expected_components": [
         {
           "uid": "evt-1",

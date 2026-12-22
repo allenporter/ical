@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from .checks.harness import StoreBackend
+from .operation_schema import scenario_operations
 from .oracle.canonical import DEFAULT_DTSTAMP
 from .oracle.policy import PolicyConfig, StoreError, policy_from_modes
 from .oracle.temporal import (
@@ -28,59 +29,97 @@ _TEMPORAL_SCALAR_KEYS = frozenset(
 )
 
 
-def _dispatch_delete(
-    store: StoreBackend, op: dict[str, Any], fallback_now: str | None
-) -> None:
+def _dispatch_delete(store: StoreBackend, op: dict[str, Any]) -> None:
     store.delete(
         uid=op["uid"],
         recurrence_id=op.get("recurrence_id"),
         recurrence_range=op.get("range") or "NONE",
-        now=op.get("now") or fallback_now,
+        now=op.get("now"),
     )
 
 
-def _dispatch_edit(
-    store: StoreBackend, op: dict[str, Any], fallback_now: str | None
-) -> None:
+def _dispatch_edit(store: StoreBackend, op: dict[str, Any]) -> None:
     store.edit(
         uid=op["uid"],
         patch=op.get("patch", {}),
         recurrence_id=op.get("recurrence_id"),
         recurrence_range=op.get("range") or "NONE",
-        now=op.get("now") or fallback_now,
+        now=op.get("now"),
         new_uid=op.get("new_uid"),
     )
 
 
 def dispatch_scenario_operation(store: StoreBackend, op_dict: dict[str, Any]) -> None:
-    """Dispatch a single or composite declarative scenario operation to a store."""
+    """Dispatch a single atomic declarative scenario operation to a store."""
     op_type = op_dict.get("op")
-    top_now = op_dict.get("now")
     if op_type == "add":
         store.add(
             op_dict["item"],
             default_type=op_dict["item"].get("type"),
-            now=top_now or DEFAULT_DTSTAMP,
+            now=op_dict.get("now") or DEFAULT_DTSTAMP,
         )
     elif op_type == "add_todo":
-        store.add(op_dict["item"], default_type="VTODO", now=top_now or DEFAULT_DTSTAMP)
+        store.add(
+            op_dict["item"],
+            default_type="VTODO",
+            now=op_dict.get("now") or DEFAULT_DTSTAMP,
+        )
     elif op_type == "delete":
-        _dispatch_delete(store, op_dict, top_now)
+        _dispatch_delete(store, op_dict)
     elif op_type == "edit":
-        _dispatch_edit(store, op_dict, top_now)
+        _dispatch_edit(store, op_dict)
     elif op_type == "expand":
         return  # read-only: only the expanded timeline is asserted (R-L3-009)
-    elif op_type == "delete_then_edit":
-        _dispatch_delete(store, op_dict["delete"], top_now)
-        _dispatch_edit(store, op_dict["edit"], top_now)
-    elif op_type == "edit_twice":
-        store.edit(uid=op_dict["uid"], patch=op_dict["first_patch"], now=top_now)
-        store.edit(uid=op_dict["uid"], patch=op_dict["second_patch"], now=top_now)
-    elif op_type == "edit_then_partial_delete":
-        _dispatch_edit(store, op_dict["edit"], top_now)
-        _dispatch_delete(store, op_dict["delete"], top_now)
     else:
         raise StoreError(f"Unsupported operation type: {op_type!r}")
+
+
+def dispatch_scenario_step(
+    store: StoreBackend,
+    op_dict: dict[str, Any],
+    *,
+    error_types: tuple[type[Exception], ...] = (StoreError,),
+    check_error_message: bool = True,
+    label: str = "store",
+) -> None:
+    """Dispatch one scenario step, asserting an expected error when requested."""
+    expect_error = op_dict.get("expect_error")
+    if expect_error:
+        try:
+            dispatch_scenario_operation(store, op_dict)
+        except error_types as exc:
+            if (
+                check_error_message
+                and isinstance(expect_error, str)
+                and expect_error not in str(exc)
+            ):
+                raise AssertionError(
+                    f"Expected {label} error containing {expect_error!r}, got {str(exc)!r}"
+                ) from exc
+            return
+        raise AssertionError(
+            f"Expected {label} error ({expect_error!r}), but {label} succeeded"
+        )
+    dispatch_scenario_operation(store, op_dict)
+
+
+def dispatch_scenario_operations(
+    store: StoreBackend,
+    scenario: dict[str, Any],
+    *,
+    error_types: tuple[type[Exception], ...] = (StoreError,),
+    check_error_message: bool = True,
+    label: str = "store",
+) -> None:
+    """Dispatch all atomic operations in a scenario dict sequentially."""
+    for op_dict in scenario_operations(scenario):
+        dispatch_scenario_step(
+            store,
+            op_dict,
+            error_types=error_types,
+            check_error_message=check_error_message,
+            label=label,
+        )
 
 
 def _format_scalar_like_expected(key: str, actual_val: Any, expected_val: Any) -> Any:
@@ -206,27 +245,11 @@ def execute_scenario(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Execute a declarative MiniScenarioVector against ReferenceStore."""
     init_comps = scenario.get("initial_components", [])
-    op_dict = scenario.get("operation", {})
     eff_policy = (
         policy if policy is not None else policy_from_modes(scenario.get("modes"))
     )
     store = ReferenceStore(init_comps, policy=eff_policy)
-
-    expect_error = op_dict.get("expect_error")
-    if expect_error:
-        try:
-            dispatch_scenario_operation(store, op_dict)
-        except StoreError as exc:
-            if isinstance(expect_error, str) and expect_error not in str(exc):
-                raise AssertionError(
-                    f"Expected error containing {expect_error!r}, got {str(exc)!r}"
-                ) from exc
-        else:
-            raise AssertionError(
-                f"Expected StoreError({expect_error!r}), but operation succeeded"
-            )
-    else:
-        dispatch_scenario_operation(store, op_dict)
+    dispatch_scenario_operations(store, scenario, label="oracle")
 
     projected_comps = _project_components(
         store.components, scenario.get("expected_components")

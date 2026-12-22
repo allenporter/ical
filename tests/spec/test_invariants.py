@@ -22,7 +22,7 @@ from .checks.schema import InvariantExample, SpecInvariant, verify_invariants
 from .checks.timeline import expand_occurrences
 from .oracle.policy import TEST_POLICIES, PolicyConfig, StoreError, policy_from_modes
 from .oracle.store import ReferenceStore
-from .scenario_runner import dispatch_scenario_operation
+from .scenario_runner import dispatch_scenario_operations
 from .schema import FORBIDDEN_IMPLEMENTATION_TERMS, SPEC_DIR, load_all_scenarios
 
 ALL_SCENARIOS = load_all_scenarios()
@@ -96,11 +96,7 @@ def test_oracle_states_satisfy_invariants(scenario: dict[str, Any]) -> None:
         legacy_input=bool(scenario.get("legacy_input")),
         strict=False,
     )
-    if scenario["operation"].get("expect_error"):
-        with pytest.raises(StoreError):
-            dispatch_scenario_operation(store, scenario["operation"])
-    else:
-        dispatch_scenario_operation(store, scenario["operation"])
+    dispatch_scenario_operations(store, scenario, label="oracle")
     assert not store.violations, store.violations
 
 

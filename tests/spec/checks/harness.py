@@ -23,6 +23,7 @@ from .common import (
 )
 from .registry import check_state, check_transition
 from .schema import SpecInvariant, load_invariants
+from ..operation_schema import scenario_operations
 from ..oracle.canonical import DEFAULT_DTSTAMP
 from ..oracle.policy import PolicyConfig, StoreError
 from ..oracle.store import ReferenceStore
@@ -222,7 +223,7 @@ def _op_dict(kind: str, uid: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
 
 def check_scenario_vectors(scenario: dict[str, Any]) -> list[str]:
     """Apply state invariants to a scenario's vectors and transitions to initial->expected."""
-    op = scenario.get("operation") or {}
+    ops = scenario_operations(scenario)
     legacy = bool(scenario.get("legacy_input"))
     initial = scenario.get("initial_components") or []
     expected = scenario.get("expected_components")
@@ -245,9 +246,11 @@ def check_scenario_vectors(scenario: dict[str, Any]) -> list[str]:
         errors.extend(f"expected: {e}" for e in _new_legacy_segments(initial, expected))
     if (
         expected is not None
-        and op.get("op") in _SIMPLE_OPS
-        and not op.get("expect_error")
+        and len(ops) == 1
+        and ops[0].get("op") in _SIMPLE_OPS
+        and not ops[0].get("expect_error")
     ):
+        op = ops[0]
         transition = Transition(
             before=initial,
             operation={**op, "op": _SIMPLE_OPS[op["op"]]},
