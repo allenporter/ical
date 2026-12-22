@@ -4,6 +4,20 @@ A store is like a manager for events within a Calendar, updating the necessary
 properties such as modification times, sequence numbers, and ids. This higher
 level API is a more convenient API than working with the lower level objects
 directly.
+
+Recurring edits follow the common RFC 5545 / RFC 8984 write model. Editing a
+whole series (no recurrence_id) updates the master in place. Editing a single
+instance (Range.NONE) forks a RECURRENCE-ID override on the same UID, while
+deleting a single instance adds an EXDATE to the master. THIS_AND_FUTURE edits
+truncate the original master with UNTIL and fork a new-UID copy of the master
+linked with RELATED-TO (NEXT/FIRST), rather than emitting
+RECURRENCE-ID;RANGE=THISANDFUTURE.
+
+Most of the recurrence complexity here comes from supporting full RFC 5545
+recurrence sets (RRULE combined with RDATE, RDATE before DTSTART, and PERIOD
+values), handling externally imported idioms like RANGE=THISANDFUTURE or
+dual-EXDATE overrides, and keeping DATE/floating/zoned conversions and DST
+transitions atomic.
 """
 
 # pylint: disable=unnecessary-lambda
