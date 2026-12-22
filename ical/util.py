@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 import datetime
 from importlib import metadata
-from typing import Any, overload
+from typing import Any, TypeGuard, overload
 import uuid
 import zoneinfo
 
@@ -56,6 +56,15 @@ def normalize_datetime(
     return value
 
 
+def is_aware(dt: datetime.datetime | datetime.date) -> TypeGuard[datetime.datetime]:
+    """Return True if dt is a timezone-aware datetime."""
+    return (
+        isinstance(dt, datetime.datetime)
+        and dt.tzinfo is not None
+        and dt.utcoffset() is not None
+    )
+
+
 def to_utc(value: datetime.datetime) -> datetime.datetime:
     """Convert a timezone-aware datetime to UTC."""
     if value.tzinfo is datetime.UTC:
@@ -66,6 +75,101 @@ def to_utc(value: datetime.datetime) -> datetime.datetime:
     ):
         raise ValueError(f"Datetime did not have a timezone: {value}")
     return value.astimezone(datetime.UTC)
+
+
+def try_to_utc(dt: datetime.datetime) -> datetime.datetime | None:
+    """Convert an aware datetime to UTC, returning None on null offset or overflow."""
+    if dt.tzinfo is datetime.UTC:
+        return dt
+    if dt.utcoffset() is None:
+        return None
+    try:
+        return dt.astimezone(datetime.UTC)
+    except OverflowError:
+        return None
+
+
+def comparable_in_series(
+    val: datetime.date | datetime.datetime,
+    tzinfo: datetime.tzinfo | None,
+) -> datetime.datetime:
+    """Convert a date/datetime into a comparable datetime for a series's timezone.
+
+    Unlike ``normalize_datetime``, this never consults the host's
+    ``local_timezone()``:
+    - When ``tzinfo`` is provided (zoned series): dates become midnight in
+      ``tzinfo``, naive datetimes attach ``tzinfo``, and all values convert to
+      UTC.
+    - When ``tzinfo`` is ``None`` (floating or all-day series): dates become
+      naive midnight and datetimes strip any ``tzinfo`` so comparisons stay in
+      local wall-clock space without DST distortion.
+    """
+    if not isinstance(val, datetime.datetime):
+        val = datetime.datetime.combine(val, MIDNIGHT)
+    if tzinfo is not None:
+        if val.tzinfo is None:
+            val = val.replace(tzinfo=tzinfo)
+        return to_utc(val)
+    return val.replace(tzinfo=None)
+
+
+@overload
+def resolve_dst_gap(dt: datetime.datetime) -> datetime.datetime: ...
+
+
+@overload
+def resolve_dst_gap(dt: datetime.date) -> datetime.date: ...
+
+
+def resolve_dst_gap(
+    dt: datetime.date | datetime.datetime,
+) -> datetime.date | datetime.datetime:
+    """Resolve a non-existent spring-forward DST gap time per RFC 5545 §3.3.5.
+
+    In PEP 495, a local wall time inside a spring-forward gap has
+    ``utcoffset(fold=1) > utcoffset(fold=0)`` (the skipped offset delta).
+    Shifting forward by that delta yields the valid post-transition local time
+    representing the same UTC instant (e.g. 02:30 -> 03:30 EDT). Valid local
+    times — including ambiguous fall-back ``fold=0``/``fold=1`` times where
+    ``off1 < off0`` — are returned unchanged.
+    """
+    if not isinstance(dt, datetime.datetime):
+        return dt
+    tz = dt.tzinfo
+    if tz is None or isinstance(tz, datetime.timezone):
+        return dt
+    off0 = dt.replace(fold=0).utcoffset()
+    off1 = dt.replace(fold=1).utcoffset()
+    if off0 is not None and off1 is not None and off1 > off0:
+        return dt.replace(fold=0) + (off1 - off0)
+    return dt
+
+
+def shift_wall_clock(
+    val: datetime.date | datetime.datetime,
+    delta: datetime.timedelta,
+    source_tz: datetime.tzinfo | None,
+    target_tz: datetime.tzinfo | None,
+    *,
+    fold: int | None = None,
+) -> datetime.date | datetime.datetime:
+    """Shift a date or datetime by ``delta`` in local wall-clock coordinates.
+
+    When ``val`` is timezone-aware and ``source_tz`` is provided, ``val`` is
+    projected into ``source_tz`` before extracting its local wall clock. If
+    ``target_tz`` is provided, it is attached to the shifted wall time and any
+    spring-forward DST gap is resolved forward. Pass ``fold`` explicitly to pin
+    PEP 495 ``fold`` (0 or 1); pass ``None`` to preserve the projected
+    datetime's ``fold``.
+    """
+    if not isinstance(val, datetime.datetime):
+        return val + delta
+    base = val.astimezone(source_tz) if is_aware(val) and source_tz is not None else val
+    eff_fold = base.fold if fold is None else fold
+    shifted_naive = base.replace(tzinfo=None) + delta
+    if target_tz is not None:
+        return resolve_dst_gap(shifted_naive.replace(tzinfo=target_tz, fold=eff_fold))
+    return shifted_naive
 
 
 def elapsed_duration(
@@ -79,12 +183,7 @@ def elapsed_duration(
     forward and fall-back transitions. Converting aware datetimes to UTC
     computes the exact elapsed duration.
     """
-    if (
-        isinstance(start, datetime.datetime)
-        and isinstance(end, datetime.datetime)
-        and start.tzinfo is not None
-        and end.tzinfo is not None
-    ):
+    if is_aware(start) and is_aware(end):
         return end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC)
     return end - start
 
@@ -114,7 +213,7 @@ def add_elapsed_duration(
     offset across transitions. Adding in UTC and converting back preserves the
     exact elapsed duration and target timezone.
     """
-    if isinstance(start, datetime.datetime) and start.tzinfo is not None:
+    if is_aware(start):
         return (start.astimezone(datetime.UTC) + duration).astimezone(start.tzinfo)
     return start + duration
 
@@ -151,13 +250,7 @@ def disambiguate_fall_back_end(
     ``start``, return ``end.replace(fold=1)``. Otherwise return ``end``
     unchanged.
     """
-    if (
-        not isinstance(start, datetime.datetime)
-        or not isinstance(end, datetime.datetime)
-        or start.tzinfo is None
-        or end.tzinfo is None
-        or end.fold != 0
-    ):
+    if not is_aware(start) or not is_aware(end) or end.fold != 0:
         return end
     if to_utc(end) >= to_utc(start):
         return end

@@ -28,6 +28,7 @@ from .types import (
     Period,
 )
 from .util import (
+    add_elapsed_duration,
     dtstamp_factory,
     normalize_datetime,
     parse_date_and_datetime,
@@ -160,11 +161,13 @@ class Journal(ComponentModel):
     def timespan_of(self, tzinfo: datetime.tzinfo) -> Timespan:
         """Return a timespan representing the journal entry."""
         dtstart = (
-            normalize_datetime(self.dtstart, tzinfo)
+            self.dtstart
             if self.dtstart is not None
             else datetime.datetime.now(tz=tzinfo)
         )
-        return Timespan.of(dtstart, dtstart + self.computed_duration, tzinfo)
+        return Timespan.of(
+            dtstart, add_elapsed_duration(dtstart, self.computed_duration), tzinfo
+        )
 
     @property
     def recurring(self) -> bool:

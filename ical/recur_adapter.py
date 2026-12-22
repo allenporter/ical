@@ -19,37 +19,18 @@ from .iter import (
     LazySortableItem,
     SortableItem,
 )
-from ._recur_range import plan_this_and_future_uid, try_to_utc
+from ._recur_range import plan_this_and_future_uid
 from .types.recur import Range, RecurrenceId
 from .types.period import Period
 from .event import Event
 from .todo import Todo
 from .journal import Journal
 from .timespan import Timespan
+from .util import add_elapsed_duration, try_to_utc
 
 
 ItemType = TypeVar("ItemType", bound="Event | Todo | Journal")
 _DateOrDatetime = datetime.datetime | datetime.date
-
-
-def _recurrence_id_for(dt: _DateOrDatetime) -> RecurrenceId:
-    """Compute the RecurrenceId for a recurrence date.
-
-    Preserves timezone metadata on the returned RecurrenceId (its string value
-    remains the plain local timestamp while ``tzinfo`` is serialized as TZID).
-    For ambiguous DST fall-back ``fold=1`` occurrences, normalizes to UTC so
-    the identifier uniquely distinguishes ``fold=1`` from ``fold=0``.
-    """
-    if (
-        isinstance(dt, datetime.datetime)
-        and dt.tzinfo is not None
-        and dt.fold == 1
-        and (offset := dt.utcoffset()) is not None
-        and dt.replace(fold=0).utcoffset() != offset
-        and (utc := try_to_utc(dt)) is not None
-    ):
-        dt = utc
-    return RecurrenceId.__parse_property_value__(dt)
 
 
 class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
@@ -175,21 +156,12 @@ class RecurAdapter(Generic[ItemType]):
         if period:
             dtend = period.end_value
         elif self._duration:
-            if (
-                isinstance(dtstart, datetime.datetime)
-                and dtstart.tzinfo is not None
-                and dtstart.utcoffset() is not None
-            ):
-                dtend = (dtstart.astimezone(datetime.UTC) + self._duration).astimezone(
-                    dtstart.tzinfo
-                )
-            else:
-                dtend = dtstart + self._duration
+            dtend = add_elapsed_duration(dtstart, self._duration)
         else:
             dtend = dtstart
 
         def build() -> ItemType:
-            recurrence_id = _recurrence_id_for(orig_dtstart)
+            recurrence_id = RecurrenceId.from_value(orig_dtstart)
             updates: dict[str, object] = {
                 "dtstart": dtstart,
                 "recurrence_id": recurrence_id,

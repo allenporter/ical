@@ -11,7 +11,7 @@ import pytest
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
-from ical.recur_adapter import FilteredRecurrenceIterable, _recurrence_id_for
+from ical.recur_adapter import FilteredRecurrenceIterable
 from ical.store import EventStore
 from ical.timeline import generic_timeline
 from ical.types.recur import Recur, RecurrenceId
@@ -373,14 +373,14 @@ def test_iter_after_fast_forward_excludes_utc_override() -> None:
     assert after == ["Edited", "Daily", "Daily"]
 
 
-def test_recurrence_id_for_dst_fallback_fold() -> None:
-    """_recurrence_id_for keeps TZID for fold=0 and normalizes fold=1 to UTC."""
+def test_recurrence_id_from_value_dst_fallback_fold() -> None:
+    """RecurrenceId.from_value keeps TZID for fold=0 and normalizes fold=1 to UTC."""
     ny = zoneinfo.ZoneInfo("America/New_York")
     fold0 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=0)
     fold1 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
 
-    rid0 = _recurrence_id_for(fold0)
-    rid1 = _recurrence_id_for(fold1)
+    rid0 = RecurrenceId.from_value(fold0)
+    rid1 = RecurrenceId.from_value(fold1)
     assert rid0 == "20261101T013000"
     assert rid0.tzinfo == ny
     assert rid1 == "20261101T063000Z"
@@ -396,7 +396,7 @@ def test_dst_fallback_fold_exclusion(excluded_fold: int, kept_fold: int) -> None
     excluded = fold0 if excluded_fold == 0 else fold1
 
     kept = list(
-        FilteredRecurrenceIterable([fold0, fold1], [_recurrence_id_for(excluded)])
+        FilteredRecurrenceIterable([fold0, fold1], [RecurrenceId.from_value(excluded)])
     )
     assert len(kept) == 1
     assert isinstance(kept[0], datetime.datetime)
