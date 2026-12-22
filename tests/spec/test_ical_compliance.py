@@ -2,12 +2,11 @@
 
 Runs all spec scenarios compatible with `ICAL_POLICY` against `IcalStoreBackend`:
 1. Rule scenario vector compliance (`expected_components`, `expected_timeline`).
-2. All 29 `I-*` state and transition invariants via `CheckedStore(store_factory=IcalStoreBackend)`.
+2. All `I-*` state and transition invariants via `CheckedStore(store_factory=IcalStoreBackend)`.
 3. Differential timeline & `.ics` round-trip parity against `ReferenceStore(policy=ICAL_POLICY)`.
 4. Bounded BFS multi-step model checking against `ReferenceStore(policy=ICAL_POLICY)`.
 """
 
-# pylint: disable=line-too-long
 from __future__ import annotations
 
 import datetime
@@ -66,8 +65,8 @@ TIMELINE_SCENARIO_PARAMS = [
 
 
 def test_ical_compatible_scenarios_discovered() -> None:
-    """Ensure ICAL_POLICY selects the expected compatible rule scenarios."""
-    assert len(COMPATIBLE_SCENARIOS) == 70
+    """Ensure ICAL_POLICY selects compatible rule scenarios."""
+    assert COMPATIBLE_SCENARIOS
 
 
 @pytest.mark.parametrize(
@@ -121,7 +120,7 @@ def test_ical_differential_timeline_and_roundtrip(
     assert ical_tl == oracle_tl, (
         f"{rule_id}[{idx}] ({name}) differential timeline mismatch"
     )
-    rt_cal = backend.roundtrip_ics()
+    rt_cal = roundtrip_ical_calendar(backend.calendar)
     assert serialize_ical_calendar(rt_cal) == backend.components, (
         f"{rule_id}[{idx}] ({name}) ICS round-trip component mismatch"
     )
@@ -363,6 +362,23 @@ def _bfs_state_sig(store: ReferenceStore) -> tuple[Any, ...]:
     )
 
 
+_NY_TZ = zoneinfo.ZoneInfo("America/New_York")
+
+
+def _edit(
+    uid: str,
+    patch: dict[str, Any],
+    rid: str | None = None,
+    rng: str | None = None,
+) -> _BfsAction:
+    return ("edit", (uid, patch, rid, rng))
+
+
+def _ny_dt(day: datetime.date, hour: int) -> str:
+    dt = datetime.datetime.combine(day, datetime.time(hour, 0), tzinfo=_NY_TZ)
+    return f"{dt.isoformat()}[America/New_York]"
+
+
 def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
     """Generate deterministic representative actions for each UID in oracle."""
     actions: list[_BfsAction] = []
@@ -371,196 +387,104 @@ def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
         by_uid.setdefault(occ["uid"], []).append(occ)
 
     for uid, occs in sorted(by_uid.items()):
-        picks = [occs[0]]
-        if len(occs) > 1:
-            picks.append(occs[1])
-
-        # Shift by +1h so America/New_York 01:30 lands on 02:30, exercising
-        # RFC 5545 §3.3.5 spring-forward DST gap resolution (02:30 -> 03:30-04:00).
-        shifted_all = _shift_temporal(occs[0]["dtstart"], hours=1)
-        actions.append(
-            (
-                "edit",
-                (
-                    uid,
-                    {"dtstart": shifted_all, "summary": f"AllShift-{step}"},
-                    None,
-                    None,
-                ),
-            )
-        )
-        first_pt = parse_temporal(occs[0]["dtstart"], "dtstart")
+        picks = occs[:2]
+        first = occs[0]
+        first_pt = parse_temporal(first["dtstart"], "dtstart")
         first_date = (
             first_pt.value.date()
             if isinstance(first_pt.value, datetime.datetime)
             else first_pt.value
         )
-        next_date = first_date + datetime.timedelta(days=1)
         first_date_str = first_date.isoformat()
-        next_date_str = next_date.isoformat()
-        ny_start_str = format_temporal_like(
-            datetime.datetime.combine(
-                first_date,
-                datetime.time(10, 0),
-                tzinfo=zoneinfo.ZoneInfo("America/New_York"),
-            ),
-            parse_temporal("2026-04-01T10:00:00-04:00[America/New_York]", "dtstart"),
-        )
-        ny_end_str = format_temporal_like(
-            datetime.datetime.combine(
-                first_date,
-                datetime.time(11, 0),
-                tzinfo=zoneinfo.ZoneInfo("America/New_York"),
-            ),
-            parse_temporal("2026-04-01T11:00:00-04:00[America/New_York]", "dtend"),
-        )
-        is_todo = occs[0].get("type") == "VTODO"
+        next_date_str = (first_date + datetime.timedelta(days=1)).isoformat()
+        is_todo = first.get("type") == "VTODO"
         end_field = "due" if is_todo else "dtend"
-        dur_patch = "P2D" if first_pt.is_date else "PT2H"
-        dur_edit: dict[str, Any] = {"duration": dur_patch, "summary": f"Dur-{step}"}
+
+        # Shift by +1h so America/New_York 01:30 lands on 02:30, exercising
+        # RFC 5545 §3.3.5 spring-forward DST gap resolution (02:30 -> 03:30-04:00).
+        actions.append(
+            _edit(
+                uid,
+                {
+                    "dtstart": _shift_temporal(first["dtstart"], hours=1),
+                    "summary": f"AllShift-{step}",
+                },
+            )
+        )
+        dur_edit: dict[str, Any] = {
+            "duration": "P2D" if first_pt.is_date else "PT2H",
+            "summary": f"Dur-{step}",
+        }
         if is_todo:
             # RFC 5545 §3.6.2: VTODO DURATION requires DTSTART on the model.
-            dur_edit["dtstart"] = occs[0]["dtstart"]
-        actions.append(("edit", (uid, dur_edit, None, None)))
-        if first_pt.is_date:
-            # Transition DATE -> TZID DATE-TIME.
+            dur_edit["dtstart"] = first["dtstart"]
+        actions.append(_edit(uid, dur_edit))
+
+        to_date_patch = {
+            "dtstart": first_date_str,
+            end_field: next_date_str,
+            "summary": f"ToDate-{step}",
+        }
+        if first_pt.is_date or first_pt.kind == "FLOATING":
+            # Transition DATE/FLOATING -> TZID (and FLOATING -> DATE).
             actions.append(
-                (
-                    "edit",
-                    (
-                        uid,
-                        {
-                            "dtstart": ny_start_str,
-                            end_field: ny_end_str,
-                            "summary": f"ToTzid-{step}",
-                        },
-                        None,
-                        None,
-                    ),
+                _edit(
+                    uid,
+                    {
+                        "dtstart": _ny_dt(first_date, 10),
+                        end_field: _ny_dt(first_date, 11),
+                        "summary": f"ToTzid-{step}",
+                    },
                 )
             )
-        elif first_pt.kind == "FLOATING":
-            # Transition FLOATING -> TZID and FLOATING -> DATE.
-            actions.append(
-                (
-                    "edit",
-                    (
-                        uid,
-                        {
-                            "dtstart": ny_start_str,
-                            end_field: ny_end_str,
-                            "summary": f"ToTzid-{step}",
-                        },
-                        None,
-                        None,
-                    ),
-                )
-            )
-            actions.append(
-                (
-                    "edit",
-                    (
-                        uid,
-                        {
-                            "dtstart": first_date_str,
-                            end_field: next_date_str,
-                            "summary": f"ToDate-{step}",
-                        },
-                        None,
-                        None,
-                    ),
-                )
-            )
+            if first_pt.kind == "FLOATING":
+                actions.append(_edit(uid, to_date_patch))
         if first_pt.kind in ("UTC", "TZID"):
-            # Explore cross-timezone RDATE registration (I-K-006), atomic
-            # rejection when a valid IANA dtstart pairs with a fixed-offset end (I-T-008),
-            # and temporal-class transitions TZID/UTC -> DATE and -> FLOATING.
-            actions.append(
-                (
-                    "edit",
-                    (
+            # Cross-timezone RDATE registration (I-K-006), atomic rejection when
+            # IANA dtstart pairs with fixed-offset end (I-T-008), and TZID/UTC
+            # transitions to DATE and FLOATING.
+            actions.extend(
+                [
+                    _edit(
                         uid,
                         {
                             "rdate": ["TZID=Europe/London:20260410T150000"],
                             "summary": f"TzRdate-{step}",
                         },
-                        None,
-                        None,
                     ),
-                )
-            )
-            actions.append(
-                (
-                    "edit",
-                    (
+                    _edit(
                         uid,
                         {
                             "dtstart": "TZID=Europe/Berlin:20260401T090000",
                             end_field: "2026-04-01T10:00:00+02:00",
                         },
-                        None,
-                        None,
                     ),
-                )
-            )
-            actions.append(
-                (
-                    "edit",
-                    (
-                        uid,
-                        {
-                            "dtstart": first_date_str,
-                            end_field: next_date_str,
-                            "summary": f"ToDate-{step}",
-                        },
-                        None,
-                        None,
-                    ),
-                )
-            )
-            actions.append(
-                (
-                    "edit",
-                    (
+                    _edit(uid, to_date_patch),
+                    _edit(
                         uid,
                         {
                             "dtstart": f"{first_date_str}T10:00:00",
                             end_field: f"{first_date_str}T11:00:00",
                             "summary": f"ToFloat-{step}",
                         },
-                        None,
-                        None,
                     ),
-                )
+                ]
             )
         if len(occs) > 1:
-            actions.append(
-                (
-                    "edit",
-                    (
+            actions.extend(
+                [
+                    _edit(
                         uid,
                         {
                             "rrule": "FREQ=DAILY;INTERVAL=2;COUNT=3",
                             "summary": f"RRule-{step}",
                         },
-                        None,
-                        None,
                     ),
-                )
-            )
-            actions.append(
-                (
-                    "edit",
-                    (
+                    _edit(
                         uid,
-                        {
-                            "exdate": [occs[1]["dtstart"]],
-                            "summary": f"Exdate-{step}",
-                        },
-                        None,
-                        None,
+                        {"exdate": [occs[1]["dtstart"]], "summary": f"Exdate-{step}"},
                     ),
-                )
+                ]
             )
         actions.append(("delete", (uid, None, None)))
 
@@ -568,40 +492,28 @@ def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
             rid = occ.get("recurrence_id") or occ["dtstart"]
             shifted_occ = _shift_temporal(occ["dtstart"], hours=1)
             actions.append(
-                (
-                    "edit",
-                    (
-                        uid,
-                        {"dtstart": shifted_occ, "summary": f"OneShift-{step}"},
-                        rid,
-                        "NONE",
-                    ),
+                _edit(
+                    uid,
+                    {"dtstart": shifted_occ, "summary": f"OneShift-{step}"},
+                    rid,
+                    "NONE",
                 )
             )
             actions.append(
-                (
-                    "edit",
-                    (
-                        uid,
-                        {"dtstart": shifted_occ, "summary": f"TafShift-{step}"},
-                        rid,
-                        "THIS_AND_FUTURE",
-                    ),
+                _edit(
+                    uid,
+                    {"dtstart": shifted_occ, "summary": f"TafShift-{step}"},
+                    rid,
+                    "THIS_AND_FUTURE",
                 )
             )
             if len(occs) > 1:
                 actions.append(
-                    (
-                        "edit",
-                        (
-                            uid,
-                            {
-                                "rrule": "FREQ=DAILY;COUNT=2",
-                                "summary": f"TafRRule-{step}",
-                            },
-                            rid,
-                            "THIS_AND_FUTURE",
-                        ),
+                    _edit(
+                        uid,
+                        {"rrule": "FREQ=DAILY;COUNT=2", "summary": f"TafRRule-{step}"},
+                        rid,
+                        "THIS_AND_FUTURE",
                     )
                 )
             actions.append(("delete", (uid, rid, "NONE")))

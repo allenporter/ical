@@ -5,8 +5,8 @@ Provides:
   `TodoStore` target.
 - `IcalStoreBackend`: a `StoreBackend` implementation wrapping `ical.Calendar`,
   `EventStore`, and `TodoStore` so `CheckedStore(store_factory=IcalStoreBackend)`
-  can verify all 29 `I-*` invariants (component, calendar, transition, atomicity,
-  and permutation order-independence) directly against `ical`.
+  can verify all `I-*` state and transition invariants (component, calendar,
+  transition, atomicity, and permutation order-independence) directly against `ical`.
 - Scenario execution and differential comparison helpers against
   `ReferenceStore(policy=ICAL_POLICY)` and `.ics` serialization round-trip.
 """
@@ -28,7 +28,7 @@ from ical.todo import Todo, TodoStatus
 from ical.types import Period, Range, Recur, RecurrenceId, RelatedTo, RelationshipType
 from ical.types.duration import DurationEncoder
 
-from .checks.harness import CheckedStore
+from .checks.harness import CheckedStore, StoreBackend
 from .oracle.canonical import DEFAULT_DTSTAMP
 from .oracle.duration import parse_rfc5545_duration
 from .oracle.policy import (
@@ -74,8 +74,8 @@ ICAL_POLICY = PolicyConfig(
 ICAL_ERROR_TYPES: tuple[type[Exception], ...] = (IcalStoreError,)
 
 
-def parse_dt_for_ical(
-    raw: str | None, field_name: str = ""
+def _parse_dt(
+    raw: str | None, field_name: str
 ) -> datetime.date | datetime.datetime | None:
     """Parse a spec temporal string into a Python date or datetime for ical models."""
     return None if raw is None else parse_temporal(raw, field_name).value
@@ -97,11 +97,6 @@ def parse_rid_for_ical(
             range=parse_range_for_ical(recurrence_range),
         )
     return rid
-
-
-def parse_rrule_for_ical(raw: str | None) -> Recur | None:
-    """Parse an RRULE string into an ical Recur model."""
-    return None if raw is None else Recur.from_rrule(raw)
 
 
 def parse_range_for_ical(raw_range: str | None) -> Range:
@@ -138,7 +133,7 @@ def _is_todo_dict(comp: dict[str, Any], default_type: str | None = None) -> bool
     return any(k in comp for k in ("due", "status", "completed"))
 
 
-def dict_to_ical_component(  # pylint: disable=too-many-branches
+def dict_to_ical_component(
     comp: dict[str, Any],
     *,
     is_todo: bool,
@@ -172,7 +167,7 @@ def dict_to_ical_component(  # pylint: disable=too-many-branches
         "completed",
     ):
         if dt_key in comp and (is_todo or dt_key != "completed"):
-            kwargs[dt_key] = parse_dt_for_ical(comp[dt_key], dt_key)
+            kwargs[dt_key] = _parse_dt(comp[dt_key], dt_key)
 
     if "duration" in comp:
         raw_dur = comp["duration"]
@@ -186,18 +181,17 @@ def dict_to_ical_component(  # pylint: disable=too-many-branches
         )
 
     if "rrule" in comp:
-        kwargs["rrule"] = parse_rrule_for_ical(comp["rrule"])
+        raw_rrule = comp["rrule"]
+        kwargs["rrule"] = None if raw_rrule is None else Recur.from_rrule(raw_rrule)
 
     for list_key in ("rdate", "exdate"):
         if list_key in comp:
-            kwargs[list_key] = [
-                parse_dt_for_ical(x, list_key) for x in (comp[list_key] or [])
-            ]
+            kwargs[list_key] = [_parse_dt(x, list_key) for x in (comp[list_key] or [])]
 
     if "dtstamp" in comp:
-        kwargs["dtstamp"] = parse_dt_for_ical(comp["dtstamp"], "dtstamp")
+        kwargs["dtstamp"] = _parse_dt(comp["dtstamp"], "dtstamp")
     elif not for_patch:
-        kwargs["dtstamp"] = parse_dt_for_ical(DEFAULT_DTSTAMP, "dtstamp")
+        kwargs["dtstamp"] = _parse_dt(DEFAULT_DTSTAMP, "dtstamp")
 
     if "related_to" in comp:
         kwargs["related_to"] = parse_related_to_for_ical(comp["related_to"])
@@ -272,24 +266,14 @@ def serialize_ical_component(
     timeline: bool = False,
 ) -> dict[str, Any]:
     """Serialize an ical Event or Todo into a canonical spec dictionary."""
-    if isinstance(comp, Todo):
-        end_key = "due"
-        if (
-            timeline
-            and comp.due is None
-            and comp.dtstart is not None
-            and comp.duration is not None
-        ):
-            end_val = format_ical_dt(comp.dtstart + comp.duration)
-        else:
-            end_val = format_ical_dt(comp.due)
-    else:
-        end_key = "dtend"
-        end_val = format_ical_dt(
-            comp.end
-            if (timeline and comp.dtend is None and comp.duration is not None)
-            else comp.dtend
-        )
+    is_todo = isinstance(comp, Todo)
+    end_key = "due" if is_todo else "dtend"
+    explicit_end = comp.due if is_todo else comp.dtend
+    end_val = format_ical_dt(
+        comp.end
+        if (timeline and explicit_end is None and comp.duration is not None)
+        else explicit_end
+    )
     dur_val = (
         DurationEncoder.__encode_property_json__(comp.duration)
         if comp.duration is not None
@@ -306,11 +290,7 @@ def serialize_ical_component(
     }
     if not timeline:
         if comp.recurrence_id is not None and comp.recurrence_id.range != Range.NONE:
-            out["recurrence_id_range"] = (
-                comp.recurrence_id.range.value
-                if isinstance(comp.recurrence_id.range, Range)
-                else str(comp.recurrence_id.range)
-            )
+            out["recurrence_id_range"] = comp.recurrence_id.range.value
         out["rrule"] = format_ical_rrule(comp.rrule)
         out["rdate"] = [
             format_ical_dt(it.start if isinstance(it, Period) else it)
@@ -416,7 +396,7 @@ def setup_ical_calendar(initial_components: list[dict[str, Any]]) -> Calendar:
 
 def _make_dtstamp_fn(now_str: str | None) -> Any:
     raw = now_str or DEFAULT_DTSTAMP
-    dt = parse_dt_for_ical(raw, "dtstamp")
+    dt = _parse_dt(raw, "dtstamp")
     assert isinstance(dt, datetime.datetime)
     return lambda: dt
 
@@ -435,10 +415,6 @@ class IcalStoreBackend:
     def components(self) -> list[dict[str, Any]]:
         """Return canonical spec component dicts reflecting current Calendar state."""
         return serialize_ical_calendar(self.calendar)
-
-    @components.setter
-    def components(self, _value: list[dict[str, Any]]) -> None:
-        raise AttributeError("IcalStoreBackend.components is computed from Calendar")
 
     def _store(self, *, is_todo: bool, now: str | None) -> EventStore | TodoStore:
         dtstamp_fn = _make_dtstamp_fn(now)
@@ -483,7 +459,7 @@ class IcalStoreBackend:
             )
         return serialize_ical_component(added)
 
-    def edit(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def edit(
         self,
         uid: str,
         patch: dict[str, Any],
@@ -546,10 +522,6 @@ class IcalStoreBackend:
         """Expand the Calendar timeline into canonical spec occurrence dicts."""
         return expand_ical_timeline(self.calendar)
 
-    def roundtrip_ics(self) -> Calendar:
-        """Round-trip the Calendar through ICS serialization and parsing."""
-        return roundtrip_ical_calendar(self.calendar)
-
 
 def make_checked_ical_store(
     initial_components: list[dict[str, Any]] | None = None,
@@ -580,6 +552,25 @@ def ical_compatible_scenarios() -> list[tuple[str, int, str, dict[str, Any]]]:
     return result
 
 
+def _dispatch_with_expected_error(
+    store: StoreBackend,
+    op_dict: dict[str, Any],
+    error_types: tuple[type[Exception], ...],
+    label: str,
+) -> None:
+    """Dispatch a scenario operation, asserting an expected error when requested."""
+    expect_error = op_dict.get("expect_error")
+    if expect_error:
+        try:
+            dispatch_scenario_operation(store, op_dict)
+        except error_types:
+            return
+        raise AssertionError(
+            f"Expected {label} error ({expect_error!r}), but {label} succeeded"
+        )
+    dispatch_scenario_operation(store, op_dict)
+
+
 def execute_scenario_on_ical(
     scenario: dict[str, Any],
 ) -> tuple[IcalStoreBackend, list[dict[str, Any]], list[dict[str, Any]]]:
@@ -587,20 +578,7 @@ def execute_scenario_on_ical(
     init_comps = scenario.get("initial_components", [])
     op_dict = scenario.get("operation", {})
     backend = IcalStoreBackend(init_comps)
-
-    expect_error = op_dict.get("expect_error")
-    if expect_error:
-        try:
-            dispatch_scenario_operation(backend, op_dict)
-        except ICAL_ERROR_TYPES:
-            pass
-        else:
-            raise AssertionError(
-                f"Expected store error ({expect_error!r}), but ical store succeeded"
-            )
-    else:
-        dispatch_scenario_operation(backend, op_dict)
-
+    _dispatch_with_expected_error(backend, op_dict, ICAL_ERROR_TYPES, "ical store")
     projected_comps = _project_components(
         backend.components, scenario.get("expected_components")
     )
@@ -618,26 +596,6 @@ def execute_scenario_on_both(
     op_dict = scenario.get("operation", {})
     backend = IcalStoreBackend(init_comps)
     oracle = ReferenceStore(init_comps, policy=ICAL_POLICY)
-
-    expect_error = op_dict.get("expect_error")
-    if expect_error:
-        try:
-            dispatch_scenario_operation(backend, op_dict)
-        except ICAL_ERROR_TYPES:
-            pass
-        else:
-            raise AssertionError(
-                f"Expected store error ({expect_error!r}), but ical store succeeded"
-            )
-        try:
-            dispatch_scenario_operation(oracle, op_dict)
-        except OracleStoreError:
-            pass
-        else:
-            raise AssertionError(
-                f"Expected ReferenceStore StoreError ({expect_error!r}), but oracle succeeded"
-            )
-    else:
-        dispatch_scenario_operation(backend, op_dict)
-        dispatch_scenario_operation(oracle, op_dict)
+    _dispatch_with_expected_error(backend, op_dict, ICAL_ERROR_TYPES, "ical store")
+    _dispatch_with_expected_error(oracle, op_dict, (OracleStoreError,), "oracle")
     return backend, oracle
