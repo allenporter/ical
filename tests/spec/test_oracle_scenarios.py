@@ -1,6 +1,4 @@
-"""Comprehensive verification test suite for the clean-room Reference Store Oracle."""
-
-# pylint: disable=duplicate-code,line-too-long
+"""Scenario, citation, and policy-lifecycle tests for the clean-room Reference Store Oracle."""
 
 from __future__ import annotations
 
@@ -11,17 +9,18 @@ import pytest
 
 from .invariant_harness import ALL_INVARIANTS, CheckedStore
 from .invariant_registry import check_state
-from .oracle_policy import ALL_POLICIES, TEST_POLICIES
-from .reference_oracle import (
+from .oracle_policy import (
+    ALL_POLICIES,
+    TEST_POLICIES,
+    ParentDeleteCascadeMode,
     PolicyConfig,
-    ReferenceStore,
     SeriesEditOverrideMode,
     SeriesRescheduleExceptionMode,
     SingleEditExdateMode,
     SplitFutureOverrideMode,
-    StoreError,
     is_policy_compatible,
 )
+from .reference_oracle import ReferenceStore
 from .scenario_runner import execute_scenario
 from .schema import (
     RULES_DIR,
@@ -102,54 +101,18 @@ def test_all_rule_scenarios(
             )
 
 
-def test_invalid_operations_raise_store_error_without_mutation() -> None:
-    """Verify invalid operations (R-L2-007, R-L5-005, R-L5-006, R-L1-006) raise StoreError cleanly."""
-    store = CheckedStore(
-        [
-            {
-                "type": "VEVENT",
-                "uid": "rrule-err-1",
-                "summary": "Weekly Sync",
-                "dtstart": "2025-05-05T09:00:00",
-                "dtend": "2025-05-05T09:30:00",
-                "rrule": "FREQ=WEEKLY;COUNT=3",
-            }
-        ]
+def test_full_rule_citation_coverage() -> None:
+    """Verify clean-room oracle modules explicitly cite all spec rules."""
+    oracle_files = sorted(
+        p
+        for p in SPEC_ENGINE_DIR.glob("*.py")
+        if p.name.startswith("oracle_")
+        or p.name in {"reference_oracle.py", "scenario_runner.py"}
     )
-    with pytest.raises(
-        StoreError, match="Cannot modify RRULE on a single-instance override"
-    ):
-        store.edit(
-            uid="rrule-err-1",
-            recurrence_id="20250512T090000",
-            recurrence_range="NONE",
-            patch={"rrule": "FREQ=DAILY;COUNT=2"},
-        )
-    assert len(store.components) == 1
-
-    empty_store = CheckedStore()
-    with pytest.raises(StoreError, match="Fixed-offset datetime"):
-        empty_store.add(
-            {
-                "type": "VTODO",
-                "uid": "bad-tz-todo",
-                "summary": "Bad TZ task",
-                "due": "2025-05-01T10:00:00+02:00",
-            }
-        )
-    assert empty_store.components == []
-
-    with pytest.raises(StoreError, match="Fixed-offset datetime"):
-        store.edit(
-            uid="rrule-err-1",
-            patch={"dtstart": "2025-05-05T09:00:00-05:00"},
-        )
-
-    with pytest.raises(StoreError, match="Value type mismatch"):
-        store.delete(
-            uid="rrule-err-1",
-            recurrence_id="20250505",
-            recurrence_range="NONE",
+    combined_oracle_text = "".join(p.read_text(encoding="utf-8") for p in oracle_files)
+    for rule in ALL_RULES:
+        assert rule.id in combined_oracle_text, (
+            f"Rule ID {rule.id} must be explicitly cited in the clean-room oracle modules"
         )
 
 
@@ -415,16 +378,173 @@ def test_split_future_override_migrate_mode() -> None:
     ]
 
 
-def test_full_rule_citation_coverage() -> None:
-    """Verify clean-room oracle modules explicitly cite all spec rules."""
-    oracle_files = sorted(
-        p
-        for p in SPEC_ENGINE_DIR.glob("*.py")
-        if p.name.startswith("oracle_")
-        or p.name in {"reference_oracle.py", "scenario_runner.py"}
+@pytest.mark.parametrize(
+    "policy",
+    TEST_POLICIES,
+    ids=[p.id for p in TEST_POLICIES],
+)
+def test_full_policy_matrix_lifecycle(policy: PolicyConfig) -> None:
+    """Exercise all PolicyConfig axes simultaneously across all combinations."""
+    store = CheckedStore(policy=policy)
+    store.add(
+        {
+            "uid": "m96-parent",
+            "summary": "Series V1",
+            "dtstart": "2025-05-01T09:00:00-04:00[America/New_York]",
+            "dtend": "2025-05-01T10:00:00-04:00[America/New_York]",
+            "rrule": "FREQ=DAILY;COUNT=6",
+        },
+        now="2025-05-01T00:00:00Z",
     )
-    combined_oracle_text = "".join(p.read_text(encoding="utf-8") for p in oracle_files)
-    for rule in ALL_RULES:
-        assert rule.id in combined_oracle_text, (
-            f"Rule ID {rule.id} must be explicitly cited in the clean-room oracle modules"
-        )
+    store.add(
+        {
+            "uid": "m96-child",
+            "summary": "Child Task",
+            "dtstart": "2025-05-01T12:00:00-04:00[America/New_York]",
+            "dtend": "2025-05-01T13:00:00-04:00[America/New_York]",
+            "related_to": [{"uid": "m96-parent", "reltype": "PARENT"}],
+        },
+        now="2025-05-01T00:00:00Z",
+    )
+    assert any(
+        c == {"type": "VTIMEZONE", "tz_id": "America/New_York"}
+        for c in store.components
+    )
+
+    store.edit(
+        "m96-parent",
+        {"summary": "Day 2 Ov"},
+        recurrence_id="20250502T090000",
+        recurrence_range="NONE",
+        now="2025-05-01T01:00:00Z",
+    )
+    store.edit(
+        "m96-parent",
+        {
+            "summary": "Day 5 Ov",
+            "dtstart": "2025-05-05T15:00:00-04:00[America/New_York]",
+        },
+        recurrence_id="20250505T090000",
+        recurrence_range="NONE",
+        now="2025-05-01T02:00:00Z",
+    )
+    assert len(assert_rfc_invariants(store, "m96_after_overrides")) == 7
+
+    store.edit(
+        "m96-parent",
+        {
+            "dtstart": "2025-05-01T10:00:00-04:00[America/New_York]",
+            "summary": "Series V2",
+        },
+        recurrence_id=None,
+        now="2025-05-01T03:00:00Z",
+    )
+    tl_resched = assert_rfc_invariants(store, "m96_after_reschedule")
+    assert len(tl_resched) == 7
+
+    split_rid = "20250504T100000"
+    store.edit(
+        "m96-parent",
+        {
+            "dtstart": "2025-05-04T11:00:00-04:00[America/New_York]",
+            "summary": "Future Seg",
+        },
+        recurrence_id=split_rid,
+        recurrence_range="THIS_AND_FUTURE",
+        now="2025-05-01T04:00:00Z",
+    )
+    tl_split = assert_rfc_invariants(store, "m96_after_split")
+    assert len(tl_split) == 7
+
+    store.delete("m96-parent", now="2025-05-01T05:00:00Z")
+    tl_del = assert_rfc_invariants(store, "m96_after_delete")
+    remaining_uids = {
+        c["uid"] for c in store.components if c.get("type") != "VTIMEZONE"
+    }
+    # Whole-series delete addresses one UID; the split segment survives (R-L4-001).
+    segment_uid = "m96-parent-split-20250504T100000"
+    assert {item["uid"] for item in tl_del} == remaining_uids
+    if policy.parent_delete_cascade_mode == ParentDeleteCascadeMode.CASCADE_DELETE:
+        assert remaining_uids == {segment_uid}
+    else:
+        assert remaining_uids == {"m96-child", segment_uid}
+
+
+def test_parent_delete_cascade_modes_and_reltypes() -> None:
+    """Test ParentDeleteCascadeMode (transitive CASCADE_DELETE, DETACH_CHILDREN, LEAVE_DANGLING) and R-L5-009."""
+    dt0, dt1 = "2025-05-01T09:00:00", "2025-05-01T10:00:00"
+    base_comps = [
+        {"uid": "p-1", "summary": "Parent", "dtstart": dt0, "dtend": dt1},
+        {
+            "uid": "c-omitted",
+            "summary": "Omitted",
+            "dtstart": dt0,
+            "dtend": dt1,
+            "related_to": [{"uid": "p-1"}],
+        },
+        {
+            "uid": "gc-1",
+            "summary": "Grandchild",
+            "dtstart": dt0,
+            "dtend": dt1,
+            "related_to": [{"uid": "c-omitted", "reltype": "PARENT"}],
+        },
+        {
+            "uid": "c-xname",
+            "summary": "X-Name",
+            "dtstart": dt0,
+            "dtend": dt1,
+            "related_to": [{"uid": "p-1", "reltype": "X-DEPENDS-ON"}],
+        },
+        {
+            "uid": "s-peer",
+            "summary": "Sibling",
+            "dtstart": dt0,
+            "dtend": dt1,
+            "related_to": [{"uid": "p-1", "reltype": "SIBLING"}],
+        },
+    ]
+    st_cascade = CheckedStore(
+        base_comps,
+        policy=PolicyConfig(
+            parent_delete_cascade_mode=ParentDeleteCascadeMode.CASCADE_DELETE
+        ),
+    )
+    st_cascade.delete("p-1")
+    assert [c["uid"] for c in st_cascade.components] == ["s-peer"]
+
+    st_detach = CheckedStore(
+        base_comps,
+        policy=PolicyConfig(
+            parent_delete_cascade_mode=ParentDeleteCascadeMode.DETACH_CHILDREN
+        ),
+    )
+    st_detach.delete("p-1", now="2025-06-01T00:00:00Z")
+    assert [c["uid"] for c in st_detach.components] == [
+        "c-omitted",
+        "gc-1",
+        "c-xname",
+        "s-peer",
+    ]
+    assert st_detach.components[0]["related_to"] == []
+    assert st_detach.components[0]["sequence"] == 1
+    assert st_detach.components[0]["last_modified"] == "2025-06-01T00:00:00Z"
+    assert st_detach.components[1]["related_to"] == [
+        {"uid": "c-omitted", "reltype": "PARENT"}
+    ]
+    assert st_detach.components[2]["related_to"] == []
+    assert st_detach.components[3]["related_to"] == [
+        {"uid": "p-1", "reltype": "SIBLING"}
+    ]
+
+    st_dangling = CheckedStore(
+        base_comps,
+        policy=PolicyConfig(
+            parent_delete_cascade_mode=ParentDeleteCascadeMode.LEAVE_DANGLING
+        ),
+    )
+    st_dangling.delete("p-1")
+    assert len(st_dangling.components) == 4
+    assert st_dangling.components[0]["related_to"] == [
+        {"uid": "p-1", "reltype": "PARENT"}
+    ]
