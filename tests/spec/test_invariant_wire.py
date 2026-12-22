@@ -31,6 +31,7 @@ from ical.alarm import Alarm
 from ical.calendar import Calendar
 from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.event import Event
+from ical.exceptions import CalendarParseError
 from ical.timezone import Timezone
 from ical.types import (
     Attachment,
@@ -881,3 +882,14 @@ def test_wire_invariant_valarm_model_encoding_edge_cases(
     ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
     errors = run_wire_check(_INV_VALARM_VALID, WirePair(ics_after=ics_out))
     assert not errors, errors
+
+
+@pytest.mark.parametrize(
+    "example",
+    [pytest.param(ex, id=ex.name) for ex in _INV_VFREEBUSY_VALID.negative_examples],
+)
+def test_wire_invariant_vfreebusy_rejects_negative_examples(example: Any) -> None:
+    """I-W-009: Production ICS parser rejects every VFREEBUSY negative example."""
+    assert example.ics_after is not None
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(example.ics_after)
