@@ -46,8 +46,8 @@ Some feeds contain date strings with an illegal time suffix (e.g., `20240115T000
 * **Fixup (`date_compat`)**: Strips the invalid time suffix to parse the date correctly.
 
 ### Non-Conforming DURATION Formats
-RFC 5545 Section 3.3.6 requires a `T` time designator before hours, minutes, or seconds in `DURATION` values (e.g., `PT1H30M`). Some generators omit the `T` separator and emit values like `P1H30M`.
-* **Fixup (`duration_compat`)**: Allows `DURATION` values with an omitted `T` separator before time components.
+RFC 5545 Section 3.3.6 requires a `T` time designator before hours, minutes, or seconds in `DURATION` values (e.g., `PT1H30M`), forbids a trailing `T` without time components, and allows a sign only at the start. Real-world generators emit values like `P1H30M` (omitted `T`), `-P1DT` (trailing `T`, e.g., ECAL sports feeds), or `-P0DT-8H-30M` (repeated `-` signs on negative components, e.g., AWIDO municipal waste feeds).
+* **Fixup (`duration_compat`)**: Accepts `DURATION` values with an omitted `T` separator, a trailing `T` after a date part, or repeated `-` signs inside a negative duration, and normalizes them to valid RFC 5545 durations on serialization.
 
 ### DURATION and DTEND Conflict
 RFC 5545 Section 3.6.1 forbids specifying both `DTEND` and `DURATION` on the same event, but some real-world generators emit both anyway (often redundantly, with `DTEND` equal to `DTSTART` + `DURATION`).
