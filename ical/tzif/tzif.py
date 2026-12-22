@@ -72,6 +72,19 @@ class _TZifVersion(enum.Enum):
         return self._time_format
 
 
+_SUPPORTED_VERSIONS = frozenset(v.version for v in _TZifVersion)
+
+
+def _read_exact(buf: io.BytesIO, size: int) -> bytes:
+    """Read exactly size bytes from buf or raise ValueError."""
+    remaining = buf.getbuffer().nbytes - buf.tell()
+    if size > remaining:
+        raise ValueError(
+            f"Unexpected end of TZif data: expected {size} bytes, got {remaining}"
+        )
+    return buf.read(size)
+
+
 @dataclass
 class _Header:
     """TZif _Header information."""
@@ -83,7 +96,7 @@ class _Header:
             "4s",  # magic (4 bytes)
             "c",  # version (1 byte)
             "15x",  # unused
-            "6l",  # isutccnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt
+            "6I",  # isutccnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt
         ]
     )
     MAGIC = b"TZif"
@@ -124,6 +137,8 @@ class _Header:
         ) = struct.unpack(_Header.STRUCT_FORMAT, header_bytes)
         if magic != _Header.MAGIC:
             raise ValueError("zoneinfo file did not contain magic header")
+        if version not in _SUPPORTED_VERSIONS:
+            raise ValueError(f"Unsupported TZif version: {version!r}")
         if isutccnt not in (0, typecnt):
             raise ValueError(
                 f"UTC/local indicators in datablock mismatched ({isutccnt}, {typecnt})"
@@ -132,6 +147,10 @@ class _Header:
             raise ValueError(
                 f"standard/wall indicators in datablock mismatched ({isstdcnt}, {typecnt})"
             )
+        if typecnt == 0:
+            raise ValueError("Local time records in block is zero")
+        if charcnt == 0:
+            raise ValueError("Total number of octets is zero")
         return _Header(version, isutccnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt)
 
 
@@ -178,7 +197,7 @@ def _read_datablock(
     # A series of leap-time values in sorted order
     transition_times = struct.unpack(
         f">{header.timecnt}{version.time_format}",
-        buf.read(header.timecnt * version.time_size),
+        _read_exact(buf, header.timecnt * version.time_size),
     )
 
     # A series of integers specifying the type of local time of the corresponding
@@ -187,32 +206,41 @@ def _read_datablock(
     transition_types: Sequence[int] = []
     if header.timecnt > 0:
         transition_types = struct.unpack(
-            f">{header.timecnt}B", buf.read(header.timecnt)
+            f">{header.timecnt}B", _read_exact(buf, header.timecnt)
         )
 
     local_time_types: list[_LocalTimeType] = [
         _LocalTimeType._make(
             struct.unpack(
-                _LOCAL_TIME_TYPE_STRUCT_FORMAT, buf.read(_LOCAL_TIME_RECORD_SIZE)
+                _LOCAL_TIME_TYPE_STRUCT_FORMAT,
+                _read_exact(buf, _LOCAL_TIME_RECORD_SIZE),
             )
         )
         for _ in range(header.typecnt)
     ]
 
     # An array of NUL-terminated time zone designation strings
-    tz_designations = buf.read(header.charcnt)
+    tz_designations = _read_exact(buf, header.charcnt)
 
     @cache
     def get_tz_designations(idx: int) -> str:
         """Find the null terminated string starting at the specified index."""
+        if idx >= len(tz_designations):
+            raise ValueError(
+                f"Timezone designation index out of bounds: {idx} >= {len(tz_designations)}"
+            )
         end = tz_designations.find(b"\x00", idx)
+        if end == -1:
+            raise ValueError(
+                f"Timezone designation at index {idx} is not NUL-terminated"
+            )
         return tz_designations[idx:end].decode("UTF-8")
 
     leap_seconds: list[LeapSecond] = [
         LeapSecond._make(
             struct.unpack(
                 f">{version.time_format}l",
-                buf.read(version.time_size + 4),  # occur + corr
+                _read_exact(buf, version.time_size + 4),  # occur + corr
             )
         )
         for _ in range(header.leapcnt)
@@ -225,7 +253,7 @@ def _read_datablock(
         isstdcnt_types.extend(
             struct.unpack(
                 f">{header.isstdcnt}?",
-                buf.read(header.isstdcnt),
+                _read_exact(buf, header.isstdcnt),
             )
         )
     isstdcnt_types.extend([False] * (header.typecnt - header.isstdcnt))
@@ -235,7 +263,7 @@ def _read_datablock(
     isutccnt_types: list[bool] = []
     if header.isutccnt > 0:
         isutccnt_types.extend(
-            struct.unpack(f">{header.isutccnt}?", buf.read(header.isutccnt))
+            struct.unpack(f">{header.isutccnt}?", _read_exact(buf, header.isutccnt))
         )
     isutccnt_types.extend([False] * (header.typecnt - header.isutccnt))
 
@@ -261,29 +289,23 @@ def read_tzif(content: bytes) -> TimezoneInfo:
     buf = io.BytesIO(content)
 
     # V1 header and block
-    header = _Header.from_bytes(buf.read(_Header.SIZE))
-    if header.version == _TZifVersion.V1.version:
-        if header.typecnt == 0:
-            raise ValueError("Local time records in block is zero")
-        if header.charcnt == 0:
-            raise ValueError("Total number of octets is zero")
+    header = _Header.from_bytes(_read_exact(buf, _Header.SIZE))
     (transitions, leap_seconds) = _read_datablock(header, _TZifVersion.V1, buf)
     if header.version == _TZifVersion.V1.version:
         return TimezoneInfo(transitions, leap_seconds)
 
     # V2+ header and block
-    header = _Header.from_bytes(buf.read(_Header.SIZE))
-    if header.typecnt == 0:
-        raise ValueError("Local time records in block is zero")
-    if header.charcnt == 0:
-        raise ValueError("Total number of octets is zero")
+    v2_header = _Header.from_bytes(_read_exact(buf, _Header.SIZE))
+    if v2_header.version != header.version:
+        raise ValueError(
+            f"Mismatched TZif V2+ header version: {v2_header.version!r} != {header.version!r}"
+        )
+    (transitions, leap_seconds) = _read_datablock(v2_header, _TZifVersion.V2, buf)
 
-    (transitions, leap_seconds) = _read_datablock(header, _TZifVersion.V2, buf)
-
-    # V2+ footer
+    # V2+ footer: RFC 8536 §3.3 requires leading and trailing '\n'
     footer = buf.read()
     parts = footer.decode("UTF-8").split("\n")
-    if len(parts) != 3:
+    if len(parts) != 3 or parts[0] != "" or parts[2] != "":
         raise ValueError("Failed to read TZ footer")
     rule = None
     if parts[1]:
