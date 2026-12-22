@@ -21,21 +21,30 @@ import copy
 import datetime
 from functools import cache
 import logging
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any, Self, overload
 
 from pydantic import (
     BaseModel,
     ConfigDict,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
     SerializationInfo,
+    SerializerFunctionWrapHandler,
     ValidationError,
     field_serializer,
+    model_serializer,
     model_validator,
 )
 from pydantic.fields import FieldInfo
 
 from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .parsing.component import ParsedComponent
-from .types.data_types import DATA_TYPE, get_field_type_info, serialize_field
+from .types.data_types import (
+    DATA_TYPE,
+    expand_property_items,
+    get_field_type_info,
+    serialize_field,
+)
 from .types.period import Period
 from .util import disambiguate_fall_back_end
 from .exceptions import CalendarParseError
@@ -56,6 +65,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 ATTR_VALUE = "VALUE"
+_PROPERTY_PARAMS_KEY = "__property_params__"
 
 
 def adjust_recurrence_date(
@@ -235,6 +245,10 @@ def validate_recurrence_dates(self: ModelT) -> ModelT:
 class ComponentModel(BaseModel):
     """Abstract class for rfc5545 component model."""
 
+    _property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = (
+        PrivateAttr(default_factory=dict)
+    )
+
     def __init__(self, **data: Any) -> None:
         try:
             super().__init__(**data)
@@ -253,7 +267,21 @@ class ComponentModel(BaseModel):
         new_item_copy = self.model_copy(update=update, deep=True)
         # Create a new object using the constructor to ensure we're performing
         # validation on the new object.
-        return self.__class__(**new_item_copy.model_dump())
+        copied = self.__class__(**new_item_copy.model_dump())
+        # Carry forward preserved TEXT property parameters for untouched fields,
+        # dropping any whose value was replaced in `update` (keyed by ICS alias).
+        if self._property_params:
+            model_fields = type(self).model_fields
+            updated_keys = {
+                (field.alias or k) if (field := model_fields.get(k)) else k
+                for k in update
+            }
+            copied._property_params = {
+                key: copy.deepcopy(params)
+                for key, params in self._property_params.items()
+                if key not in updated_keys
+            }
+        return copied
 
     @classmethod
     def _parse_property(
@@ -267,6 +295,44 @@ class ComponentModel(BaseModel):
     def _all_fields(cls) -> dict[str, str]:
         """Return a mapping of all field names and aliases to their field names."""
         return {field.alias or name: name for name, field in cls.model_fields.items()}
+
+    @classmethod
+    @cache
+    def _text_field_keys(cls) -> frozenset[str]:
+        """Return property keys whose field type is TEXT (str / list[str])."""
+        return frozenset(
+            field.alias or name
+            for name, field in cls.model_fields.items()
+            if get_field_type_info(field.annotation).annotation is str
+        )
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _capture_text_property_params(
+        cls, values: Any, handler: ModelWrapValidatorHandler[Self]
+    ) -> Self:
+        """Preserve RFC 5545 parameters (e.g. LANGUAGE, ALTREP, X-*) on TEXT fields."""
+        property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = {}
+        if isinstance(values, dict):
+            text_keys = cls._text_field_keys()
+            for key, value in values.items():
+                if (
+                    key in text_keys
+                    and isinstance(value, list)
+                    and value
+                    and isinstance(value[0], ParsedProperty)
+                ):
+                    params_list = [
+                        [p for p in prop.params or () if p.name.upper() != ATTR_VALUE]
+                        or None
+                        for prop in expand_property_items(key, value)
+                    ]
+                    if any(params_list):
+                        property_params[key] = params_list
+        instance = handler(values)
+        if property_params:
+            instance._property_params = property_params
+        return instance
 
     @model_validator(mode="before")
     @classmethod
@@ -319,6 +385,9 @@ class ComponentModel(BaseModel):
         as well as overall component objects.
         """
         parent = ParsedComponent(name=name)
+        property_params: dict[str, list[list[dict[str, Any]] | None]] = (
+            model_data.get(_PROPERTY_PARAMS_KEY) or {}
+        )
         for name, field in cls.model_fields.items():
             key = field.alias or name
             values = model_data.get(key)
@@ -327,7 +396,8 @@ class ComponentModel(BaseModel):
             if not isinstance(values, list):
                 values = [values]
             annotation = get_field_type_info(field.annotation).annotation
-            for value in values:
+            key_params = property_params.get(key)
+            for idx, value in enumerate(values):
                 for field_type in DATA_TYPE.get_ordered_field_types(annotation):
                     if component_encoder := getattr(
                         field_type, "__encode_component__", None
@@ -336,6 +406,17 @@ class ComponentModel(BaseModel):
                         break
                 else:
                     if prop := DATA_TYPE.encode_property(key, annotation, value):
+                        if (
+                            key_params
+                            and idx < len(key_params)
+                            and (item_params := key_params[idx])
+                        ):
+                            prop.params = [
+                                ParsedPropertyParameter(
+                                    name=p["name"], values=p["values"]
+                                )
+                                for p in item_params
+                            ]
                         if (
                             key == "rdate"
                             and isinstance(value, dict)
@@ -351,6 +432,18 @@ class ComponentModel(BaseModel):
                                 )
                         parent.properties.append(prop)
         return parent
+
+    @model_serializer(mode="wrap")
+    def _serialize_model(
+        self,
+        handler: SerializerFunctionWrapHandler,
+        info: SerializationInfo,
+    ) -> dict[str, Any]:
+        """Include preserved text property parameters during ICS encoding."""
+        data: dict[str, Any] = handler(self)
+        if info.context and info.context.get("ics") and self._property_params:
+            data[_PROPERTY_PARAMS_KEY] = self._property_params
+        return data
 
     @field_serializer("*")
     def _serialize_fields(self, value: Any, info: SerializationInfo) -> Any:

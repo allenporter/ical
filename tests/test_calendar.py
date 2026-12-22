@@ -497,8 +497,8 @@ def test_rfc7986_calendar_properties() -> None:
 
     # Verify serialization
     output_ics = IcsCalendarStream.calendar_to_ics(calendar)
-    assert "NAME:My Calendar" in output_ics
-    assert "DESCRIPTION:Description of the calendar" in output_ics
+    assert "NAME;LANGUAGE=en:My Calendar" in output_ics
+    assert "DESCRIPTION;LANGUAGE=en:Description of the calendar" in output_ics
     assert "UID:calendar-unique-id-123" in output_ics
     assert "LAST-MODIFIED:20260708T144000Z" in output_ics
     assert "URL:http://example.com/calendar.ics" in output_ics

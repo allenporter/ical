@@ -191,8 +191,7 @@ class Registry:
         if len(items) > 1 and not type_info.is_repeated:
             raise ValueError(f"Expected one value for field: {name}")
 
-        if name in EXPAND_REPEATED_VALUES:
-            items = _expand_repeated_property(items)
+        items = expand_property_items(name, items)
 
         validated = [self.parse_property(type_info.annotation, prop) for prop in items]
         return (
@@ -299,6 +298,15 @@ def _split_unescaped(value: str, delimiter: str) -> list[str]:
             current.append(ch)
     parts.append("".join(current))
     return parts
+
+
+def expand_property_items(
+    name: str, items: list[ParsedProperty]
+) -> list[ParsedProperty]:
+    """Expand comma-delimited repeated property values when applicable."""
+    if name in EXPAND_REPEATED_VALUES:
+        return _expand_repeated_property(items)
+    return items
 
 
 def _expand_repeated_property(value: list[ParsedProperty]) -> list[ParsedProperty]:
