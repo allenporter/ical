@@ -624,3 +624,136 @@ def test_ical_bfs_bounded_model_check(
                 queue.append(new_trace)
 
     assert states_explored == max_states
+
+
+_THIS_AND_FUTURE_SEED: list[dict[str, Any]] = [
+    {
+        "type": "VEVENT",
+        "uid": "taf-seed",
+        "summary": "Master",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T10:00:00Z",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "sequence": 0,
+    },
+    {
+        "type": "VEVENT",
+        "uid": "taf-seed",
+        "summary": "Future Series",
+        "recurrence_id": "20250502T090000Z",
+        "recurrence_id_range": "THISANDFUTURE",
+        "dtstart": "2025-05-02T10:00:00Z",
+        "dtend": "2025-05-02T11:00:00Z",
+        "sequence": 1,
+    },
+]
+
+
+_TAF_STORE_XFAIL = pytest.mark.xfail(
+    strict=True,
+    reason="EventStore does not yet handle pre-existing RANGE=THISANDFUTURE overrides on write",
+)
+
+
+@pytest.mark.parametrize(
+    ("op", "recurrence_id", "recurrence_range", "patch", "expected_timeline"),
+    [
+        pytest.param(
+            "edit",
+            "20250502T090000Z",
+            "NONE",
+            {"summary": "Day 2 Only"},
+            [
+                ("2025-05-01T09:00:00+00:00", "Master"),
+                ("2025-05-02T10:00:00+00:00", "Day 2 Only"),
+                ("2025-05-03T10:00:00+00:00", "Future Series"),
+                ("2025-05-04T10:00:00+00:00", "Future Series"),
+            ],
+            id="none_edit_at_boundary",
+            marks=_TAF_STORE_XFAIL,
+        ),
+        pytest.param(
+            "delete",
+            "20250502T090000Z",
+            "NONE",
+            None,
+            [
+                ("2025-05-01T09:00:00+00:00", "Master"),
+                ("2025-05-03T10:00:00+00:00", "Future Series"),
+                ("2025-05-04T10:00:00+00:00", "Future Series"),
+            ],
+            id="none_delete_at_boundary",
+            marks=_TAF_STORE_XFAIL,
+        ),
+        pytest.param(
+            "edit",
+            "20250503T090000Z",
+            "NONE",
+            {"location": "Room B"},
+            [
+                ("2025-05-01T09:00:00+00:00", "Master"),
+                ("2025-05-02T10:00:00+00:00", "Future Series"),
+                ("2025-05-03T10:00:00+00:00", "Future Series"),
+                ("2025-05-04T10:00:00+00:00", "Future Series"),
+            ],
+            id="none_edit_after_boundary",
+            marks=_TAF_STORE_XFAIL,
+        ),
+        pytest.param(
+            "delete",
+            "20250503T090000Z",
+            "NONE",
+            None,
+            [
+                ("2025-05-01T09:00:00+00:00", "Master"),
+                ("2025-05-02T10:00:00+00:00", "Future Series"),
+                ("2025-05-04T10:00:00+00:00", "Future Series"),
+            ],
+            id="none_delete_after_boundary",
+        ),
+        pytest.param(
+            "edit",
+            "20250503T090000Z",
+            "THIS_AND_FUTURE",
+            {"summary": "Day 3+"},
+            [
+                ("2025-05-01T09:00:00+00:00", "Master"),
+                ("2025-05-02T10:00:00+00:00", "Future Series"),
+                ("2025-05-03T10:00:00+00:00", "Day 3+"),
+                ("2025-05-04T10:00:00+00:00", "Day 3+"),
+            ],
+            id="taf_edit_after_boundary",
+            marks=_TAF_STORE_XFAIL,
+        ),
+    ],
+)
+def test_ical_store_mutations_with_range_this_and_future_override(
+    op: str,
+    recurrence_id: str,
+    recurrence_range: str,
+    patch: dict[str, Any] | None,
+    expected_timeline: list[tuple[str, str]],
+) -> None:
+    """Store edits/deletes on a calendar with RANGE=THISANDFUTURE satisfy all invariants."""
+    backend = make_checked_ical_store(_THIS_AND_FUTURE_SEED, strict=False)
+    if op == "edit":
+        assert patch is not None
+        backend.edit(
+            "taf-seed",
+            patch,
+            recurrence_id=recurrence_id,
+            recurrence_range=recurrence_range,
+        )
+    else:
+        backend.delete(
+            "taf-seed",
+            recurrence_id=recurrence_id,
+            recurrence_range=recurrence_range,
+        )
+    assert not backend.violations, f"invariant violations: {backend.violations}"
+    assert isinstance(backend.backend, IcalStoreBackend)
+    actual = [
+        (ev.start.isoformat(), ev.summary or "")
+        for ev in backend.backend.calendar.timeline_tz(datetime.UTC)
+    ]
+    assert actual == expected_timeline
