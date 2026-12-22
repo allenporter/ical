@@ -25,6 +25,7 @@ transitions atomic.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 import datetime
 import logging
 from typing import Any, Generic, TypeVar, cast
@@ -72,22 +73,24 @@ __all__ = [
 
 _T = TypeVar("_T", bound="Event | Todo")
 
-_TAF_INHERIT_EXCLUDE: set[str] = {
-    "uid",
-    "recurrence_id",
-    "rrule",
-    "rdate",
-    "exdate",
-    "related_to",
-    "dtstamp",
-    "created",
-    "last_modified",
-    "sequence",
-    "dtstart",
-    "dtend",
-    "due",
-    "duration",
-}
+
+@dataclass(frozen=True)
+class _SplitFuturePlan(Generic[_T]):
+    """Computed future-segment plan for a recurring THIS_AND_FUTURE split."""
+
+    base_item: _T
+    future_update: dict[str, Any]
+    split_uid: str
+    split_dt: datetime.date | datetime.datetime
+    split_norm: datetime.datetime
+
+
+def _split_norm(
+    dtstart: datetime.date | datetime.datetime, recurrence_id: str
+) -> tuple[datetime.tzinfo | None, datetime.datetime]:
+    """Return (tzinfo, comparable split instant) for a recurrence_id in dtstart's series."""
+    tzinfo = tzinfo_of(dtstart)
+    return tzinfo, comparable_in_series(RecurrenceId.to_value(recurrence_id), tzinfo)
 
 
 def _inherit_this_and_future_override(
@@ -100,7 +103,24 @@ def _inherit_this_and_future_override(
     if taf is None:
         return store_item, store_item, orig_slot
     taf_override, shift_fn = taf
-    inherited_props = taf_override.model_dump(exclude=_TAF_INHERIT_EXCLUDE)
+    inherited_props = taf_override.model_dump(
+        exclude={
+            "uid",
+            "recurrence_id",
+            "rrule",
+            "rdate",
+            "exdate",
+            "related_to",
+            "dtstamp",
+            "created",
+            "last_modified",
+            "sequence",
+            "dtstart",
+            "dtend",
+            "due",
+            "duration",
+        }
+    )
     base_item = cast(_T, store_item.model_copy(update=inherited_props))
     effective_slot = shift_fn(orig_slot) if shift_fn is not None else orig_slot
     return base_item, taf_override, effective_slot
@@ -304,10 +324,7 @@ class GenericStore(Generic[_T]):
             and truncated_master is not None
             and truncated_master.dtstart is not None
         ):
-            tzinfo = tzinfo_of(truncated_master.dtstart)
-            split_norm = comparable_in_series(
-                RecurrenceId.to_value(recurrence_id), tzinfo
-            )
+            _, split_norm = _split_norm(truncated_master.dtstart, recurrence_id)
             self._purge_future_overrides(
                 uid, truncated_master, truncated_master.dtstart, split_norm
             )
@@ -587,10 +604,7 @@ class GenericStore(Generic[_T]):
         ):
             # Strip legacy dual-EXDATEs for standalone overrides that this
             # first-instance THIS_AND_FUTURE edit is about to discard.
-            tzinfo = tzinfo_of(store_item.dtstart)
-            split_norm = comparable_in_series(
-                RecurrenceId.to_value(first_instance_rid), tzinfo
-            )
+            tzinfo, split_norm = _split_norm(store_item.dtstart, first_instance_rid)
             update["exdate"] = self._strip_discarded_override_exdates(
                 store_item.uid,
                 tzinfo,
@@ -786,31 +800,35 @@ class GenericStore(Generic[_T]):
         store_dtstart: datetime.date | datetime.datetime,
         item: _T,
         partial_update: dict[str, Any],
-        update: dict[str, Any],
+        base_update: dict[str, Any],
         recurrence_id: str,
-    ) -> tuple[_T, str, datetime.date | datetime.datetime, datetime.datetime]:
-        """Populate future-segment schedule updates for a recurring THIS_AND_FUTURE split."""
+    ) -> _SplitFuturePlan[_T]:
+        """Build the future-segment update plan for a recurring THIS_AND_FUTURE split."""
         split_uid = self._resolve_split_uid(item)
-        update.update(
-            {
-                "uid": split_uid,
-                "recurrence_id": None,
-                "created": item.dtstamp,
-                "sequence": 0,
-                "last_modified": None,
-            }
+        tzinfo = tzinfo_of(store_dtstart)
+        split_dt = parse_rid_with_default_tz(recurrence_id, store_dtstart)
+        split_norm = comparable_in_series(split_dt, tzinfo)
+        orig_slot = (
+            split_dt.astimezone(tzinfo)
+            if isinstance(split_dt, datetime.datetime)
+            and split_dt.tzinfo is not None
+            and tzinfo is not None
+            else split_dt
         )
-        orig_slot = align_recurrence_id_value(recurrence_id, store_dtstart)
         new_base_item, duration_source, effective_slot = (
             _inherit_this_and_future_override(self._items, store_item, orig_slot)
         )
         dtstart = partial_update.get("dtstart") or effective_slot
-        update["dtstart"] = dtstart
-        update.update(shift_end_or_due(duration_source, dtstart, partial_update))
-
-        tzinfo = tzinfo_of(store_dtstart)
-        split_dt = parse_rid_with_default_tz(recurrence_id, store_dtstart)
-        split_norm = comparable_in_series(split_dt, tzinfo)
+        future_update: dict[str, Any] = {
+            **base_update,
+            "uid": split_uid,
+            "recurrence_id": None,
+            "created": item.dtstamp,
+            "sequence": 0,
+            "last_modified": None,
+            "dtstart": dtstart,
+            **shift_end_or_due(duration_source, dtstart, partial_update),
+        }
         # If the original RRULE already ended strictly before split_dt
         # (e.g., splitting at a later RDATE), drop the dead RRULE.
         if (
@@ -821,9 +839,9 @@ class GenericStore(Generic[_T]):
                 for dt in as_rrule(store_item.rrule, [], [], store_dtstart) or ()
             )
         ):
-            update["rrule"] = None
+            future_update["rrule"] = None
         if "rdate" not in partial_update and store_item.rdate:
-            update["rdate"] = [
+            future_update["rdate"] = [
                 rd
                 for rd in store_item.rdate
                 if comparable_in_series(rdate_start(rd), tzinfo) >= split_norm
@@ -838,27 +856,33 @@ class GenericStore(Generic[_T]):
                 future_exdates = self._strip_discarded_override_exdates(
                     store_item.uid, tzinfo, split_norm, future_exdates
                 )
-            update["exdate"] = future_exdates
+            future_update["exdate"] = future_exdates
         if partial_update.get("dtstart") is not None or effective_slot != orig_slot:
-            update.update(
+            future_update.update(
                 realign_schedule_for_dtstart(
                     orig_slot,
                     dtstart,
                     store_item,
                     partial_update,
-                    update,
+                    future_update,
                     shift_same_class=True,
                 )
             )
-        eff_rrule = update.get("rrule", store_item.rrule)
+        eff_rrule = future_update.get("rrule", store_item.rrule)
         if (
             "rrule" not in partial_update
             and isinstance(eff_rrule, Recur)
             and eff_rrule.count is not None
         ):
             new_count = remaining_rrule_count(eff_rrule, store_dtstart, split_norm)
-            update["rrule"] = eff_rrule.model_copy(update={"count": new_count})
-        return new_base_item, split_uid, split_dt, split_norm
+            future_update["rrule"] = eff_rrule.model_copy(update={"count": new_count})
+        return _SplitFuturePlan(
+            base_item=new_base_item,
+            future_update=future_update,
+            split_uid=split_uid,
+            split_dt=split_dt,
+            split_norm=split_norm,
+        )
 
     def _edit_this_and_future(
         self,
@@ -882,19 +906,17 @@ class GenericStore(Generic[_T]):
             return
 
         store_dtstart = store_item.dtstart
-        new_base_item, split_uid, split_dt, split_norm = (
-            self._build_split_future_updates(
-                store_item, store_dtstart, item, partial_update, update, recurrence_id
-            )
+        plan = self._build_split_future_updates(
+            store_item, store_dtstart, item, partial_update, update, recurrence_id
         )
 
         trunc_updates: dict[str, Any] = {
-            **truncate_item_before(store_item, store_dtstart, split_dt),
+            **truncate_item_before(store_item, store_dtstart, plan.split_dt),
             **self._revision_update(store_item),
         }
         tzinfo = tzinfo_of(store_dtstart)
         future_overrides = (
-            self._future_overrides(store_item.uid, tzinfo, split_norm)
+            self._future_overrides(store_item.uid, tzinfo, plan.split_norm)
             if store_item.uid is not None
             else []
         )
@@ -911,13 +933,15 @@ class GenericStore(Generic[_T]):
 
         orig_rels, new_rels = link_split_segments(
             store_item,
-            update.get("related_to", store_item.related_to),
-            split_uid,
+            plan.future_update.get("related_to", store_item.related_to),
+            plan.split_uid,
         )
         trunc_updates["related_to"] = orig_rels
-        update["related_to"] = new_rels
+        future_update = {**plan.future_update, "related_to": new_rels}
 
-        new_item, new_timezones = self._validate_and_finalize(new_base_item, update)
+        new_item, new_timezones = self._validate_and_finalize(
+            plan.base_item, future_update
+        )
         truncated_master, trunc_timezones = self._validate_and_finalize(
             store_item, trunc_updates
         )
