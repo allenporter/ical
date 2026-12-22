@@ -294,6 +294,16 @@ class ComponentModel(BaseModel):
         """Return a mapping of all field names and aliases to their field names."""
         return {field.alias or name: name for name, field in cls.model_fields.items()}
 
+    @classmethod
+    @cache
+    def _text_field_keys(cls) -> frozenset[str]:
+        """Return property keys whose field type is TEXT (str / list[str])."""
+        return frozenset(
+            field.alias or name
+            for name, field in cls.model_fields.items()
+            if get_field_type_info(field.annotation).annotation is str
+        )
+
     @model_validator(mode="wrap")
     @classmethod
     def _capture_text_property_params(
@@ -302,23 +312,18 @@ class ComponentModel(BaseModel):
         """Preserve RFC 5545 parameters (e.g. LANGUAGE, ALTREP, X-*) on TEXT fields."""
         property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = {}
         if isinstance(values, dict):
+            text_keys = cls._text_field_keys()
             for key, value in values.items():
-                field_name = cls._all_fields().get(key)
                 if (
-                    field_name
-                    and field_name != "extras"
-                    and (field := cls.model_fields.get(field_name))
-                    and get_field_type_info(field.annotation).annotation is str
+                    key in text_keys
                     and isinstance(value, list)
                     and value
                     and isinstance(value[0], ParsedProperty)
                 ):
-                    expanded = expand_property_items(key, value)
                     params_list = [
-                        [p for p in prop.params if p.name.upper() != ATTR_VALUE] or None
-                        if prop.params
-                        else None
-                        for prop in expanded
+                        [p for p in prop.params or () if p.name.upper() != ATTR_VALUE]
+                        or None
+                        for prop in expand_property_items(key, value)
                     ]
                     if any(params_list):
                         property_params[key] = params_list
@@ -435,15 +440,7 @@ class ComponentModel(BaseModel):
         """Include preserved text property parameters during ICS encoding."""
         data: dict[str, Any] = handler(self)
         if info.context and info.context.get("ics") and self._property_params:
-            data[_PROPERTY_PARAMS_KEY] = {
-                key: [
-                    [{"name": p.name, "values": list(p.values)} for p in params]
-                    if params
-                    else None
-                    for params in params_list
-                ]
-                for key, params_list in self._property_params.items()
-            }
+            data[_PROPERTY_PARAMS_KEY] = self._property_params
         return data
 
     @field_serializer("*")
