@@ -132,6 +132,7 @@ def test_make_compat_always_enabled_flags() -> None:
         assert duration_dtend_compat.is_duration_dtend_compat_enabled()
         assert dtstart_dtend_compat.is_dtstart_dtend_compat_enabled()
         assert get_parse_context().compat.allow_missing_alarm_description
+        assert get_parse_context().compat.floating_dtstart_until
 
 
 def test_non_iana_timezone_roundtrip() -> None:

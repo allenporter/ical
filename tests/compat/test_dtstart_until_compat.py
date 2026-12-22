@@ -8,8 +8,11 @@ This module tests that the compat mode handles this gracefully.
 import datetime
 import pathlib
 
+import pytest
+
 from ical.calendar_stream import IcsCalendarStream
 from ical.compat import dtstart_until_compat, enable_compat_mode
+from ical.exceptions import CalendarParseError
 
 TESTDATA_PATH = pathlib.Path("tests/compat/testdata/")
 GOOGLE_MISMATCH_ICS = TESTDATA_PATH / "google_dtstart_until_mismatch.ics"
@@ -285,3 +288,54 @@ def test_naive_until_read_as_utc_on_a_todo() -> None:
     rrule = calendar.todos[0].rrule
     assert rrule is not None
     assert rrule.until == datetime.datetime(2025, 7, 18, 14, 0, tzinfo=datetime.UTC)
+
+
+def test_floating_dtstart_with_utc_until_strict_vs_compat() -> None:
+    """Floating DTSTART with UTC UNTIL fails strictly and strips tzinfo in compat mode."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "VERSION:2.0\n"
+        "PRODID:-//Apple Inc.//Mac OS X 10.15.7//EN\n"
+        "BEGIN:VEVENT\n"
+        "DTSTAMP:20250715T100000Z\n"
+        "UID:icloud-floating-until@example.com\n"
+        "DTSTART:20250715T140000\n"
+        "DTEND:20250715T150000\n"
+        "RRULE:FREQ=DAILY;UNTIL=20250718T140000Z\n"
+        "SUMMARY:Floating standup\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+
+    with pytest.raises(
+        CalendarParseError, match="DTSTART is date local but UNTIL was not"
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+    with enable_compat_mode(ics) as compat_ics:
+        calendar = IcsCalendarStream.calendar_from_ics(compat_ics)
+
+    event = calendar.events[0]
+    assert event.rrule is not None
+    assert event.rrule.until == datetime.datetime(2025, 7, 18, 14, 0)
+    assert (
+        len(
+            list(
+                calendar.timeline.included(
+                    datetime.datetime(2025, 7, 1),
+                    datetime.datetime(2025, 8, 1),
+                )
+            )
+        )
+        == 4
+    )
+
+    # Re-serialized ICS drops the 'Z' on UNTIL and parses cleanly in strict mode.
+    roundtripped_ics = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "UNTIL=20250718T140000" in roundtripped_ics
+    assert "UNTIL=20250718T140000Z" not in roundtripped_ics
+    strict_calendar = IcsCalendarStream.calendar_from_ics(roundtripped_ics)
+    assert strict_calendar.events[0].rrule is not None
+    assert strict_calendar.events[0].rrule.until == datetime.datetime(
+        2025, 7, 18, 14, 0
+    )

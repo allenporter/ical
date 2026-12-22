@@ -21,6 +21,7 @@ The `ical.compat` module handles several specific non-compliant patterns:
 ### DTSTART vs UNTIL Type Mismatch
 As mentioned, Google Calendar and others sometimes output `DTSTART` as a `DATE-TIME` and `UNTIL` as a `DATE`.
 * **Handled by default**: `ical` coerces the `DATE` `UNTIL` to a `DATE-TIME` at the end of that day for every calendar, so no fixup is needed. `dtstart_until_compat` remains only as a no-op for backwards compatibility.
+* **Floating `DTSTART` with UTC `UNTIL` (`floating_dtstart_until`)**: Some providers (notably Apple iCloud) emit floating (local, naive) `DTSTART` values paired with a UTC `UNTIL=...Z`, violating RFC 5545 Section 3.3.10. In compat mode, `tzinfo` is stripped from `UNTIL` so recurrence expansion and round-trip serialization stay valid.
 
 ### Same-Day DTEND
 Some providers represent all-day events with a `DTEND` that falls on the same day as `DTSTART`. According to RFC 5545, `DTEND` for `DATE` events is non-inclusive, meaning a one-day event starting on Jan 1st should have a `DTEND` of Jan 2nd.
@@ -75,7 +76,7 @@ As part of auditing this module (see [issue #637](https://github.com/allenporter
 
 Instead of using a blanket "lenient mode" that disables all validation, `ical.compat` splits its fixups into two tiers inside `enable_compat_mode(ics)`:
 
-1. **Broadly safe fixups (always enabled in compat mode)**: Common, low-risk deviations seen across many generators (`same_day_dtend_compat`, `date_compat`, `allow_missing_alarm_description`, `duration_compat`, `duration_dtend_compat`, and `dtstart_dtend_compat`).
+1. **Broadly safe fixups (always enabled in compat mode)**: Common, low-risk deviations seen across many generators (`same_day_dtend_compat`, `date_compat`, `allow_missing_alarm_description`, `floating_dtstart_until`, `duration_compat`, `duration_dtend_compat`, and `dtstart_dtend_compat`).
 2. **`PRODID`-scoped fixups**: Provider-specific or riskier relaxations that are only turned on when the calendar's `PRODID` header matches a known generator — `timezone_compat` for `Microsoft Exchange Server` (`dtstart_until_compat` for `Google Inc//Google Calendar` is retained as a backwards-compatible no-op since `DATE` `UNTIL` coercion is now always on). This prevents a relaxation meant for one provider from masking genuine bugs in another.
 
 The compatibility layer stores active options in a thread- and async-safe `ParseContext` (`contextvars.ContextVar`) via a context manager (`contextlib.contextmanager`) to enable these fixups during parsing without modifying global state. This design ensures that parsing operations in asynchronous environments (like `asyncio`) remain safe and isolated.

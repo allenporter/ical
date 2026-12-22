@@ -26,6 +26,7 @@ class CompatOptions:
     allow_missing_alarm_description: bool = False
     dtstart_dtend: bool = False
     dtstart_until: bool = False
+    floating_dtstart_until: bool = False
     duration: bool = False
     duration_dtend: bool = False
     same_day_dtend: bool = False
@@ -42,6 +43,8 @@ class CompatOptions:
             or other.allow_missing_alarm_description,
             dtstart_dtend=self.dtstart_dtend or other.dtstart_dtend,
             dtstart_until=self.dtstart_until or other.dtstart_until,
+            floating_dtstart_until=self.floating_dtstart_until
+            or other.floating_dtstart_until,
             duration=self.duration or other.duration,
             duration_dtend=self.duration_dtend or other.duration_dtend,
             same_day_dtend=self.same_day_dtend or other.same_day_dtend,
