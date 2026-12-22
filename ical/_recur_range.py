@@ -86,12 +86,24 @@ class _SlicedRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
         """Iterate over dates in ``[lower, upper)``."""
         return self._slice(self._recur)
 
+    def _clamp_to_lower(self, cutoff: datetime.datetime) -> datetime.datetime:
+        """Avoid seeking earlier than ``self._lower`` when the slice starts later."""
+        if self._lower is None:
+            return cutoff
+        if isinstance(self._lower, datetime.datetime):
+            return cutoff if _is_at_or_after(cutoff, self._lower) else self._lower
+        if cutoff.date() < self._lower:
+            return datetime.datetime.combine(
+                self._lower, datetime.time(), tzinfo=cutoff.tzinfo
+            )
+        return cutoff
+
     def iter_after(self, cutoff: datetime.datetime) -> Iterator[_DateOrDatetime]:
         """Fast-forward toward ``cutoff``, looking back if occurrences shift later."""
         if not isinstance(self._recur, SeekableIterable):
             return self._slice(self._recur)
         if not self._shift_delta or self._shift_delta <= datetime.timedelta(0):
-            return self._slice(self._recur.iter_after(cutoff))
+            return self._slice(self._recur.iter_after(self._clamp_to_lower(cutoff)))
         base = try_to_utc(cutoff) if cutoff.tzinfo is not None else cutoff
         if base is None:
             return self._slice(self._recur)
@@ -101,7 +113,7 @@ class _SlicedRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
             eff = base - self._shift_delta - datetime.timedelta(hours=2)
         except OverflowError:
             return self._slice(self._recur)
-        return self._slice(self._recur.iter_after(eff))
+        return self._slice(self._recur.iter_after(self._clamp_to_lower(eff)))
 
     def _slice(self, source: Iterable[_DateOrDatetime]) -> Iterator[_DateOrDatetime]:
         for dt in source:
@@ -153,7 +165,7 @@ def _make_shifter(
     delta = override_dtstart.replace(tzinfo=None) - rid_wall
 
     if ov_tz is None:
-        return (lambda dt: shift_wall_clock(dt, delta, None, None)), delta
+        return (lambda dt: shift_wall_clock(dt, delta, ref_tz, None)), delta
 
     bound_utc = bound if bound.tzinfo is not None else None
     bound_fold = override_dtstart.fold
@@ -243,7 +255,15 @@ def plan_this_and_future_uid(
             slices.append(RecurringSlice(item=series, dates=recur))
             continue
 
-        applicable.sort(key=lambda entry: entry[0])
+        applicable.sort(key=lambda entry: (entry[0], entry[1].sequence or 0))
+        # Keep only the highest-SEQUENCE override at each bound; mark any
+        # superseded non-recurring override consumed so it does not leak.
+        by_bound: dict[_DateOrDatetime, tuple[_DateOrDatetime, ItemType, bool]] = {}
+        for entry in applicable:
+            if (prev := by_bound.get(entry[0])) is not None and not prev[2]:
+                consumed_ids.add(id(prev[1]))
+            by_bound[entry[0]] = entry
+        applicable = list(by_bound.values())
 
         # Master segment: everything strictly before the first THISANDFUTURE bound.
         slices.append(

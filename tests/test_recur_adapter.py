@@ -11,7 +11,7 @@ import pytest
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
-from ical.recur_adapter import FilteredRecurrenceIterable
+from ical.recur_adapter import FilteredRecurrenceIterable, RecurAdapter
 from ical.store import EventStore
 from ical.timeline import generic_timeline
 from ical.types.recur import Recur, RecurrenceId
@@ -840,3 +840,100 @@ def test_this_and_future_mixed_floating_and_cross_zone_shift() -> None:
         ("2026-10-02T11:00:00", "Floating Override"),
         ("2026-10-03T11:00:00", "Floating Override"),
     ]
+
+
+def test_rdate_period_cross_zone_and_shift() -> None:
+    """Period RDATEs match by UTC instant and preserve duration when shifted."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    cal = _ics_cal(
+        "period-tz",
+        "SUMMARY:Master\n"
+        "DTSTART;TZID=America/New_York:20261001T100000\n"
+        "DTEND;TZID=America/New_York:20261001T110000\n"
+        "RRULE:FREQ=DAILY;COUNT=2\n"
+        "RDATE;VALUE=PERIOD:20261002T140000Z/PT2H",
+    )
+    events = list(cal.timeline_tz(ny))
+    assert len(events) == 2
+    assert events[1].computed_duration == datetime.timedelta(hours=2)
+
+    # Shifting a Period RDATE occurrence forward must preserve its duration
+    # instead of leaving dtend at the unshifted period.end_value.
+    adapter = RecurAdapter(
+        cal.events[0],
+        tzinfo=ny,
+        shift_dt=lambda dt: dt + datetime.timedelta(hours=5),
+    )
+    shifted = adapter.get(datetime.datetime(2026, 10, 2, 10, 0, tzinfo=ny)).item
+    assert shifted.start == datetime.datetime(2026, 10, 2, 15, 0, tzinfo=ny)
+    assert shifted.end == datetime.datetime(2026, 10, 2, 17, 0, tzinfo=ny)
+
+
+def test_this_and_future_equal_bounds_picks_higher_sequence_without_leak() -> None:
+    """Equal-bound THISANDFUTURE overrides pick highest SEQUENCE and do not leak duplicates."""
+    cal = _ics_cal(
+        "taf-seq-tie",
+        "SUMMARY:Master\nDTSTART:20261001T090000Z\nDTEND:20261001T100000Z\n"
+        "RRULE:FREQ=DAILY;COUNT=3",
+        "SUMMARY:Older\nSEQUENCE:1\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261002T090000Z\n"
+        "DTSTART:20261002T090000Z\nDTEND:20261002T100000Z",
+        "SUMMARY:Newer\nSEQUENCE:2\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261002T090000Z\n"
+        "DTSTART:20261002T090000Z\nDTEND:20261002T100000Z",
+    )
+    assert [(ev.start.day, ev.summary) for ev in cal.timeline_tz(datetime.UTC)] == [
+        (1, "Master"),
+        (2, "Newer"),
+        (3, "Newer"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("master_times", "override_times", "expected_summary"),
+    [
+        (
+            "DTSTART;VALUE=DATE:20261001\nDTEND;VALUE=DATE:20261002",
+            "RECURRENCE-ID;VALUE=DATE;RANGE=THISANDFUTURE:20261010\n"
+            "DTSTART;VALUE=DATE:20261010\nDTEND;VALUE=DATE:20261011",
+            "Future",
+        ),
+        (
+            "DTSTART:20261001T090000\nDTEND:20261001T100000",
+            "RECURRENCE-ID;RANGE=THISANDFUTURE:20261010T090000\n"
+            "DTSTART:20261010T090000\nDTEND:20261010T100000",
+            "Future",
+        ),
+        (
+            "DTSTART:20261001T090000Z\nDTEND:20261001T100000Z",
+            "RECURRENCE-ID;RANGE=THISANDFUTURE:20261010T090000Z\n"
+            "DTSTART:20261010T090000Z\nDTEND:20261010T100000Z",
+            "Future",
+        ),
+    ],
+    ids=["date", "floating", "utc"],
+)
+def test_this_and_future_range_query_before_slice_bound(
+    master_times: str,
+    override_times: str,
+    expected_summary: str,
+) -> None:
+    """Querying overlapping() before a THISANDFUTURE bound clamps the slice seek."""
+    cal = _ics_cal(
+        "taf-clamp",
+        f"SUMMARY:Master\n{master_times}\nRRULE:FREQ=DAILY;COUNT=12",
+        f"SUMMARY:{expected_summary}\n{override_times}",
+    )
+    tl = cal.timeline_tz(datetime.UTC)
+    early = list(
+        tl.overlapping(
+            datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
+            datetime.datetime(2026, 10, 3, tzinfo=datetime.UTC),
+        )
+    )
+    assert [ev.summary for ev in early] == ["Master", "Master"]
+    late = list(
+        tl.overlapping(
+            datetime.datetime(2026, 10, 11, 0, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2026, 10, 13, tzinfo=datetime.UTC),
+        )
+    )
+    assert [ev.summary for ev in late] == [expected_summary, expected_summary]
