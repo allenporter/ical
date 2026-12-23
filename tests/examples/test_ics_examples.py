@@ -80,3 +80,53 @@ def test_icloud_stray_rrule_overrides() -> None:
     assert oct_window == [
         ("20251021T180000", datetime.datetime(2025, 10, 20, 18, 0, tzinfo=tz)),
     ]
+
+
+def test_icloud_calendar_quirks() -> None:
+    """iCloud CALDAVJ patterns: first/last-slot overrides at SEQUENCE:0 and multi-EXDATE."""
+    filename = Path("tests/examples/testdata/icloud_calendar_quirks.ics")
+    calendar = IcsCalendarStream.calendar_from_ics(filename.read_text(encoding="utf-8"))
+
+    tz = zoneinfo.ZoneInfo("Asia/Shanghai")
+    events = [
+        (ev.uid, ev.recurrence_id, ev.start, ev.summary)
+        for ev in calendar.timeline_tz(tz)
+    ]
+    assert events == [
+        (
+            "00000000-0000-4000-8000-000000000001",
+            "20250222T100000",
+            datetime.datetime(2025, 2, 22, 10, 0, tzinfo=tz),
+            "Weekly Sync (Kickoff)",
+        ),
+        (
+            "00000000-0000-4000-8000-000000000001",
+            "20250301T100000",
+            datetime.datetime(2025, 3, 1, 10, 0, tzinfo=tz),
+            "Weekly Sync",
+        ),
+        (
+            "00000000-0000-4000-8000-000000000002",
+            "20250303T140000",
+            datetime.datetime(2025, 3, 3, 14, 0, tzinfo=tz),
+            "Design Review",
+        ),
+        (
+            "00000000-0000-4000-8000-000000000001",
+            "20250308T100000",
+            datetime.datetime(2025, 3, 8, 10, 30, tzinfo=tz),
+            "Weekly Sync (Final)",
+        ),
+        (
+            "00000000-0000-4000-8000-000000000002",
+            "20250324T140000",
+            datetime.datetime(2025, 3, 25, 15, 30, tzinfo=tz),
+            "Design Review (Moved)",
+        ),
+        (
+            "00000000-0000-4000-8000-000000000002",
+            "20250331T140000",
+            datetime.datetime(2025, 3, 31, 14, 0, tzinfo=tz),
+            "Design Review",
+        ),
+    ]
