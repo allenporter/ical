@@ -4,9 +4,7 @@ Thank you for contributing to `ical`. This guide covers setting up a local devel
 
 All contributors are expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Prerequisites and Setup
-
-`ical` requires Python 3.11 or newer.
+## Setup
 
 Run the setup script to install runtime and development dependencies and configure pre-commit hooks:
 
@@ -62,7 +60,7 @@ API documentation, library guides, and technical articles are generated with `pd
 uv run python script/build_doc.py
 ```
 
-Without `uv`, run `python script/build_doc.py` from your activated virtual environment. The script temporarily wraps every markdown file in `guides/*.md` under `ical/guides` so `pdoc` renders them alongside the API reference into `docs/`, then removes the temporary wrappers.
+The script temporarily wraps every markdown file in `guides/*.md` under `ical/guides` so `pdoc` renders them alongside the API reference into `docs/`, then removes the temporary wrappers.
 
 ## Architecture and Codebase Map
 
