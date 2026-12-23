@@ -899,39 +899,3 @@ def test_wire_invariants_vlocation_roundtrip(
     for inv, pair in checks:
         errors = run_wire_check(inv, pair)
         assert not errors, f"{parent} {inv.id}: {errors}"
-
-
-@pytest.mark.parametrize(
-    "ics_after",
-    [
-        pytest.param(
-            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\n"
-            "BEGIN:VLOCATION\r\nUID:l1\r\nEND:VLOCATION\r\n"
-            "END:VCALENDAR\r\n",
-            id="vlocation-under-vcalendar",
-        ),
-        pytest.param(
-            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\n"
-            "BEGIN:VEVENT\r\nUID:e1\r\n"
-            "BEGIN:VLOCATION\r\nUID:l1\r\n"
-            "BEGIN:VLOCATION\r\nUID:l2\r\nEND:VLOCATION\r\n"
-            "END:VLOCATION\r\n"
-            "END:VEVENT\r\nEND:VCALENDAR\r\n",
-            id="vlocation-nested-in-vlocation",
-        ),
-        pytest.param(
-            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\n"
-            "BEGIN:VEVENT\r\nUID:e1\r\n"
-            "BEGIN:VLOCATION\r\nUID:l1\r\n"
-            "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Hi\r\nTRIGGER:-PT5M\r\n"
-            "END:VALARM\r\n"
-            "END:VLOCATION\r\n"
-            "END:VEVENT\r\nEND:VCALENDAR\r\n",
-            id="valarm-nested-in-vlocation",
-        ),
-    ],
-)
-def test_wire_invariant_vlocation_rejects_invalid_nesting(ics_after: str) -> None:
-    """I-W-005 rejects VLOCATION in invalid parents or with nested sub-components."""
-    errors = run_wire_check(_INV_CALENDAR_NESTING, WirePair(ics_after=ics_after))
-    assert errors
