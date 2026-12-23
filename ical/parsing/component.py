@@ -19,7 +19,6 @@ from ical.exceptions import CalendarParseError
 from .const import (
     ATTR_BEGIN,
     ATTR_END,
-    FOLD,
     FOLD_INDENT,
     FOLD_LEN,
     ATTR_BEGIN_LOWER,
@@ -27,7 +26,6 @@ from .const import (
 )
 from .property import ParsedProperty
 
-FOLD_RE = re.compile(FOLD, flags=re.MULTILINE)
 LINES_RE = re.compile(r"\r?\n")
 
 
@@ -218,5 +216,5 @@ def _unfolded_lines_with_numbers(
 
 def unfolded_lines(content: str) -> Generator[str, None, None]:
     """Read content and unfold lines."""
-    content = FOLD_RE.sub("", content)
-    yield from LINES_RE.split(content)
+    for _, line in _unfolded_lines_with_numbers(content):
+        yield line
