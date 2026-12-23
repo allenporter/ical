@@ -48,13 +48,17 @@ diff to check:
    `# noqa`, `# pylint: disable`), or speculative checks that diverge from how
    existing encoders/models behave.
 
-## Step 3: Audit Docstrings & Test Proportionality
+## Step 3: Audit Docstrings, PR Description & Test Proportionality
 
 1. **Docstrings & comments**: Verify public/method docstrings follow the
    1,000 ft API Reference contract in `.agent/rules/documentation-style.md`
    and `AGENTS.md` §3 — plain-English caller contracts without internal
    mechanics, with non-obvious *why* rationale in brief inline comments.
-2. **Tests (`AGENTS.md` §4)**: Verify tests live in the matching
+2. **PR description**: When reviewing an open PR (or preparing one), verify the
+   description gives plain-English context and rationale (what was broken or
+   missing before, why this approach was chosen, and any tradeoffs) rather than
+   just narrating the diff or dumping file-by-file symbol lists.
+3. **Tests (`AGENTS.md` §4)**: Verify tests live in the matching
    `test_<module>.py` (and `tests/spec/` for wire/spec changes), assert
    end-to-end outcomes, and stay proportional to the production diff (extending
    existing tests rather than duplicating them or adding synthetic stub
