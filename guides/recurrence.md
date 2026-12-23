@@ -103,13 +103,9 @@ Deleting a single occurrence is simpler: the parent `VEVENT` records the cancell
 
 ## Editing Recurring Series Safely with `EventStore`
 
-Mutating `cal.events` directly works for read-only scripts or simple creations, but editing a recurring event in an interactive calendar app requires keeping `UID`, `RECURRENCE-ID`, `EXDATE`, `UNTIL`, `SEQUENCE`, `RELATED-TO`, and `DTSTAMP` consistent. `EventStore` handles those transitions across three scopes.
+Mutating `cal.events` directly works for read-only scripts or simple creations, but editing a recurring event in an interactive calendar app requires keeping `UID`, `RECURRENCE-ID`, `EXDATE`, `UNTIL`, `SEQUENCE`, `RELATED-TO`, and `DTSTAMP` consistent.
 
-For a single occurrence (`recurrence_id` with `Range.NONE`), deleting adds the date to the parent's `EXDATE`. Editing inserts a separate override `VEVENT` with that `RECURRENCE-ID`, leaving the parent's `EXDATE` untouched so timeline expansion suppresses the original slot in favor of the override.
-
-For this and all future occurrences (`recurrence_id` with `Range.THIS_AND_FUTURE`), `EventStore` truncates the original series by clearing `COUNT`, setting an inclusive `UNTIL` strictly before the split point, and pruning any `RDATE` or `EXDATE` beyond that bound. Because RFC 5545 `UNTIL` is inclusive, `DATE-TIME` series set `UNTIL` to 1 second before the split point (converted to UTC when `DTSTART` is timezone-aware), while all-day `DATE` series subtract 1 day. For edits, `EventStore` also creates a new recurring component with a fresh `UID` starting at the split point and links the two segments via `RELATED-TO` (`RELTYPE=NEXT` on the truncated prior series, `RELTYPE=FIRST` on the new series) per RFC 8984 §4.1.3.
-
-For the entire series (omitting `recurrence_id`), `EventStore` updates or deletes the parent `VEVENT` along with any single-instance overrides sharing that `UID`.
+`EventStore` handles those transitions across three scopes: single-instance edits write a sibling `RECURRENCE-ID` override without adding `EXDATE` (single-instance deletes add `EXDATE`), `THIS_AND_FUTURE` edits truncate the master with an inclusive `UNTIL` and fork a new `UID` linked via `RELATED-TO` (`NEXT`/`FIRST`), and omitting `recurrence_id` updates the master in place (keeping valid overrides and pruning invalidated ones) or deletes all components sharing that `UID` (cascading `RELTYPE=PARENT` children). See [RECURRENCE-ID, RANGE=THISANDFUTURE, and Why Calendar Editing Is Hard](recurrence-editing.md) for before/after `.ics` output, `UNTIL` rules across `DATE`/floating/aware values, and editing edge cases.
 
 ### Write Side vs. Read Side: Why Both Exist
 
