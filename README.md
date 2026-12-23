@@ -4,146 +4,93 @@
 [![CI](https://github.com/allenporter/ical/actions/workflows/test.yaml/badge.svg)](https://github.com/allenporter/ical/actions/workflows/test.yaml)
 [![Documentation](https://img.shields.io/badge/docs-allenporter.github.io%2Fical-blue)](https://allenporter.github.io/ical/)
 
-A modern Python [RFC 5545](https://datatracker.ietf.org/doc/html/rfc5545) iCalendar library with **built-in recurring event support** — no companion libraries needed.
+A Python [RFC 5545](https://datatracker.ietf.org/doc/html/rfc5545) iCalendar library with built-in recurring event expansion and Pydantic validation.
 
 ```python
 from ical.calendar_stream import IcsCalendarStream
 
 cal = IcsCalendarStream.calendar_from_ics(ics_content)
 
-# Recurring events are automatically expanded — just iterate
+# Recurring events are expanded lazily as you iterate
 for event in cal.timeline:
     print(event.start, event.summary)
 ```
 
-## Why ical?
+Used in production by [Home Assistant](https://www.home-assistant.io/) to power the [Local Calendar](https://www.home-assistant.io/integrations/local_calendar/), [Remote Calendar](https://www.home-assistant.io/integrations/remote_calendar/), and [Google Calendar](https://www.home-assistant.io/integrations/google/) integrations.
 
-Most Python iCalendar libraries require two separate packages to handle recurring events:
+## Installation and dependencies
 
-```python
-# The typical ecosystem approach — two libraries, two APIs
-import icalendar
-import recurring_ical_events
-
-cal = icalendar.Calendar.from_ical(ics_content)
-events = recurring_ical_events.of(cal).between(start, end)
-```
-
-`ical` handles this natively with a single, unified [`Timeline`](https://allenporter.github.io/ical/) interface, with a Pythonic API and validated inputs.
-
-| Feature | `ical` | `icalendar` | `ics.py` |
-|---|---|---|---|
-| Built-in recurrence expansion | ✅ | ❌ needs `recurring-ical-events` | ❌ |
-| Incremental recurrence & timezone caching | ✅ | ❌ | ❌ |
-| Pythonic attribute access (`event.start`, `event.summary`) | ✅ | ❌ (`event.get('DTSTART').dt`) | ✅ |
-| Input validation with clear error messages | ✅ | ❌ | ❌ |
-| Full type annotations (`py.typed`) | ✅ strict `ty` | ✅ v7+ | ❌ |
-| Application-level store API | ✅ | ❌ | ❌ |
-| RFC 7986 / RFC 6868 / RFC 8536 | ✅ | partial | ❌ |
-| Active maintenance | ✅ | ✅ | ⚠️ stalled |
-
-## Used By
-
-- [**Home Assistant**](https://www.home-assistant.io/) — powers the [Local Calendar](https://www.home-assistant.io/integrations/local_calendar/), [Remote Calendar](https://www.home-assistant.io/integrations/remote_calendar/), and [Google Calendar](https://www.home-assistant.io/integrations/google/) integrations (including serving locally-synced calendars for performance)
-
-## Installation
+Requires Python 3.11+. Core runtime dependencies are `pydantic`, `python-dateutil`, and `tzdata`.
 
 ```bash
 uv add ical
-```
-
-Or with pip:
-
-```bash
+# or
 pip install ical
 ```
 
-Requires Python 3.11+.
-
-Fetching calendars from a url asynchronously (see below) requires the optional `async` extra, which pulls in [`aiohttp`](https://docs.aiohttp.org/):
+Async HTTP fetching uses the optional `async` extra (`aiohttp`):
 
 ```bash
-pip install ical[async]
+pip install 'ical[async]'
 ```
+
+`ical` validates calendars strictly against RFC 5545 by default. To parse non-compliant third-party feeds, opt into `ical.compat.enable_compat_mode()`.
 
 ## Quickstart
 
-### Reading an .ics file
-
-Parse a calendar file and iterate over events in chronological order, with recurring events automatically expanded:
+### Reading an `.ics` file
 
 ```python
 from pathlib import Path
 from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 
-filename = Path("calendar.ics")
-with filename.open() as ics_file:
-    try:
-        cal = IcsCalendarStream.calendar_from_ics(ics_file.read())
-    except CalendarParseError as err:
-        print(f"Failed to parse '{filename}': {err}")
-    else:
-        for event in cal.timeline:
-            print(event.start, event.summary)
+try:
+    cal = IcsCalendarStream.calendar_from_ics(
+        Path("calendar.ics").read_text(encoding="utf-8")
+    )
+except CalendarParseError as err:
+    print(f"Failed to parse calendar: {err}")
 ```
 
-### Fetching a remote .ics url
+If you are parsing non-compliant feeds from Outlook, Exchange, or Apple Calendar, wrap parsing in `ical.compat.enable_compat_mode()`. See [Real-World Calendar Compatibility](https://allenporter.github.io/ical/ical/guides/compatibility.html) for details.
 
-Fetching a remote calendar over HTTP without blocking the event loop requires the optional `ical[async]` extra:
+### Querying a date range with timezones
+
+Use [`Timeline`](https://allenporter.github.io/ical/ical/timeline.html) with a viewer timezone and a bounded range query:
+
+```python
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+tz = ZoneInfo("America/Los_Angeles")
+timeline = cal.timeline_tz(tz)
+
+start = datetime(2024, 1, 1, tzinfo=tz)
+end = datetime(2024, 1, 31, tzinfo=tz)
+for event in timeline.overlapping(start, end):
+    print(event.start, event.summary)
+```
+
+Unbounded iteration (`for event in cal.timeline:`) never terminates on calendars containing infinite `RRULE`s. See [Querying Calendars, Timelines, and Components](https://allenporter.github.io/ical/ical/guides/timelines.html) for all `Timeline` methods (`on_date`, `today`, `active_after`, and more).
+
+### Fetching a remote `.ics` URL
 
 ```python
 from ical.calendar_stream import IcsCalendarStream
 
 cal = await IcsCalendarStream.calendar_from_url("https://example.com/calendar.ics")
-for event in cal.timeline:
-    print(event.start, event.summary)
 ```
 
-An existing `aiohttp.ClientSession` can be passed in via the `session` argument to reuse connection pooling; otherwise a session is created and closed automatically for the request.
+See the [`calendar_stream` API reference](https://allenporter.github.io/ical/ical/calendar_stream.html) and [Querying Calendars, Timelines, and Components](https://allenporter.github.io/ical/ical/guides/timelines.html) for passing a shared `aiohttp.ClientSession` or HTTP Basic Auth credentials.
 
-Password-protected feeds using HTTP Basic Authentication can be fetched by passing `username` and `password`:
-
-```python
-cal = await IcsCalendarStream.calendar_from_url(
-    "https://example.com/calendar.ics",
-    username="user",
-    password="secret",
-)
-```
-
-### Creating a calendar
+### Creating and writing a calendar
 
 ```python
 from datetime import date
-from ical.calendar import Calendar
-from ical.event import Event
-
-cal = Calendar()
-cal.events.append(
-    Event(summary="Team standup", start=date(2024, 1, 15), end=date(2024, 1, 16)),
-)
-for event in cal.timeline:
-    print(event.summary)
-```
-
-### Writing an .ics file
-
-```python
 from pathlib import Path
-from ical.calendar_stream import IcsCalendarStream
-
-with Path("output.ics").open("w") as f:
-    f.write(IcsCalendarStream.calendar_to_ics(cal))
-```
-
-### Recurring events
-
-Recurring events are stored once in the calendar but automatically expanded by the `Timeline`:
-
-```python
-from datetime import date
 from ical.calendar import Calendar
+from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.types.recur import Recur
 
@@ -156,15 +103,12 @@ cal.events.append(
         rrule=Recur.from_rrule("FREQ=WEEKLY;COUNT=10"),
     )
 )
-
-# All 10 occurrences are expanded automatically
-for event in cal.timeline:
-    print(event.start, event.summary)
+Path("output.ics").write_text(IcsCalendarStream.calendar_to_ics(cal), encoding="utf-8")
 ```
 
-### Application-level API
+### Managing events and to-dos with stores
 
-For managing calendar state in an application (ensuring timezones are set correctly, editing individual instances of recurring events, etc.), use `ical.store`:
+For application-level mutations (timezone normalization, editing individual recurring instances, and `THIS_AND_FUTURE` splits), use `EventStore` or `TodoStore`:
 
 ```python
 from datetime import datetime, timezone
@@ -177,47 +121,45 @@ store = EventStore(cal)
 store.add(Event(summary="Meeting", start=datetime(2024, 1, 15, 9, tzinfo=timezone.utc)))
 ```
 
-See the [full documentation](https://allenporter.github.io/ical/) for the complete API reference.
+`ical` also models `Todo` (with `TodoStore`), `Journal`, `Alarm`, and `FreeBusy` components. See [Managing Events and To-Dos with Stores](https://allenporter.github.io/ical/ical/guides/store.html) and the [API reference](https://allenporter.github.io/ical/).
 
 ## Performance
 
-`ical` is optimized for applications like Home Assistant that repeatedly check a calendar for today's events or the next upcoming event — even when the calendar has thousands of events or recurring rules (like birthdays and weekly meetings) that started years ago:
-
-- **Only builds events you actually read:** Scanning a timeline compares lightweight start/end times and only constructs full `Event` objects for occurrences that match your query.
-- **Caches recurring rules and timezone transitions:** Expanding a decades-old recurrence rule takes work the first time, so `ical` caches expanded dates and timezone daylight-saving transitions as you query. Subsequent lookups reuse that cache instead of recalculating from the beginning.
-- **Skips past history on range queries:** Methods like `overlapping()`, `on_date()`, and `active_after()` jump directly to your start date rather than walking through years of past occurrences one by one.
-
-| Workload | `ical` | `icalendar` + `recurring-ical-events` |
-|---|---:|---:|
-| Recurring range query (100 recurring series, cold / first query) | ~252 ms | ~254 ms |
-| Recurring range query (100 recurring series, warm) | **~2.4 ms** (~41,000 series/s) | ~254 ms (~390 series/s) |
-| Large recurring calendar query (1,000 recurring series, cold / first query) | ~2,370 ms | ~2,320 ms |
-| Large recurring calendar query (1,000 recurring series, warm) | **~28 ms** (~35,000 series/s) | ~2,320 ms (~430 series/s) |
-| Non-recurring range query (2,000 events with custom `VTIMEZONE`) | **~8.9 ms** (~225,000 events/s) | ~42 ms (~47,000 events/s) |
-| `.ics` serialization (500 `VEVENT`s) | **~6.9 ms** (~72,000 events/s) | ~10.6 ms (~47,000 events/s) |
-| `.ics` parsing + Pydantic validation (500 `VEVENT`s) | **~29 ms** (~17,000 events/s) | ~18.5 ms (unvalidated AST) |
-
-## Technical Guides
-
-We publish detailed technical guides exploring the library's design:
-- [Timezones & Custom TzInfo](https://allenporter.github.io/ical/ical/guides/timezone.html)
-- [Recurrence Rules & Event Generation](https://allenporter.github.io/ical/ical/guides/recurrence.html)
-- [Calendar Compatibility Layer](https://allenporter.github.io/ical/ical/guides/compatibility.html)
-
-## Supported RFCs
-
-- [RFC 5545](https://datatracker.ietf.org/doc/html/rfc5545) — Internet Calendaring and Scheduling Core Object Specification (iCalendar)
-- [RFC 6868](https://datatracker.ietf.org/doc/html/rfc6868) — Parameter Value Encoding in iCalendar and vCard
-- [RFC 7986](https://datatracker.ietf.org/doc/html/rfc7986) — New Properties for iCalendar
-- [RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536) — The Time Zone Information Format (TZif)
+`ical` expands recurring rules lazily, constructing full `Event` objects only for occurrences that match your query. Range queries (`overlapping`, `on_date`, `active_after`) seek past historical occurrences rather than walking from the series start, and repeated queries reuse cached recurrence expansions and timezone transitions. See [Recurrence Rules and Event Generation](https://allenporter.github.io/ical/ical/guides/recurrence.html) for architectural details.
 
 ## Comparison with other libraries
 
-`ical` is designed for applications that need a complete, modern solution. You may prefer an alternative if:
+`ical` combines parsing, validation, recurrence expansion, and store-level editing in one package with a [`Timeline`](https://allenporter.github.io/ical/ical/timeline.html) query interface.
 
-- **[`icalendar`](https://github.com/collective/icalendar)** — You need low-level control over raw iCalendar components, jCal (JSON) support, or maximum ecosystem compatibility. You prefer to expand recurring events manually and don't mind a second library ([`recurring-ical-events`](https://github.com/niccokunzmann/python-recurring-ical-events)). You need to support legacy Python versions (3.8+) that `ical` does not target.
-- **[`ics.py`](https://github.com/ics-py/ics-py)** — You need a simple read-only script and do not require recurrence support. Note: no stable release since 0.7.2 (August 2021).
+| Capability | `ical` | `icalendar` | `ics.py` |
+|---|---|---|---|
+| Recurrence expansion | Built-in | Via `recurring-ical-events` | Not built-in |
+| Data access style | Typed attributes (`event.start`) | Dict-like (`event.get('DTSTART').dt`) | Typed attributes |
+| Schema validation | Pydantic models | Raw component tree | Minimal |
+| Type annotations (`py.typed`) | Full type annotations (`ty`) | Yes (v7+) | No |
+| Store-level recurrence editing | `EventStore` / `TodoStore` | Manual | Manual |
+| Python versions | 3.11+ | 3.8+ | 3.7+ (no release since 2021) |
+
+Choose [`icalendar`](https://github.com/collective/icalendar) (optionally with [`recurring-ical-events`](https://github.com/niccokunzmann/python-recurring-ical-events)) if you need direct access to raw iCalendar component trees, jCal (JSON) support, or Python < 3.11. Choose [`ics.py`](https://github.com/ics-py/ics-py) only for simple read-only scripts that do not need recurrence support.
+
+## Guides and technical articles
+
+Browse the [documentation hub](https://allenporter.github.io/ical/ical/guides.html) or jump directly to a guide:
+
+- [Querying Calendars, Timelines, and Components](https://allenporter.github.io/ical/ical/guides/timelines.html): Loading `.ics` files and URLs, timezone-aware range queries, and working with calendar components.
+- [Managing Events and To-Dos with Stores](https://allenporter.github.io/ical/ical/guides/store.html): Creating, editing, and deleting events and to-dos, including recurring series overrides.
+- [Recurrence Rules and Event Generation](https://allenporter.github.io/ical/ical/guides/recurrence.html): Lazy expansion, incremental caching, and `RECURRENCE-ID` overrides.
+- [Timezones, DST Folds, and TZif in iCalendar](https://allenporter.github.io/ical/ical/guides/timezone.html): Viewer timezones, DST ambiguity, `TZif` parsing, and Windows timezones.
+- [Real-World Calendar Compatibility](https://allenporter.github.io/ical/ical/guides/compatibility.html): Strict RFC 5545 parsing, `enable_compat_mode()`, and third-party feed quirks.
+- [Practical Specification and Bounded Model Checking](https://allenporter.github.io/ical/ical/guides/verification.html): Reference-oracle invariants and bounded state-space testing.
+
+## Supported RFCs
+
+- [RFC 5545](https://datatracker.ietf.org/doc/html/rfc5545): Internet Calendaring and Scheduling Core Object Specification (iCalendar)
+- [RFC 6868](https://datatracker.ietf.org/doc/html/rfc6868): Parameter Value Encoding in iCalendar and vCard
+- [RFC 7986](https://datatracker.ietf.org/doc/html/rfc7986): New Properties for iCalendar
+- [RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536): The Time Zone Information Format (TZif)
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and development instructions.
+See [CONTRIBUTING.md](https://github.com/allenporter/ical/blob/main/CONTRIBUTING.md) for setup and development instructions.

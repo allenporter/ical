@@ -1,8 +1,19 @@
-# Technical Guides
+# Guides
 
-Welcome to the technical deep-dive articles for the `ical` library. These guides explore the design decisions, RFC 5545 edge cases, and real-world calendar quirks behind the library:
+Documentation for using `ical` in applications and understanding how it implements RFC 5545.
 
-- [Recurrence Rules & Event Generation](guides/recurrence.html) — How `ical` expands infinite recurring series lazily, caches and fast-forwards range queries, and handles `RECURRENCE-ID` overrides.
-- [Timezones & Custom TzInfo](guides/timezone.html) — The excruciating details of iCalendar timezones in Python: viewer timezones, DST folds, binary `TZif` parsing, and Exchange custom timezones.
-- [Calendar Compatibility Layer](guides/compatibility.html) — Why strict parsing matters, the real-world feed quirks we've seen in Home Assistant, and how `ical.compat` heals them safely.
-- [Practical Specification & Bounded Model Checking](guides/verification.html) — How `ical` verifies RFC 5545 editing and recurrence invariants with a reference oracle and bounded model checking.
+## Using ical
+
+Task-oriented guides with runnable examples for common calendar workflows:
+
+- [Querying Calendars, Timelines, and Components](timelines.md): Loading `.ics` files and remote URLs, running bounded date-range queries with viewer timezones, and working with events, to-dos, journals, alarms, and free/busy blocks.
+- [Managing Events and To-Dos with Stores](store.md): Creating, editing, and deleting events and to-dos (including recurring series overrides and `THIS_AND_FUTURE` splits) with `EventStore` and `TodoStore`.
+
+## Technical Articles
+
+Engineering articles on the library's design, RFC 5545 edge cases, and verification strategy:
+
+- [Recurrence Rules and Event Generation](recurrence.md): Lazy expansion, incremental caching, write-side vs. read-side expansion, and `RECURRENCE-ID` overrides.
+- [Timezones, DST Folds, and TZif in iCalendar](timezone.md): Viewer timezones, DST ambiguity, `TZif` parsing, `X-WR-TIMEZONE`, and Windows timezones.
+- [Real-World Calendar Compatibility](compatibility.md): Strict RFC 5545 parsing by default, opt-in `enable_compat_mode()`, and documented quirks from Exchange, Google, and Apple.
+- [Practical Specification and Bounded Model Checking](verification.md): RFC 5545 specification coverage, reference-oracle invariants, and bounded state-space testing.
