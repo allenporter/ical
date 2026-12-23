@@ -345,12 +345,27 @@ _COMPAT_REWRITTEN_TZID_ERRORS = {
     ),
 }
 
-_CORPUS_SWEEP_CASES = [
-    *[pytest.param(path, True, id=f"compat/{path.stem}") for path in _COMPAT_FIXTURES],
-    *[
-        pytest.param(path, False, id=f"examples/{path.stem}")
-        for path in _EXAMPLE_FIXTURES
-    ],
+_CORPUS_FIXTURES = [
+    *[(path, True) for path in _COMPAT_FIXTURES],
+    *[(path, False) for path in _EXAMPLE_FIXTURES],
+]
+_CORPUS_EVENT_CASES = [
+    pytest.param(
+        path,
+        use_compat,
+        id=f"{'compat' if use_compat else 'examples'}/{path.stem}",
+    )
+    for path, use_compat in _CORPUS_FIXTURES
+    if "BEGIN:VEVENT" in path.read_text("utf-8").upper()
+]
+_CORPUS_TODO_CASES = [
+    pytest.param(
+        path,
+        use_compat,
+        id=f"{'compat' if use_compat else 'examples'}/{path.stem}",
+    )
+    for path, use_compat in _CORPUS_FIXTURES
+    if "BEGIN:VTODO" in path.read_text("utf-8").upper()
 ]
 
 # Fixtures that intentionally contain malformed VALUE/TZID parameters that
@@ -1043,61 +1058,69 @@ def test_wire_invariants_compat_fixtures(fixture_path: pathlib.Path) -> None:
     assert not param_errors, f"{fixture_path} I-W-002: {param_errors}"
 
 
-@pytest.mark.parametrize(("fixture_path", "use_compat"), _CORPUS_SWEEP_CASES)
-def test_corpus_timeline_invariants_and_roundtrip_preservation(
+@pytest.mark.parametrize(("fixture_path", "use_compat"), _CORPUS_EVENT_CASES)
+def test_corpus_event_timeline_invariants_and_roundtrip(
     fixture_path: pathlib.Path,
     use_compat: bool,
 ) -> None:
-    """Compat and example fixtures satisfy CheckedTimeline laws and preserve occurrences/DST."""
+    """Compat and example event fixtures satisfy CheckedTimeline laws and preserve occurrences/DST."""
     _ics_in, cal1 = _parse_corpus_fixture(fixture_path, use_compat=use_compat)
     ics1 = IcsCalendarStream.calendar_to_ics(cal1)
     cal2 = IcsCalendarStream.calendar_from_ics(ics1)
 
-    if cal1.events:
-        for tz_name, tz in (
-            ("UTC", datetime.UTC),
-            ("America/New_York", zoneinfo.ZoneInfo("America/New_York")),
-        ):
-            first = next(iter(cal1.timeline_tz(tz)), None)
-            assert first is not None, f"{fixture_path} [{tz_name}] yielded no events"
-            first_start = first.timespan_of(tz).start_utc
-            # Pad window start by 1 day so a shifted first occurrence stays in view.
-            window_start = first_start - datetime.timedelta(days=1)
-            horizon_end = _fixture_horizon_end(cal1, first_start)
-            checked = CheckedTimeline(
-                cal1.timeline_tz(tz),
-                tz,
-                horizon_end=horizon_end,
-                max_items=500,
-                strict=True,
+    for tz_name, tz in (
+        ("UTC", datetime.UTC),
+        ("America/New_York", zoneinfo.ZoneInfo("America/New_York")),
+    ):
+        first = next(iter(cal1.timeline_tz(tz)), None)
+        assert first is not None, f"{fixture_path} [{tz_name}] yielded no events"
+        first_start = first.timespan_of(tz).start_utc
+        # Pad window start by 1 day so a shifted first occurrence stays in view.
+        window_start = first_start - datetime.timedelta(days=1)
+        horizon_end = _fixture_horizon_end(cal1, first_start)
+        checked = CheckedTimeline(
+            cal1.timeline_tz(tz),
+            tz,
+            horizon_end=horizon_end,
+            max_items=500,
+            strict=True,
+        )
+        violations = checked.sweep_boundary_queries(max_points=8)
+        assert not violations, f"{fixture_path} [{tz_name}]: {violations}"
+
+        # Directly probe every override start/window so late overrides are not clipped by max_points.
+        override_spans = [
+            ev.timespan_of(tz)
+            for ev in cal1.events
+            if ev.recurrence_id is not None
+            and ev.timespan_of(tz).end_utc + datetime.timedelta(hours=1) <= horizon_end
+        ]
+        for ov_span in override_spans:
+            checked.at_instant(ov_span.start_utc)
+            checked.overlapping(
+                ov_span.start_utc - datetime.timedelta(hours=1),
+                ov_span.end_utc + datetime.timedelta(hours=1),
             )
-            violations = checked.sweep_boundary_queries(max_points=8)
-            assert not violations, f"{fixture_path} [{tz_name}]: {violations}"
 
-            # Directly probe every override start/window so late overrides are not clipped by max_points.
-            for ev in cal1.events:
-                if ev.recurrence_id is None:
-                    continue
-                ov_span = ev.timespan_of(tz)
-                if ov_span.end_utc + datetime.timedelta(hours=1) > horizon_end:
-                    continue
-                checked.at_instant(ov_span.start_utc)
-                checked.overlapping(
-                    ov_span.start_utc - datetime.timedelta(hours=1),
-                    ov_span.end_utc + datetime.timedelta(hours=1),
-                )
+        occs_before = [
+            _occurrence_signature(ev, tz)
+            for ev in cal1.timeline_tz(tz).overlapping(window_start, horizon_end)
+        ]
+        occs_after = [
+            _occurrence_signature(ev, tz)
+            for ev in cal2.timeline_tz(tz).overlapping(window_start, horizon_end)
+        ]
+        assert occs_after == occs_before, f"{fixture_path} [{tz_name}] round-trip"
 
-            occs_before = [
-                _occurrence_signature(ev, tz)
-                for ev in cal1.timeline_tz(tz).overlapping(window_start, horizon_end)
-            ]
-            occs_after = [
-                _occurrence_signature(ev, tz)
-                for ev in cal2.timeline_tz(tz).overlapping(window_start, horizon_end)
-            ]
-            assert occs_after == occs_before, f"{fixture_path} [{tz_name}] round-trip"
 
-    if cal1.todos:
-        todos_before = [serialize_ical_component(td) for td in cal1.todos]
-        todos_after = [serialize_ical_component(td) for td in cal2.todos]
-        assert todos_after == todos_before, f"{fixture_path} VTODO round-trip"
+@pytest.mark.parametrize(("fixture_path", "use_compat"), _CORPUS_TODO_CASES)
+def test_corpus_todo_roundtrip(
+    fixture_path: pathlib.Path,
+    use_compat: bool,
+) -> None:
+    """Compat and example todo fixtures round-trip strictly without losing VTODO state."""
+    _ics_in, cal1 = _parse_corpus_fixture(fixture_path, use_compat=use_compat)
+    cal2 = IcsCalendarStream.calendar_from_ics(IcsCalendarStream.calendar_to_ics(cal1))
+    todos_before = [serialize_ical_component(td) for td in cal1.todos]
+    todos_after = [serialize_ical_component(td) for td in cal2.todos]
+    assert todos_after == todos_before, f"{fixture_path} VTODO round-trip"
