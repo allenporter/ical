@@ -9,8 +9,10 @@ Runs all spec scenarios compatible with `ICAL_POLICY` against `IcalStoreBackend`
 
 from __future__ import annotations
 
+from collections import Counter
 import copy
 import datetime
+import pathlib
 from collections import deque
 from typing import Any
 import zoneinfo
@@ -18,10 +20,15 @@ import zoneinfo
 import pytest
 
 from ical.calendar import Calendar
+from ical.calendar_stream import IcsCalendarStream
+from ical.compat import enable_compat_mode
+from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.recurrence import Recurrences
+from ical.store import EventStore, TodoStore
 from ical.timezone import IcsTimezoneInfo
-from ical.types import Period
+from ical.todo import Todo
+from ical.types import Period, Range
 
 from .ical_bridge import (
     ICAL_ERROR_TYPES,
@@ -31,14 +38,15 @@ from .ical_bridge import (
     execute_scenario_on_ical,
     expand_ical_timeline,
     format_ical_dt,
+    format_ical_rid,
     ical_compatible_scenarios,
     make_checked_ical_store,
     roundtrip_ical_calendar,
     serialize_ical_calendar,
 )
-from .checks.common import CheckContext
+from .checks.common import CheckContext, Transition
 from .checks.harness import ALL_INVARIANTS
-from .checks.registry import check_state, run_state_check
+from .checks.registry import check_state, check_transition, run_state_check
 from .operation_schema import scenario_operations
 from .oracle.policy import StoreError
 from .oracle.temporal import format_temporal_like, parse_temporal, shift_wall_clock
@@ -1213,3 +1221,286 @@ def test_recurrences_rejects_invalid_until_and_rdate_combinations(
     """
     with pytest.raises(CalendarParseError):
         Recurrences.from_basic_contentlines(contentlines)
+
+
+# ---------------------------------------------------------------------------
+# Compat and real-world example corpus invariant sweeps (#928)
+# ---------------------------------------------------------------------------
+
+_CORPUS_SWEEP_CASES = [
+    *[
+        pytest.param(path, True, id=f"compat/{path.stem}")
+        for path in sorted(pathlib.Path("tests/compat/testdata").glob("*.ics"))
+    ],
+    *[
+        pytest.param(path, False, id=f"examples/{path.stem}")
+        for path in sorted(pathlib.Path("tests/examples/testdata").glob("*.ics"))
+    ],
+]
+
+# Fixtures referencing standard IANA TZIDs without embedding a VTIMEZONE block.
+_MISSING_VTIMEZONE_TZIDS: dict[str, frozenset[str]] = {
+    "tests/compat/testdata/google_dtstart_until_mismatch.ics": frozenset(
+        {"America/New_York"}
+    ),
+    "tests/compat/testdata/office_365_extended_timezone.ics": frozenset(
+        {"Europe/Berlin"}
+    ),
+    "tests/examples/testdata/icloud_stray_rrule_overrides.ics": frozenset(
+        {"Europe/Amsterdam"}
+    ),
+    "tests/examples/testdata/store_edit_bugs.ics": frozenset({"Europe/Amsterdam"}),
+}
+
+# Legacy fixtures that intentionally carry stray RRULEs on RECURRENCE-ID overrides.
+_LEGACY_STRAY_RRULE_FIXTURES = frozenset(
+    {"tests/examples/testdata/icloud_stray_rrule_overrides.ics"}
+)
+
+# Exchange fixtures with custom non-IANA VTIMEZONE names that the clean-room oracle
+# (stdlib ZoneInfo) cannot resolve, causing targeted I-C-011/I-C-012/I-T-010 reports.
+_NON_IANA_TZIDS: dict[str, frozenset[str]] = {
+    "tests/compat/testdata/office_356_custom_timezone.ics": frozenset(
+        {"Central European Standard Time"}
+    ),
+    "tests/compat/testdata/office_360_nz_tz.ics": frozenset(
+        {"New Zealand Standard Time"}
+    ),
+}
+
+
+def _parse_corpus_fixture(fixture_path: pathlib.Path, *, use_compat: bool) -> Calendar:
+    """Read and parse a corpus fixture strictly or under ``enable_compat_mode()``."""
+    ics_in = fixture_path.read_text("utf-8")
+    if use_compat:
+        with enable_compat_mode(ics_in) as compat_ics:
+            return IcsCalendarStream.calendar_from_ics(compat_ics)
+    return IcsCalendarStream.calendar_from_ics(ics_in)
+
+
+def _next_stamp(cal: Calendar, *, offset_minutes: int) -> datetime.datetime:
+    """Return a UTC timestamp strictly after every DTSTAMP/LAST-MODIFIED in ``cal``."""
+    stamps = [
+        val
+        for item in (*cal.events, *cal.todos)
+        for val in (item.dtstamp, item.last_modified)
+        if isinstance(val, datetime.datetime)
+    ]
+    base = max(stamps, default=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC))
+    return base + datetime.timedelta(minutes=offset_minutes)
+
+
+def _unexpected_state_errors(
+    fixture_key: str, cal: Calendar, errors: list[str]
+) -> list[str]:
+    """Return state errors excluding exact known missing-VTIMEZONE and non-IANA TZID gaps."""
+    missing_tzids = _MISSING_VTIMEZONE_TZIDS.get(fixture_key, frozenset())
+    allowed_missing = {
+        f"[I-K-006] no VTIMEZONE for referenced TZID {tzid!r}" for tzid in missing_tzids
+    }
+    custom_tzids = _NON_IANA_TZIDS.get(fixture_key, frozenset())
+    custom_tz_uids = {
+        ev.uid
+        for ev in cal.events
+        if isinstance(ev.dtstart, datetime.datetime)
+        and str(ev.dtstart.tzinfo) in custom_tzids
+    }
+    unexpected: list[str] = []
+    for err in errors:
+        if err in allowed_missing:
+            continue
+        if (
+            custom_tzids
+            and err.startswith("[I-C-012]")
+            and "malformed or fixed-offset " in err
+            and any(err.endswith(f"[{tzid}]'") for tzid in custom_tzids)
+        ):
+            continue
+        if (
+            custom_tz_uids
+            and err.startswith(("[I-C-011]", "[I-C-012]"))
+            and err.endswith(
+                ("exdate requires a valid dtstart", "rrule requires a valid dtstart")
+            )
+            and any(f"uid={uid!r}" in err for uid in custom_tz_uids)
+        ):
+            continue
+        unexpected.append(err)
+    return unexpected
+
+
+def _unexpected_transition_errors(fixture_key: str, errors: list[str]) -> list[str]:
+    """Filter only the known clean-room ZoneInfo expansion gap on custom VTIMEZONE fixtures."""
+    custom_tzids = _NON_IANA_TZIDS.get(fixture_key)
+    if not custom_tzids:
+        return errors
+    return [
+        err
+        for err in errors
+        if not (
+            err.startswith("[I-T-010] state cannot be expanded: Unknown IANA timezone")
+            and any(f"'{tzid}'" in err for tzid in custom_tzids)
+        )
+    ]
+
+
+def _check_store_step(
+    fixture_key: str,
+    before: list[dict[str, Any]],
+    operation: dict[str, Any],
+    after: list[dict[str, Any]],
+    initial_state_errors: list[str],
+    ctx: CheckContext,
+) -> tuple[list[str], list[str]]:
+    """Evaluate state-error drift (with multiplicity) and transition invariants."""
+    after_state_errors = check_state(ALL_INVARIANTS, after, ctx)
+    state_drift = list(
+        (Counter(after_state_errors) - Counter(initial_state_errors)).elements()
+    )
+    trans_errors = _unexpected_transition_errors(
+        fixture_key,
+        check_transition(
+            ALL_INVARIANTS,
+            Transition(before=before, operation=operation, after=after),
+        ),
+    )
+    return state_drift, trans_errors
+
+
+@pytest.mark.parametrize(("fixture_path", "use_compat"), _CORPUS_SWEEP_CASES)
+def test_corpus_synthetic_event_lifecycle_preserves_originals(
+    fixture_path: pathlib.Path,
+    use_compat: bool,
+) -> None:
+    """Adding, editing, and deleting a synthetic event restores originals and satisfies active I-C/I-K/I-T checks.
+
+    Checks I-T-005, I-T-006, and I-T-010 (except the clean-room ZoneInfo gap on
+    custom VTIMEZONE fixtures); I-T-001/002/003/004/007/008/009 do not apply to
+    these single-step non-failing, unpermuted probes.
+    """
+    fixture_key = str(fixture_path)
+    cal = _parse_corpus_fixture(fixture_path, use_compat=use_compat)
+    ctx = CheckContext(legacy_input=fixture_key in _LEGACY_STRAY_RRULE_FIXTURES)
+
+    initial_comps = serialize_ical_calendar(cal)
+    initial_state_errors = check_state(ALL_INVARIANTS, initial_comps, ctx)
+    assert not _unexpected_state_errors(fixture_key, cal, initial_state_errors)
+
+    syn_uid = "corpus-sweep-probe-ev"
+    t1 = _next_stamp(cal, offset_minutes=1)
+    EventStore(cal, dtstamp_fn=lambda: t1).add(
+        Event(
+            uid=syn_uid,
+            summary="Probe",
+            dtstart=datetime.datetime(2026, 6, 10, 9, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2026, 6, 10, 10, 0, tzinfo=datetime.UTC),
+            dtstamp=t1,
+        )
+    )
+    after_add = serialize_ical_calendar(cal)
+    add_state_drift, add_trans = _check_store_step(
+        fixture_key,
+        initial_comps,
+        {"op": "add", "item": {"uid": syn_uid}},
+        after_add,
+        initial_state_errors,
+        ctx,
+    )
+    assert not add_state_drift, f"{fixture_key} add state: {add_state_drift}"
+    assert not add_trans, f"{fixture_key} add trans: {add_trans}"
+
+    t2 = _next_stamp(cal, offset_minutes=2)
+    EventStore(cal, dtstamp_fn=lambda: t2).edit(
+        syn_uid,
+        Event(summary="Probe edited", dtstamp=t2),
+    )
+    after_edit = serialize_ical_calendar(cal)
+    edit_state_drift, edit_trans = _check_store_step(
+        fixture_key,
+        after_add,
+        {"op": "edit", "uid": syn_uid, "patch": {"summary": "Probe edited"}},
+        after_edit,
+        initial_state_errors,
+        ctx,
+    )
+    assert not edit_state_drift, f"{fixture_key} edit state: {edit_state_drift}"
+    assert not edit_trans, f"{fixture_key} edit trans: {edit_trans}"
+
+    t3 = _next_stamp(cal, offset_minutes=3)
+    EventStore(cal, dtstamp_fn=lambda: t3).delete(syn_uid)
+    after_del = serialize_ical_calendar(cal)
+    assert after_del == initial_comps
+    del_state_drift, del_trans = _check_store_step(
+        fixture_key,
+        after_edit,
+        {"op": "delete", "uid": syn_uid},
+        after_del,
+        initial_state_errors,
+        ctx,
+    )
+    assert not del_state_drift, f"{fixture_key} delete state: {del_state_drift}"
+    assert not del_trans, f"{fixture_key} delete trans: {del_trans}"
+
+
+@pytest.mark.parametrize(("fixture_path", "use_compat"), _CORPUS_SWEEP_CASES)
+def test_corpus_existing_item_metadata_edit_preserves_invariants(
+    fixture_path: pathlib.Path,
+    use_compat: bool,
+) -> None:
+    """Editing summary on an existing item preserves I-C/I-K and active I-T checks and round-trips.
+
+    Checks I-T-005, I-T-006, I-T-010 (except the clean-room ZoneInfo gap on
+    custom VTIMEZONE fixtures), and I-T-001 when the first event is an override;
+    I-T-002/003/004/007/008/009 do not apply to this metadata-only probe.
+    """
+    fixture_key = str(fixture_path)
+    cal = _parse_corpus_fixture(fixture_path, use_compat=use_compat)
+    ctx = CheckContext(legacy_input=fixture_key in _LEGACY_STRAY_RRULE_FIXTURES)
+
+    initial_comps = serialize_ical_calendar(cal)
+    initial_state_errors = check_state(ALL_INVARIANTS, initial_comps, ctx)
+    assert not _unexpected_state_errors(fixture_key, cal, initial_state_errors)
+
+    t1 = _next_stamp(cal, offset_minutes=1)
+    if cal.events:
+        ev0 = cal.events[0]
+        target_uid = ev0.uid
+        target_rid = ev0.recurrence_id
+        EventStore(cal, dtstamp_fn=lambda: t1).edit(
+            target_uid,
+            Event(summary="Sweep Edited", dtstamp=t1),
+            recurrence_id=target_rid,
+        )
+        op: dict[str, Any] = {
+            "op": "edit",
+            "uid": target_uid,
+            "recurrence_id": format_ical_rid(target_rid, stored=True),
+            "patch": {"summary": "Sweep Edited"},
+        }
+        if target_rid is not None and target_rid.range != Range.NONE:
+            op["range"] = target_rid.range.value
+    else:
+        assert cal.todos
+        td0 = cal.todos[0]
+        target_uid = td0.uid
+        TodoStore(cal, dtstamp_fn=lambda: t1).edit(
+            target_uid,
+            Todo(summary="Sweep Edited", dtstamp=t1),
+        )
+        op = {
+            "op": "edit",
+            "uid": target_uid,
+            "patch": {"summary": "Sweep Edited"},
+        }
+
+    after_meta = serialize_ical_calendar(cal)
+    state_drift, trans_errors = _check_store_step(
+        fixture_key, initial_comps, op, after_meta, initial_state_errors, ctx
+    )
+    assert not state_drift, f"{fixture_key} meta edit state: {state_drift}"
+    assert not trans_errors, f"{fixture_key} meta edit trans: {trans_errors}"
+
+    re_parsed = IcsCalendarStream.calendar_from_ics(
+        IcsCalendarStream.calendar_to_ics(cal)
+    )
+    assert serialize_ical_calendar(re_parsed) == after_meta

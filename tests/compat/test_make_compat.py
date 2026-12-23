@@ -174,6 +174,90 @@ END:VCALENDAR"""
     assert new_calendar is not None
 
 
+# Golden fixtures intentionally excluded from the enable_compat_mode() no-op check.
+# rrule-exdate-mismatch.ics has same-day DTSTART/DTEND (20231224/20231224), which
+# violates RFC 5545 §3.8.2.2, so same_day_dtend=True intentionally rewrites DTEND to +1d.
+_COMPAT_NOOP_EXCLUDED_FIXTURES = frozenset({"tests/testdata/rrule-exdate-mismatch.ics"})
+_COMPAT_NOOP_FIXTURES = [
+    path
+    for path in sorted(
+        [
+            *pathlib.Path("tests/testdata").glob("*.ics"),
+            *pathlib.Path("tests/examples/testdata").glob("*.ics"),
+        ]
+    )
+    if str(path) not in _COMPAT_NOOP_EXCLUDED_FIXTURES
+]
+
+
+@pytest.mark.parametrize(
+    "filename",
+    _COMPAT_NOOP_FIXTURES,
+    ids=[str(path) for path in _COMPAT_NOOP_FIXTURES],
+)
+def test_enable_compat_mode_is_noop_on_valid_golden_fixtures(
+    filename: pathlib.Path,
+) -> None:
+    """enable_compat_mode() must not alter already-valid golden RFC 5545 calendars."""
+    ics_in = filename.read_text(encoding="utf-8")
+    cal_strict = IcsCalendarStream.calendar_from_ics(ics_in)
+    with enable_compat_mode(ics_in) as compat_ics:
+        cal_compat = IcsCalendarStream.calendar_from_ics(compat_ics)
+    assert cal_compat.model_dump() == cal_strict.model_dump()
+    assert IcsCalendarStream.calendar_to_ics(
+        cal_compat
+    ) == IcsCalendarStream.calendar_to_ics(cal_strict)
+
+
+def test_enable_compat_mode_is_noop_for_exchange_prodid_on_valid_calendar() -> None:
+    """Exchange-specific compat flags must not alter a valid RFC 5545 calendar (incl. midnight RECURRENCE-ID)."""
+    valid_exchange_ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:Microsoft Exchange Server 2019\r\n"
+        "BEGIN:VTIMEZONE\r\n"
+        "TZID:America/New_York\r\n"
+        "BEGIN:STANDARD\r\n"
+        "DTSTART:19701101T020000\r\n"
+        "TZOFFSETFROM:-0400\r\n"
+        "TZOFFSETTO:-0500\r\n"
+        "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\r\n"
+        "END:STANDARD\r\n"
+        "BEGIN:DAYLIGHT\r\n"
+        "DTSTART:19700308T020000\r\n"
+        "TZOFFSETFROM:-0500\r\n"
+        "TZOFFSETTO:-0400\r\n"
+        "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\r\n"
+        "END:DAYLIGHT\r\n"
+        "END:VTIMEZONE\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:valid-exchange-1\r\n"
+        "DTSTAMP:20250501T090000Z\r\n"
+        "DTSTART;TZID=America/New_York:20250501T000000\r\n"
+        "DTEND;TZID=America/New_York:20250501T010000\r\n"
+        "RRULE:FREQ=DAILY;COUNT=3\r\n"
+        "SUMMARY:Midnight Sync\r\n"
+        "END:VEVENT\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:valid-exchange-1\r\n"
+        "DTSTAMP:20250501T090000Z\r\n"
+        "RECURRENCE-ID;TZID=America/New_York:20250502T000000\r\n"
+        "DTSTART;TZID=America/New_York:20250502T020000\r\n"
+        "DTEND;TZID=America/New_York:20250502T030000\r\n"
+        "SEQUENCE:1\r\n"
+        "SUMMARY:Moved Midnight Sync\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal_strict = IcsCalendarStream.calendar_from_ics(valid_exchange_ics)
+    with enable_compat_mode(valid_exchange_ics) as compat_ics:
+        cal_compat = IcsCalendarStream.calendar_from_ics(compat_ics)
+    assert cal_compat.model_dump() == cal_strict.model_dump()
+    assert IcsCalendarStream.calendar_to_ics(
+        cal_compat
+    ) == IcsCalendarStream.calendar_to_ics(cal_strict)
+
+
 def test_prodid_does_not_match_across_newlines() -> None:
     """Test that PRODID regex only inspects the PRODID line and not subsequent lines."""
     ics = (

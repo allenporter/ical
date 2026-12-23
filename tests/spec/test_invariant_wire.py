@@ -5,7 +5,12 @@ Applies the first-class ``WIRE`` invariants across:
    matrix (with a strict ``xfail`` burndown table for known parameter-loss bugs)
    and a TEXT-escaping matrix (``I-W-004``).
 2. Golden ``.ics`` fixtures in ``tests/testdata/`` and
-   ``tests/examples/testdata/`` (``I-W-001`` through ``I-W-010``).
+   ``tests/examples/testdata/`` (``I-W-001`` through ``I-W-010``), plus
+   ``tests/compat/testdata/`` under ``enable_compat_mode()`` (``I-W-001``
+   through ``I-W-010``, with exact ``TZID``-rewrite exemptions for the two
+   Office 365 timezone fixtures), and ``CheckedTimeline`` plus strict
+   round-trip occurrence/DST preservation across both ``tests/compat/testdata/``
+   and ``tests/examples/testdata/``.
 3. ``Timezone.from_tzif`` generated ``VTIMEZONE`` blocks (``I-W-007``).
 4. All ``ICAL_POLICY``-compatible spec scenarios (``I-W-002`` through ``I-W-008``).
 5. A synthetic ``VALARM`` matrix covering ``DISPLAY``, ``EMAIL``, ``AUDIO``,
@@ -30,6 +35,7 @@ import pytest
 from ical.alarm import Alarm
 from ical.calendar import Calendar
 from ical.calendar_stream import EncodeOptions, IcsCalendarStream
+from ical.compat import enable_compat_mode
 from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.timezone import Timezone
@@ -41,10 +47,17 @@ from ical.types import (
     ExtraProperty,
     ExtraPropertyParameter,
     Image,
+    Period,
     RelatedTo,
 )
 
-from .ical_bridge import execute_scenario_on_ical, ical_compatible_scenarios
+from .checked_timeline import CheckedTimeline
+from .ical_bridge import (
+    execute_scenario_on_ical,
+    format_ical_rid,
+    ical_compatible_scenarios,
+    serialize_ical_component,
+)
 from .checks.harness import ALL_INVARIANTS
 from .checks.registry import run_wire_check
 from .checks.wire import WirePair
@@ -306,12 +319,39 @@ def _xfail_params(
 _MATRIX_PARAMS = [pytest.param(ics, id=case_id) for case_id, ics in _PARAM_MATRIX_CASES]
 
 # Golden ICS fixtures across tests/testdata/ and tests/examples/testdata/.
+_EXAMPLE_FIXTURES = sorted(pathlib.Path("tests/examples/testdata").glob("*.ics"))
+_COMPAT_FIXTURES = sorted(pathlib.Path("tests/compat/testdata").glob("*.ics"))
 _GOLDEN_FIXTURES = sorted(
     [
         *pathlib.Path("tests/testdata").glob("*.ics"),
-        *pathlib.Path("tests/examples/testdata").glob("*.ics"),
+        *_EXAMPLE_FIXTURES,
     ]
 )
+
+# Exact I-W-002 diffs expected where enable_compat_mode() intentionally rewrites
+# or drops non-IANA TZIDs so any non-TZID parameter loss still fails loudly.
+_COMPAT_REWRITTEN_TZID_ERRORS = {
+    "tests/compat/testdata/office_365_extended_timezone.ics": frozenset(
+        {
+            "VCALENDAR[0]/VEVENT[0]/dtstart: missing [('TZID', ('W. Europe Standard Time',))] (actual=[('TZID', ('Europe/Berlin',))])",
+            "VCALENDAR[0]/VEVENT[0]/dtend: missing [('TZID', ('W. Europe Standard Time',))] (actual=[('TZID', ('Europe/Berlin',))])",
+        }
+    ),
+    "tests/compat/testdata/office_365_invalid_timezone.ics": frozenset(
+        {
+            "VCALENDAR[0]/VEVENT[0]/dtstart: missing [('TZID', ('Customized Time Zone',))] (actual=[])",
+            "VCALENDAR[0]/VEVENT[0]/dtend: missing [('TZID', ('Customized Time Zone',))] (actual=[])",
+        }
+    ),
+}
+
+_CORPUS_SWEEP_CASES = [
+    *[pytest.param(path, True, id=f"compat/{path.stem}") for path in _COMPAT_FIXTURES],
+    *[
+        pytest.param(path, False, id=f"examples/{path.stem}")
+        for path in _EXAMPLE_FIXTURES
+    ],
+]
 
 # Fixtures that intentionally contain malformed VALUE/TZID parameters that
 # parsing normalizes or discards by design; excluded from I-W-002 parameter conservation.
@@ -390,6 +430,22 @@ def test_wire_invariant_golden_fixtures_preserve_parameters(
     assert not errors, errors
 
 
+def _common_wire_checks(
+    ics_in: str, ics1: str, ics_crlf: str, ics2: str
+) -> list[tuple[Any, WirePair]]:
+    """Build the shared wire-invariant check list for golden and compat fixtures."""
+    return [
+        (_INV_WIRE_ABNF, WirePair(ics_after=ics_crlf)),
+        (_INV_ROUNDTRIP_IDEMPOTENT, WirePair(ics_before=ics1, ics_after=ics2)),
+        (_INV_TEXT_ESCAPING, WirePair(ics_before=ics_in, ics_after=ics1)),
+        (_INV_CALENDAR_NESTING, WirePair(ics_after=ics1)),
+        (_INV_NO_DST_GAP, WirePair(ics_after=ics1)),
+        (_INV_VTIMEZONE_VALID, WirePair(ics_after=ics1)),
+        (_INV_VFREEBUSY_VALID, WirePair(ics_after=ics1)),
+        (_INV_VJOURNAL_VALID, WirePair(ics_after=ics1)),
+    ]
+
+
 @pytest.mark.parametrize(
     "fixture_path",
     _GOLDEN_FIXTURES,
@@ -402,17 +458,7 @@ def test_wire_invariants_golden_fixtures(fixture_path: pathlib.Path) -> None:
     cal2 = IcsCalendarStream.calendar_from_ics(ics1)
     ics2 = IcsCalendarStream.calendar_to_ics(cal2)
 
-    checks = [
-        (_INV_WIRE_ABNF, WirePair(ics_after=ics_crlf)),
-        (_INV_ROUNDTRIP_IDEMPOTENT, WirePair(ics_before=ics1, ics_after=ics2)),
-        (_INV_TEXT_ESCAPING, WirePair(ics_before=ics_in, ics_after=ics1)),
-        (_INV_CALENDAR_NESTING, WirePair(ics_after=ics1)),
-        (_INV_NO_DST_GAP, WirePair(ics_after=ics1)),
-        (_INV_VTIMEZONE_VALID, WirePair(ics_after=ics1)),
-        (_INV_VFREEBUSY_VALID, WirePair(ics_after=ics1)),
-        (_INV_VJOURNAL_VALID, WirePair(ics_after=ics1)),
-    ]
-    for inv, pair in checks:
+    for inv, pair in _common_wire_checks(ics_in, ics1, ics_crlf, ics2):
         errors = run_wire_check(inv, pair)
         assert not errors, f"{fixture_path} {inv.id}: {errors}"
 
@@ -897,3 +943,161 @@ def test_wire_invariants_vlocation_roundtrip(parent: str) -> None:
     ):
         errors = run_wire_check(inv, pair)
         assert not errors, f"{parent} {inv.id}: {errors}"
+
+
+def _parse_corpus_fixture(
+    fixture_path: pathlib.Path, *, use_compat: bool
+) -> tuple[str, Calendar]:
+    """Read and parse a corpus fixture strictly or under ``enable_compat_mode()``."""
+    ics_in = fixture_path.read_text("utf-8")
+    if use_compat:
+        with enable_compat_mode(ics_in) as compat_ics:
+            return ics_in, IcsCalendarStream.calendar_from_ics(compat_ics)
+    return ics_in, IcsCalendarStream.calendar_from_ics(ics_in)
+
+
+def _to_utc_bound(val: datetime.date | datetime.datetime) -> datetime.datetime:
+    """Normalize a date or datetime to UTC for computing fixture horizon bounds."""
+    if not isinstance(val, datetime.datetime):
+        return datetime.datetime(val.year, val.month, val.day, tzinfo=datetime.UTC)
+    if val.tzinfo is None:
+        return val.replace(tzinfo=datetime.UTC)
+    return val.astimezone(datetime.UTC)
+
+
+def _fixture_horizon_end(
+    cal: Calendar, first_start: datetime.datetime
+) -> datetime.datetime:
+    """Span all finite dates, overrides, and UNTIL values (capped at 4 years for unbounded rules)."""
+    max_concrete = first_start
+    for ev in cal.events:
+        candidates: list[datetime.date | datetime.datetime] = []
+        for val in (ev.dtstart, ev.dtend, *(ev.exdate or ()), *(ev.rdate or ())):
+            if val is None:
+                continue
+            candidates.append(val.start if isinstance(val, Period) else val)
+        if ev.rrule is not None and ev.rrule.until is not None:
+            candidates.append(ev.rrule.until)
+        for cand in candidates:
+            cand_utc = _to_utc_bound(cand)
+            if cand_utc > max_concrete:
+                max_concrete = cand_utc
+    horizon = max(
+        first_start + datetime.timedelta(days=365),
+        max_concrete + datetime.timedelta(days=7),
+    )
+    cap = first_start + datetime.timedelta(days=365 * 4)
+    return min(horizon, cap)
+
+
+def _occurrence_signature(ev: Event, tz: datetime.tzinfo) -> tuple[Any, ...]:
+    """Build a round-trip comparison tuple preserving UTC instants, TZID, and RECURRENCE-ID metadata."""
+    span = ev.timespan_of(tz)
+    return (
+        ev.uid,
+        format_ical_rid(ev.recurrence_id, stored=True),
+        ev.recurrence_id.range if ev.recurrence_id is not None else None,
+        span.start_utc,
+        span.end_utc,
+        str(ev.start.tzinfo) if isinstance(ev.start, datetime.datetime) else None,
+        ev.summary,
+    )
+
+
+@pytest.mark.parametrize(
+    "fixture_path",
+    _COMPAT_FIXTURES,
+    ids=[str(p) for p in _COMPAT_FIXTURES],
+)
+def test_wire_invariants_compat_fixtures(fixture_path: pathlib.Path) -> None:
+    """I-W-001 through I-W-010 hold after compat parse and strict ICS re-parse.
+
+    Allows only the exact expected ``TZID`` rewrites/drops on the two Office 365
+    timezone fixtures for ``I-W-002``.
+    """
+    ics_in, cal = _parse_corpus_fixture(fixture_path, use_compat=True)
+    ics1 = IcsCalendarStream.calendar_to_ics(cal)
+    ics_crlf = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    # Serialized output from compat mode must parse cleanly in strict mode.
+    cal2 = IcsCalendarStream.calendar_from_ics(ics1)
+    ics2 = IcsCalendarStream.calendar_to_ics(cal2)
+
+    checks = [
+        *_common_wire_checks(ics_in, ics1, ics_crlf, ics2),
+        (_INV_VALARM_VALID, WirePair(ics_after=ics1)),
+    ]
+    for inv, pair in checks:
+        errors = run_wire_check(inv, pair)
+        assert not errors, f"{fixture_path} {inv.id}: {errors}"
+
+    expected_tzid_diffs = _COMPAT_REWRITTEN_TZID_ERRORS.get(
+        str(fixture_path), frozenset()
+    )
+    param_errors = [
+        err
+        for err in run_wire_check(
+            _INV_PARAMS_PRESERVED, WirePair(ics_before=ics_in, ics_after=ics1)
+        )
+        if err not in expected_tzid_diffs
+    ]
+    assert not param_errors, f"{fixture_path} I-W-002: {param_errors}"
+
+
+@pytest.mark.parametrize(("fixture_path", "use_compat"), _CORPUS_SWEEP_CASES)
+def test_corpus_timeline_invariants_and_roundtrip_preservation(
+    fixture_path: pathlib.Path,
+    use_compat: bool,
+) -> None:
+    """Compat and example fixtures satisfy CheckedTimeline laws and preserve occurrences/DST."""
+    _ics_in, cal1 = _parse_corpus_fixture(fixture_path, use_compat=use_compat)
+    ics1 = IcsCalendarStream.calendar_to_ics(cal1)
+    cal2 = IcsCalendarStream.calendar_from_ics(ics1)
+
+    if cal1.events:
+        for tz_name, tz in (
+            ("UTC", datetime.UTC),
+            ("America/New_York", zoneinfo.ZoneInfo("America/New_York")),
+        ):
+            first = next(iter(cal1.timeline_tz(tz)), None)
+            assert first is not None, f"{fixture_path} [{tz_name}] yielded no events"
+            first_start = first.timespan_of(tz).start_utc
+            # Pad window start by 1 day so a shifted first occurrence stays in view.
+            window_start = first_start - datetime.timedelta(days=1)
+            horizon_end = _fixture_horizon_end(cal1, first_start)
+            checked = CheckedTimeline(
+                cal1.timeline_tz(tz),
+                tz,
+                horizon_end=horizon_end,
+                max_items=500,
+                strict=True,
+            )
+            violations = checked.sweep_boundary_queries(max_points=8)
+            assert not violations, f"{fixture_path} [{tz_name}]: {violations}"
+
+            # Directly probe every override start/window so late overrides are not clipped by max_points.
+            for ev in cal1.events:
+                if ev.recurrence_id is None:
+                    continue
+                ov_span = ev.timespan_of(tz)
+                if ov_span.end_utc + datetime.timedelta(hours=1) > horizon_end:
+                    continue
+                checked.at_instant(ov_span.start_utc)
+                checked.overlapping(
+                    ov_span.start_utc - datetime.timedelta(hours=1),
+                    ov_span.end_utc + datetime.timedelta(hours=1),
+                )
+
+            occs_before = [
+                _occurrence_signature(ev, tz)
+                for ev in cal1.timeline_tz(tz).overlapping(window_start, horizon_end)
+            ]
+            occs_after = [
+                _occurrence_signature(ev, tz)
+                for ev in cal2.timeline_tz(tz).overlapping(window_start, horizon_end)
+            ]
+            assert occs_after == occs_before, f"{fixture_path} [{tz_name}] round-trip"
+
+    if cal1.todos:
+        todos_before = [serialize_ical_component(td) for td in cal1.todos]
+        todos_after = [serialize_ical_component(td) for td in cal2.todos]
+        assert todos_after == todos_before, f"{fixture_path} VTODO round-trip"
