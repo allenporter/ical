@@ -1121,3 +1121,39 @@ def test_has_occurrence_date_max_does_not_overflow() -> None:
     recur = as_rrule(Recur.from_rrule("FREQ=DAILY;COUNT=3"), [], [], start)
     assert recur is not None
     assert has_occurrence(recur, datetime.date.max) is False
+
+
+@pytest.mark.parametrize(
+    ("rrule_str", "dtstart"),
+    [
+        pytest.param(
+            "FREQ=HOURLY;INTERVAL=4;BYHOUR=2",
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=_UTC),
+            id="build-time-hourly-empty-byset",
+        ),
+        pytest.param(
+            "FREQ=SECONDLY;INTERVAL=3600;BYHOUR=2;BYMINUTE=3",
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=_UTC),
+            id="iter-time-secondly-empty-rule",
+        ),
+        pytest.param(
+            "FREQ=WEEKLY;COUNT=1;BYHOUR=18;BYYEARDAY=1,60",
+            datetime.date(9999, 12, 31),
+            id="weekly-year-10000-overflow",
+        ),
+        pytest.param(
+            "FREQ=HOURLY;COUNT=2",
+            datetime.datetime(9999, 12, 31, 23, 0, tzinfo=_NY),
+            id="utc-step-year-9999-overflow",
+        ),
+    ],
+)
+def test_dateutil_errors_wrapped_as_recurrence_error(
+    rrule_str: str,
+    dtstart: datetime.datetime | datetime.date,
+) -> None:
+    """dateutil construction and iteration ValueError/OverflowError become RecurrenceError."""
+    with pytest.raises(RecurrenceError):
+        recur = as_rrule(Recur.from_rrule(rrule_str), [], [], dtstart)
+        assert recur is not None
+        list(recur)

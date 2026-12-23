@@ -644,3 +644,27 @@ def test_observance_extreme_until_clamps_without_overflow() -> None:
     )
     cal = IcsCalendarStream.calendar_from_ics(ics)
     assert len(list(cal.timeline)) == 1
+
+
+def test_normalize_recurrence_ids_handles_unconstructible_rrule() -> None:
+    """An unconstructible RRULE (build_rrule raising RecurrenceError) is skipped cleanly."""
+    master = Event.model_construct(
+        uid="bad-build",
+        dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+        rrule=Recur.from_rrule("FREQ=HOURLY;INTERVAL=4;BYHOUR=2"),
+        rdate=[],
+        exdate=[],
+        recurrence_id=None,
+    )
+    override = Event.model_construct(
+        uid="bad-build",
+        dtstart=datetime.datetime(2025, 5, 2, 11, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 2, 12, 0, tzinfo=datetime.UTC),
+        rrule=None,
+        rdate=[],
+        exdate=[],
+        recurrence_id=RecurrenceId("20250502T000000Z", tzinfo=datetime.UTC),
+    )
+    normalize_recurrence_ids([master, override])
+    assert override.recurrence_id == "20250502T000000Z"

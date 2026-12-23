@@ -172,13 +172,13 @@ def _has_occurrence(
     candidate: datetime.datetime,
 ) -> bool:
     """Return True if candidate matches an occurrence of the master series."""
-    ruleset = RulesetIterable(
-        dtstart,
-        [build_rrule(rrule, dtstart)],
-        [],
-        exdate,
-    )
     try:
+        ruleset = RulesetIterable(
+            dtstart,
+            [build_rrule(rrule, dtstart)],
+            [],
+            exdate,
+        )
         return has_occurrence(ruleset, candidate)
     except RecurrenceError:
         return False
