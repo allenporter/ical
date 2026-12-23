@@ -97,8 +97,11 @@ updated.
      end-to-end assertions)
    - Compliance with `AGENTS.md` and CI checks (`ruff`, `ty`, `codespell`,
      `yamllint`).
-2. Fix **every BLOCKING finding** (and clean low-risk non-blocking findings),
-   tightening tests or invariants where appropriate, then re-run Stage 3.
+2. Fix **every BLOCKING finding** and only high-signal non-blocking findings,
+   then re-run Stage 3. Do not add speculative shims or bespoke helpers for
+   contrived edge cases when matching existing codebase contracts is simpler,
+   and keep added tests proportional rather than writing one synthetic stub
+   test per review bullet.
 
 ## Stage 5: Ship & Close Issue
 1. Review `git status` and `git diff origin/main` one final time.
