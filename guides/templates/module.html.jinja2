@@ -1,0 +1,178 @@
+{% extends "default/module.html.jinja2" %}
+
+{% block title %}
+    {%- if module.modulename == "ical" -%}
+        ical — Python iCalendar Library Documentation
+    {%- elif module.modulename in nav_page_titles -%}
+        {{ nav_page_titles[module.modulename] }} — ical Documentation
+    {%- else -%}
+        {{ module.modulename }} — ical API Reference
+    {%- endif -%}
+{% endblock %}
+
+{% block nav %}
+    {% set rootprefix = "../" * module.modulename.count(".") if module else "" %}
+
+    <div class="ical-brand">
+        <a href="{{ rootprefix }}ical.html" class="ical-brand-link">
+            <span class="ical-brand-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                    <line x1="16" y1="2" x2="16" y2="6"></line>
+                    <line x1="8" y1="2" x2="8" y2="6"></line>
+                    <line x1="3" y1="10" x2="21" y2="10"></line>
+                </svg>
+            </span>
+            <div class="ical-brand-text">
+                <span class="ical-brand-title">ical</span>
+                <span class="ical-brand-subtitle">RFC 5545 Python</span>
+            </div>
+        </a>
+        <a href="https://github.com/allenporter/ical"
+           class="ical-github-badge"
+           title="View allenporter/ical on GitHub"
+           aria-label="GitHub Repository">
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path>
+            </svg>
+        </a>
+    </div>
+
+    {% block search_box %}
+        {{ super() }}
+    {% endblock %}
+
+    {% set toc_html = module.docstring | to_markdown | to_html | attr("toc_html") | clean_sidebar_toc %}
+
+    <div class="ical-nav-sections">
+        {# Overview & GitHub links #}
+        <ul class="ical-nav-list">
+            <li>
+                <a href="https://github.com/allenporter/ical" class="ical-nav-item">
+                    <span class="ical-external-link-label">
+                        <svg class="ical-nav-gh-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path>
+                        </svg>
+                        <span>GitHub Repository</span>
+                    </span>
+                    <span class="ical-external-arrow" aria-hidden="true">↗</span>
+                </a>
+            </li>
+            <li class="{{ 'active' if module.modulename == 'ical' else '' }}">
+                <a href="{{ rootprefix }}ical.html" class="ical-nav-item {{ 'current' if module.modulename == 'ical' else '' }}">
+                    Overview &amp; Quickstart
+                </a>
+                {% if module.modulename == "ical" and toc_html %}
+                    <div class="ical-inline-toc">
+                        {{ toc_html | safe }}
+                    </div>
+                {% endif %}
+            </li>
+        </ul>
+
+        {# Guide, Technical Article, and Architecture Sections #}
+        {% for section in nav_guide_sections %}
+            <div class="ical-nav-group">
+                <h2 class="ical-nav-heading">{{ section.title }}</h2>
+                <ul class="ical-nav-list">
+                    {% for item in section["items"] if item.module in all_modules %}
+                        {% set is_current = (module.modulename == item.module) %}
+                        <li class="{{ 'active' if is_current else '' }}">
+                            <a href="{{ rootprefix }}{{ item.module.replace('.', '/') }}.html"
+                               class="ical-nav-item {{ 'current' if is_current else '' }}">
+                                {{ item.title }}
+                            </a>
+                            {% if is_current and toc_html %}
+                                <div class="ical-inline-toc">
+                                    {{ toc_html | safe }}
+                                </div>
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        {% endfor %}
+
+        {# API Reference #}
+        {% set top_api_modules = get_child_modules("ical", all_modules) %}
+        {% if top_api_modules %}
+            <div class="ical-nav-group">
+                <h2 class="ical-nav-heading">API Reference</h2>
+                <ul class="ical-nav-list">
+                    {% for mod in top_api_modules %}
+                        {% set is_current = (module.modulename == mod.fullname) %}
+                        {% set is_branch = (is_current or module.modulename.startswith(mod.fullname + ".")) %}
+                        {% set children = get_child_modules(mod.fullname, all_modules) %}
+                        <li>
+                            <a href="{{ rootprefix }}{{ mod.fullname.replace('.', '/') }}.html"
+                               class="ical-nav-item {{ 'current' if is_current else ('active-branch' if is_branch else '') }}">
+                                <code>{{ mod.name }}</code>
+                            </a>
+                            {% if is_branch and children %}
+                                <ul class="ical-subnav-list">
+                                    {% for sub in children %}
+                                        {% set is_sub_current = (module.modulename == sub.fullname) %}
+                                        <li>
+                                            <a href="{{ rootprefix }}{{ sub.fullname.replace('.', '/') }}.html"
+                                               class="ical-subnav-item {{ 'current' if is_sub_current else '' }}">
+                                                <code>{{ sub.name }}</code>
+                                            </a>
+                                        </li>
+                                    {% endfor %}
+                                </ul>
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        {% endif %}
+
+        {# API Symbols for the active API module #}
+        {% set is_guide = module.modulename.startswith("ical.guides") %}
+        {% if not is_guide and module.modulename != "ical" and module.members %}
+            {% set members_html = nav_members(module.members.values()) | trim %}
+            {% if members_html and members_html != '<ul class="memberlist"></ul>' %}
+                <div class="ical-nav-group">
+                    <h2 class="ical-nav-heading">API Symbols</h2>
+                    {{ members_html | safe }}
+                </div>
+            {% endif %}
+        {% endif %}
+    </div>
+
+    {% block nav_footer %}
+        {{ super() }}
+    {% endblock %}
+
+    {% block attribution %}
+        {{ super() }}
+    {% endblock %}
+{% endblock nav %}
+
+{% block module_info %}
+    {% set is_guide = module.modulename.startswith("ical.guides") %}
+    {% set is_home = (module.modulename == "ical") %}
+    <section class="module-info">
+        {% block edit_button %}
+            {% set custom_edit_url = nav_edit_urls.get(module.modulename, edit_url) %}
+            {% if custom_edit_url and module.modulename != "ical.guides" %}
+                <a class="pdoc-button git-button" href="{{ custom_edit_url }}">Edit on GitHub</a>
+            {% endif %}
+        {% endblock %}
+        {% if is_guide and module.modulename != "ical.guides" %}
+            <div class="ical-guide-breadcrumb">
+                <a href="{{ '../' * module.modulename.count('.') }}ical.html">Documentation</a>
+                <span>/</span>
+                <span>{{ nav_page_titles.get(module.modulename, module.name) }}</span>
+            </div>
+        {% elif not is_guide and not is_home %}
+            {{ module_name() }}
+        {% endif %}
+        {{ docstring(module) }}
+        {% if not is_guide and not is_home %}
+            {{ view_source_state(module) }}
+            {{ view_source_button(module) }}
+            {{ view_source_code(module) }}
+        {% endif %}
+    </section>
+{% endblock %}
