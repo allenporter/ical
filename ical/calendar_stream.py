@@ -35,17 +35,17 @@ stream = await IcsCalendarStream.from_url("https://example.com/calendar.ics")
 
 from __future__ import annotations
 
-import base64
+import codecs
 import logging
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from .calendar import Calendar
 from .component import ComponentModel
-from .parsing.component import EncodeOptions, encode_content, parse_content
 from .exceptions import CalendarFetchError, CalendarParseError
-from pydantic import ConfigDict
+from .parsing.component import EncodeOptions, encode_content, parse_content
 
 if TYPE_CHECKING:
     import aiohttp
@@ -60,18 +60,31 @@ _ASYNC_EXTRA_ERROR = (
 )
 
 
-def _encode_basic_auth(username: str, password: str) -> str:
-    """Encode HTTP Basic Authentication credentials for the Authorization header."""
-    try:
-        from aiohttp import encode_basic_auth  # noqa: PLC0415
-    except ImportError:
-        if ":" in username:
-            raise ValueError(
-                'A ":" is not allowed in username (RFC 7617#section-2)'
-            ) from None
-        creds = f"{username}:{password}".encode()
-        return f"Basic {base64.b64encode(creds).decode('ascii')}"
-    return encode_basic_auth(username, password)
+def _decode_body(body: bytes, charset: str | None) -> str:
+    """Decode a response body using the response charset, or utf-8."""
+    if charset is not None:
+        try:
+            codecs.lookup(charset)
+        except LookupError:
+            charset = None
+    return body.decode(charset or "utf-8")
+
+
+async def _read_limited(
+    response: aiohttp.ClientResponse, url: str, max_bytes: int
+) -> str:
+    """Read a response body, raising if it is larger than max_bytes."""
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in response.content.iter_chunked(8192):
+        total += len(chunk)
+        if total > max_bytes:
+            raise CalendarParseError(
+                f"Calendar from url {url!r} exceeds the maximum size "
+                f"of {max_bytes} bytes"
+            )
+        chunks.append(chunk)
+    return _decode_body(b"".join(chunks), response.charset)
 
 
 class CalendarStream(ComponentModel):
@@ -101,6 +114,9 @@ class CalendarStream(ComponentModel):
         session: aiohttp.ClientSession | None = None,
         username: str | None = None,
         password: str | None = None,
+        timeout: aiohttp.ClientTimeout | float | None = None,
+        headers: Mapping[str, str] | None = None,
+        max_bytes: int | None = None,
     ) -> CalendarStream:
         """Async factory method to fetch and parse an rfc5545 iCalendar url.
 
@@ -125,6 +141,15 @@ class CalendarStream(ComponentModel):
             password="secret",
         )
         ```
+
+        Optional request options may be provided:
+
+        - `timeout`: total request timeout in seconds or an
+          `aiohttp.ClientTimeout`.
+        - `headers`: extra HTTP headers sent with the request, such as
+          `User-Agent` or `If-None-Match`.
+        - `max_bytes`: maximum response size in bytes; a larger response
+          raises `CalendarParseError`.
         """
         if password is not None and username is None:
             raise ValueError("username must be provided when password is specified")
@@ -134,18 +159,32 @@ class CalendarStream(ComponentModel):
         except ImportError as err:
             raise ImportError(_ASYNC_EXTRA_ERROR) from err
 
-        headers: dict[str, str] | None = None
+        request_headers = dict(headers) if headers is not None else {}
         if username is not None:
-            headers = {
-                "Authorization": _encode_basic_auth(username, password or ""),
-            }
+            request_headers["Authorization"] = aiohttp.encode_basic_auth(
+                username, password or ""
+            )
+        request_timeout: aiohttp.ClientTimeout | None = None
+        if timeout is not None:
+            request_timeout = (
+                timeout
+                if isinstance(timeout, aiohttp.ClientTimeout)
+                else aiohttp.ClientTimeout(total=timeout)
+            )
 
         async def _fetch(active_session: aiohttp.ClientSession) -> str:
+            request_kwargs: dict[str, Any] = {}
+            if request_headers:
+                request_kwargs["headers"] = request_headers
+            if request_timeout is not None:
+                request_kwargs["timeout"] = request_timeout
             try:
-                async with active_session.get(url, headers=headers) as response:
+                async with active_session.get(url, **request_kwargs) as response:
                     response.raise_for_status()
+                    if max_bytes is not None:
+                        return await _read_limited(response, url, max_bytes)
                     return await response.text()
-            except aiohttp.ClientError as err:
+            except (aiohttp.ClientError, TimeoutError) as err:
                 raise CalendarFetchError(
                     f"Failed to fetch calendar from url {url!r}: {err}"
                 ) from err
@@ -184,18 +223,24 @@ class IcsCalendarStream(CalendarStream):
         session: aiohttp.ClientSession | None = None,
         username: str | None = None,
         password: str | None = None,
+        timeout: aiohttp.ClientTimeout | float | None = None,
+        headers: Mapping[str, str] | None = None,
+        max_bytes: int | None = None,
     ) -> Calendar:
         """Async convenience method to fetch and load a single calendar from a url.
 
         See `from_url` for details on the optional `ical[async]` dependency,
-        the `session` argument, and HTTP Basic Authentication (`username` and
-        `password`).
+        the `session` argument, HTTP Basic Authentication (`username` and
+        `password`), and the `timeout`, `headers`, and `max_bytes` options.
         """
         stream = await cls.from_url(
             url,
             session=session,
             username=username,
             password=password,
+            timeout=timeout,
+            headers=headers,
+            max_bytes=max_bytes,
         )
         return cls._single_calendar(stream)
 
