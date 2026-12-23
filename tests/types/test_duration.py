@@ -1,6 +1,7 @@
 """Tests for DURATION data types."""
 
 import datetime
+import logging
 
 import pytest
 
@@ -65,20 +66,43 @@ def test_duration_zero_encoding() -> None:
     assert roundtripped.duration == datetime.timedelta(0)
 
 
+def test_legacy_bare_p_duration_parses_as_zero_and_encodes_pt0s(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test that legacy bare P from ical <= 14.3.1 parses as 0 with a warning and encodes PT0S."""
+    with caplog.at_level(logging.WARNING, logger="ical.types.duration"):
+        model = FakeModel.model_validate(
+            {"duration": [ParsedProperty(name="duration", value="P")]}
+        )
+
+    assert model.duration == datetime.timedelta(0)
+    assert len(caplog.records) == 1
+    assert "bare 'P'" in caplog.records[0].message
+
+    component = model.__encode_component_root__()
+    assert component.properties == [ParsedProperty(name="duration", value="PT0S")]
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="ical.types.duration"):
+        roundtripped = FakeModel.model_validate({"duration": component.properties})
+    assert roundtripped.duration == datetime.timedelta(0)
+    assert not caplog.records
+
+
 @pytest.mark.parametrize(
     "invalid_value",
     [
-        "P",
         "-P",
         "+P",
         "PT",
         "-PT",
+        "+PT",
         "P1DT",
         "P1000000000D",
     ],
 )
 def test_invalid_duration_values(invalid_value: str) -> None:
-    """Test that bare P/PT and overflowing durations raise CalendarParseError."""
+    """Test that signed bare P, bare PT, trailing T, and overflowing durations fail."""
     with pytest.raises((CalendarParseError, ValueError)):
         FakeModel.model_validate(
             {"duration": [ParsedProperty(name="duration", value=invalid_value)]}
