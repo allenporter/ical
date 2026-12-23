@@ -147,8 +147,7 @@ for event in timeline.overlapping(start, end):
     print(event.start, "->", event.end, "|", event.summary)
 ```
 
-> [!WARNING]
-> Never iterate `for event in cal.timeline:` without bounds on calendars you do not control. Any `RRULE` without `COUNT` or `UNTIL` (such as `FREQ=WEEKLY` above) expands forever and will loop indefinitely. Always use a bounded query like `overlapping(start, end)`, `included(start, end)`, or `on_date(day)`, or cap unbounded iterators with `itertools.islice`.
+> **Warning:** Never iterate `for event in cal.timeline:` without bounds on calendars you do not control. Any `RRULE` without `COUNT` or `UNTIL` (such as `FREQ=WEEKLY` above) expands forever and will loop indefinitely. Always use a bounded query like `overlapping(start, end)`, `included(start, end)`, or `on_date(day)`, or cap unbounded iterators with `itertools.islice`.
 
 ### `cal.timeline` vs. `cal.timeline_tz(tz)`
 
@@ -335,5 +334,5 @@ for fb in cal.freebusy:
 
 - [Managing Events & To-Dos with Stores](store.md) for adding, editing, and deleting events and to-dos safely.
 - [Recurrence Rules & Event Generation](recurrence.md) for how `RRULE`, `RDATE`, `EXDATE`, and `RECURRENCE-ID` overrides expand under the hood.
-- [Timezones & Custom TzInfo](timezone.md) for DST transitions, viewer timezones, and `VTIMEZONE` handling.
+- [Timezones, DST Folds, and TZif in iCalendar](timezone.md) for DST transitions, viewer timezones, and `VTIMEZONE` handling.
 - [Calendar Compatibility Layer](compatibility.md) for details on `enable_compat_mode` and provider-specific quirks.
