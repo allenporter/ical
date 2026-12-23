@@ -937,3 +937,123 @@ def test_this_and_future_range_query_before_slice_bound(
         )
     )
     assert [ev.summary for ev in late] == [expected_summary, expected_summary]
+
+
+def test_stray_rrule_on_single_instance_override_does_not_expand() -> None:
+    """Single-instance override with a stray unbounded RRULE emits once and excludes master (#710)."""
+    cal = _ics_cal(
+        "stray-rrule-710",
+        "SUMMARY:Weekly Dinner\n"
+        "DTSTART;TZID=Europe/Amsterdam:20230829T180000\n"
+        "DTEND;TZID=Europe/Amsterdam:20230830T000000\n"
+        "RRULE:FREQ=WEEKLY;UNTIL=20260525T215959Z",
+        "SUMMARY:Weekly Dinner (Moved)\n"
+        "DTSTART;TZID=Europe/Amsterdam:20251020T180000\n"
+        "DTEND;TZID=Europe/Amsterdam:20251021T000000\n"
+        "RECURRENCE-ID;TZID=Europe/Amsterdam:20251021T180000\n"
+        "RRULE:FREQ=WEEKLY",
+    )
+    ams = zoneinfo.ZoneInfo("Europe/Amsterdam")
+    tl = cal.timeline_tz(ams)
+
+    around_override = [
+        (ev.recurrence_id, ev.start.isoformat(), ev.summary)
+        for ev in tl.overlapping(
+            datetime.datetime(2025, 10, 14, 0, 0, tzinfo=ams),
+            datetime.datetime(2025, 10, 29, 0, 0, tzinfo=ams),
+        )
+    ]
+    assert around_override == [
+        ("20251014T180000", "2025-10-14T18:00:00+02:00", "Weekly Dinner"),
+        ("20251021T180000", "2025-10-20T18:00:00+02:00", "Weekly Dinner (Moved)"),
+        ("20251028T180000", "2025-10-28T18:00:00+01:00", "Weekly Dinner"),
+    ]
+
+    after_until = list(
+        tl.overlapping(
+            datetime.datetime(2026, 9, 1, 0, 0, tzinfo=ams),
+            datetime.datetime(2026, 10, 1, 0, 0, tzinfo=ams),
+        )
+    )
+    assert after_until == []
+
+
+def test_stray_rrule_on_all_day_override_suppresses_master() -> None:
+    """All-day single-instance override with stray RRULE suppresses master and emits once."""
+    cal = _ics_cal(
+        "stray-rrule-date",
+        "SUMMARY:Holiday\n"
+        "DTSTART;VALUE=DATE:20261001\n"
+        "DTEND;VALUE=DATE:20261002\n"
+        "RRULE:FREQ=DAILY;COUNT=3",
+        "SUMMARY:Moved Holiday\n"
+        "RECURRENCE-ID;VALUE=DATE:20261002\n"
+        "DTSTART;VALUE=DATE:20261004\n"
+        "DTEND;VALUE=DATE:20261005\n"
+        "RRULE:FREQ=DAILY;COUNT=5",
+    )
+    events = [
+        (ev.recurrence_id, ev.dtstart, ev.summary)
+        for ev in cal.timeline_tz(datetime.UTC)
+    ]
+    assert events == [
+        ("20261001", datetime.date(2026, 10, 1), "Holiday"),
+        ("20261003", datetime.date(2026, 10, 3), "Holiday"),
+        ("20261002", datetime.date(2026, 10, 4), "Moved Holiday"),
+    ]
+
+
+def test_stray_rrule_override_alongside_this_and_future() -> None:
+    """A stray-RRULE single-instance override coexists with a RANGE=THISANDFUTURE override."""
+    cal = _ics_cal(
+        "stray-rrule-taf",
+        "SUMMARY:Master\n"
+        "DTSTART:20261001T090000Z\n"
+        "DTEND:20261001T100000Z\n"
+        "RRULE:FREQ=DAILY;COUNT=4",
+        "SUMMARY:Future\n"
+        "RECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000Z\n"
+        "DTSTART:20261003T110000Z\n"
+        "DTEND:20261003T120000Z",
+        "SUMMARY:Moved Day 2\n"
+        "RECURRENCE-ID:20261002T090000Z\n"
+        "DTSTART:20261002T150000Z\n"
+        "DTEND:20261002T160000Z\n"
+        "RRULE:FREQ=DAILY;COUNT=5",
+    )
+    events = [
+        (ev.recurrence_id, ev.start.isoformat(), ev.summary)
+        for ev in cal.timeline_tz(datetime.UTC)
+    ]
+    assert events == [
+        ("20261001T090000Z", "2026-10-01T09:00:00+00:00", "Master"),
+        ("20261002T090000Z", "2026-10-02T15:00:00+00:00", "Moved Day 2"),
+        ("20261003T090000Z", "2026-10-03T11:00:00+00:00", "Future"),
+        ("20261004T090000Z", "2026-10-04T11:00:00+00:00", "Future"),
+    ]
+
+
+def test_legacy_shared_uid_split_segment_still_expands_after_truncated_master() -> None:
+    """When master is truncated strictly before RECURRENCE-ID, the split segment still expands."""
+    cal = _ics_cal(
+        "legacy-split-ok",
+        "SUMMARY:Prior\n"
+        "DTSTART:20261001T090000Z\n"
+        "DTEND:20261001T100000Z\n"
+        "RRULE:FREQ=DAILY;UNTIL=20261002T090000Z",
+        "SUMMARY:Future Split\n"
+        "RECURRENCE-ID:20261003T090000Z\n"
+        "DTSTART:20261003T110000Z\n"
+        "DTEND:20261003T120000Z\n"
+        "RRULE:FREQ=DAILY;COUNT=2",
+    )
+    events = [
+        (ev.recurrence_id, ev.start.isoformat(), ev.summary)
+        for ev in cal.timeline_tz(datetime.UTC)
+    ]
+    assert events == [
+        ("20261001T090000Z", "2026-10-01T09:00:00+00:00", "Prior"),
+        ("20261002T090000Z", "2026-10-02T09:00:00+00:00", "Prior"),
+        ("20261003T110000Z", "2026-10-03T11:00:00+00:00", "Future Split"),
+        ("20261004T110000Z", "2026-10-04T11:00:00+00:00", "Future Split"),
+    ]

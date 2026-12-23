@@ -30,6 +30,24 @@
     Event(dtstamp=datetime.datetime(2022, 7, 30, 15, 3, 14, tzinfo=datetime.timezone.utc), uid='20210214_reo046tof5lk55gc5kkrlkj778@google.com', dtstart=datetime.date(2021, 2, 14), dtend=datetime.date(2021, 2, 15), duration=None, summary="Valentine's Day", attendees=[], categories=[], classification=<Classification.PUBLIC: 'PUBLIC'>, comment=[], contacts=[], created=datetime.datetime(2021, 9, 10, 19, 0, 23, tzinfo=datetime.timezone.utc), description='Observance\nTo hide observances, go to Google Calendar Settings > Holidays in United States', geo=None, last_modified=datetime.datetime(2021, 9, 10, 19, 0, 23, tzinfo=datetime.timezone.utc), color=None, image=[], conference=[], location=None, organizer=None, priority=None, recurrence_id=None, related_to=[], related=[], resources=[], rrule=None, rdate=[], exdate=[], request_status=[], sequence=0, status=<EventStatus.CONFIRMED: 'CONFIRMED'>, transparency='TRANSPARENT', url=None, attach=[], extras=[], alarm=[]),
   ])
 # ---
+# name: test_iterate_events[icloud_calendar_quirks]
+  list([
+    Event(dtstamp=datetime.datetime(2025, 4, 7, 2, 32, 12, tzinfo=datetime.timezone.utc), uid='00000000-0000-4000-8000-000000000001', dtstart=datetime.datetime(2025, 2, 22, 10, 0, tzinfo=zoneinfo.ZoneInfo(key='Asia/Shanghai')), dtend=datetime.datetime(2025, 2, 22, 11, 15, tzinfo=zoneinfo.ZoneInfo(key='Asia/Shanghai')), duration=None, summary='Weekly Sync (Kickoff)', attendees=[], categories=[], classification=None, comment=[], contacts=[], created=datetime.datetime(2025, 2, 24, 9, 51, 36, tzinfo=datetime.timezone.utc), description=None, geo=None, last_modified=datetime.datetime(2025, 3, 19, 1, 15, 16, tzinfo=datetime.timezone.utc), color=None, image=[], conference=[], location=None, organizer=None, priority=None, recurrence_id='20250222T100000', related_to=[], related=[], resources=[], rrule=None, rdate=[], exdate=[], request_status=[], sequence=0, status=None, transparency=None, url=None, attach=[], extras=[], alarm=[]),
+    Event(dtstamp=datetime.datetime(2025, 4, 7, 2, 32, 12, tzinfo=datetime.timezone.utc), uid='00000000-0000-4000-8000-000000000001', dtstart=datetime.datetime(2025, 3, 1, 10, 0, tzinfo=zoneinfo.ZoneInfo(key='Asia/Shanghai')), dtend=datetime.datetime(2025, 3, 1, 11, 0, tzinfo=zoneinfo.ZoneInfo(key='Asia/Shanghai')), duration=None, summary='Weekly Sync', attendees=[], categories=[], classification=None, comment=[], contacts=[], created=datetime.datetime(2025, 2, 19, 7, 45, 50, tzinfo=datetime.timezone.utc), description=None, geo=None, last_modified=datetime.datetime(2025, 3, 19, 1, 15, 16, tzinfo=datetime.timezone.utc), color=None, image=[], conference=[], location=None, organizer=None, priority=None, recurrence_id='20250301T100000', related_to=[], related=[], resources=[], rrule=Recur(freq=<Frequency.WEEKLY: 'WEEKLY'>, until=datetime.datetime(2025, 3, 8, 3, 0, tzinfo=datetime.timezone.utc), count=None, interval=1, by_weekday=[], by_month_day=[], by_month=[], by_setpos=[], by_hour=[], by_minute=[], by_second=[], by_year_day=[], by_week_no=[], wkst=None), rdate=[], exdate=[], request_status=[], sequence=0, status=None, transparency=None, url=None, attach=[], extras=[ExtraProperty(name='x-apple-creator-identity', value='com.apple.calendar', params=None), ExtraProperty(name='x-apple-creator-team-identity', value='0000000000', params=None)], alarm=[]),
+    Event(dtstamp=datetime.datetime(2025, 4, 7, 2, 32, 12, tzinfo=datetime.timezone.utc), uid='00000000-0000-4000-8000-000000000002', dtstart=datetime.datetime(2025, 3, 3, 14, 0, tzinfo=zoneinfo.ZoneInfo(key='Asia/Shanghai')), dtend=datetime.datetime(2025, 3, 3, 15, 0, tzinfo=zoneinfo.ZoneInfo(key='Asia/Shanghai')), duration=None, summary='Design Review', attendees=[], categories=[], classification=None, comment=[], contacts=[], created=datetime.datetime(2025, 3, 1, 8, 0, tzinfo=datetime.timezone.utc), description=None, geo=None, last_modified=datetime.datetime(2025, 3, 20, 12, 0, tzinfo=datetime.timezone.utc), color=None, image=[], conference=[], location='Conference Room A\n100 Main St', organizer=None, priority=None, recurrence_id='20250303T140000', related_to=[], related=[], resources=[], rrule=Recur(freq=<Frequency.WEEKLY: 'WEEKLY'>, until=datetime.datetime(2025, 3, 31, 6, 0, tzinfo=datetime.timezone.utc), count=None, interval=1, by_weekday=[], by_month_day=[], by_month=[], by_setpos=[], by_hour=[], by_minute=[], by_second=[], by_year_day=[], by_week_no=[], wkst=None), rdate=[], exdate=[datetime.datetime(2025, 3, 10, 14, 0, tzinfo=zoneinfo.ZoneInfo(key='Asia/Shanghai')), datetime.datetime(2025, 3, 17, 14, 0, tzinfo=zoneinfo.ZoneInfo(key='Asia/Shanghai'))], request_status=[], sequence=2, status=None, transparency=None, url=None, attach=[], extras=[ExtraProperty(name='x-apple-structured-location', value='geo:31.230416,121.473701', params=[ExtraPropertyParameter(name='VALUE', values=['URI']), ExtraPropertyParameter(name='X-ADDRESS', values=['100 Main St']), ExtraPropertyParameter(name='X-TITLE', values=['Conference Room A'])]), ExtraProperty(name='x-apple-travel-advisory-behavior', value='AUTOMATIC', params=None)], alarm=[Alarm(action='DISPLAY', trigger=datetime.timedelta(days=-1, seconds=85500), trigger_related=<Related.START: 'START'>, duration=None, repeat=None, description='Reminder', summary=None, attendees=[], attach=[], extras=[ExtraProperty(name='uid', value='00000000-0000-4000-8000-0000000000a1', params=None), ExtraProperty(name='x-wr-alarmuid', value='00000000-0000-4000-8000-0000000000a1', params=None)])]),
+    Event(dtstamp=datetime.datetime(2025, 4, 7, 2, 32, 12, tzinfo=datetime.timezone.utc), uid='00000000-0000-4000-8000-000000000001', dtstart=datetime.datetime(2025, 3, 8, 10, 30, tzinfo=zoneinfo.ZoneInfo(key='Asia/Shanghai')), dtend=datetime.datetime(2025, 3, 8, 11, 30, tzinfo=zoneinfo.ZoneInfo(key='Asia/Shanghai')), duration=None, summary='Weekly Sync (Final)', attendees=[], categories=[], classification=None, comment=[], contacts=[], created=datetime.datetime(2025, 4, 7, 2, 32, 7, tzinfo=datetime.timezone.utc), description=None, geo=None, last_modified=datetime.datetime(2025, 4, 7, 2, 32, 7, tzinfo=datetime.timezone.utc), color=None, image=[], conference=[], location=None, organizer=None, priority=None, recurrence_id='20250308T100000', related_to=[], related=[], resources=[], rrule=None, rdate=[], exdate=[], request_status=[], sequence=0, status=None, transparency=None, url=None, attach=[], extras=[], alarm=[]),
+    Event(dtstamp=datetime.datetime(2025, 4, 7, 2, 32, 12, tzinfo=datetime.timezone.utc), uid='00000000-0000-4000-8000-000000000002', dtstart=datetime.datetime(2025, 3, 25, 15, 30, tzinfo=zoneinfo.ZoneInfo(key='Asia/Shanghai')), dtend=datetime.datetime(2025, 3, 25, 16, 30, tzinfo=zoneinfo.ZoneInfo(key='Asia/Shanghai')), duration=None, summary='Design Review (Moved)', attendees=[], categories=[], classification=None, comment=[], contacts=[], created=datetime.datetime(2025, 3, 20, 12, 5, tzinfo=datetime.timezone.utc), description=None, geo=None, last_modified=datetime.datetime(2025, 3, 20, 12, 5, tzinfo=datetime.timezone.utc), color=None, image=[], conference=[], location=None, organizer=None, priority=None, recurrence_id='20250324T140000', related_to=[], related=[], resources=[], rrule=None, rdate=[], exdate=[], request_status=[], sequence=2, status=None, transparency=None, url=None, attach=[], extras=[], alarm=[]),
+  ])
+# ---
+# name: test_iterate_events[icloud_stray_rrule_overrides]
+  list([
+    Event(dtstamp=datetime.datetime(2026, 5, 21, 18, 13, 38, tzinfo=datetime.timezone.utc), uid='00000000-0000-4000-8000-000000000710', dtstart=datetime.datetime(2023, 8, 29, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), dtend=datetime.datetime(2023, 8, 30, 0, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), duration=None, summary='Weekly Dinner', attendees=[], categories=[], classification=None, comment=[], contacts=[], created=datetime.datetime(2023, 8, 28, 11, 37, 30, tzinfo=datetime.timezone.utc), description=None, geo=None, last_modified=datetime.datetime(2026, 5, 21, 18, 13, 38, tzinfo=datetime.timezone.utc), color=None, image=[], conference=[], location=None, organizer=None, priority=None, recurrence_id='20230829T180000', related_to=[], related=[], resources=[], rrule=Recur(freq=<Frequency.WEEKLY: 'WEEKLY'>, until=datetime.datetime(2026, 5, 25, 21, 59, 59, tzinfo=datetime.timezone.utc), count=None, interval=1, by_weekday=[], by_month_day=[], by_month=[], by_setpos=[], by_hour=[], by_minute=[], by_second=[], by_year_day=[], by_week_no=[], wkst=None), rdate=[], exdate=[datetime.datetime(2023, 12, 26, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 10, 8, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2023, 11, 28, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 2, 6, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2026, 4, 7, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 10, 1, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 7, 15, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 2, 27, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2023, 11, 21, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 12, 31, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 3, 19, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 5, 7, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 10, 14, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2026, 5, 19, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 1, 21, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 8, 26, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 1, 2, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 5, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 4, 1, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 10, 15, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 3, 4, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2023, 9, 26, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 7, 9, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam'))], request_status=[], sequence=0, status=None, transparency=None, url=None, attach=[], extras=[], alarm=[]),
+    Event(dtstamp=datetime.datetime(2026, 5, 21, 18, 13, 38, tzinfo=datetime.timezone.utc), uid='00000000-0000-4000-8000-000000000710', dtstart=datetime.datetime(2023, 9, 5, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), dtend=datetime.datetime(2023, 9, 6, 0, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), duration=None, summary='Weekly Dinner', attendees=[], categories=[], classification=None, comment=[], contacts=[], created=datetime.datetime(2023, 8, 28, 11, 37, 30, tzinfo=datetime.timezone.utc), description=None, geo=None, last_modified=datetime.datetime(2026, 5, 21, 18, 13, 38, tzinfo=datetime.timezone.utc), color=None, image=[], conference=[], location=None, organizer=None, priority=None, recurrence_id='20230905T180000', related_to=[], related=[], resources=[], rrule=Recur(freq=<Frequency.WEEKLY: 'WEEKLY'>, until=datetime.datetime(2026, 5, 25, 21, 59, 59, tzinfo=datetime.timezone.utc), count=None, interval=1, by_weekday=[], by_month_day=[], by_month=[], by_setpos=[], by_hour=[], by_minute=[], by_second=[], by_year_day=[], by_week_no=[], wkst=None), rdate=[], exdate=[datetime.datetime(2023, 12, 26, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 10, 8, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2023, 11, 28, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 2, 6, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2026, 4, 7, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 10, 1, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 7, 15, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 2, 27, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2023, 11, 21, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 12, 31, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 3, 19, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 5, 7, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 10, 14, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2026, 5, 19, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 1, 21, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 8, 26, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 1, 2, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 5, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 4, 1, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 10, 15, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 3, 4, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2023, 9, 26, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 7, 9, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam'))], request_status=[], sequence=0, status=None, transparency=None, url=None, attach=[], extras=[], alarm=[]),
+    Event(dtstamp=datetime.datetime(2023, 9, 5, 11, 47, 52, tzinfo=datetime.timezone.utc), uid='00000000-0000-4000-8000-000000000710', dtstart=datetime.datetime(2023, 9, 13, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), dtend=datetime.datetime(2023, 9, 14, 0, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), duration=None, summary='Weekly Dinner', attendees=[], categories=[], classification=None, comment=[], contacts=[], created=datetime.datetime(2023, 8, 28, 11, 37, 30, tzinfo=datetime.timezone.utc), description=None, geo=None, last_modified=datetime.datetime(2023, 9, 5, 11, 47, 52, tzinfo=datetime.timezone.utc), color=None, image=[], conference=[], location=None, organizer=None, priority=None, recurrence_id='20230912T180000', related_to=[], related=[], resources=[], rrule=None, rdate=[], exdate=[], request_status=[], sequence=0, status=None, transparency=None, url=None, attach=[], extras=[], alarm=[]),
+    Event(dtstamp=datetime.datetime(2026, 5, 21, 18, 13, 38, tzinfo=datetime.timezone.utc), uid='00000000-0000-4000-8000-000000000710', dtstart=datetime.datetime(2023, 9, 19, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), dtend=datetime.datetime(2023, 9, 20, 0, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), duration=None, summary='Weekly Dinner', attendees=[], categories=[], classification=None, comment=[], contacts=[], created=datetime.datetime(2023, 8, 28, 11, 37, 30, tzinfo=datetime.timezone.utc), description=None, geo=None, last_modified=datetime.datetime(2026, 5, 21, 18, 13, 38, tzinfo=datetime.timezone.utc), color=None, image=[], conference=[], location=None, organizer=None, priority=None, recurrence_id='20230919T180000', related_to=[], related=[], resources=[], rrule=Recur(freq=<Frequency.WEEKLY: 'WEEKLY'>, until=datetime.datetime(2026, 5, 25, 21, 59, 59, tzinfo=datetime.timezone.utc), count=None, interval=1, by_weekday=[], by_month_day=[], by_month=[], by_setpos=[], by_hour=[], by_minute=[], by_second=[], by_year_day=[], by_week_no=[], wkst=None), rdate=[], exdate=[datetime.datetime(2023, 12, 26, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 10, 8, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2023, 11, 28, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 2, 6, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2026, 4, 7, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 10, 1, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 7, 15, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 2, 27, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2023, 11, 21, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 12, 31, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 3, 19, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 5, 7, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 10, 14, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2026, 5, 19, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 1, 21, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 8, 26, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 1, 2, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 5, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 4, 1, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 10, 15, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2025, 3, 4, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2023, 9, 26, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), datetime.datetime(2024, 7, 9, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam'))], request_status=[], sequence=0, status=None, transparency=None, url=None, attach=[], extras=[], alarm=[]),
+    Event(dtstamp=datetime.datetime(2023, 10, 1, 21, 35, 22, tzinfo=datetime.timezone.utc), uid='00000000-0000-4000-8000-000000000710', dtstart=datetime.datetime(2023, 10, 3, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), dtend=datetime.datetime(2023, 10, 3, 22, 0, tzinfo=zoneinfo.ZoneInfo(key='Europe/Amsterdam')), duration=None, summary='Weekly Dinner', attendees=[], categories=[], classification=None, comment=[], contacts=[], created=datetime.datetime(2023, 8, 28, 11, 37, 30, tzinfo=datetime.timezone.utc), description=None, geo=None, last_modified=datetime.datetime(2023, 10, 1, 21, 35, 22, tzinfo=datetime.timezone.utc), color=None, image=[], conference=[], location=None, organizer=None, priority=None, recurrence_id='20231003T180000', related_to=[], related=[], resources=[], rrule=None, rdate=[], exdate=[], request_status=[], sequence=0, status=None, transparency=None, url=None, attach=[], extras=[], alarm=[]),
+  ])
+# ---
 # name: test_iterate_events[recurring_event]
   list([
     Event(dtstamp=datetime.datetime(2025, 5, 4, 15, 1, 36, tzinfo=datetime.timezone.utc), uid='v8rukz8ier7ijmn@google.com', dtstart=datetime.date(2025, 5, 5), dtend=datetime.date(2025, 5, 6), duration=None, summary='Some Event', attendees=[], categories=[], classification=None, comment=[], contacts=[], created=datetime.datetime(2025, 5, 4, 14, 56, 10, tzinfo=datetime.timezone.utc), description=None, geo=None, last_modified=datetime.datetime(2025, 5, 4, 14, 57, 29, tzinfo=datetime.timezone.utc), color=None, image=[], conference=[], location=None, organizer=None, priority=None, recurrence_id='20250505', related_to=[], related=[], resources=[], rrule=Recur(freq=<Frequency.DAILY: 'DAILY'>, until=None, count=None, interval=1, by_weekday=[], by_month_day=[], by_month=[], by_setpos=[], by_hour=[], by_minute=[], by_second=[], by_year_day=[], by_week_no=[], wkst=None), rdate=[], exdate=[], request_status=[], sequence=0, status=<EventStatus.CONFIRMED: 'CONFIRMED'>, transparency='TRANSPARENT', url=None, attach=[], extras=[], alarm=[]),
@@ -1995,6 +2013,378 @@
   TZNAME:UTC
   END:STANDARD
   END:VTIMEZONE
+  END:VCALENDAR
+  '''
+# ---
+# name: test_parse[icloud_calendar_quirks]
+  '''
+  BEGIN:VCALENDAR
+  CALSCALE:GREGORIAN
+  PRODID:-//caldav.icloud.com//CALDAVJ 2514B607//EN
+  VERSION:2.0
+  X-WR-CALNAME:Work
+  X-APPLE-CALENDAR-COLOR:#1BADF8
+  BEGIN:VEVENT
+  DTSTAMP:20250407T023212Z
+  UID:00000000-0000-4000-8000-000000000001
+  DTSTART;TZID=Asia/Shanghai:20250222T100000
+  DTEND;TZID=Asia/Shanghai:20250222T110000
+  SUMMARY:Weekly Sync
+  CREATED:20250219T074550Z
+  LAST-MODIFIED:20250319T011516Z
+  RRULE:FREQ=WEEKLY;UNTIL=20250308T030000Z
+  SEQUENCE:0
+  X-APPLE-CREATOR-IDENTITY:com.apple.calendar
+  X-APPLE-CREATOR-TEAM-IDENTITY:0000000000
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20250407T023212Z
+  UID:00000000-0000-4000-8000-000000000001
+  DTSTART;TZID=Asia/Shanghai:20250222T100000
+  DTEND;TZID=Asia/Shanghai:20250222T111500
+  SUMMARY:Weekly Sync (Kickoff)
+  CREATED:20250224T095136Z
+  LAST-MODIFIED:20250319T011516Z
+  RECURRENCE-ID;TZID=Asia/Shanghai:20250222T100000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20250407T023212Z
+  UID:00000000-0000-4000-8000-000000000001
+  DTSTART;TZID=Asia/Shanghai:20250308T103000
+  DTEND;TZID=Asia/Shanghai:20250308T113000
+  SUMMARY:Weekly Sync (Final)
+  CREATED:20250407T023207Z
+  LAST-MODIFIED:20250407T023207Z
+  RECURRENCE-ID;TZID=Asia/Shanghai:20250308T100000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20250407T023212Z
+  UID:00000000-0000-4000-8000-000000000002
+  DTSTART;TZID=Asia/Shanghai:20250303T140000
+  DTEND;TZID=Asia/Shanghai:20250303T150000
+  SUMMARY:Design Review
+  CREATED:20250301T080000Z
+  LAST-MODIFIED:20250320T120000Z
+  LOCATION:Conference Room A\n100 Main St
+  RRULE:FREQ=WEEKLY;UNTIL=20250331T060000Z
+  EXDATE;TZID=Asia/Shanghai:20250310T140000
+  EXDATE;TZID=Asia/Shanghai:20250317T140000
+  SEQUENCE:2
+  X-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-ADDRESS=100 Main St;X-TITLE=Confere
+   nce Room A:geo:31.230416,121.473701
+  X-APPLE-TRAVEL-ADVISORY-BEHAVIOR:AUTOMATIC
+  BEGIN:VALARM
+  ACTION:DISPLAY
+  TRIGGER:-PT15M
+  DESCRIPTION:Reminder
+  UID:00000000-0000-4000-8000-0000000000a1
+  X-WR-ALARMUID:00000000-0000-4000-8000-0000000000a1
+  END:VALARM
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20250407T023212Z
+  UID:00000000-0000-4000-8000-000000000002
+  DTSTART;TZID=Asia/Shanghai:20250325T153000
+  DTEND;TZID=Asia/Shanghai:20250325T163000
+  SUMMARY:Design Review (Moved)
+  CREATED:20250320T120500Z
+  LAST-MODIFIED:20250320T120500Z
+  RECURRENCE-ID;TZID=Asia/Shanghai:20250324T140000
+  SEQUENCE:2
+  END:VEVENT
+  BEGIN:VTIMEZONE
+  TZID:Asia/Shanghai
+  BEGIN:STANDARD
+  DTSTART:19890917T020000
+  TZOFFSETTO:+0800
+  TZOFFSETFROM:+0900
+  TZNAME:CST
+  END:STANDARD
+  END:VTIMEZONE
+  END:VCALENDAR
+  '''
+# ---
+# name: test_parse[icloud_stray_rrule_overrides]
+  '''
+  BEGIN:VCALENDAR
+  PRODID:-//caldav.icloud.com//CALDAVJ 2632B909//EN
+  VERSION:2.0
+  X-WR-CALNAME:Personal
+  X-APPLE-CALENDAR-COLOR:#1BADF8
+  BEGIN:VEVENT
+  DTSTAMP:20260521T181338Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20230829T180000
+  DTEND;TZID=Europe/Amsterdam:20230830T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20260521T181338Z
+  RRULE:FREQ=WEEKLY;UNTIL=20260525T215959Z
+  EXDATE;TZID=Europe/Amsterdam:20231226T180000
+  EXDATE;TZID=Europe/Amsterdam:20241008T180000
+  EXDATE;TZID=Europe/Amsterdam:20231128T180000
+  EXDATE;TZID=Europe/Amsterdam:20240206T180000
+  EXDATE;TZID=Europe/Amsterdam:20260407T180000
+  EXDATE;TZID=Europe/Amsterdam:20241001T180000
+  EXDATE;TZID=Europe/Amsterdam:20250715T180000
+  EXDATE;TZID=Europe/Amsterdam:20240227T180000
+  EXDATE;TZID=Europe/Amsterdam:20231121T180000
+  EXDATE;TZID=Europe/Amsterdam:20241231T180000
+  EXDATE;TZID=Europe/Amsterdam:20240319T180000
+  EXDATE;TZID=Europe/Amsterdam:20240507T180000
+  EXDATE;TZID=Europe/Amsterdam:20251014T180000
+  EXDATE;TZID=Europe/Amsterdam:20260519T180000
+  EXDATE;TZID=Europe/Amsterdam:20250121T180000
+  EXDATE;TZID=Europe/Amsterdam:20250826T180000
+  EXDATE;TZID=Europe/Amsterdam:20240102T180000
+  EXDATE;TZID=Europe/Amsterdam:20250520T180000
+  EXDATE;TZID=Europe/Amsterdam:20250401T180000
+  EXDATE;TZID=Europe/Amsterdam:20241015T180000
+  EXDATE;TZID=Europe/Amsterdam:20250304T180000
+  EXDATE;TZID=Europe/Amsterdam:20230926T180000
+  EXDATE;TZID=Europe/Amsterdam:20240709T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20230905T114752Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20230913T180000
+  DTEND;TZID=Europe/Amsterdam:20230914T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20230905T114752Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20230912T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20231001T213522Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20231003T180000
+  DTEND;TZID=Europe/Amsterdam:20231003T220000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20231001T213522Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20231003T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20231012T163830Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20231011T150000
+  DTEND;TZID=Europe/Amsterdam:20231011T220000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20231012T163830Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20231010T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20240216T135437Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20240221T180000
+  DTEND;TZID=Europe/Amsterdam:20240222T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20240216T135437Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20240220T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20240520T211009Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20240521T180000
+  DTEND;TZID=Europe/Amsterdam:20240521T220000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20240520T211009Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20240521T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20240611T081556Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20240612T180000
+  DTEND;TZID=Europe/Amsterdam:20240613T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20240611T081556Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20240611T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20240906T101520Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20240903T220000
+  DTEND;TZID=Europe/Amsterdam:20240904T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20240906T101520Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20240903T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20241007T173650Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20241025T180000
+  DTEND;TZID=Europe/Amsterdam:20241026T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20241007T173650Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20241022T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20241122T210606Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20241122T163000
+  DTEND;TZID=Europe/Amsterdam:20241122T213000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20241122T210606Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20241119T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20241201T133808Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20241203T180000
+  DTEND;TZID=Europe/Amsterdam:20241203T200000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20241201T133808Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20241203T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20241215T214101Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20241218T180000
+  DTEND;TZID=Europe/Amsterdam:20241219T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20241215T214101Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20241217T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20241222T143403Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20241224T180000
+  DTEND;TZID=Europe/Amsterdam:20241224T200000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20241222T143403Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20241224T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20250120T152759Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20250127T180000
+  DTEND;TZID=Europe/Amsterdam:20250128T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20250120T152759Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20250128T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20250318T214430Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20250326T180000
+  DTEND;TZID=Europe/Amsterdam:20250327T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20250318T214430Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20250325T180000
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20250505T183041Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20250514T180000
+  DTEND;TZID=Europe/Amsterdam:20250515T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20250505T183041Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20250513T180000
+  RRULE:FREQ=WEEKLY
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20250617T174352Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20250625T180000
+  DTEND;TZID=Europe/Amsterdam:20250626T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20250617T174352Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20250624T180000
+  RRULE:FREQ=WEEKLY
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20250830T193247Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20250910T180000
+  DTEND;TZID=Europe/Amsterdam:20250911T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20250830T193247Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20250909T180000
+  RRULE:FREQ=WEEKLY
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20251005T194346Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20251020T180000
+  DTEND;TZID=Europe/Amsterdam:20251021T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20251005T194346Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20251021T180000
+  RRULE:FREQ=WEEKLY
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20260125T132904Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20260128T180000
+  DTEND;TZID=Europe/Amsterdam:20260129T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20260125T132904Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20260127T180000
+  RRULE:FREQ=WEEKLY
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20260324T191238Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20260415T180000
+  DTEND;TZID=Europe/Amsterdam:20260416T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20260324T191238Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20260414T180000
+  RRULE:FREQ=WEEKLY
+  SEQUENCE:0
+  END:VEVENT
+  BEGIN:VEVENT
+  DTSTAMP:20260419T195759Z
+  UID:00000000-0000-4000-8000-000000000710
+  DTSTART;TZID=Europe/Amsterdam:20260422T180000
+  DTEND;TZID=Europe/Amsterdam:20260423T000000
+  SUMMARY:Weekly Dinner
+  CREATED:20230828T113730Z
+  LAST-MODIFIED:20260419T195759Z
+  RECURRENCE-ID;TZID=Europe/Amsterdam:20260421T180000
+  RRULE:FREQ=WEEKLY
+  SEQUENCE:0
+  END:VEVENT
   END:VCALENDAR
   '''
 # ---

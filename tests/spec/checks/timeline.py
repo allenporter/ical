@@ -134,18 +134,44 @@ def _parse_override_temporals(
 
 def _expand_uid(uid: str, comps: list[Component], out: OccurrenceMap) -> None:
     """Expand one UID's generators, then apply RANGE=THISANDFUTURE and single overrides."""
-    generators = [c for c in comps if not is_override(c) and c.get("dtstart")]
-    generators.sort(key=lambda c: c.get("recurrence_id") is not None)
-    ref = try_parse(generators[0]["dtstart"], "dtstart") if generators else None
+    masters = [c for c in comps if c.get("recurrence_id") is None and c.get("dtstart")]
+    future_rec = [
+        c
+        for c in comps
+        if not is_override(c)
+        and c.get("recurrence_id") is not None
+        and c.get("recurrence_id_range") == "THISANDFUTURE"
+        and c.get("dtstart")
+    ]
+    ambiguous_rrule = [
+        c
+        for c in comps
+        if not is_override(c)
+        and c.get("recurrence_id") is not None
+        and c.get("recurrence_id_range") != "THISANDFUTURE"
+        and c.get("rrule")
+        and c.get("dtstart")
+    ]
+    legacy_rdate = [
+        c
+        for c in comps
+        if not is_override(c)
+        and c.get("recurrence_id") is not None
+        and c.get("recurrence_id_range") != "THISANDFUTURE"
+        and not c.get("rrule")
+        and c.get("rdate")
+        and c.get("dtstart")
+    ]
+    ref = try_parse(masters[0]["dtstart"], "dtstart") if masters else None
     future_rec_bounds: list[tuple[Component, ParsedTemporal]] = [
         (g, pt_fg)
-        for g in generators
-        if g.get("recurrence_id") is not None
-        and g.get("recurrence_id_range") == "THISANDFUTURE"
-        and (pt_fg := try_parse(g["recurrence_id"], "recurrence_id")) is not None
+        for g in future_rec
+        if (pt_fg := try_parse(g["recurrence_id"], "recurrence_id")) is not None
     ]
     slot_pts: dict[str, ParsedTemporal] = {}
-    for gen in generators:
+    master_pts: list[ParsedTemporal] = []
+
+    def _expand_gen(gen: Component, *, is_master: bool) -> None:
         dur = _duration(gen)
         pt_gen = try_parse(gen["dtstart"], "dtstart")
         cutoff = (
@@ -158,6 +184,31 @@ def _expand_uid(uid: str, comps: list[Component], out: OccurrenceMap) -> None:
                 continue
             out[(uid, rid)] = _occurrence(gen, pt, pt, dur)
             slot_pts[rid] = pt
+            if is_master:
+                master_pts.append(pt)
+
+    for gen in masters:
+        _expand_gen(gen, is_master=True)
+
+    stray_rrule_overrides: list[Component] = []
+    legacy_segments: list[Component] = list(legacy_rdate)
+    for comp in ambiguous_rrule:
+        pt_rid, _ = _parse_override_temporals(comp, ref)
+        if any(
+            pt.is_date == pt_rid.is_date
+            and pt.dt_utc_or_naive >= pt_rid.dt_utc_or_naive
+            for pt in master_pts
+        ):
+            stray_rrule_overrides.append(comp)
+        else:
+            legacy_segments.append(comp)
+
+    for gen in (*legacy_segments, *future_rec):
+        _expand_gen(gen, is_master=False)
+
+    generators = [*masters, *legacy_segments, *future_rec]
+    if ref is None and generators:
+        ref = try_parse(generators[0]["dtstart"], "dtstart")
 
     future_overrides = [
         c
@@ -200,9 +251,12 @@ def _expand_uid(uid: str, comps: list[Component], out: OccurrenceMap) -> None:
                     ov, pt_bound, pt_start, ov_dur
                 )
 
-    for ov in comps:
-        if not is_override(ov) or ov.get("recurrence_id_range") == "THISANDFUTURE":
-            continue
+    single_overrides = [
+        ov
+        for ov in comps
+        if is_override(ov) and ov.get("recurrence_id_range") != "THISANDFUTURE"
+    ]
+    for ov in (*single_overrides, *stray_rrule_overrides):
         pt_rid, pt_start = _parse_override_temporals(ov, ref)
         out[(uid, format_canonical_rid(pt_rid))] = _occurrence(
             ov, pt_rid, pt_start, _duration(ov)
