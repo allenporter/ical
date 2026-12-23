@@ -123,16 +123,21 @@ def build_rrule(
     ``RulesetIterable`` use this helper instead so pure sub-daily DST rules
     step in UTC and convert each occurrence back to ``dtstart``'s timezone.
     """
-    if (
-        isinstance(dtstart, datetime.datetime)
-        and dtstart.tzinfo is not None
-        and not isinstance(dtstart.tzinfo, datetime.timezone)
-        and _is_pure_subdaily(rule)
-    ):
-        return _UtcToZoneIterable(
-            rule.as_rrule(dtstart.astimezone(datetime.UTC)), dtstart.tzinfo
-        )
-    return rule.as_rrule(dtstart)
+    try:
+        if (
+            isinstance(dtstart, datetime.datetime)
+            and dtstart.tzinfo is not None
+            and not isinstance(dtstart.tzinfo, datetime.timezone)
+            and _is_pure_subdaily(rule)
+        ):
+            return _UtcToZoneIterable(
+                rule.as_rrule(dtstart.astimezone(datetime.UTC)), dtstart.tzinfo
+            )
+        return rule.as_rrule(dtstart)
+    except (ValueError, OverflowError) as err:
+        raise RecurrenceError(
+            f"Error constructing recurrence rule ({rule.as_rrule_str()}): {err!s}"
+        ) from err
 
 
 def _defloat(
@@ -405,7 +410,7 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
                 yield from cached.iter_from(cutoff)
             else:
                 yield from cached
-        except TypeError as err:
+        except (TypeError, ValueError, OverflowError) as err:
             key = _rule_cache_key(self._dtstart, self._rrule, self._rdate, self._exdate)
             with _RECURRENCE_CACHE_LOCK:
                 _RECURRENCE_CACHE.pop(key, None)
