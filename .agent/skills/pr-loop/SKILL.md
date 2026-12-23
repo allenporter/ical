@@ -51,10 +51,16 @@ suite (test, invariant, or lint rule) so the defect class cannot recur.
        state changes applied explicitly at the caller boundary)
    - Edge cases (DST transitions, floating vs. aware datetimes, untrusted input
      bounds, RFC compliance) and exact tests to add.
-3. **Design-tradeoff pause:** If the issue contains unresolved API or behavioral
-   tradeoffs (for example, public API shape or error vs. coercion semantics),
-   explain the options in plain English (`AGENTS.md` §5) and confirm with the
-   user before writing code.
+3. **Scope & 90%-solution check (pause if needed):**
+   - If a multi-part issue spans several independent areas (risking a large
+     multi-concern PR), propose splitting it into smaller sequential PRs.
+   - Prefer the minimal 90% solution that satisfies real callers today: challenge
+     speculative "nice-to-have" bullets in an issue (such as extra warning logs
+     + `caplog` plumbing, or rich error-reporting APIs with no consumer yet)
+     rather than implementing them by default.
+   - If unresolved API, scope, or behavioral tradeoffs remain, explain the
+     options in plain English (`AGENTS.md` §5) and confirm with the user before
+     writing code.
 4. For non-trivial design, parsing, recurrence, timezone, or store changes, run
    a read-only `research` subagent to hostile-review the plan before coding.
 
@@ -63,15 +69,27 @@ suite (test, invariant, or lint rule) so the defect class cannot recur.
    - Zero `# type: ignore`, `# noqa`, or `# pylint: disable` suppressions — fix
      the underlying types or design instead.
    - Reuse existing public contracts and helpers rather than adding parallel
-     hooks or defensive `getattr(...)` fallbacks.
+     hooks, defensive `getattr(...)` fallbacks, or gratuitous signature churn
+     (e.g., changing a `@classmethod` to a module function without need).
    - Avoid unreachable fallback branches (they fail `codecov/patch`).
+   - **Hot-path performance**: in `ical/parsing/`, `ical/iter.py`, and
+     `ical/_iter_rrule.py`, avoid introducing per-line regexes where `str.find`
+     or a single boundary check on the full input suffices.
+   - **Concise, non-repetitive comments**: state historical/compat *why*
+     rationale once in a brief inline comment at the behavior site (do not
+     repeat version/issue numbers across docstrings, comments, and tests, and
+     avoid decorative AI-style section-banner comments).
 2. Add focused, self-contained tests following `AGENTS.md` §4:
    - Place tests in the matching module (`foo.py` -> `test_foo.py`) and add or
      extend clean-room / invariant tests in `tests/spec/` when spec or wire
      behavior changes.
    - Use `@pytest.mark.parametrize` for variants, avoid `_assert_*` wrappers,
+     avoid `if/else` conditionals inside test bodies (split into separate
+     focused tests instead), avoid `monkeypatch.setattr` on private helpers,
      and assert end-to-end observable outcomes (e.g., `calendar.timeline`,
      serialized `.ics`, or `EventStore`/`TodoStore` state).
+   - Keep test runtime proportional to bug-finding ROI (check wall-clock impact
+     when adding corpus, sweep, or fuzz tests).
 
 ## Stage 3: Automated Verification Gate
 Always use the standardized `script/*` wrappers (per the `project_development`

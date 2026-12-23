@@ -29,10 +29,10 @@
 
 ## 4. Write Focused, Self-Contained Tests
 - Every PR must include tests for its own changes in the matching test module named for the module under test (e.g., `foo.py` -> `test_foo.py`, rather than creating ad-hoc feature files like `test_foo_bar_baz.py`).
-- Keep each test method minimal and focused on a single behavior; avoid test methods that bundle multiple separable scenarios.
+- Keep each test method minimal and focused on a single behavior; avoid test methods that bundle multiple separable scenarios or use `if/else` conditionals inside test bodies (split into separate focused tests instead).
 - Keep test diffs proportional to the change: extend or complement existing tests rather than duplicating them, and avoid writing synthetic stub/subclass tests for contrived edge cases unless they guard a real failure mode or required patch-coverage branch.
 - Avoid `_assert_*` test helper wrappers; prefer pure helpers returning data or violations with direct `assert` statements in the test, or split into separate focused tests.
-- Prefer standard-library configuration mechanisms over reaching into package internals in test fixtures.
+- Prefer standard-library configuration mechanisms over reaching into package internals (or using `monkeypatch.setattr` on private helpers) in test fixtures.
 - Assert end-to-end observable outcomes (e.g., `calendar.timeline` or serialized output) in addition to internal fields so behavioral regressions aren't masked.
 - Use `@pytest.mark.parametrize` (with readable IDs) where appropriate for input variants and matrices instead of looping inside a single test method.
 - Never couple tests to a temporary unfixed bug in the codebase; trigger expected errors via permanent API/spec errors or explicit mocks.
