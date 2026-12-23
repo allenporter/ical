@@ -211,7 +211,7 @@ Constructing these blocks by hand is tedious and breaks whenever governments cha
 
 Because `zoneinfo.ZoneInfo` does not expose its transition rules, `ical.tzif` includes a stdlib-only binary parser (`ical/tzif/tzif.py`) for **TZif (Time Zone Information Format)** files ([RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536.html)). It reads v1/v2/v3 headers, 64-bit transition tables, and the ongoing POSIX `TZ` footer (including quoted `<...>` designations and extended transition hours outside `00:00`–`24:00`) from the `tzdata` package and system `TZPATH`.
 
-For the full walkthrough of the TZif binary layout, real-world timezone changes (Moscow, Türkiye, Samoa, Morocco), why `Timezone.from_tzif()` emits only the ongoing rule while `ZoneInfo` preserves history, and keeping `tzdata` current, see [RFC 8536 and TZif](tzif.md). For internal module details and POSIX `TZ` syntax references, see [`ical/tzif/README.md`](../ical/tzif/README.md).
+For the full walkthrough of recent timezone law changes (Morocco, Paraguay, Kazakhstan, Egypt, Greenland, Mexico), why stale embedded `VTIMEZONE` blocks are bypassed for IANA `TZID`s, why `ical.tzif` reads the POSIX `TZ` footer directly, and keeping `tzdata` current, see [RFC 8536 and TZif](tzif.md). For internal module details and POSIX `TZ` syntax references, see [`ical/tzif/README.md`](../ical/tzif/README.md).
 
 ---
 
