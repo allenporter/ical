@@ -40,10 +40,14 @@ Each guide owns one clear subject. Define each flag, command, or concept in one 
 
 ### Friendly, Human Voice
 - Write in second person, present tense, and active voice ("Pass a start and end date..." rather than "A start and end date should be passed...").
-- Prefer clear prose and concrete examples over bold-prefix prose bullet lists (`- **Catchy Label**: ...`). Use tables for structured comparisons or inventories.
-- Cut SaaS and AI buzzwords such as *"robust"*, *"seamlessly"*, *"effortlessly"*, *"just work"*, *"complete, modern solution"*, or *"Performance Heroics"*.
-- Use em dashes sparingly; prefer commas, parentheses, or shorter sentences.
-- Describe current behavior directly rather than narrating refactor history ("We used to do X, now we do Y").
+- State exact behavior, defaults, and failure modes instead of hedging ("raises `CalendarParseError` when..." rather than "typically handles..." or "generally helps..."), and never invent unanchored numbers, percentages, or performance claims without backing code or benchmarks.
+- Start directly with what the tool, module, or feature does and stop when the facts are done; cut throat-clearing intros ("In today's...", "At its core...", "Here is an overview of...") and formulaic wrap-ups ("Overall,", "In conclusion,", "Key takeaways:", "Looking ahead...").
+- Avoid repetitive AI rhetorical templates: negative parallelisms ("not just X, but Y"), compulsive triplets ("fast, reliable, and scalable"), inflated significance ("pivotal", "testament", "game-changer"), and empty interpretive tack-ons ("...highlighting its commitment to...").
+- Cut SaaS and AI excess vocabulary such as *"robust"*, *"seamlessly"*, *"effortlessly"*, *"delve"*, *"leverage"*, *"streamline"*, *"empower"*, *"elevate"*, *"cutting-edge"*, *"comprehensive"*, *"landscape"*, *"tapestry"*, *"just work"*, *"complete, modern solution"*, or *"Performance Heroics"*.
+- Prefer clear prose and concrete examples over bold-prefix prose bullet lists (`- **Catchy Label**: ...`) or deeply nested bullet soup. Use numbered lists for sequential steps and tables for structured comparisons or inventories.
+- Skip decorative emojis in headings or bullets (`🚀`, `✨`, `📦`), ASCII divider banners, unverified badges, and boilerplate sections (*Troubleshooting*, *Roadmap*, ASCII directory trees) that only hold generic filler or quickly go stale.
+- Use em dashes sparingly and vary sentence length naturally; prefer commas, parentheses, or shorter sentences.
+- Describe current behavior directly rather than narrating refactor or edit history ("We used to do X, now we do Y"). In docstrings and code comments, explain *why* (invariants, edge cases, RFC/provider constraints) rather than restating obvious syntax or duplicating type annotations on trivial helpers.
 
 ## 3. Five-Point Grading Rubric (0–10)
 
