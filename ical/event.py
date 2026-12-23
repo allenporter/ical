@@ -20,13 +20,14 @@ import logging
 from collections.abc import Iterable
 from typing import Annotated, Any, Self
 
-from pydantic import BeforeValidator, Field, model_validator
+from pydantic import BeforeValidator, Field, field_validator, model_validator
 
 from ical.parse_context import get_parse_context
 
 from .alarm import Alarm
 from .component import (
     ComponentModel,
+    validate_component_list,
     validate_duration_unit,
     validate_until_dtstart,
     validate_recurrence_dates,
@@ -301,6 +302,19 @@ class Event(ComponentModel):
 
     alarm: list[Alarm] = Field(alias="valarm", default_factory=list)
     """A grouping of reminder alarms for the event."""
+
+    @field_validator("alarm", mode="before")
+    @classmethod
+    def _isolate_alarms(cls, value: Any) -> Any:
+        """Skip invalid VALARM subcomponents when partial parsing is enabled."""
+        if (
+            not get_parse_context().skip_invalid_components
+            or not isinstance(value, list)
+            or not value
+            or not isinstance(value[0], dict)
+        ):
+            return value
+        return validate_component_list(Alarm, value, "VALARM")
 
     locations: list[Location] = Field(alias="vlocation", default_factory=list)
     """Structured locations associated with the event (RFC 9073 §7.2)."""

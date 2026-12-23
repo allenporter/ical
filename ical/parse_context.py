@@ -69,6 +69,7 @@ class ParseContext:
         default_factory=lambda: _EMPTY_TZINFOS
     )
     default_tzinfo: datetime.tzinfo | None = None
+    skip_invalid_components: bool = False
 
 
 _DEFAULT_CONTEXT = ParseContext()
@@ -110,6 +111,25 @@ def with_timezones(
         tzinfos=MappingProxyType(dict(tzinfos)),
         default_tzinfo=default_tzinfo,
     )
+    token = _PARSE_CONTEXT.set(updated)
+    try:
+        yield updated
+    finally:
+        _PARSE_CONTEXT.reset(token)
+
+
+@contextlib.contextmanager
+def allow_partial_parse() -> Generator[ParseContext]:
+    """Skip invalid calendar components (such as `VEVENT`, `VTODO`, or `VTIMEZONE`) and log warnings.
+
+    Strict all-or-nothing parsing remains the default outside this context.
+    Use this for read-only subscribed or remote feeds where losing one broken
+    component is preferable to failing the entire calendar. Do not use with
+    `EventStore` or `TodoStore` write-back flows, where saving a partial
+    calendar would drop the skipped components.
+    """
+    current = _PARSE_CONTEXT.get()
+    updated = replace(current, skip_invalid_components=True)
     token = _PARSE_CONTEXT.set(updated)
     try:
         yield updated
