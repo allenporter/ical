@@ -1,7 +1,9 @@
 """Tests for the tzif library."""
 
 import datetime
+import random
 import struct
+from unittest.mock import patch
 
 import pytest
 
@@ -223,3 +225,94 @@ def test_v2_mismatched_header_version_and_overflow_footer_raise_value_error() ->
     valid_v2 = struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
     with pytest.raises(ValueError, match="TZ rule offset out of range"):
         tzif.read_tzif(v1_block + valid_v2 + v2_body + b"\nEST99999999999\n")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(
+            _build_v1_tzif(designations=b"\xff\xfe\x00\x00", timecnt=1),
+            id="invalid-utf8-designation",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00\n\xff\xfe\n",
+            id="invalid-utf8-footer",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00\nEST5EDT,M0.1.0,M11.1.0\n",
+            id="invalid-footer-month-0",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00\nEST5EDT,M3.9.0,M11.1.0\n",
+            id="invalid-footer-week-9",
+        ),
+    ],
+)
+def test_corrupted_tzif_surfaces_as_timezone_info_error(payload: bytes) -> None:
+    """Malformed TZif payloads raise ValueError in read_tzif and TimezoneInfoError via timezoneinfo.read."""
+    with pytest.raises(ValueError):
+        tzif.read_tzif(payload)
+
+    with (
+        patch(
+            "ical.tzif.timezoneinfo._read_tzdata_timezones", return_value={"Fuzz/Zone"}
+        ),
+        patch("ical.tzif.timezoneinfo._find_tzfile", return_value="/fake/tzif"),
+        patch("builtins.open") as mock_open,
+    ):
+        mock_open.return_value.__enter__.return_value.read.return_value = payload
+        timezoneinfo._read_cache.cache_clear()
+        with pytest.raises(timezoneinfo.TimezoneInfoError):
+            timezoneinfo.read("Fuzz/Zone")
+        timezoneinfo._read_cache.cache_clear()
+
+
+def test_adversarial_tzif_binary_mutation_fuzz() -> None:
+    """Deterministic binary fuzzing of TZif payloads only raises ValueError, never struct.error/IndexError/OverflowError."""
+    v1_block = _build_v1_tzif(version=b"2", timecnt=1)
+    v2_header = struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 1, 1, 4)
+    v2_body = (
+        struct.pack(">qB", 1000, 0)
+        + struct.pack(">l?B", -18000, False, 0)
+        + b"EST\x00\nEST5EDT,M3.2.0,M11.1.0\n"
+    )
+    seed_payload = v1_block + v2_header + v2_body
+    rng = random.Random(927)
+
+    for _ in range(300):
+        buf = bytearray(seed_payload)
+        mode = rng.randrange(4)
+        if mode == 0:
+            # Random truncation
+            buf = buf[: rng.randrange(len(buf))]
+        elif mode == 1:
+            # Random byte flips
+            for _ in range(rng.randint(1, 8)):
+                buf[rng.randrange(len(buf))] = rng.randrange(256)
+        elif mode == 2:
+            # Corrupt header counts with extreme values
+            field_offset = rng.choice([20, 24, 28, 32, 36, 40])
+            buf[field_offset : field_offset + 4] = struct.pack(
+                ">I", rng.choice([0, 1, 255, 65535, 0x7FFFFFFF, 0xFFFFFFFF])
+            )
+        else:
+            # Completely random bytes (sometimes with TZif magic prefix)
+            prefix = b"TZif" if rng.random() < 0.5 else b""
+            buf = bytearray(prefix + rng.randbytes(rng.randint(0, 120)))
+
+        try:
+            info = tzif.read_tzif(bytes(buf))
+        except ValueError:
+            continue
+        if info.rule is not None:
+            tz = timezoneinfo.TzInfo(info.rule)
+            tz.utcoffset(datetime.datetime(2025, 6, 15, 12, 0))

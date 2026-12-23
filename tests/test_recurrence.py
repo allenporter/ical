@@ -7,6 +7,8 @@ import zoneinfo
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
+
 from ical.exceptions import CalendarParseError
 
 from ical.calendar import Calendar
@@ -565,3 +567,80 @@ def test_normalize_recurrence_ids_handles_malformed_exdate() -> None:
     )
     normalize_recurrence_ids([master, override])
     assert override.recurrence_id == "20250502T000000"
+
+
+@pytest.mark.parametrize(
+    "rrule_str",
+    [
+        pytest.param("FREQ=MONTHLY;BYDAY=53MO;COUNT=1", id="monthly-byday-53"),
+        pytest.param("FREQ=MONTHLY;BYDAY=-6MO;COUNT=1", id="monthly-byday-neg-6"),
+        pytest.param(
+            "FREQ=YEARLY;BYMONTH=2;BYDAY=53MO;COUNT=1", id="yearly-bymonth-byday-53"
+        ),
+        pytest.param(
+            "FREQ=YEARLY;BYMONTH=12;BYDAY=-6FR;COUNT=1", id="yearly-bymonth-byday-neg-6"
+        ),
+    ],
+)
+def test_impossible_monthly_byday_occurrence_rejected(rrule_str: str) -> None:
+    """Monthly BYDAY ordinals outside -5..5 are rejected cleanly instead of crashing dateutil."""
+    with pytest.raises(ValidationError, match="Monthly BYDAY occurrence"):
+        Recur.from_rrule(rrule_str)
+
+    ics = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Test//EN\n"
+        "BEGIN:VEVENT\nUID:1\nDTSTART:20250101T090000Z\nDTEND:20250101T100000Z\n"
+        f"RRULE:{rrule_str}\nSUMMARY:Bad\nEND:VEVENT\nEND:VCALENDAR"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.parametrize(
+    "until_str",
+    [
+        pytest.param("99991231", id="date-until-year-9999"),
+        pytest.param("99991231T230000", id="floating-until-year-9999"),
+    ],
+)
+def test_until_utc_conversion_overflow_raises_parse_error(until_str: str) -> None:
+    """UNTIL overflowing datetime.max when converted to UTC raises CalendarParseError."""
+    ics = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Test//EN\n"
+        "BEGIN:VEVENT\nUID:1\n"
+        "DTSTART;TZID=America/New_York:99991231T230000\n"
+        "DTEND;TZID=America/New_York:99991231T233000\n"
+        f"RRULE:FREQ=DAILY;UNTIL={until_str}\n"
+        "SUMMARY:Edge\nEND:VEVENT\nEND:VCALENDAR"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_year_9999_negative_offset_event_raises_parse_error() -> None:
+    """Event with year-9999 negative-offset datetime fails validation cleanly with CalendarParseError."""
+    ics = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Test//EN\n"
+        "BEGIN:VEVENT\nUID:1\n"
+        "DTSTART;TZID=America/New_York:99991231T230000\n"
+        "DTEND;TZID=America/New_York:99991231T233000\n"
+        "SUMMARY:Edge\nEND:VEVENT\nEND:VCALENDAR"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_observance_extreme_until_clamps_without_overflow() -> None:
+    """VTIMEZONE observance with UNTIL at year 9999 clamps cleanly without OverflowError."""
+    ics = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Test//EN\n"
+        "BEGIN:VTIMEZONE\nTZID:Custom/Extreme\n"
+        "BEGIN:STANDARD\nDTSTART:20200101T000000\nTZOFFSETFROM:+0500\nTZOFFSETTO:+0500\n"
+        "RRULE:FREQ=YEARLY;UNTIL=99991231T230000Z\nEND:STANDARD\n"
+        "END:VTIMEZONE\n"
+        "BEGIN:VEVENT\nUID:1\nDTSTART;TZID=Custom/Extreme:20250101T090000\n"
+        "DTEND;TZID=Custom/Extreme:20250101T100000\nSUMMARY:Test\nEND:VEVENT\n"
+        "END:VCALENDAR"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert len(list(cal.timeline)) == 1

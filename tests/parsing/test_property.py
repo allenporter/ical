@@ -5,12 +5,14 @@ the same lower level components.
 """
 
 import pathlib
+import random
 
 import pytest
 from syrupy import SnapshotAssertion
 
 from ical.exceptions import CalendarParseError
 from ical.parsing.property import (
+    _MAX_PROPERTY_PARAM_VALUES,
     ParsedProperty,
     ParsedPropertyParameter,
     parse_contentlines,
@@ -256,3 +258,53 @@ def test_parameter_encoding_strips_control_chars() -> None:
         params=[ParsedPropertyParameter(name="CN", values=["Alice\x00\x07Smith"])],
     )
     assert prop.ics() == "ORGANIZER;CN=AliceSmith:mailto:a@b.com"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("SUMMARY:hello\x00world", id="nul-in-value"),
+        pytest.param("SUMMARY:hello\rworld", id="cr-in-value"),
+        pytest.param("SUMMARY;CN=a\x00b:hello", id="nul-in-param"),
+        pytest.param("SUMMARY;CN=a\x07b:hello", id="bell-in-param"),
+        pytest.param("SUMMARY:bad\ud800surrogate", id="surrogate-in-value"),
+        pytest.param("SUMMARY;CN=bad\udfff:hello", id="surrogate-in-param"),
+        pytest.param("BAD\ud800NAME:hello", id="surrogate-in-name"),
+    ],
+)
+def test_control_and_surrogate_chars_raise_parse_error(line: str) -> None:
+    """Embedded control bytes and lone UTF-16 surrogates are rejected with CalendarParseError."""
+    with pytest.raises(CalendarParseError):
+        ParsedProperty.from_ics(line)
+
+
+def test_parameter_value_count_boundary() -> None:
+    """Parameter values up to _MAX_PROPERTY_PARAM_VALUES succeed; more raise CalendarParseError."""
+    at_limit = "X-OK" + ";X-P=1" * _MAX_PROPERTY_PARAM_VALUES + ":value"
+    prop = ParsedProperty.from_ics(at_limit)
+    assert prop.params is not None
+    assert len(prop.params) == _MAX_PROPERTY_PARAM_VALUES
+
+    over_params = "X-HUGE" + ";X-P=1" * (_MAX_PROPERTY_PARAM_VALUES + 1) + ":value"
+    with pytest.raises(CalendarParseError, match="maximum"):
+        ParsedProperty.from_ics(over_params)
+
+    over_values = (
+        "X-HUGE;X-P=" + ",".join(["1"] * (_MAX_PROPERTY_PARAM_VALUES + 1)) + ":value"
+    )
+    with pytest.raises(CalendarParseError, match="maximum"):
+        ParsedProperty.from_ics(over_values)
+
+
+def test_adversarial_property_line_fuzz() -> None:
+    """Deterministic fuzzing of property lines only yields ParsedProperty or CalendarParseError."""
+    rng = random.Random(927)
+    alphabet = list("ABCXYZ0123-;:=\",\x00\x07\r\t^n'\ud800é🎉")
+    for _ in range(300):
+        line = "".join(rng.choices(alphabet, k=rng.randint(0, 60)))
+        try:
+            prop = ParsedProperty.from_ics(line)
+        except CalendarParseError:
+            continue
+        encoded = prop.ics()
+        encoded.encode("utf-8")

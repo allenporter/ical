@@ -20,7 +20,7 @@ from ical.parse_context import get_parse_context
 
 from . import extended_timezones
 from .model import TimezoneInfo
-from .tz_rule import Rule, RuleDate, RuleOccurrence
+from .tz_rule import Rule, RuleDate, RuleOccurrence, _add_clamped
 from .tzif import read_tzif
 
 __all__ = [
@@ -227,11 +227,11 @@ class TzInfo(datetime.tzinfo):
         # Apply PEP 495 fold disambiguation across gaps and folds:
         # fold=0 uses the pre-transition offset; fold=1 uses the post-transition offset.
         if dt.fold == 0:
-            eff_start = max(dst_start, dst_start + dst_offset)
-            eff_end = max(dst_end, dst_end - dst_offset)
+            eff_start = max(dst_start, _add_clamped(dst_start, dst_offset))
+            eff_end = max(dst_end, _add_clamped(dst_end, -dst_offset))
         else:
-            eff_start = min(dst_start, dst_start + dst_offset)
-            eff_end = min(dst_end, dst_end - dst_offset)
+            eff_start = min(dst_start, _add_clamped(dst_start, dst_offset))
+            eff_end = min(dst_end, _add_clamped(dst_end, -dst_offset))
 
         if dst_start < dst_end:
             # Northern Hemisphere: DST is between start and end

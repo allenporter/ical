@@ -27,6 +27,9 @@ from .const import (
 from .property import ParsedProperty
 
 LINES_RE = re.compile(r"\r?\n")
+# RFC 5545 components nest at most 3 levels deep (VCALENDAR -> VEVENT -> VALARM);
+# 64 gives ample headroom for extensions while staying well below Python's recursion limit.
+_MAX_COMPONENT_DEPTH = 64
 
 
 @dataclass(frozen=True)
@@ -154,6 +157,11 @@ def parse_content(content: str) -> list[ParsedComponent]:
     begin_lines: list[int] = [0]
     for line_no, prop in _iter_properties(content):
         if prop.name == ATTR_BEGIN_LOWER:
+            if len(stack) - 1 >= _MAX_COMPONENT_DEPTH:
+                raise _ics_format_error(
+                    f"Component nesting depth exceeds maximum of {_MAX_COMPONENT_DEPTH}",
+                    line_no,
+                )
             stack.append(ParsedComponent(name=prop.value.lower()))
             begin_lines.append(line_no)
         elif prop.name == ATTR_END_LOWER:

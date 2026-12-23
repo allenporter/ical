@@ -85,7 +85,12 @@ def adjust_recurrence_date(
                 date_value, datetime.time(23, 59, 59), tzinfo=dtstart.tzinfo
             )
             if dtstart.tzinfo is not None:
-                until = until.astimezone(datetime.UTC)
+                try:
+                    until = until.astimezone(datetime.UTC)
+                except OverflowError as err:
+                    raise ValueError(
+                        f"UNTIL value out of range when converted to UTC: {date_value}"
+                    ) from err
             return until
         if dtstart.tzinfo is None:
             if date_value.tzinfo is not None:
@@ -110,7 +115,14 @@ def adjust_recurrence_date(
             # time as DTSTART -- including X-WR-TIMEZONE calendars, where
             # DTSTART only becomes aware after parsing. Read it in DTSTART's
             # zone and convert, which is also exact for a DTSTART in UTC.
-            return date_value.replace(tzinfo=dtstart.tzinfo).astimezone(datetime.UTC)
+            try:
+                return date_value.replace(tzinfo=dtstart.tzinfo).astimezone(
+                    datetime.UTC
+                )
+            except OverflowError as err:
+                raise ValueError(
+                    f"UNTIL value out of range when converted to UTC: {date_value}"
+                ) from err
 
         if date_value.utcoffset():
             raise ValueError("DTSTART had UTC or local and UNTIL must be UTC")

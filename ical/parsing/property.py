@@ -45,10 +45,15 @@ from ical.exceptions import CalendarParseError
 # Characters that should be encoded in quotes
 _UNSAFE_CHAR_RE = re.compile(r"[,:;]")
 RE_CONTROL_CHARS = re.compile("[\x00-\x08\x0a-\x1f\x7f]")
+# Control characters plus lone UTF-16 surrogates rejected during parsing in one pass.
+_RE_INVALID_CHARS = re.compile("[\x00-\x08\x0a-\x1f\x7f\ud800-\udfff]")
 _RE_NAME = re.compile("[A-Z0-9-]+")
 _NAME_DELIMITERS = (";", ":")
 _PARAM_DELIMITERS = (",", ";", ":")
 _QUOTE = '"'
+# Caps total parameter values per property line to prevent O(N^2) scanning on
+# pathological inputs while keeping the hot path free of regex overhead.
+_MAX_PROPERTY_PARAM_VALUES = 1000
 
 
 _DECODE_RE = re.compile(r"\^(.)")
@@ -184,6 +189,7 @@ def _parse_line(line: str) -> ParsedProperty:
     # parse PARAMS if any
     params: list[ParsedPropertyParameter] = []
     if has_params:
+        total_param_values = 0
         while pos < line_len:
             if (param_name_end_pos := line.find("=", pos)) == -1:
                 raise CalendarParseError(
@@ -197,6 +203,12 @@ def _parse_line(line: str) -> ParsedProperty:
             param_values: list[str] = []
             delimiter: str | None = None
             while delimiter is None or delimiter == ",":
+                total_param_values += 1
+                if total_param_values > _MAX_PROPERTY_PARAM_VALUES:
+                    raise CalendarParseError(
+                        f"Property exceeds maximum of {_MAX_PROPERTY_PARAM_VALUES} parameter values",
+                        detailed_error=line,
+                    )
                 if pos >= line_len:
                     raise CalendarParseError(
                         "Unexpected end of line. Expected parameter value or delimiter.",
@@ -260,7 +272,7 @@ def _parse_line(line: str) -> ParsedProperty:
                     f"Parameter value '{value}' for parameter '{param.name}' is improperly quoted",
                     detailed_error=line,
                 )
-            if RE_CONTROL_CHARS.search(value):
+            if _RE_INVALID_CHARS.search(value):
                 raise CalendarParseError(
                     f"Invalid parameter value '{value}' for parameter '{param.name}'",
                     detailed_error=line,
@@ -271,7 +283,7 @@ def _parse_line(line: str) -> ParsedProperty:
         param.values = [_decode_parameter_value(v) for v in param.values]
 
     property_value = line[pos:]
-    if RE_CONTROL_CHARS.search(property_value):
+    if _RE_INVALID_CHARS.search(property_value):
         raise CalendarParseError(
             f"Property value contains control characters: {property_value}",
             detailed_error=line,

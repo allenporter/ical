@@ -39,7 +39,7 @@ import enum
 import logging
 import re
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from dateutil import rrule
 from pydantic import (
@@ -52,6 +52,7 @@ from pydantic import (
     ValidationInfo,
     field_serializer,
     field_validator,
+    model_validator,
 )
 from pydantic_core import CoreSchema, core_schema
 
@@ -554,6 +555,25 @@ class Recur(BaseModel):
                 raise ValueError(f"Second must be between 0 and 60: {val}")
             result.append(59 if val == 60 else val)
         return result
+
+    @model_validator(mode="after")
+    def validate_by_weekday_occurrence(self) -> Self:
+        """Reject monthly BYDAY occurrences outside -5..5.
+
+        Within a MONTHLY rule (or a YEARLY rule scoped by BYMONTH), no month
+        has more than 5 occurrences of a weekday, and larger ordinals can
+        trigger an IndexError in dateutil.rrule.
+        """
+        if self.by_weekday and (
+            self.freq == Frequency.MONTHLY
+            or (self.freq == Frequency.YEARLY and self.by_month)
+        ):
+            for wd in self.by_weekday:
+                if wd.occurrence is not None and abs(wd.occurrence) > 5:
+                    raise ValueError(
+                        f"Monthly BYDAY occurrence must be between -5 and 5 (excluding 0): {wd.occurrence}"
+                    )
+        return self
 
     def as_rrule(self, dtstart: datetime.datetime | datetime.date) -> rrule.rrule:
         """Create a dateutil rrule for the specified event."""

@@ -74,7 +74,12 @@ def to_utc(value: datetime.datetime) -> datetime.datetime:
         and value.utcoffset() is None
     ):
         raise ValueError(f"Datetime did not have a timezone: {value}")
-    return value.astimezone(datetime.UTC)
+    try:
+        return value.astimezone(datetime.UTC)
+    except OverflowError as err:
+        raise ValueError(
+            f"Datetime out of range when converted to UTC: {value}"
+        ) from err
 
 
 def try_to_utc(dt: datetime.datetime) -> datetime.datetime | None:
