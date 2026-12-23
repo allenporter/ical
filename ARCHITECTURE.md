@@ -17,6 +17,7 @@
 
 For in-depth technical articles on individual subsystems, see:
 - [Recurrence Rules & Event Generation](guides/recurrence.md)
+- [RECURRENCE-ID, RANGE=THISANDFUTURE, and Why Calendar Editing Is Hard](guides/recurrence-editing.md)
 - [Timezones, DST Folds, and TZif in iCalendar](guides/timezone.md)
 - [Real-World Calendar Compatibility](guides/compatibility.md)
 - [Specification-Driven Verification and Bounded Model Checking](guides/verification.md)
@@ -59,9 +60,11 @@ Each expanded occurrence shares the master's `UID` and receives a `RECURRENCE-ID
 `EventStore` and `TodoStore` (`ical/store.py`) handle stateful mutations so callers do not have to manage RFC 5545 recurrence invariants by hand:
 
 - Whole-series edits update the master component in place.
-- Single-instance edits fork a sibling override with the same `UID` and target `RECURRENCE-ID`, leaving the master's `EXDATE` untouched (`RFC_OVERRIDE_ONLY`).
+- Single-instance edits fork a sibling override with the same `UID` and target `RECURRENCE-ID`, leaving the master's `EXDATE` untouched (the `RFC_OVERRIDE_ONLY` policy in `tests/spec/modes/single_edit_exdate_mode.json`).
 - Single-instance deletes add the occurrence to the master's `EXDATE` list and remove any matching override.
 - `THIS_AND_FUTURE` edits truncate the original master with `UNTIL` and fork a new series linked via `RELATED-TO`.
+
+See [RECURRENCE-ID, RANGE=THISANDFUTURE, and Why Calendar Editing Is Hard](guides/recurrence-editing.md) for the wire-level walkthrough and edge cases.
 
 ## Timezones and Verification
 
