@@ -255,6 +255,21 @@ def validate_recurrence_dates(self: ModelT) -> ModelT:
     return self
 
 
+def _extract_uid(data: dict[str, Any]) -> str | None:
+    """Extract UID string from raw component data, if present."""
+    uid_raw = data.get("uid")
+    if isinstance(uid_raw, str) and uid_raw:
+        return uid_raw
+    if (
+        isinstance(uid_raw, list)
+        and uid_raw
+        and isinstance(uid_raw[0], ParsedProperty)
+        and uid_raw[0].value
+    ):
+        return uid_raw[0].value
+    return None
+
+
 class ComponentModel(BaseModel):
     """Abstract class for rfc5545 component model."""
 
@@ -267,12 +282,15 @@ class ComponentModel(BaseModel):
             super().__init__(**data)
         except ValidationError as err:
             _LOGGER.debug("Failed to parse component %s", err)
+            uid = _extract_uid(data)
             message = [
                 f"The calendar is not valid: Failed to parse {self.__class__.__name__.upper()} component"
             ]
             message.extend(msg for error in err.errors() if (msg := error.get("msg")))
             error_str = ": ".join(message)
-            raise CalendarParseError(error_str, detailed_error=str(err)) from err
+            raise CalendarParseError(
+                error_str, detailed_error=str(err), uid=uid
+            ) from err
 
     def copy_and_validate(self, update: dict[str, Any]) -> ComponentModel:
         """Create a new object with updated values and validate it."""

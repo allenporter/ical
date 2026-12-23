@@ -215,9 +215,10 @@ def test_invalid_ics(content: str) -> None:
     """
     with pytest.raises(
         CalendarParseError,
-        match=r"^Calendar contents are not valid ICS format, see the detailed_error for more information$",
-    ):
+        match=r"^Calendar contents are not valid ICS format, see the detailed_error for more information \(line \d+\)$",
+    ) as exc_info:
         IcsCalendarStream.calendar_from_ics(content)
+    assert exc_info.value.line_number in (1, 2)
 
 
 def test_component_failure() -> None:
@@ -469,3 +470,58 @@ def test_calendar_stream_ics_crlf_multi_calendar() -> None:
     assert "END:VCALENDAR\r\nBEGIN:VCALENDAR\r\n" in crlf_ics
     assert "\r\n\r\n" not in crlf_ics
     assert len(CalendarStream.from_ics(crlf_ics).calendars) == 2
+
+
+def test_parse_error_reports_uid_for_invalid_event() -> None:
+    """Validation error on a VEVENT includes its UID in message and attribute."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "UID:good-1\n"
+        "DTSTART:20260501T090000Z\n"
+        "DTEND:20260501T100000Z\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:abc-123\n"
+        "DTSTART:NOT-A-DATE\n"
+        "DTEND:20260501T100000Z\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with pytest.raises(CalendarParseError) as exc_info:
+        IcsCalendarStream.calendar_from_ics(ics)
+    assert exc_info.value.uid == "abc-123"
+    assert "(uid=abc-123)" in str(exc_info.value)
+
+
+def test_parse_error_reports_uid_for_invalid_vtodo_dtstart() -> None:
+    """Malformed VTODO DTSTART still raises CalendarParseError with UID."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VTODO\n"
+        "UID:todo-42\n"
+        "DTSTART:NOT-A-DATE\n"
+        "END:VTODO\n"
+        "END:VCALENDAR\n"
+    )
+    with pytest.raises(CalendarParseError) as exc_info:
+        IcsCalendarStream.calendar_from_ics(ics)
+    assert exc_info.value.uid == "todo-42"
+    assert "(uid=todo-42)" in str(exc_info.value)
+
+
+def test_direct_model_error_includes_uid() -> None:
+    """Direct Event construction error includes UID context."""
+    with pytest.raises(CalendarParseError) as exc_info:
+        Event(
+            uid="direct-1",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0),
+            dtend=datetime.date(2026, 5, 2),
+        )
+    assert exc_info.value.uid == "direct-1"
+    assert exc_info.value.line_number is None
+    assert "(uid=direct-1)" in str(exc_info.value)

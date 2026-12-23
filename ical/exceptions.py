@@ -31,13 +31,33 @@ class CalendarParseError(CalendarError):
     error that occurred. The 'detailed_error' attribute can provide additional
     information about the error, such as a stack trace or detailed parsing
     information, useful for debugging purposes.
+
+    Optional ``line_number`` (1-based physical line number for ICS syntax errors)
+    and ``uid`` (component ``UID`` for model validation errors) are populated
+    when available and appended to ``message``.
     """
 
-    def __init__(self, message: str, *, detailed_error: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        detailed_error: str | None = None,
+        line_number: int | None = None,
+        uid: str | None = None,
+    ) -> None:
         """Initialize the CalendarParseError with a message."""
+        context: list[str] = []
+        if uid is not None:
+            context.append(f"uid={uid}")
+        if line_number is not None:
+            context.append(f"line {line_number}")
+        if context:
+            message = f"{message} ({', '.join(context)})"
         super().__init__(message)
         self.message = message
         self.detailed_error = detailed_error
+        self.line_number = line_number
+        self.uid = uid
 
 
 class ParameterValueError(ValueError):
