@@ -15,7 +15,7 @@
 
 For deeper walkthroughs of individual subsystems, see:
 - [Recurrence Rules & Event Generation](guides/recurrence.md)
-- [iCalendar Timezones in Python](guides/timezone.md)
+- [Timezones, DST Folds, and TZif in iCalendar](guides/timezone.md)
 - [Compatibility Guide](guides/compatibility.md)
 - [Specification-Driven Verification and Bounded Model Checking](guides/verification.md)
 
@@ -68,6 +68,6 @@ Each generated instance of a recurring component shares the master's `UID` and r
 
 ## Timezones and Verification
 
-Timezone handling (reading system and `tzdata` TZif files, evaluating POSIX TZ rules, and generating `VTIMEZONE` components) lives in `ical/tzif/` and `ical/timezone.py`. See [iCalendar Timezones in Python](guides/timezone.md) and [ical/tzif/README.md](ical/tzif/README.md) for details.
+Timezone handling (reading system and `tzdata` TZif files, evaluating POSIX TZ rules, and generating `VTIMEZONE` components) lives in `ical/tzif/` and `ical/timezone.py`. See [Timezones, DST Folds, and TZif in iCalendar](guides/timezone.md) and [ical/tzif/README.md](ical/tzif/README.md) for details.
 
 RFC 5545 compliance, recurrence invariants, and stateful store edit sequences are verified in `tests/spec/` using specification rules, an independent oracle, and bounded model checking. See [Specification-Driven Verification and Bounded Model Checking](guides/verification.md).
