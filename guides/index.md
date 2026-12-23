@@ -17,4 +17,5 @@ Engineering articles on the library's design, RFC 5545 edge cases, and verificat
 - [Recurrence Rules and Event Generation](recurrence.md): Lazy expansion, incremental caching, write-side vs. read-side expansion, and `RECURRENCE-ID` overrides.
 - [RECURRENCE-ID, RANGE=THISANDFUTURE, and Why Calendar Editing Is Hard](recurrence-editing.md): Step-by-step `.ics` walkthrough of single-instance overrides, `THIS_AND_FUTURE` splits, DST-safe `UNTIL` truncation, and editing edge cases.
 - [Timezones, DST Folds, and TZif in iCalendar](timezone.md): Viewer timezones, DST ambiguity, `TZif` parsing, `X-WR-TIMEZONE`, and Windows timezones.
+- [RFC 8536 and TZif](tzif.md): Why timezone rules change, the TZif binary format, POSIX `TZ` footer quirks, and keeping `tzdata` current.
 - [Practical Specification and Bounded Model Checking](verification.md): RFC 5545 specification coverage, reference-oracle invariants, and bounded state-space testing.
