@@ -225,4 +225,4 @@ for dt in recurrences.as_rrule():
     print(dt)
 ```
 
-For the full architecture and module map, see [ARCHITECTURE.md](../ARCHITECTURE.md). For how recurring events interact with Daylight Saving Time transitions and viewer timezones, see [Timezones, DST Folds, and TZif in iCalendar](timezone.md). For handling non-compliant `UNTIL` values from external feeds, see the [Calendar Compatibility Guide](compatibility.md).
+For the full architecture and module map, see [ARCHITECTURE.md](../ARCHITECTURE.md). For how recurring events interact with Daylight Saving Time transitions and viewer timezones, see [Timezones and DST Folds in iCalendar](timezone.md). For handling non-compliant `UNTIL` values from external feeds, see the [Calendar Compatibility Guide](compatibility.md).

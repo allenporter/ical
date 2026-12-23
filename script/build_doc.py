@@ -78,13 +78,13 @@ GUIDE_SPECS: list[GuideSpec] = [
     ),
     GuideSpec(
         slug="timezone",
-        title="Timezones, DST Folds & TZif",
+        title="Timezones & DST Folds",
         section="Technical Articles",
         path=GUIDES_SRC_DIR / "timezone.md",
     ),
     GuideSpec(
         slug="tzif",
-        title="RFC 8536 & TZif Timezone Data",
+        title="TZif & Changing Timezone Rules",
         section="Technical Articles",
         path=GUIDES_SRC_DIR / "tzif.md",
     ),
