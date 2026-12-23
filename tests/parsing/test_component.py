@@ -189,3 +189,48 @@ def test_parsed_component_ics_crlf_no_trailing_delimiter() -> None:
 
     populated = parse_content("BEGIN:VEVENT\nSUMMARY:Hello\nEND:VEVENT")[0]
     assert populated.ics(options=opts) == "BEGIN:VEVENT\r\nSUMMARY:Hello\r\nEND:VEVENT"
+
+
+@pytest.mark.parametrize(
+    ("ics", "expected_line"),
+    [
+        pytest.param(
+            "BEGIN:VCALENDAR\r\n"
+            "BEGIN:VEVENT\r\n"
+            "DESCRIPTION:Line 3\r\n"
+            " folded with space\r\n"
+            "\tfolded with tab\r\n"
+            "\r\n"
+            "BAD LINE WITHOUT COLON\r\n"
+            "END:VEVENT\r\n"
+            "END:VCALENDAR",
+            7,
+            id="malformed-property-after-folds-and-blank",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nEND:VCALENDAR\nEND:VEVENT",
+            3,
+            id="unmatched-end",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Hi\nEND:VTODO\nEND:VCALENDAR",
+            4,
+            id="mismatched-end",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nSUMMARY:Line 2\nBEGIN:VEVENT\nSUMMARY:Unclosed",
+            3,
+            id="unclosed-begin",
+        ),
+    ],
+)
+def test_parse_content_syntax_error_reports_line_number(
+    ics: str, expected_line: int
+) -> None:
+    """Verify syntax-level CalendarParseError includes 1-based physical line number."""
+    with pytest.raises(CalendarParseError) as exc_info:
+        parse_content(ics)
+    err = exc_info.value
+    assert err.line_number == expected_line
+    assert f"(line {expected_line})" in str(err)
+    assert err.detailed_error is not None
