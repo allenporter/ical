@@ -379,14 +379,9 @@ class Timezone(ComponentModel):
         return offset, fold
 
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Self:
-        """Return a deep copy with its cached observance timeline cleared.
-
-        ``CachedTransitionTimeline.__deepcopy__`` retains a reference to the
-        source iterator's captured ``Observance`` objects; clearing
-        ``_observance_timeline`` ensures the copy rebuilds lazily from its own
-        copied ``standard`` and ``daylight`` lists.
-        """
+        """Return an independent deep copy of this timezone."""
         result = super().__deepcopy__(memo)
+        # Clear the cached timeline so the copy rebuilds from its own copied observances.
         result._observance_timeline = None
         return result
 

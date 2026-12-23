@@ -59,35 +59,18 @@ def rdate_start(
     return val.start if isinstance(val, Period) else val
 
 
-def _is_utc_timezone(tzinfo: datetime.tzinfo) -> bool:
-    """Return True for datetime.UTC or a UTC-named zero-offset timezone.
-
-    ``local_timezone()`` returns ``datetime.timezone(timedelta(0), 'UTC')`` on
-    UTC hosts, which compares equal to ``datetime.UTC`` without being the same
-    singleton, while named non-UTC zero-offset zones (e.g. ``name="EST"``) must
-    still be rejected.
-    """
-    return (
-        isinstance(tzinfo, datetime.timezone)
-        and tzinfo == datetime.UTC
-        and tzinfo.tzname(None) == "UTC"
-    )
-
-
 def collect_missing_timezones(
     item: Event | Todo,
     timezones: list[Timezone],
     exc: type[StoreError],
 ) -> list[Timezone]:
-    """Resolve all VTIMEZONEs needed for item without mutating timezones.
+    """Return any VTIMEZONEs needed by item that are not already in timezones.
 
-    Inspects dtstart, dtend/due, recurrence_id, rdate (including Period end),
-    and exdate so every referenced TZID is covered (RFC 5545 §3.2.19) and any
-    lookup failure raises before the caller commits changes to
-    calendar.timezones. ``IcsTimezoneInfo`` values contribute a deep copy of
-    their backing ``Timezone`` when absent (keeping the first definition if a
-    TZID is already present), while non-UTC fixed-offset ``datetime.timezone``
-    values raise ``exc``.
+    Inspects dtstart, dtend/due, recurrence_id, rdate, and exdate so every
+    referenced TZID is covered (RFC 5545 §3.2.19) and any invalid or
+    unresolvable timezone raises exc before calendar.timezones is mutated.
+    Custom IcsTimezoneInfo definitions are copied when absent; non-UTC
+    fixed-offset datetime.timezone values raise exc.
     """
     candidates: list[datetime.datetime | datetime.date | None] = [item.dtstart]
     if isinstance(item, Event):
@@ -110,7 +93,10 @@ def collect_missing_timezones(
         if (
             not isinstance(dtvalue, datetime.datetime)
             or dtvalue.tzinfo is None
-            or _is_utc_timezone(dtvalue.tzinfo)
+            or (
+                isinstance(dtvalue.tzinfo, datetime.timezone)
+                and dtvalue.tzinfo == datetime.UTC
+            )
         ):
             continue
         tzinfo = dtvalue.tzinfo
@@ -135,8 +121,6 @@ def collect_missing_timezones(
         if key in seen_ids:
             continue
         if isinstance(tzinfo, IcsTimezoneInfo):
-            # Deepcopy so calendar.timezones stays isolated from caller-owned
-            # Timezone objects and their cached _observance_timeline.
             added.append(copy.deepcopy(tzinfo.timezone))
         else:
             try:
