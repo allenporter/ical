@@ -27,6 +27,7 @@ from .component import (
     validate_until_dtstart,
     validate_recurrence_dates,
 )
+from .location import Location
 from .exceptions import ParameterValueError
 from ._iter_rrule import as_rrule
 from .timespan import Timespan
@@ -239,6 +240,9 @@ class Todo(ComponentModel):
     """Associate a document object with the todo."""
 
     alarms: list[Alarm] = Field(alias="valarm", default_factory=list)
+
+    locations: list[Location] = Field(alias="vlocation", default_factory=list)
+    """Structured locations associated with the todo (RFC 9073 §7.2)."""
 
     extras: list[ExtraProperty] = Field(default_factory=list)
 

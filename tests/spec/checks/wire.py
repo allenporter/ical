@@ -99,9 +99,9 @@ def wire_roundtrip_idempotent(pair: WirePair) -> list[str]:
 
 
 _SCALAR_TEXT_PROPS = frozenset(
-    {"summary", "description", "location", "comment", "contact"}
+    {"summary", "description", "location", "comment", "contact", "name"}
 )
-_LIST_TEXT_PROPS = frozenset({"categories", "resources"})
+_LIST_TEXT_PROPS = frozenset({"categories", "resources", "location-type"})
 _DATETIME_PROPS = frozenset(
     {"dtstart", "dtend", "due", "recurrence-id", "exdate", "rdate"}
 )
@@ -109,8 +109,16 @@ _TOP_LEVEL_CALENDAR_COMPONENTS = frozenset(
     {"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY", "VTIMEZONE"}
 )
 _TZ_OBSERVANCE_COMPONENTS = frozenset({"STANDARD", "DAYLIGHT"})
-_LEAF_COMPONENTS = frozenset(
-    {"VJOURNAL", "VFREEBUSY", "VALARM", "STANDARD", "DAYLIGHT"}
+_NO_EXTENSION_CHILD_PARENTS = frozenset(
+    {
+        "VTIMEZONE",
+        "VJOURNAL",
+        "VFREEBUSY",
+        "VALARM",
+        "VLOCATION",
+        "STANDARD",
+        "DAYLIGHT",
+    }
 )
 
 
@@ -204,15 +212,17 @@ def wire_text_escaping_preserved(pair: WirePair) -> list[str]:
 
 
 def _is_allowed_child(parent: str, child: str) -> bool:
-    if child == "VCALENDAR" or parent in _LEAF_COMPONENTS:
+    if child == "VCALENDAR":
         return False
+    if child == "VLOCATION":
+        return parent in ("VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY")
     if child in _TZ_OBSERVANCE_COMPONENTS:
         return parent == "VTIMEZONE"
     if child == "VALARM":
         return parent in ("VEVENT", "VTODO")
     if child in _TOP_LEVEL_CALENDAR_COMPONENTS:
         return parent == "VCALENDAR"
-    return parent != "VTIMEZONE"
+    return parent not in _NO_EXTENSION_CHILD_PARENTS
 
 
 def wire_calendar_structure_and_nesting(pair: WirePair) -> list[str]:

@@ -13,6 +13,7 @@ from pydantic import BeforeValidator, Field, model_validator
 
 
 from .component import ComponentModel, validate_until_dtstart, validate_recurrence_dates
+from .location import Location
 from .types import (
     Attachment,
     CalAddress,
@@ -127,6 +128,9 @@ class Journal(ComponentModel):
 
     # Unknown or unsupported properties
     extras: list[ExtraProperty] = Field(default_factory=list)
+
+    locations: list[Location] = Field(alias="vlocation", default_factory=list)
+    """Structured locations associated with the journal entry (RFC 9073 §7.2)."""
 
     def __init__(self, **data: Any) -> None:
         """Initialize Journal."""

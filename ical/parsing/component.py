@@ -58,7 +58,7 @@ class ParsedComponent:
     properties: list[ParsedProperty] = field(default_factory=list)
     components: list[ParsedComponent] = field(default_factory=list)
 
-    def as_dict(self) -> dict[str, str | list[ParsedProperty | dict]]:
+    def as_dict(self) -> dict[str, list[ParsedProperty | dict]]:
         """Convert the component into a pydantic parseable dictionary."""
         result: dict[str, list[ParsedProperty | dict]] = {}
         for prop in self.properties:
@@ -67,10 +67,7 @@ class ParsedComponent:
         for component in self.components:
             result.setdefault(component.name, [])
             result[component.name].append(component.as_dict())
-        return {
-            "name": self.name,
-            **result,
-        }
+        return result
 
     def ics(self, *, options: EncodeOptions | None = None) -> str:
         """Encode a component as rfc5545 text.

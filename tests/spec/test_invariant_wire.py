@@ -859,3 +859,33 @@ def test_wire_invariant_vfreebusy_rejects_negative_examples(example: Any) -> Non
     assert example.ics_after is not None
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(example.ics_after)
+
+
+@pytest.mark.parametrize("parent", ["VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"])
+def test_wire_invariants_vlocation_roundtrip(parent: str) -> None:
+    """I-W-001..005 hold for RFC 9073 VLOCATION inside every supported parent component."""
+    ics_in = _wrap_component(
+        parent,
+        ["DTSTART:20250501T090000Z"],
+        extra=(
+            "BEGIN:VLOCATION\r\n"
+            "UID:loc-1\r\n"
+            "NAME;LANGUAGE=en:Main\\, Hall\r\n"
+            "DESCRIPTION:Level\\; 2\r\n"
+            "GEO:40.7651;-73.9799\r\n"
+            "LOCATION-TYPE;LANGUAGE=en:hotel,restaurant\r\n"
+            "END:VLOCATION\r\n"
+        ),
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics_in)
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    pair = WirePair(ics_before=ics_in, ics_after=ics_out)
+    for inv in (
+        _INV_WIRE_ABNF,
+        _INV_PARAMS_PRESERVED,
+        _INV_ROUNDTRIP_IDEMPOTENT,
+        _INV_TEXT_ESCAPING,
+        _INV_CALENDAR_NESTING,
+    ):
+        errors = run_wire_check(inv, pair)
+        assert not errors, f"{parent} {inv.id}: {errors}"

@@ -31,6 +31,7 @@ from .component import (
     validate_until_dtstart,
     validate_recurrence_dates,
 )
+from .location import Location
 from ._iter_rrule import as_rrule
 from .timespan import Timespan
 from .types import (
@@ -300,6 +301,9 @@ class Event(ComponentModel):
 
     alarm: list[Alarm] = Field(alias="valarm", default_factory=list)
     """A grouping of reminder alarms for the event."""
+
+    locations: list[Location] = Field(alias="vlocation", default_factory=list)
+    """Structured locations associated with the event (RFC 9073 §7.2)."""
 
     def __init__(self, **data: Any) -> None:
         """Initialize a Calendar Event.

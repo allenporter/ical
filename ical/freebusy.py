@@ -11,6 +11,7 @@ from pydantic import BeforeValidator, Field, field_validator, model_validator
 
 
 from .component import ComponentModel
+from .location import Location
 from .types import CalAddress, ExtraProperty, Period, RequestStatus, Uri
 from .util import (
     dtstamp_factory,
@@ -83,6 +84,9 @@ class FreeBusy(ComponentModel):
 
     # Unknown or unsupported properties
     extras: list[ExtraProperty] = Field(default_factory=list)
+
+    locations: list[Location] = Field(alias="vlocation", default_factory=list)
+    """Structured locations associated with the free/busy entry (RFC 9073 §7.2)."""
 
     def __init__(self, **data: Any) -> None:
         """Initialize Event."""
