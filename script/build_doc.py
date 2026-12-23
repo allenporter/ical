@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Build script for generating ical documentation with embedded markdown guides."""
 
+import re
 import shutil
 import sys
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from collections.abc import Generator
+
 import pdoc
 
 # Constants for project paths
@@ -19,7 +21,7 @@ INIT_FILE = ICAL_DIR / "__init__.py"
 # String templates for python wrappers
 INIT_TEMPLATE = """\
 \"\"\"
-.. include:: ../../guides/index.md
+.. include:: _src/index.md
 \"\"\"
 
 __all__ = {guide_names}
@@ -27,9 +29,35 @@ __all__ = {guide_names}
 
 WRAPPER_TEMPLATE = """\
 \"\"\"
-.. include:: ../../guides/{name}.md
+.. include:: _src/{name}.md
 \"\"\"
 """
+
+_GUIDE_LINK_RE = re.compile(
+    r"(\[[^\]]+\]\()(?:\./)?([A-Za-z0-9_-]+)\.md(#[^)\s]*)?(\))"
+)
+
+
+def rewrite_guide_links(content: str, guide_names: set[str], *, is_index: bool) -> str:
+    """Rewrite relative markdown guide links for pdoc's HTML output layout.
+
+    `guides/index.md` renders to `docs/ical/guides.html`, while each guide page
+    renders to `docs/ical/guides/{name}.html`. Leaves existing `.html` links,
+    external URLs, and non-guide `.md` links untouched.
+    """
+
+    def _replace(match: re.Match[str]) -> str:
+        prefix, target, anchor, suffix = match.groups()
+        anchor_str = anchor or ""
+        if target == "index":
+            html_target = "guides.html" if is_index else "../guides.html"
+        elif target in guide_names:
+            html_target = f"guides/{target}.html" if is_index else f"{target}.html"
+        else:
+            return match.group(0)
+        return f"{prefix}{html_target}{anchor_str}{suffix}"
+
+    return _GUIDE_LINK_RE.sub(_replace, content)
 
 
 def get_guide_names(guides_src_dir: Path) -> list[str]:
@@ -65,13 +93,27 @@ def temp_guides_setup(
     try:
         # Create temporary guides package directory inside ical/
         temp_guides_dir.mkdir(exist_ok=True)
+        src_dir = temp_guides_dir / "_src"
+        src_dir.mkdir(exist_ok=True)
 
-        # Write __init__.py including guides/index.md and exposing the submodules
+        guide_name_set = set(guide_names)
+
+        # Write rewritten index.md and __init__.py exposing the submodules
+        index_md = (guides_src_dir / "index.md").read_text(encoding="utf-8")
+        (src_dir / "index.md").write_text(
+            rewrite_guide_links(index_md, guide_name_set, is_index=True),
+            encoding="utf-8",
+        )
         init_content = INIT_TEMPLATE.format(guide_names=repr(guide_names))
         (temp_guides_dir / "__init__.py").write_text(init_content, encoding="utf-8")
 
-        # Write wrapper modules for each markdown file
+        # Write rewritten markdown and wrapper modules for each guide
         for name in guide_names:
+            guide_md = (guides_src_dir / f"{name}.md").read_text(encoding="utf-8")
+            (src_dir / f"{name}.md").write_text(
+                rewrite_guide_links(guide_md, guide_name_set, is_index=False),
+                encoding="utf-8",
+            )
             wrapper_content = WRAPPER_TEMPLATE.format(name=name)
             (temp_guides_dir / f"{name}.py").write_text(
                 wrapper_content, encoding="utf-8"
