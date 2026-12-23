@@ -1,28 +1,27 @@
 # ical
 
-> Modern Python iCalendar library with built-in recurring event support.
+> Python iCalendar library (RFC 5545) with built-in recurrence expansion and editing support for events and to-dos.
 
 ## Overview
 
-`ical` is a modern Python implementation of RFC 5545 iCalendar, built with type-safety and developer productivity in mind. It uses Pydantic v2 for data parsing and validation, providing a clean, strongly-typed interface.
+`ical` is a Python implementation of RFC 5545 iCalendar built on Pydantic v2 for data parsing, validation, and full type annotations (`py.typed`). It implements RFC 5545 (core iCalendar), RFC 6868 (parameter value encoding), RFC 7986 (component property extensions), and RFC 8536 (TZif format).
 
-Key features and differentiators:
-- **Built-in Recurrence Expansion:** Unlike `icalendar` (which requires the separate `recurring-ical-events` package) or `ics.py` (which lacks recurrence support), `ical` automatically expands recurring events natively using its sorted chronological `Timeline` interface.
-- **Type Safety & Validation:** Leverages Pydantic v2 for strict type checking and schema validation, supporting full type annotations (`py.typed`) compatible with strict `ty`.
-- **Application Store API:** Provides a high-level `EventStore` API for safe recurrence editing (e.g., modifying "this and all future instances") and handling complex timezone offsets.
-- **Modern RFC Support:** Implements RFC 5545 (Core iCalendar), RFC 6868 (Parameter Value Encoding), RFC 7986 (Component Property Extensions), and RFC 8536 (TZif format).
+Recurring events and to-dos are expanded natively in chronological order through a timeline interface, without requiring a separate recurrence package. For applications that create and modify calendar items, EventStore and TodoStore handle single-instance overrides, "this and all future instances" splits, and timezone offsets automatically. Working with calendars in Python is notoriously tricky in real-world applications, and ical brings parsing, recurrence, timezones, and editing together in one place.
 
 ## Used By
 
-- **Home Assistant:** Powers the Local Calendar, Remote Calendar, and Google Calendar integrations.
+- Home Assistant uses `ical` for its Local Calendar, Remote Calendar, and Google Calendar integrations.
 
 ## Documentation Links
 
-- [Quickstart & Examples](https://allenporter.github.io/ical/): Read the library overview, quickstart instructions, and basic usage examples.
-- [API Reference](https://allenporter.github.io/ical/ical.html): View the complete package API documentation.
-- [Recurrence Rules & Event Generation Guide](https://allenporter.github.io/ical/ical/guides/recurrence.html): Deep dive on lazy recurrence expansion, incremental caching, and `RECURRENCE-ID` editing.
-- [Timezones & Custom TzInfo Guide](https://allenporter.github.io/ical/ical/guides/timezone.html): Deep dive on viewer timezones, DST transitions, `TZif` parsing, and Exchange timezones.
+- [Quickstart & Examples](https://allenporter.github.io/ical/): Library overview, installation, and basic usage examples.
+- [API Reference](https://allenporter.github.io/ical/ical.html): Complete package API documentation.
+- [Recurrence Rules & Event Generation Guide](https://allenporter.github.io/ical/ical/guides/recurrence.html): Lazy recurrence expansion, incremental caching, and `RECURRENCE-ID` editing.
+- [Timelines & Queries Guide](https://allenporter.github.io/ical/ical/guides/timelines.html): Chronological iteration, date range queries, and timeline views for events and to-dos.
+- [Store API Guide](https://allenporter.github.io/ical/ical/guides/store.html): Editing events and to-dos safely with `EventStore` and `TodoStore`.
+- [Timezones & Custom TzInfo Guide](https://allenporter.github.io/ical/ical/guides/timezone.html): Viewer timezones, DST transitions, `TZif` parsing, and Exchange timezones.
 - [Calendar Compatibility Layer Guide](https://allenporter.github.io/ical/ical/guides/compatibility.html): How `ical.compat` handles real-world non-compliant `.ics` feeds.
-- [Timeline Expansion API](https://allenporter.github.io/ical/ical/timeline.html): Documentation for the `Timeline` component that manages chronological iteration and recurrence expansion.
-- [Calendar Store API](https://allenporter.github.io/ical/ical/store.html): Documentation for `EventStore` used for editing events and handling recurring event modifications.
-- [Calendar Stream Parser](https://allenporter.github.io/ical/ical/calendar_stream.html): API for parsing and serializing RFC 5545 streams.
+- [Practical Specification & Bounded Model Checking Guide](https://allenporter.github.io/ical/ical/guides/verification.html): How `ical` verifies RFC 5545 editing and recurrence invariants.
+- [Timeline Expansion API](https://allenporter.github.io/ical/ical/timeline.html): API reference for `Timeline` chronological iteration and recurrence expansion.
+- [Calendar Store API](https://allenporter.github.io/ical/ical/store.html): API reference for `EventStore` and `TodoStore`.
+- [Calendar Stream Parser](https://allenporter.github.io/ical/ical/calendar_stream.html): API reference for parsing and serializing RFC 5545 streams.
