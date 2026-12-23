@@ -99,9 +99,9 @@ def wire_roundtrip_idempotent(pair: WirePair) -> list[str]:
 
 
 _SCALAR_TEXT_PROPS = frozenset(
-    {"summary", "description", "location", "comment", "contact"}
+    {"summary", "description", "location", "comment", "contact", "name"}
 )
-_LIST_TEXT_PROPS = frozenset({"categories", "resources"})
+_LIST_TEXT_PROPS = frozenset({"categories", "resources", "location-type"})
 _DATETIME_PROPS = frozenset(
     {"dtstart", "dtend", "due", "recurrence-id", "exdate", "rdate"}
 )
@@ -110,8 +110,9 @@ _TOP_LEVEL_CALENDAR_COMPONENTS = frozenset(
 )
 _TZ_OBSERVANCE_COMPONENTS = frozenset({"STANDARD", "DAYLIGHT"})
 _LEAF_COMPONENTS = frozenset(
-    {"VJOURNAL", "VFREEBUSY", "VALARM", "STANDARD", "DAYLIGHT"}
+    {"VJOURNAL", "VFREEBUSY", "VALARM", "VLOCATION", "STANDARD", "DAYLIGHT"}
 )
+_VLOCATION_PARENTS = frozenset({"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"})
 
 
 def _unescape_text_value(
@@ -204,7 +205,11 @@ def wire_text_escaping_preserved(pair: WirePair) -> list[str]:
 
 
 def _is_allowed_child(parent: str, child: str) -> bool:
-    if child == "VCALENDAR" or parent in _LEAF_COMPONENTS:
+    if child == "VCALENDAR":
+        return False
+    if child == "VLOCATION":
+        return parent in _VLOCATION_PARENTS
+    if parent in _LEAF_COMPONENTS:
         return False
     if child in _TZ_OBSERVANCE_COMPONENTS:
         return parent == "VTIMEZONE"

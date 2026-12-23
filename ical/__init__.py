@@ -10,6 +10,7 @@ __all__ = [
     "event",
     "freebusy",
     "journal",
+    "location",
     "store",
     "timeline",
     "timespan",
