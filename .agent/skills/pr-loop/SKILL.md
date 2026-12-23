@@ -16,10 +16,13 @@ suite (test, invariant, or lint rule) so the defect class cannot recur.
 `doc-review` skill instead.)*
 
 ## Stage 0: Pick & Isolate
-1. Sync with `origin/main` without breaking worktree checkouts:
+1. If a dedicated git worktree and branch were already prepared for this task
+   (e.g., by `pr-supervisor`), work exclusively inside that worktree and skip
+   branch creation (never touch another worktree's checkout).
+2. Otherwise, sync with `origin/main` without breaking worktree checkouts:
    - On a normal clone: `git checkout main && git pull --ff-only origin main`
    - In a worktree: `git fetch origin main` and branch from `origin/main`
-2. Check both open issues and open PRs before starting (per `AGENTS.md` §2):
+3. Check both open issues and open PRs before starting (per `AGENTS.md` §2):
    ```bash
    gh issue list --state open --label "priority: high"
    gh pr list --state open
@@ -27,9 +30,10 @@ suite (test, invariant, or lint rule) so the defect class cannot recur.
    Do not duplicate work already in flight on an open PR; if an overlapping PR
    exists, summarize the overlap and ask the user whether to build on, finish,
    or supersede it.
-3. Pick **one** open issue and create a focused branch
-   (`git checkout -b <type>/<slug> origin/main`).
-4. Keep the PR strictly scoped to that single cohesive problem (no drive-by
+4. Pick **one** open issue and create a focused branch
+   (`git checkout -b <type>/<slug> origin/main`, or
+   `git worktree add -b <type>/<slug> ../<repo>-issue-<N> origin/main`).
+5. Keep the PR strictly scoped to that single cohesive problem (no drive-by
    refactors or unrelated prerequisites).
 
 ## Stage 1: Deep Review & Mini-Plan
@@ -93,9 +97,20 @@ updated.
 ## Stage 5: Ship & Close Issue
 1. Review `git status` and `git diff origin/main` one final time.
 2. Commit cleanly, push the branch, and open a PR against `main` via
-   `gh pr create --base main`. Lead the PR description with `Closes #<issue>`,
-   and explain in plain English what was broken or missing before, why this
-   approach was chosen (including any tradeoffs), and what tests cover — avoid
-   file-by-file symbol dumps.
-3. Once merged, sync with `origin/main`, clean up the merged branch/worktree,
+   `gh pr create --base main` referencing `Closes #<issue>`.
+3. **Write a plain-English PR description** aimed at a human reviewer:
+   - Lead with `Closes #<issue>`.
+   - Under **What changed / What this fixes**, explain in plain English what
+     was broken or missing before ("Previously, ..."), what the change does
+     behaviorally, and why this approach was chosen (including any tradeoffs)
+     — avoid file-by-file symbol dumps.
+   - If the PR is **test-only** (e.g., production code on `main` already
+     handled the issue), state that clearly in the opening sentence so the
+     reviewer knows why no production code changed.
+   - Briefly summarize what the tests cover and any deliberate out-of-scope
+     follow-ups.
+4. Verify GitHub Actions CI passes (`gh pr checks --watch`). If any check
+   fails, diagnose, fix, push, and re-verify until all checks are green before
+   reporting the PR as ready for review.
+5. Once merged, sync with `origin/main`, remove any temporary worktree/branch,
    and advance to the next open issue.
