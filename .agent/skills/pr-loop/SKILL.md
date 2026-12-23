@@ -86,14 +86,9 @@ updated.
 
 ## Stage 4: Adversarial Code Review
 1. Run the `code-review` skill (`.agent/skills/code-review/SKILL.md`) against
-   `git diff origin/main`, using a fresh read-only `research` subagent for the
-   adversarial audit and scoring the diff against the 5-point rubric (ship bar:
-   9–10 with no `0`s).
-2. Fix **every Blocking finding** and only **High-Signal Non-Blocking**
-   findings, then re-run Stage 3. Do not add speculative shims or bespoke
-   helpers for contrived edge cases when matching existing codebase contracts is
-   simpler, and keep added tests proportional rather than writing one synthetic
-   stub test per review bullet.
+   `git diff origin/main` (ship bar: 9–10 with no `0`s).
+2. Fix every **Blocking** and **High-Signal Non-Blocking** finding from the
+   report, leave **Deferred / Skipped** items out of the PR, and re-run Stage 3.
 
 ## Stage 5: Ship & Close Issue
 1. Review `git status` and `git diff origin/main` one final time.
