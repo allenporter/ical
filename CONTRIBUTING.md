@@ -56,7 +56,7 @@ ICAL_EXHAUSTIVE_SPEC=1 ./script/test tests/spec/
 
 ## Building Documentation
 
-API documentation and embedded markdown guides are generated with `pdoc` via `script/build_doc.py`:
+API documentation, library guides, and technical articles are generated with `pdoc` via `script/build_doc.py`:
 
 ```bash
 uv run python script/build_doc.py
@@ -66,9 +66,9 @@ Without `uv`, run `python script/build_doc.py` from your activated virtual envir
 
 ## Architecture and Codebase Map
 
-- [DESIGN.md](DESIGN.md) covers the overall package layout, data model, parsing pipeline, and recurrence design.
+- [ARCHITECTURE.md](ARCHITECTURE.md) covers the current package layout, data model, parsing pipeline, and recurrence architecture (see [DESIGN.md](DESIGN.md) for the original historical design article).
 - [ical/tzif/README.md](ical/tzif/README.md) documents the TZif binary parser used to generate `VTIMEZONE` definitions from system timezone data.
-- [guides/verification.md](guides/verification.md) explains the RFC-grounded specification suite, invariants, and bounded model checking workflow in `tests/spec/`.
+- [guides/verification.md](guides/verification.md) is a technical article explaining the RFC-grounded specification suite, invariants, and bounded model checking workflow in `tests/spec/`.
 
 ## Adding Compatibility Fixups
 

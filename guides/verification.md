@@ -13,7 +13,7 @@ Formal verification solves that problem by checking properties across all reacha
 
 If you are deciding where to spend human review time, **steps 2 and 3 (the policy options and the invariants) are the most important phases to review carefully**. Everything downstream is checked mechanically against them: if the invariants and policy choices reflect what you actually want, bugs in the reference model or production code surface automatically; if an invariant is wrong, the rest of the pipeline will faithfully enforce the wrong thing.
 
-This guide walks through how that workflow applies to `ical`'s recurring-event store, alongside brief examples from an e-commerce storefront and a permissions system to show how it transfers to other domains. It also places this approach alongside fuzzers, compiler proofs, and dedicated model checkers, and shows how to run and extend `tests/spec/`.
+This article walks through how that workflow applies to `ical`'s recurring-event store, alongside brief examples from an e-commerce storefront and a permissions system to show how it transfers to other domains. It also places this approach alongside fuzzers, compiler proofs, and dedicated model checkers, and shows how to run and extend `tests/spec/`.
 
 If you are looking to use `EventStore` or `TodoStore` in an application, start with the [Managing Recurring Events and Todos](store.md) guide. For how `ical` expands recurrence rules and `RECURRENCE-ID` overrides, see [Recurrence Rules & Event Generation](recurrence.md).
 
@@ -168,4 +168,4 @@ All spec verification commands run through `./script/test` (see [CONTRIBUTING.md
 ICAL_EXHAUSTIVE_SPEC=1 ./script/test tests/spec/
 ```
 
-When adding new rules, invariants, or compliance checks, see [tests/spec/AGENTS.md](../tests/spec/AGENTS.md) for the directory architecture and bridge constraints, and [DESIGN.md](../DESIGN.md) for how `ical`'s store, parser, and recurrence layers fit together. Rule JSON files live under `tests/spec/rules/`, invariant definitions under `tests/spec/invariants/`, and their Python predicates under `tests/spec/checks/`.
+When adding new rules, invariants, or compliance checks, see [tests/spec/AGENTS.md](../tests/spec/AGENTS.md) for the directory architecture and bridge constraints, and [ARCHITECTURE.md](../ARCHITECTURE.md) for how `ical`'s store, parser, and recurrence layers fit together. Rule JSON files live under `tests/spec/rules/`, invariant definitions under `tests/spec/invariants/`, and their Python predicates under `tests/spec/checks/`.
