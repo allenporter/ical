@@ -256,7 +256,11 @@ def validate_recurrence_dates(self: ModelT) -> ModelT:
 
 
 def _extract_uid(data: dict[str, Any]) -> str | None:
-    """Extract UID string from raw component data, if present."""
+    """Extract UID string from raw component data, if present.
+
+    ParsedComponent.as_dict() wraps all ICS properties in list[ParsedProperty]
+    before Pydantic runs, while direct model construction passes a plain str.
+    """
     uid_raw = data.get("uid")
     if isinstance(uid_raw, str) and uid_raw:
         return uid_raw
