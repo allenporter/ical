@@ -5,6 +5,7 @@ import pytest
 
 from ical.parse_context import (
     CompatOptions,
+    allow_partial_parse,
     get_parse_context,
     with_compat_options,
     with_timezones,
@@ -64,3 +65,16 @@ def test_with_timezones_preserves_compat_and_resets() -> None:
         assert after.compat.duration
         assert after.tzinfos == {}
         assert after.default_tzinfo is None
+
+
+def test_allow_partial_parse_composes_and_resets() -> None:
+    """allow_partial_parse defaults to False, composes with compat, and resets."""
+    assert not get_parse_context().skip_invalid_components
+    with with_compat_options(CompatOptions(duration=True)):
+        with allow_partial_parse() as ctx:
+            assert ctx.skip_invalid_components
+            assert ctx.compat.duration
+            assert get_parse_context() is ctx
+
+        assert not get_parse_context().skip_invalid_components
+        assert get_parse_context().compat.duration

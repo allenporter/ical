@@ -6,10 +6,17 @@ import datetime
 import logging
 from typing import Any, Self
 
-from pydantic import Field, ModelWrapValidatorHandler, model_validator
+from pydantic import (
+    Field,
+    ModelWrapValidatorHandler,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
-from .component import ComponentModel
+from .component import ComponentModel, validate_component_list
 from .event import Event
+from .exceptions import CalendarParseError
 from .freebusy import FreeBusy
 from .journal import Journal
 from .parse_context import get_parse_context, with_timezones
@@ -28,6 +35,14 @@ _LOGGER = logging.getLogger(__name__)
 _VERSION = "2.0"
 
 __all__ = ["Calendar"]
+
+_COMPONENT_FIELD_MODELS: dict[str, tuple[type[ComponentModel], str]] = {
+    "events": (Event, "VEVENT"),
+    "todos": (Todo, "VTODO"),
+    "journal": (Journal, "VJOURNAL"),
+    "freebusy": (FreeBusy, "VFREEBUSY"),
+}
+_COMPONENT_KEYS = ("vtimezone", "vevent", "vtodo", "vjournal", "vfreebusy")
 
 
 class Calendar(ComponentModel):
@@ -140,6 +155,21 @@ class Calendar(ComponentModel):
         """
         return calendar_timeline(self.events, tzinfo=tzinfo or local_timezone())
 
+    @field_validator("events", "todos", "journal", "freebusy", mode="before")
+    @classmethod
+    def _isolate_child_components(cls, value: Any, info: ValidationInfo) -> Any:
+        """Validate child components individually when partial parsing is enabled."""
+        if (
+            not get_parse_context().skip_invalid_components
+            or not isinstance(value, list)
+            or not value
+            or not isinstance(value[0], dict)
+            or info.field_name is None
+        ):
+            return value
+        model_cls, component_type = _COMPONENT_FIELD_MODELS[info.field_name]
+        return validate_component_list(model_cls, value, component_type)
+
     @model_validator(mode="after")
     def _normalize_recurrence_ids(self) -> Calendar:
         """Repair Exchange exception identifiers only in compatibility mode."""
@@ -161,6 +191,16 @@ class Calendar(ComponentModel):
         """
         if not isinstance(values, dict):
             return handler(values)
+        skip_invalid = get_parse_context().skip_invalid_components
+        if skip_invalid:
+            for key in _COMPONENT_KEYS:
+                raw_val = values.get(key)
+                if isinstance(raw_val, list) and any(
+                    isinstance(item, ParsedProperty) for item in raw_val
+                ):
+                    raise CalendarParseError(
+                        f"The calendar is not valid: {key.upper()} must be a component block"
+                    )
         # Only run when raw parsed VTIMEZONE dicts or X-WR-TIMEZONE properties are present.
         # (Pydantic invokes the wrap validator again inside ComponentModel.__init__, where
         # these have already been converted to Timezone / str.)
@@ -173,13 +213,19 @@ class Calendar(ComponentModel):
             return handler(values)
 
         # Parse VTIMEZONE components once before validating child components
-        timezone_model = TimezoneModel.model_validate(values)
+        if skip_invalid and has_raw_vtimezone:
+            raw_timezones = validate_component_list(
+                Timezone, vtimezone_val, "VTIMEZONE"
+            )
+        else:
+            raw_timezones = list(TimezoneModel.model_validate(values).timezones)
+
         tzinfos, default_tzinfo, timezones = cls._resolve_calendar_timezones(
-            values, list(timezone_model.timezones)
+            values, raw_timezones
         )
 
         updated_values = dict(values)
-        if timezones:
+        if timezones or (skip_invalid and has_raw_vtimezone):
             updated_values["vtimezone"] = timezones
         if x_wr_timezone is not None:
             updated_values["x-wr-timezone"] = x_wr_timezone

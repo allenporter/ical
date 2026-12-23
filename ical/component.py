@@ -21,7 +21,7 @@ import copy
 import datetime
 from functools import cache
 import logging
-from typing import TYPE_CHECKING, Any, Self, overload
+from typing import TYPE_CHECKING, Any, Self, TypeVar, overload
 
 from pydantic import (
     BaseModel,
@@ -51,8 +51,6 @@ from .util import disambiguate_fall_back_end
 from .exceptions import CalendarParseError
 
 if TYPE_CHECKING:
-    from typing import TypeVar
-
     from .event import Event
     from .journal import Journal
     from .recurrence import Recurrences
@@ -61,6 +59,8 @@ if TYPE_CHECKING:
 
     ModelT = TypeVar("ModelT", bound=Event | Journal | Todo | Recurrences)
     ModelV = TypeVar("ModelV", bound=Event | Todo)
+
+_ComponentT = TypeVar("_ComponentT", bound="ComponentModel")
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -286,6 +286,39 @@ def extract_raw_property(data: dict[str, Any], prop_name: str) -> str | None:
             None,
         )
     return None
+
+
+def validate_component_list(
+    model_cls: type[_ComponentT],
+    items: list[dict[str, Any]],
+    component_type: str,
+) -> list[_ComponentT]:
+    """Validate each raw component dict independently, logging and skipping failures."""
+    valid: list[_ComponentT] = []
+    for item in items:
+        try:
+            valid.append(model_cls(**item))
+        except (CalendarParseError, OverflowError) as err:
+            # Read UID/TZID directly from this component so nested subcomponent
+            # identifiers cannot mask the failing component. Catching
+            # OverflowError isolates date/timezone boundary arithmetic that
+            # Pydantic v2 does not wrap into ValidationError.
+            prop_key = "tzid" if component_type == "VTIMEZONE" else "uid"
+            if (ident := extract_raw_property(item, prop_key)) is not None:
+                _LOGGER.warning(
+                    "Skipping invalid %s component (%s=%s): %s",
+                    component_type,
+                    prop_key,
+                    ident,
+                    err,
+                )
+            else:
+                _LOGGER.warning(
+                    "Skipping invalid %s component: %s",
+                    component_type,
+                    err,
+                )
+    return valid
 
 
 class ComponentModel(BaseModel):
