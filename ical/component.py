@@ -267,22 +267,24 @@ def validate_recurrence_dates(self: ModelT) -> ModelT:
     return self
 
 
-def _extract_uid(data: dict[str, Any]) -> str | None:
-    """Extract UID string from raw component data, if present.
+def extract_raw_property(data: dict[str, Any], prop_name: str) -> str | None:
+    """Extract a non-empty string property value from raw component data.
 
     ParsedComponent.as_dict() wraps all ICS properties in list[ParsedProperty]
     before Pydantic runs, while direct model construction passes a plain str.
     """
-    uid_raw = data.get("uid")
-    if isinstance(uid_raw, str) and uid_raw:
-        return uid_raw
-    if (
-        isinstance(uid_raw, list)
-        and uid_raw
-        and isinstance(uid_raw[0], ParsedProperty)
-        and uid_raw[0].value
-    ):
-        return uid_raw[0].value
+    raw = data.get(prop_name)
+    if isinstance(raw, str) and raw:
+        return raw
+    if isinstance(raw, list):
+        return next(
+            (
+                prop.value
+                for prop in raw
+                if isinstance(prop, ParsedProperty) and prop.value
+            ),
+            None,
+        )
     return None
 
 
@@ -298,7 +300,7 @@ class ComponentModel(BaseModel):
             super().__init__(**data)
         except ValidationError as err:
             _LOGGER.debug("Failed to parse component %s", err)
-            uid = _extract_uid(data)
+            uid = extract_raw_property(data, "uid")
             message = [
                 f"The calendar is not valid: Failed to parse {self.__class__.__name__.upper()} component"
             ]
