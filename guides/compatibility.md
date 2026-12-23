@@ -1,6 +1,6 @@
 # Calendar Compatibility Guide
 
-The `ical` library enforces RFC 5545 strictly by default. Strict parsing is valuable when generating iCalendar data (such as Home Assistant's `local_calendar`) because it catches invalid output immediately, but external feeds from third-party calendar providers frequently bend or break the specification. The `ical.compat` layer applies targeted, opt-in fixups so a single non-compliant event does not prevent an entire remote calendar from loading.
+The `ical` library enforces RFC 5545 strictly by default. Strict parsing is valuable when generating iCalendar data (such as Home Assistant's `local_calendar`) because it catches invalid output immediately, while external feeds from third-party calendar providers often bend or break the specification. The `ical.compat` layer applies targeted, opt-in fixups so a single non-compliant event does not prevent an entire remote calendar from loading.
 
 ## Quick Usage
 
@@ -37,9 +37,9 @@ print(event.summary, event.start, event.alarm[0].trigger)
 
 ### Fetching Remote Feeds (`calendar_from_url`)
 
-`IcsCalendarStream.calendar_from_url()` fetches and parses the remote feed in a single call, so it does not have the `.ics` text available ahead of time to inspect `PRODID` for `enable_compat_mode()`. When consuming remote subscriptions that need full compatibility mode (including Exchange `PRODID` detection), fetch the `.ics` text first and pass it to `enable_compat_mode()` with `calendar_from_ics()`.
+`IcsCalendarStream.calendar_from_url()` (available with the optional `ical[async]` extra) fetches and parses a remote feed in a single call, so it does not have the `.ics` text available ahead of time to inspect `PRODID` for `enable_compat_mode()`. When consuming remote subscriptions that need full compatibility mode (including Exchange `PRODID` detection), fetch the `.ics` text first and pass it to `enable_compat_mode()` with `calendar_from_ics()`.
 
-If you want to call `calendar_from_url()` directly with a fixed set of compatibility flags, `with_compat_options()` (shown below) is backed by `contextvars.ContextVar` and propagates across `await` calls in the same `asyncio` task, though it will not auto-detect `PRODID`.
+If you want to call `calendar_from_url()` directly with a fixed set of compatibility flags, `with_compat_options()` (shown below) uses `contextvars.ContextVar` and propagates across `await` calls in the same `asyncio` task, though it will not auto-detect `PRODID`.
 
 ## Compatibility Fixups at a Glance
 
@@ -114,7 +114,7 @@ RFC 5545 Section 3.8.2.2 requires `DTEND` to be later than `DTSTART`. When a rem
 RFC 5545 Section 3.8.2.2 requires `DTSTART` and `DTEND` to share the same value type (both `DATE` or both `DATE-TIME`). Some webcal feeds (such as Edlio) emit all-day events with a `DATE` start and a `DATE-TIME` end like `20260529T235959`, or the reverse. With `dtstart_dtend` enabled, `ical` coerces `DTEND` to match `DTSTART`'s type:
 
 - When `DTSTART` is a `DATE` and `DTEND` is a `DATE-TIME`, a midnight end time (`00:00:00`) becomes `dtend.date()`, while any non-zero time of day advances to `dtend.date() + 1 day` to preserve non-inclusive all-day semantics.
-- When `DTSTART` is a `DATE-TIME` and `DTEND` is a `DATE`, `DTEND` is combined with midnight in `DTSTART`'s timezone (advancing by one day if `dtend == dtstart.date()`).
+- When `DTSTART` is a `DATE-TIME` and `DTEND` is a `DATE`, `ical` combines `DTEND` with midnight in `DTSTART`'s timezone (advancing by one day if `dtend == dtstart.date()`).
 
 ### Conflicting `DURATION` and `DTEND` (`duration_dtend`)
 
@@ -122,13 +122,13 @@ RFC 5545 Section 3.6.1 forbids specifying both `DTEND` and `DURATION` on the sam
 
 ### Invalid `DATE` Strings With Time Suffixes (`allow_invalid_dates`)
 
-Some feeds tag a property with `VALUE=DATE` but include a time component anyway (for example, `DTSTART;VALUE=DATE:20240115T000000`). Strict mode rejects anything that does not match an 8-digit `YYYYMMDD` date. With `allow_invalid_dates` enabled, `DateEncoder` strips the `T...` suffix before parsing the date.
+Some feeds tag a property with `VALUE=DATE` but include a time component anyway (for example, `DTSTART;VALUE=DATE:20240115T000000`). Strict mode rejects anything that does not match an 8-digit `YYYYMMDD` date. With `allow_invalid_dates` enabled, `ical` strips the `T...` suffix before parsing the date.
 
 ### Non-Conforming `DURATION` Formats (`duration`)
 
 RFC 5545 Section 3.3.6 requires a `T` separator before hours, minutes, or seconds (such as `PT1H30M`), forbids a trailing `T` without time components, and allows a sign only at the beginning. Real-world generators emit variants such as `P1H30M` (omitted `T`), `-P1DT` (trailing `T`, seen in ECAL sports feeds), and `-P0DT-8H-30M` (repeated `-` signs on negative components, seen in AWIDO municipal waste feeds).
 
-With `duration` enabled, `DurationEncoder` accepts all three variants and normalizes them to valid RFC 5545 durations when serialized back to ICS. Bare `P`/`PT` strings and `-` signs inside positive durations are still rejected.
+With `duration` enabled, `ical` accepts all three variants and normalizes them to valid RFC 5545 durations when serialized back to ICS. It still rejects bare `P`/`PT` strings and `-` signs inside positive durations.
 
 ### `DISPLAY` `VALARM` Missing `DESCRIPTION` (`allow_missing_alarm_description`)
 
@@ -138,29 +138,29 @@ RFC 5545 Section 3.6.6 requires a `DESCRIPTION` property on every `VALARM` with 
 
 RFC 5545 Section 3.3.10 requires `UNTIL` in an `RRULE` to be floating when `DTSTART` is floating (naive). Some providers, notably Apple iCloud, emit a floating `DTSTART` paired with a UTC `UNTIL=...Z`. Strict mode raises `CalendarParseError`. With `floating_dtstart_until` enabled, `ical` strips `tzinfo` from `UNTIL` so recurrence expansion and round-trip serialization remain valid.
 
-Note that the older `DATE-TIME` `DTSTART` with `DATE` `UNTIL` mismatch (originally seen in Google Calendar) is now coerced unconditionally even in strict mode: `ical` promotes the `DATE` `UNTIL` to `23:59:59` on that day in `DTSTART`'s timezone (converted to UTC when `DTSTART` is aware). As a result, `dtstart_until` is kept only as a backwards-compatible no-op. See [Recurrence Rules & Event Generation](recurrence.md) for more on how recurrence rules are validated and expanded.
+`ical` coerces a `DATE` `UNTIL` paired with a `DATE-TIME` `DTSTART` unconditionally even in strict mode, promoting the `DATE` `UNTIL` to `23:59:59` on that day in `DTSTART`'s timezone (converted to UTC when `DTSTART` is aware). The `dtstart_until` flag remains only as a backwards-compatible no-op. See [Recurrence Rules & Event Generation](recurrence.md) for more on how recurrence rules are validated and expanded.
 
 ### Windows and Extended Timezone Names (`extended_timezones`)
 
-Microsoft Exchange and Outlook frequently emit Windows timezone names (such as `Eastern Standard Time` or `W. Europe Standard Time`) without a matching `VTIMEZONE` block, and those invitations are often re-served by non-Exchange CalDAV servers. With `extended_timezones` enabled (for all producers in compat mode), `ical` maps known Windows `TZID` names to their corresponding IANA timezones via its built-in CLDR mapping table.
+Microsoft Exchange and Outlook emit Windows timezone names (such as `Eastern Standard Time` or `W. Europe Standard Time`) without a matching `VTIMEZONE` block, and non-Exchange CalDAV servers often re-serve those invitations. With `extended_timezones` enabled (for all producers in compat mode), `ical` maps known Windows `TZID` names to their corresponding IANA timezones via its built-in CLDR mapping table.
 
-When a calendar *does* include a `VTIMEZONE` block for a non-IANA `TZID`, `ical` parses that `VTIMEZONE` directly even in strict mode and preserves the original `TZID` name on round-trip serialization. See [Timezones & Custom TzInfo](timezone.md) for the full resolution order.
+When a calendar *does* include a `VTIMEZONE` block for a non-IANA `TZID`, `ical` parses that `VTIMEZONE` directly even in strict mode and preserves the original `TZID` name on round-trip serialization. See [Timezones, DST Folds, and TZif in iCalendar](timezone.md) for the full resolution order.
 
 ### Unrecognized Custom Timezones (`allow_invalid_timezones`, Exchange Only)
 
-Microsoft Office 365 and Exchange occasionally emit proprietary or synthetic timezone identifiers (such as `tzone://Microsoft/Custom` or `Customized Time Zone`) with no usable `VTIMEZONE` definition. In strict mode, `resolve_tzinfo()` raises `TimezoneInfoError`, which surfaces as `CalendarParseError`.
+Microsoft Office 365 and Exchange occasionally emit proprietary or synthetic timezone identifiers (such as `tzone://Microsoft/Custom` or `Customized Time Zone`) with no usable `VTIMEZONE` definition. In strict mode, unrecognized timezone names raise `CalendarParseError`.
 
-When `allow_invalid_timezones` is enabled (scoped to `Microsoft Exchange Server` `PRODID`s by `enable_compat_mode()`), `resolve_tzinfo()` returns `None` instead of raising. The tradeoff is significant: the parsed `datetime` becomes naive (`tzinfo=None`, i.e., floating local time) and is interpreted in the viewer's timezone on `calendar.timeline`. Scoping this flag to Exchange avoids silently turning a misspelled `TZID` in an arbitrary calendar into floating time.
+When `allow_invalid_timezones` is enabled (scoped to `Microsoft Exchange Server` `PRODID`s by `enable_compat_mode()`), `ical` falls back to `tzinfo=None` instead of raising. The tradeoff is significant: the parsed `datetime` becomes naive (floating local time) and `calendar.timeline` interprets it in the viewer's timezone. Scoping this flag to Exchange avoids silently turning a misspelled `TZID` in an arbitrary calendar into floating time.
 
 ### Exchange Midnight `RECURRENCE-ID` Overrides (`exchange_midnight_recurrence_id`, Exchange Only)
 
 Some published Exchange calendars stamp edited timed occurrences with a midnight `RECURRENCE-ID` (`T000000`) instead of the original occurrence's start time. Because the midnight identifier does not match the timed occurrence generated by the master rule, both the original instance and the edited exception can appear on the timeline.
 
-When `exchange_midnight_recurrence_id` is enabled (scoped to `Microsoft Exchange Server` `PRODID`s), `Calendar` infers the original start time from a single daily-or-less-frequent series master, verifies that the inferred occurrence exists in that rule, and repairs the `RECURRENCE-ID` while keeping the exception's moved start/end or cancellation intact. All-day, subdaily, extra-`RDATE`, different-timezone, and ambiguous multi-master cases are left unchanged. See [Recurrence Rules & Event Generation](recurrence.md) for how `RECURRENCE-ID` overrides interact with timeline expansion.
+When `exchange_midnight_recurrence_id` is enabled (scoped to `Microsoft Exchange Server` `PRODID`s), `Calendar` infers the original start time from a single daily-or-less-frequent series master, verifies that the inferred occurrence exists in that rule, and repairs the `RECURRENCE-ID` while keeping the exception's moved start/end or cancellation intact. `Calendar` leaves all-day, subdaily, extra-`RDATE`, different-timezone, and ambiguous multi-master cases unchanged. See [Recurrence Rules & Event Generation](recurrence.md) for how `RECURRENCE-ID` overrides interact with timeline expansion.
 
 ## What Already Works Without Compatibility Mode
 
-Several patterns that look like compatibility edge cases are already handled by strict mode per RFC 5545 or by the core parser, so `enable_compat_mode()` is not required for them.
+Strict mode already handles several patterns that look like compatibility edge cases, so you do not need `enable_compat_mode()` for them.
 
 ### Missing `DTEND` (and Missing `DURATION`)
 
@@ -170,15 +170,15 @@ RFC 5545 Section 3.6.1 allows a `VEVENT` to omit both `DTEND` and `DURATION`. In
 
 Unknown or vendor-specific properties (such as `X-MICROSOFT-CDO-BUSYSTATUS` or `X-APPLE-TRAVEL-ADVISORY-BEHAVIOR`) do not cause parse errors in strict mode. Every component stores unrecognized properties in its `extras` list (`list[ExtraProperty]`) and writes them back out on serialization.
 
-`X-WR-TIMEZONE` is handled directly on `Calendar` (`calendar.x_wr_timezone`) in strict mode. When present, `ical` resolves it against the calendar's `VTIMEZONE` blocks or system/tzdata zones, promotes floating `DATE-TIME` values on `DTSTART`, `DTEND`, `DUE`, `EXDATE`, `RDATE`, and `RECURRENCE-ID` to that timezone, and auto-injects a `VTIMEZONE` component if one is missing. If `X-WR-TIMEZONE` cannot be resolved, `ical` logs a warning and leaves floating datetimes floating rather than failing to parse. (In compat mode, `extended_timezones` also lets Windows timezone names inside `X-WR-TIMEZONE` resolve.)
+`Calendar` handles `X-WR-TIMEZONE` directly (`calendar.x_wr_timezone`) in strict mode. When present, `ical` resolves it against the calendar's `VTIMEZONE` blocks or system/tzdata zones, promotes floating `DATE-TIME` values on `DTSTART`, `DTEND`, `DUE`, `EXDATE`, `RDATE`, and `RECURRENCE-ID` to that timezone, and auto-injects a `VTIMEZONE` component if one is missing. If `X-WR-TIMEZONE` cannot be resolved, `ical` logs a warning and leaves floating datetimes floating rather than failing to parse. (In compat mode, `extended_timezones` also lets Windows timezone names inside `X-WR-TIMEZONE` resolve.)
 
 ### Missing `VTIMEZONE` With a Valid IANA `TZID`
 
-An event referencing a standard IANA timezone such as `TZID=America/New_York` without a `VTIMEZONE` component already resolves in strict mode via Python's `zoneinfo` and `tzdata`. Compatibility mode is only needed when the missing `VTIMEZONE` is referenced by a non-IANA Windows name (`extended_timezones`) or an unrecognized custom identifier (`allow_invalid_timezones`).
+An event referencing a standard IANA timezone such as `TZID=America/New_York` without a `VTIMEZONE` component already resolves in strict mode via Python's `zoneinfo` and `tzdata`. You only need compatibility mode when the missing `VTIMEZONE` uses a non-IANA Windows name (`extended_timezones`) or an unrecognized custom identifier (`allow_invalid_timezones`).
 
-### Other Audited Patterns
+### Other Patterns Supported in Strict Mode
 
-During the compatibility audit ([issue #637](https://github.com/allenporter/ical/issues/637)), these frequently reported patterns were verified to parse cleanly in strict mode without any fixup:
+Strict mode parses these patterns without any compatibility fixup:
 
 - Long, unfolded property lines (the parser does not require 75-octet RFC 5545 line folding).
 - Missing `UID` properties (`Event` auto-generates a `UID` when one is absent).
@@ -188,6 +188,6 @@ During the compatibility audit ([issue #637](https://github.com/allenporter/ical
 
 ## Strict by Default vs. Other Python Engines
 
-Libraries like `icalendar` tend to accept malformed input silently by default, which can postpone errors until recurrence expansion or timezone conversion later in an application. `ical` takes the opposite stance: strict validation by default for predictable models, paired with an explicit, scoped compatibility layer when reading untrusted third-party feeds.
+Libraries like `icalendar` accept malformed input silently by default, which can postpone errors until recurrence expansion or timezone conversion later in an application. `ical` takes the opposite stance: strict validation by default for predictable models, paired with an explicit, scoped compatibility layer when reading untrusted third-party feeds.
 
-If you encounter a real-world feed that still fails to parse under `enable_compat_mode()`, see [CONTRIBUTING.md](../CONTRIBUTING.md) for how to report the quirk or contribute a new compatibility fixup.
+For more on querying parsed calendars, see the [documentation index](index.md). If you encounter a real-world feed that still fails to parse under `enable_compat_mode()`, see [CONTRIBUTING.md](../CONTRIBUTING.md) for how to report the quirk or contribute a new compatibility fixup.
