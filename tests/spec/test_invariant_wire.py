@@ -230,6 +230,14 @@ _PARAM_MATRIX_CASES: list[tuple[str, str]] = [
         _wrap_vevent(["SUMMARY:Meeting", "RELATED-TO;RELTYPE=SIBLING:other-uid"]),
     ),
     (
+        "vevent-related-to-reltype-extensible",
+        _wrap_vevent(["SUMMARY:Meeting", "RELATED-TO;RELTYPE=SNOOZE:other-uid"]),
+    ),
+    (
+        "vevent-related-to-reltype-xname-lower",
+        _wrap_vevent(["SUMMARY:Meeting", "RELATED-TO;RELTYPE=x-custom:other-uid"]),
+    ),
+    (
         "vevent-recurrence-id-range",
         _wrap_vevent(
             ["SUMMARY:Meeting", "RECURRENCE-ID;RANGE=THISANDFUTURE:20250501T090000Z"]
