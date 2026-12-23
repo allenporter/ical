@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime
-import logging
 from typing import Any
 import zoneinfo
 
@@ -539,9 +538,7 @@ def test_display_alarm_missing_description_strict_vs_compat() -> None:
     assert strict_calendar.events[0].alarm[0].description == ""
 
 
-def test_bare_p_trigger_parses_as_zero_and_serializes_pt0s(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_bare_p_trigger_parses_as_zero_and_serializes_pt0s() -> None:
     """VALARM TRIGGER:P loads as zero duration by default and saves as PT0S."""
     ics = (
         "BEGIN:VCALENDAR\n"
@@ -562,8 +559,7 @@ def test_bare_p_trigger_parses_as_zero_and_serializes_pt0s(
         "END:VCALENDAR\n"
     )
 
-    with caplog.at_level(logging.WARNING, logger="ical.types.duration"):
-        calendar = IcsCalendarStream.calendar_from_ics(ics)
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
 
     alarm = calendar.events[0].alarm[0]
     assert alarm.trigger == datetime.timedelta(0)
@@ -571,16 +567,11 @@ def test_bare_p_trigger_parses_as_zero_and_serializes_pt0s(
         datetime.datetime(2025, 1, 1, 10, 0, tzinfo=datetime.UTC),
         datetime.datetime(2025, 1, 1, 11, 0, tzinfo=datetime.UTC),
     ) == [datetime.datetime(2025, 1, 1, 10, 0, tzinfo=datetime.UTC)]
-    assert len(caplog.records) == 1
-    assert "bare 'P'" in caplog.records[0].message
 
     saved = IcsCalendarStream.calendar_to_ics(calendar)
     lines = saved.splitlines()
     assert "TRIGGER:PT0S" in lines
     assert "TRIGGER:P" not in lines
 
-    caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="ical.types.duration"):
-        reloaded = IcsCalendarStream.calendar_from_ics(saved)
+    reloaded = IcsCalendarStream.calendar_from_ics(saved)
     assert reloaded.events[0].alarm[0].trigger == datetime.timedelta(0)
-    assert not caplog.records

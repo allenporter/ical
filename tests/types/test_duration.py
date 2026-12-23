@@ -1,7 +1,6 @@
 """Tests for DURATION data types."""
 
 import datetime
-import logging
 
 import pytest
 
@@ -66,27 +65,18 @@ def test_duration_zero_encoding() -> None:
     assert roundtripped.duration == datetime.timedelta(0)
 
 
-def test_bare_p_duration_parses_as_zero_and_encodes_pt0s(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Test that bare P parses as zero duration with a warning and encodes PT0S."""
-    with caplog.at_level(logging.WARNING, logger="ical.types.duration"):
-        model = FakeModel.model_validate(
-            {"duration": [ParsedProperty(name="duration", value="P")]}
-        )
-
+def test_bare_p_duration_parses_as_zero_and_encodes_pt0s() -> None:
+    """Test that bare P parses as zero duration and encodes PT0S."""
+    model = FakeModel.model_validate(
+        {"duration": [ParsedProperty(name="duration", value="P")]}
+    )
     assert model.duration == datetime.timedelta(0)
-    assert len(caplog.records) == 1
-    assert "bare 'P'" in caplog.records[0].message
 
     component = model.__encode_component_root__()
     assert component.properties == [ParsedProperty(name="duration", value="PT0S")]
 
-    caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="ical.types.duration"):
-        roundtripped = FakeModel.model_validate({"duration": component.properties})
+    roundtripped = FakeModel.model_validate({"duration": component.properties})
     assert roundtripped.duration == datetime.timedelta(0)
-    assert not caplog.records
 
 
 @pytest.mark.parametrize(

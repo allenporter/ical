@@ -52,7 +52,7 @@ The table below summarizes every flag in `ical.parse_context.CompatOptions` and 
 | `DATE` vs `DATE-TIME` mismatch on `DTSTART`/`DTEND` (`dtstart_dtend`) | Raises `CalendarParseError` | Coerces `DTEND` to match `DTSTART`'s type (All) | Sub-day end times on `DATE` events round up to next-day boundary |
 | Both `DURATION` and `DTEND` on one event (`duration_dtend`) | Raises `CalendarParseError` | Keeps `DTEND`, drops `DURATION`, logs warning (All) | Discards `DURATION` if the two fields disagree |
 | `VALUE=DATE` with time suffix (`allow_invalid_dates`) | Raises `CalendarParseError` | Strips `T...` suffix before parsing `YYYYMMDD` (All) | Drops any time-of-day portion on a `DATE` field |
-| Missing `T`, trailing `T`, or repeated `-` in `DURATION` (`duration`) | Raises `CalendarParseError` | Parses relaxed syntax and normalizes on output (All) | Accepts common typos; still rejects `-P`/`+P`/`PT`/`-PT`/`+PT` or mixed signs (bare `P` parses as zero duration with a warning) |
+| Missing `T`, trailing `T`, or repeated `-` in `DURATION` (`duration`) | Raises `CalendarParseError` | Parses relaxed syntax and normalizes on output (All) | Accepts common typos; still rejects `-P`/`+P`/`PT`/`-PT`/`+PT` or mixed signs (bare `P` parses as zero duration) |
 | `DISPLAY` `VALARM` missing `DESCRIPTION` (`allow_missing_alarm_description`) | Raises `CalendarParseError` | Defaults `description` to `""` (All) | Produces an empty notification description on re-serialization |
 | Floating `DTSTART` with UTC `UNTIL` (`floating_dtstart_until`) | Raises `CalendarParseError` | Strips `tzinfo` from `UNTIL` (All) | Interprets UTC `UNTIL` wall-clock digits as floating local time |
 | Windows `TZID` without `VTIMEZONE` (`extended_timezones`) | Raises `CalendarParseError` | Maps Windows `TZID` to IANA zone (All) | Uses canonical CLDR territory zone when no `VTIMEZONE` is present |
@@ -128,7 +128,7 @@ Some feeds tag a property with `VALUE=DATE` but include a time component anyway 
 
 RFC 5545 Section 3.3.6 requires a `T` separator before hours, minutes, or seconds (such as `PT1H30M`), forbids a trailing `T` without time components, and allows a sign only at the beginning. Real-world generators emit variants such as `P1H30M` (omitted `T`), `-P1DT` (trailing `T`, seen in ECAL sports feeds), and `-P0DT-8H-30M` (repeated `-` signs on negative components, seen in AWIDO municipal waste feeds).
 
-With `duration` enabled, `ical` accepts all three variants and normalizes them to valid RFC 5545 durations when serialized back to ICS. Bare `P` is accepted as `timedelta(0)` with a warning and re-serialized as `PT0S` even in strict mode, while `-P`, `+P`, `PT`, `-PT`, `+PT`, and `-` signs inside positive durations remain rejected.
+With `duration` enabled, `ical` accepts all three variants and normalizes them to valid RFC 5545 durations when serialized back to ICS. Bare `P` is accepted as `timedelta(0)` and re-serialized as `PT0S` even in strict mode, while `-P`, `+P`, `PT`, `-PT`, `+PT`, and `-` signs inside positive durations remain rejected.
 
 ### `DISPLAY` `VALARM` Missing `DESCRIPTION` (`allow_missing_alarm_description`)
 
@@ -185,7 +185,7 @@ Strict mode parses these patterns without any compatibility fixup:
 - Smart quotes and other valid UTF-8 Unicode characters in text properties.
 - `ORGANIZER` and `ATTENDEE` values without a `mailto:` prefix or with an empty value.
 - `DATE` `UNTIL` values paired with a `DATE-TIME` `DTSTART`, or floating `UNTIL` values paired with a timezone-aware `DTSTART`.
-- Bare `P` `DURATION` values, accepted as `timedelta(0)` with a warning and re-serialized as `PT0S`.
+- Bare `P` `DURATION` values, accepted as `timedelta(0)` and re-serialized as `PT0S`.
 
 ## Strict by Default vs. Other Python Engines
 
