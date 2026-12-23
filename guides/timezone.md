@@ -1,140 +1,161 @@
-# The Excruciating Details of iCalendar Timezones in Python
+# Timezones, DST Folds, and TZif in iCalendar
 
-Timezone handling in the iCalendar (`rfc5545`) specification is complex. Developers working with calendar data in Python routinely encounter issues, such as:
-- **Incomplete or missing timezone specifications:** Calendars exported without `VTIMEZONE` blocks or with non-standard identifiers, leaving the parser with no rule definition for rendering local times.
-- **Environment and database drift:** Events behaving differently on different host systems due to discrepancies in local, system-provided timezone databases.
-- **DST transition glitches:** Hard-to-reproduce bugs occurring twice a year when events shift by an hour or more during transitions.
-- **Library fragmentation:** A fragmented Python timezone ecosystem (`pytz` vs `zoneinfo` vs `dateutil.tz`) with outdated documentation, conflicting APIs, and mismatched offset behaviors.
-- **Standard-violating files:** Validation failures caused by major calendar providers generating files that violate RFC 5545 requirements.
+Timezone handling in RFC 5545 is a frequent source of subtle bugs in Python calendar applications. Calendars arrive with missing `VTIMEZONE` blocks or non-standard timezone names, host timezone databases drift across machines, Daylight Saving Time (DST) transitions shift or repeat wall-clock times twice a year, and Python's own timezone ecosystem has evolved through several incompatible APIs.
 
-This guide shares the design decisions, technical details, and learnings behind how `ical` handles timezones transparently to provide a robust, compliant, and developer-friendly calendar implementation.
+> If you only need a quick way to query a calendar in a specific timezone (such as `cal.timeline_tz(ZoneInfo(...))`), see the [Timelines guide](timelines.md). This article is the deeper technical reference on how timezones, DST folds, `TZif` parsing, and real-world calendar quirks work in RFC 5545 and `ical`.
 
 ---
 
-## Core Concepts: Timezones, All-Day Events, and the "Viewer"
+## Core Concepts: Timezones, All-Day Events, and the Viewer
 
-Before diving into Python-specific implementations and RFC details, it is helpful to share some basics about timezones that you don't really encounter until you think about how to develop a calendar application.
+Before getting into Python libraries and RFC details, it helps to separate the three temporal types a calendar can hold and how they are projected onto a single timeline.
 
-### Why Timezones Matter: Unambiguous vs. Floating Time
+### Timezone-Aware vs. Floating Time
 
-A calendar event is scheduled for humans, meaning it has a local time (e.g., "9:00 AM"). However, a local time alone is ambiguous:
-- **Timezone-Aware Time**: If a business meeting is at 9:00 AM hosted from New York, its actual instant in time shifts depending on where the other attendees are located. To resolve this, the event either specifies a local timezone identifier (e.g., `America/New_York` at `9:00 AM`) or is defined in UTC (e.g., `9:00 AM UTC`).
-- **Floating Time**: Sometimes, you *want* the time to be timezone-independent. For example, a "Breakfast at 8:00 AM" event during a trip should happen at 8:00 AM local time wherever you are, rather than shifting to 5:00 AM or 11:00 PM as you travel across timezones. In iCalendar, this is represented as a naive/floating `DATE-TIME` (e.g. `20260709T080000` without a `Z` or `TZID`), which is interpreted as the local time of whoever is viewing the calendar.
+A calendar event is scheduled for humans, so it usually has a local wall-clock time like 9:00 AM. On its own, that local time is ambiguous.
+
+A timezone-aware event pins that wall-clock time to a specific instant. A 9:00 AM business meeting hosted in `America/New_York` (or defined in UTC) happens at one moment worldwide, so attendees in other zones see it shifted to their own local time.
+
+A floating event intentionally stays unpinned. A "Breakfast at 8:00 AM" event during a trip should stay at 8:00 AM local time wherever you are, rather than moving to 5:00 AM or 11:00 PM as you travel. In iCalendar, floating times are naive `DATE-TIME` values (such as `20260709T080000`, with no `Z` suffix and no `TZID` parameter), interpreted in the local timezone of whoever is viewing the calendar.
 
 ### All-Day Events (Date Values)
 
-Some events don't have a time of day at all. A birthday, holiday, or vacation is an all-day event.
-- In iCalendar, these are represented as a `DATE` value type (e.g., `VALUE=DATE:20260709`).
-- All-day events do not have timezones. They are inherently floating dates: they apply to the entire calendar day for the observer. If a Birthday is July 9th on your calendar, the event is active, regardless of your physical location or current timezone offset.
+Events without a time of day, such as birthdays, holidays, or vacations, use the iCalendar `DATE` value type (for example, `VALUE=DATE:20260709`). All-day events have no timezone: they represent the full calendar day for the observer, regardless of the observer's UTC offset.
 
-### Concept of a "Viewer" Timezone
+### The Viewer Timezone
 
-A calendar's event database contains a mixture of timezone-aware datetimes, floating datetimes, and all-day dates. To render these events on a single, chronological timeline, the application must adopt a specific perspective: the **Viewer Timezone**.
+A single calendar often mixes timezone-aware datetimes, floating datetimes, and all-day dates. To place all of them on one chronological timeline, an application picks a perspective called the viewer timezone:
 
-When you query the `ical` timeline:
-- **Timezone-aware events** are translated from their source timezone (or UTC) into the viewer's local timezone, ensuring the observer sees the correct local start and end times.
-- **Floating events** (which have no timezone) are evaluated as if they occur in the viewer's local timezone (e.g., "Breakfast at 8:00 AM" remains at 8:00 AM regardless of the viewer's location).
-- **All-day events** are expanded to span the full 24-hour period of that date in the viewer's timezone (from midnight to midnight local time).
+- Timezone-aware events are converted from their stored timezone (or UTC) into the viewer's timezone.
+- Floating events are evaluated as local wall-clock times in the viewer's timezone.
+- All-day events span midnight to midnight on that calendar date in the viewer's timezone.
 
-By separating the event's stored timezone representation from the viewer's timezone during timeline evaluation, `ical` ensures that calendars remain highly portable while rendering correctly for any observer anywhere in the world.
+In `ical`, `cal.timeline` defaults to the local system timezone, and `cal.timeline_tz(...)` evaluates the same calendar from any explicit viewer timezone:
 
----
+```python
+import datetime
+from zoneinfo import ZoneInfo
+from ical.calendar import Calendar
+from ical.event import Event
 
-## Fragmentation of Python Timezone Libraries
+cal = Calendar()
+cal.events.append(
+    Event(
+        summary="New York Standup",
+        start=datetime.datetime(2026, 7, 9, 9, 0, tzinfo=ZoneInfo("America/New_York")),
+        end=datetime.datetime(2026, 7, 9, 9, 30, tzinfo=ZoneInfo("America/New_York")),
+    )
+)
+cal.events.append(
+    Event(
+        summary="Breakfast",
+        start=datetime.datetime(2026, 7, 9, 8, 0),
+        end=datetime.datetime(2026, 7, 9, 8, 30),
+    )
+)
+cal.events.append(
+    Event(
+        summary="Summer Holiday",
+        start=datetime.date(2026, 7, 9),
+        end=datetime.date(2026, 7, 10),
+    )
+)
 
-Once you start working with dates and timezones in Python, you may come across different libraries and rules and it may be difficult to understand the legacy and history vs modern best practices.
+timeline = cal.timeline_tz(ZoneInfo("America/Los_Angeles"))
+for event in timeline.on_date(datetime.date(2026, 7, 9)):
+    print(f"{event.summary}: {event.start}")
+```
 
-Historically, Python's timezone fragmentation arose from two core problems:
-1. **Accessing Database Rules:** Python lacked a built-in database of IANA timezone rules, forcing reliance on external packages.
-2. **Representing Transitions:** Python's early `datetime.tzinfo` API could not model transition gaps (when clocks skip forward) or folds (when clocks repeat), making it impossible to represent ambiguous wall times natively during Daylight Saving Time (DST) transitions.
-
-Understanding how the ecosystem evolved to solve these problems chronologically explains why multiple libraries exist.
-
-### Pre-PEP 495 Era: `pytz` and the Custom API
-
-Historically, Python's standard library had no built-in database of [IANA (Olson) timezones](https://www.iana.org/time-zones) (see also the comprehensive [IANA Time Zone database links](https://data.iana.org/time-zones/tz-link.html)). `pytz` became the de facto standard by bundling the database.
-
-However, because standard Python constructors did not yet support fold/gap transitions, `pytz` had to bypass the standard API—requiring custom `.localize()` and `.normalize()` calls instead. Directly passing a `pytz` object to standard constructors attached the timezone's first historical offset (such as LMT - Local Mean Time, see [UTC time off by 53 minutes?](https://github.com/stub42/pytz/issues/12)). The API is defensive against some timezone bugs, but it still considered [The Fastest Footgun in the West](https://ganssle.io/articles/2018/03/pytz-fastest-footgun.html).
-
-Additionally, `pytz` does not expose a public API to query or reconstruct the raw transition rules required to generate RFC 5545 `VTIMEZONE` blocks (see more on this below).
-
-### `dateutil.tz` (Dateutil Backend)
-
-Historically used by `dateutil.rrule` for calculating recurrence expansions, `dateutil.tz` acts as a utility backend supporting a wide range of timezone formats under a single API.
-
-It provides low-level tools for reading binary TZif files (`tz.tzfile`), though with limitations: it historically only supported the V1 header/transitions, missing the V2/V3 POSIX footer and rule information required to dynamically construct new `VTIMEZONE` blocks (as defined in [RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536.html)).
-
-Additionally, it supports the Windows Registry database (`tz.tzwin`), POSIX strings (`tz.tzstr`), and local system time emulation (`tz.tzlocal`). While these are valuable low-level adapters, they lack the high-level logic needed to parse and manage structured iCalendar streams out of the box.
-
-### PEP 495 and PEP 615: Modern Timezone Standards
-
-Python 3.6+ and 3.9+ dramatically streamlined the timezone ecosystem by introducing standard native features:
-- **PEP 495 (`fold`):** Standardized how standard `tzinfo` implementations represent DST fallback repeats (folds) and spring-forward skips (gaps) directly inside standard constructors.
-- **PEP 615 (`zoneinfo`):** Added the standard `zoneinfo` module, allowing Python to natively read IANA timezone database files from the host operating system.
-
-These standards eliminated the need for custom APIs like `pytz` for standard datetime computations. However, two critical gaps remained for calendar applications:
-1. **Opaque Wrappers:** While standard `zoneinfo.ZoneInfo` is compliant, it acts as an opaque wrapper and does not expose the raw database rules (future rule recurrences or transition lists) required to generate RFC 5545 `VTIMEZONE` blocks.
-2. **Platform Parity:** `zoneinfo` relies on the host OS database, which is absent on Windows by default, requiring the PyPI `tzdata` package to be installed.
+Separating the stored representation from the viewer timezone keeps the underlying calendar portable while rendering events in the right local order for any observer.
 
 ---
 
-### Design Solution and Delegation Strategy
+## Python's Timezone Ecosystem
 
-To resolve this fragmentation and meet RFC 5545 requirements, `ical` adopts a hybrid approach that delegates between standard library components and new lower level implementations needed for calendar applications:
+Python's timezone history explains why multiple timezone libraries still appear across calendar codebases. Two historical gaps drove that fragmentation:
 
-- **Native IANA zones:** `ical` standardizes on standard `zoneinfo.ZoneInfo` for all standard timezone-aware datetime calculations. Standard timezone names like `America/New_York` are always handled with native speed, compatibility with the Python datetime ecosystem, and standard disambiguation support.
-- **TZif parsing:** `ical` implements a zero-dependency binary `TZif` (RFC 8536) parser used for properly exporting VTIMEZONE blocks. See below for more detail.
-- **VTIMEZONE Imports (`IcsTimezoneInfo`):** When standard `ZoneInfo` is unavailable or when the calendar file contains custom transition rules (via `VTIMEZONE` blocks), `ical` parses these definitions into its custom `IcsTimezoneInfo` class (a subclass of `datetime.tzinfo`). This custom timezone wrapper dynamically resolves local times using the specific standard recurrence rules (`RRULE` / `RDATE`) parsed directly from the iCalendar stream.
+1. Python originally shipped without an IANA timezone database, so projects had to pull in external packages.
+2. Early versions of `datetime.tzinfo` could not represent DST transition gaps (skipped hours) or folds (repeated hours), leaving ambiguous wall-clock times unrepresentable in standard constructors.
+
+### Pre-PEP 495: `pytz`
+
+Before the standard library could read the [IANA Time Zone Database](https://www.iana.org/time-zones) (see also the [IANA tz links](https://data.iana.org/time-zones/tz-link.html)), `pytz` filled the gap by bundling it.
+
+Because standard `datetime` constructors could not disambiguate folds or gaps at the time, `pytz` bypassed them and required `.localize()` and `.normalize()` calls. Passing a `pytz` zone directly to `datetime(..., tzinfo=...)` attached the zone's earliest historical offset (such as Local Mean Time; see [UTC time off by 53 minutes?](https://github.com/stub42/pytz/issues/12)), earning `pytz` its reputation as [The Fastest Footgun in the West](https://ganssle.io/articles/2018/03/pytz-fastest-footgun.html). `pytz` also lacks a public API to inspect raw transition rules when generating RFC 5545 `VTIMEZONE` components.
+
+### `dateutil.tz`
+
+Used alongside `dateutil.rrule` for recurrence expansion, `dateutil.tz` supports several backends under one API, including binary `TZif` files (`tz.tzfile`), the Windows Registry (`tz.tzwin`), POSIX strings (`tz.tzstr`), and local system time (`tz.tzlocal`). Historically, `tz.tzfile` focused on v1 headers and transition tables rather than exposing the v2/v3 POSIX footer rules defined in [RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536.html) that are needed to synthesize future-facing `VTIMEZONE` components.
+
+### PEP 495 and PEP 615: Modern Standard Library Support
+
+Python 3.6 and 3.9 closed most of those gaps in the standard library:
+
+- PEP 495 added the `fold` attribute so `tzinfo` implementations can represent repeated fall-back times and skipped spring-forward gaps directly in standard `datetime` constructors.
+- PEP 615 added `zoneinfo.ZoneInfo`, giving Python native access to the host operating system's IANA database (or the PyPI `tzdata` package on platforms without one, such as Windows).
+
+Two constraints remain for an iCalendar library. First, `ZoneInfo` is an opaque wrapper: it evaluates offsets for any timestamp, but it does not expose the underlying transition tables or POSIX recurrence rules needed to emit a `VTIMEZONE` block. Second, iCalendar files can define custom `VTIMEZONE` rules whose `TZID` does not exist in IANA at all.
+
+### How `ical` Delegates Across Backends
+
+`ical` combines standard `zoneinfo.ZoneInfo` with two focused internal components:
+
+- Standard IANA timezone names (like `America/New_York`) use `zoneinfo.ZoneInfo` directly for datetime arithmetic, fold handling, and interoperability with the rest of the Python ecosystem.
+- Exporting `VTIMEZONE` blocks uses `ical`'s zero-dependency binary `TZif` parser (`ical.tzif`), which reads the same system `TZPATH` and `tzdata` sources as `zoneinfo` to extract future observance rules.
+- Custom or non-IANA `VTIMEZONE` definitions imported from an `.ics` stream are parsed into `IcsTimezoneInfo` (a `datetime.tzinfo` subclass in `ical/timezone.py`) that resolves offsets from the stream's own `STANDARD` and `DAYLIGHT` `RRULE`/`RDATE` observances.
 
 ---
 
 ## DST Transitions and Recurrence Expansion
 
-A common source of bugs in calendar applications is expanding recurring events across DST boundaries.
+Expanding recurring events across DST boundaries is a classic failure mode in calendar code.
 
-Consider a weekly meeting scheduled at **9:00 AM America/New_York**.
-- In February (Standard Time), the offset is **UTC-5** (9:00 AM EST / 2:00 PM UTC).
-- In April (Daylight Saving Time), the offset is **UTC-4** (9:00 AM EDT / 1:00 PM UTC).
+Consider a weekly meeting at 9:00 AM `America/New_York`:
+- In February (Standard Time, UTC-5), 9:00 AM EST is 2:00 PM UTC.
+- In April (Daylight Saving Time, UTC-4), 9:00 AM EDT is 1:00 PM UTC.
 
-If recurrence expansion is evaluated using naive (timezone-unaware) datetimes and converted to UTC later, or if the timezone transitions are not properly aligned, the meeting can easily "jump" to 10:00 AM or 8:00 AM local time after a clock change.
+If recurrence expansion runs in UTC or on naive datetimes that are converted afterward, the meeting drifts to 10:00 AM or 8:00 AM local time when clocks change.
 
-`ical` addresses this by leveraging `dateutil.rrule` in a timezone-aware context. The start time (`DTSTART`) is passed with its full `tzinfo`. The recurrence engine expands the ruleset directly in local time, allowing the timezone object to dynamically determine the correct UTC offset for each recurrence instance. The resulting occurrences are correctly mapped on the timeline without drifting.
+`ical` expands daily and coarser rules in local time using `dateutil.rrule` with the event's `tzinfo` intact, so each generated occurrence picks up the active UTC offset for its own date without wall-clock drift. For the full picture of recurrence expansion, overrides, and store edits, see the [Recurrence guide](recurrence.md).
 
-Implementing recurring events is its own adventure, covered in the [Recurrence Rules & Event Generation](recurrence.html) guide.
+### Ambiguous Local Times During Fall-Back
 
-### DST Transitions are subtle
-
-A calendar library also needs to handle local times during a DST transition, when the standard time resumes and clocks repeat. Under RFC 5545 section 3.3.5, a local time referencing a timezone is represented as:
+Under RFC 5545 Section 3.3.5, a zoned local time is written as:
 
 ```ics
 DTSTART;TZID=America/New_York:20261101T013000
 ```
 
-During a fall-back DST transition, this local time occurs twice (once with the daylight saving offset, e.g. UTC-4, and once with the standard offset, e.g. UTC-5). Because the iCalendar format does not provide any parameter or syntax to specify the active UTC offset or a "fold" parameter on individual properties, there is no way to explicitly serialize the second occurrence.
+During a fall-back DST transition, 1:30 AM occurs twice: first in EDT (UTC-4) and an hour later in EST (UTC-5). Because iCalendar has no parameter to encode a `fold` or active UTC offset alongside `TZID`, a serialized local time cannot explicitly select the second occurrence.
 
-To resolve this, **RFC 5545 (Section 3.3.5) explicitly defines a resolution policy:**
+RFC 5545 Section 3.3.5 resolves the ambiguity by fiat:
 > "If, based on the definition of the referenced time zone, the local time described occurs more than once (when changing from daylight to standard time), the DATE-TIME value refers to the first occurrence of the referenced time."
 
-#### How `ical` Resolves Ambiguities
+`ical` follows this rule across both timezone backends:
+- `zoneinfo.ZoneInfo` defaults to `fold=0` (the first occurrence, EDT), matching RFC 5545, while `fold=1` selects the second occurrence (EST).
+- `IcsTimezoneInfo` honors `dt.fold` in `utcoffset()` (defaulting to `fold=0`) and overrides `fromutc()` so converting a UTC timestamp back to local time sets `fold=1` on the second occurrence of a repeated hour.
 
-`ical` is designed to be fully compliant with this RFC 5545 resolution mandate across its timezone backends:
+### Python `datetime` Gotchas Around DST
 
-- **Standard `ZoneInfo`**: Uses Python's PEP 495 behavior directly. A datetime constructed without `fold` defaults to `fold=0` (the first occurrence, EDT), which matches RFC 5545, while `fold=1` resolves to the second occurrence (EST).
-- **Custom `tzinfo` (`IcsTimezoneInfo`)**: When implementing a custom `datetime.tzinfo` for `VTIMEZONE` rules, `utcoffset()` needs to honor `dt.fold` (defaulting to `fold=0`), and `fromutc()` also needs to be overridden so converting from UTC back to local time sets `fold=1` on the second occurrence of a repeated hour.
+PEP 495 has three behaviors that regularly trip up calendar logic during DST transitions:
 
-#### Python `datetime` Gotchas Around DST
+#### Equality ignores `fold` within the same zone
 
-Python's PEP 495 design has a few behaviors that catch calendar code off guard during DST transitions:
+Comparing two aware datetimes that share the same `tzinfo` only compares their wall-clock fields. The two 1:30 AM instants on fall-back night compare equal (`==`) and produce the same `hash()`. Putting local datetimes directly into a `set` or `dict` for deduplication, `EXDATE` matching, or `RECURRENCE-ID` lookups silently collapses them into one entry. Compare or key aware datetimes by their UTC instant instead.
 
-- **Equality ignores `fold` within the same zone.** Comparing two aware datetimes that share the same `tzinfo` only checks their wall-clock fields, so the two 1:30 AM occurrences on fall-back night compare equal (`==`) and have the same `hash()`. Putting local datetimes into a `set` or `dict` for deduplication, `EXDATE` checks, or `RECURRENCE-ID` lookups will silently collapse them into one. Compare or key aware datetimes by their UTC instant instead.
-- **Same-zone arithmetic uses wall-clock time, not elapsed time.** Subtracting `end - start` or adding `start + duration` on datetimes in the same timezone ignores DST offset changes. Across spring-forward, `03:30 EDT - 01:30 EST` comes out to 2 hours instead of 1, and `01:30 EST + timedelta(hours=1)` lands on the non-existent 2:30 AM gap. Whenever you need real elapsed time, convert to UTC before subtracting or adding, then convert back.
-- **Spring-forward gaps don't exist on the clock.** On spring-forward night, a time like 2:30 AM in `America/New_York` never happens. You can spot a gap in Python when `dt.replace(fold=1).utcoffset() > dt.replace(fold=0).utcoffset()`. RFC 5545 Section 3.3.5 says to shift a recurrence that lands in a gap forward by the size of the transition (which is not always 1 hour; `Australia/Lord_Howe` jumps 30 minutes, so 2:15 shifts to 2:45).
+#### Same-zone arithmetic uses wall-clock time, not elapsed time
 
-#### Serializing Ambiguous `fold=1` Times
+Subtracting `end - start` or adding `start + duration` on datetimes with the same `tzinfo` ignores offset changes. Across spring-forward, `03:30 EDT - 01:30 EST` evaluates to 2 hours instead of 1, and `01:30 EST + timedelta(hours=1)` lands in the non-existent 2:30 AM gap. When you need real elapsed time, convert to UTC before adding or subtracting, then convert back.
 
-Because RFC 5545 `TZID` properties have no `fold` parameter, writing `2026-11-01 01:30-05:00` (`fold=1`) as `DTSTART;TZID=America/New_York:20261101T013000` loses the fold: any compliant parser will read it back as `fold=0`, an hour earlier.
+#### Spring-forward gaps do not exist on the clock
 
-To preserve the exact instant across `.ics` round-trips, ambiguous `fold=1` datetimes have to be written in UTC instead. `ical` detects this automatically during serialization (`dt.fold == 1` with a different offset than `fold=0`) and emits UTC:
+On spring-forward night, a wall-clock time like 2:30 AM in `America/New_York` never occurs. In Python you can detect a gap when `dt.replace(fold=1).utcoffset() > dt.replace(fold=0).utcoffset()`. RFC 5545 Section 3.3.5 specifies shifting a recurrence that lands in a gap forward by the size of the transition (which is not always one hour: `Australia/Lord_Howe` shifts by 30 minutes, moving 2:15 to 2:45).
+
+### Serializing Ambiguous `fold=1` Times
+
+Because RFC 5545 `TZID` properties cannot carry a `fold` flag, writing `2026-11-01 01:30-05:00` (`fold=1`) as `DTSTART;TZID=America/New_York:20261101T013000` loses the fold: any compliant parser reads it back as `fold=0`, an hour earlier.
+
+To preserve the exact instant across `.ics` round-trips, `ical` checks during serialization whether `dt.fold == 1` has a different UTC offset than `fold=0`. When it does, `ical` emits UTC instead:
 
 ```python
 import datetime
@@ -146,23 +167,21 @@ dt_local = datetime.datetime(2026, 11, 1, 1, 30, fold=1, tzinfo=ZoneInfo("Americ
 event = Event(summary="Unambiguous Transition Meeting", start=dt_local)
 ```
 
-When serialized, this writes an unambiguous UTC timestamp:
+Serialized to `.ics`, this produces an unambiguous UTC timestamp:
 
 ```ics
 DTSTART:20261101T063000Z
 ```
 
-Converting to UTC yourself with `.astimezone(datetime.UTC)` before creating the event produces the same output and is still a good habit if you want UTC throughout your application.
+Converting to UTC explicitly with `.astimezone(datetime.UTC)` before creating the event produces the same output.
 
 ---
 
-## Automated VTIMEZONE Generation & Interoperability
+## Automated VTIMEZONE Generation
 
-The iCalendar standard requires that timezone offsets are fully specified and unambiguous. Any timezone referenced in event start (`DTSTART`) or end (`DTEND`) properties must be fully defined within a `VTIMEZONE` component in the same calendar stream. This makes the calendar self-contained and immune to differences in local timezone databases between different clients.
+RFC 5545 requires every `TZID` referenced by properties such as `DTSTART` or `DTEND` to have a matching `VTIMEZONE` component in the same calendar stream. That requirement makes an `.ics` file self-contained even when producer and consumer have different local timezone databases.
 
-In practice, this requirement is rarely followed by most calendar exporters because constructing compliant rules is difficult. `ical`, however, automates this generation seamlessly.
-
-A typical `VTIMEZONE` block contains standard and daylight observance rules, including transition offsets and rules:
+A typical `VTIMEZONE` component describes its `STANDARD` and `DAYLIGHT` observances, offsets, and recurrence rules:
 
 ```ics
 BEGIN:VTIMEZONE
@@ -184,60 +203,54 @@ END:DAYLIGHT
 END:VTIMEZONE
 ```
 
-In many Python libraries, developers must manually construct and inject `VTIMEZONE` components. This is error-prone and requires tracking standard and daylight transitions alongside dynamic IANA database updates.
-
-In `ical`, this process is completely automated. When an event is stored via `EventStore.add()`, the store inspects the event's `tzinfo` and automatically invokes `Timezone.from_tzif()` to fetch transition rules and append them to the calendar's timezone definition list.
+Constructing these blocks by hand is tedious and breaks whenever governments change DST rules. In `ical`, adding or editing an item through `EventStore` or `TodoStore` inspects the item's timezone-aware properties (`dtstart`, `dtend`/`due`, `recurrence_id`, `rdate`, and `exdate`) and calls `Timezone.from_tzif()` to append any missing `VTIMEZONE` definitions to the calendar automatically. See the [Store guide](store.md) for store lifecycle details.
 
 ---
 
-## Deep Dive: Decoding TZif (RFC 8536)
+## Decoding TZif (RFC 8536)
 
-To generate valid `VTIMEZONE` transitions, the library needs to inspect the actual transition offsets and daylight observance dates. Because Python's standard `zoneinfo` database behaves as an opaque wrapper and does not expose its raw timezone transition tables, `ical` implements a custom, zero-dependency binary parser for the **TZif (Time Zone Information Format)** files defined in **RFC 8536**.
+Because `zoneinfo.ZoneInfo` does not expose its transition rules, `ical` includes a zero-dependency binary parser for **TZif (Time Zone Information Format)** files ([RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536.html)) in the `ical.tzif` package. It reads from the same `tzdata` package and system `TZPATH` directories that `zoneinfo` uses.
 
-This parser is located in the [ical/tzif](https://github.com/allenporter/ical/tree/main/ical/tzif) package and is designed to parse TZif files directly from the host operating system's timezone paths or the standard `tzdata` package on PyPI.
+When `Timezone.from_tzif()` builds a `VTIMEZONE`, the parser runs through four stages:
 
-### How the TZif Parser Works
+1. Header parsing with `struct` validates the 44-byte `TZif` header, version (v1, v2, or v3), and record counts.
+2. For v2 and v3 files, the parser skips the 32-bit block and reads the 64-bit transition records and local time types.
+3. From the v2/v3 footer, it parses the POSIX `TZ` string (for example, `EST5EDT,M3.2.0,M11.1.0`) that describes ongoing rules without enumerating every future year.
+4. [ical/tzif/tz_rule.py](https://github.com/allenporter/ical/blob/main/ical/tzif/tz_rule.py) translates that POSIX rule into RFC 5545 `Observance` entries and `RRULE` strings.
 
-When `Timezone.from_tzif(...)` is invoked, the library reads the binary file through the following steps:
+The POSIX rule parser handles two edge cases that appear in modern IANA data:
+- Quoted angle-bracket designations such as `<-03>` have their `<...>` delimiters stripped to `-03` per RFC 8536 Section 3.3.1 rather than leaking brackets into `TZNAME`.
+- Extended POSIX transition hours outside `00:00`–`24:00` (negative hours like `M3.5.0/-1` or hours `>= 24` like `M3.4.4/26`, used by zones whose transitions occur relative to a neighboring day) are translated into `BYDAY` + `BYMONTHDAY` recurrence rules, splitting across two observances when the shifted 7-day window straddles a month boundary.
 
-1. **Header Parsing**: Uses Python's standard `struct` module to read the 44-byte header, validating the magic bytes (`TZif`), format version (supporting V1, V2, and V3 formats), and reading the counts for standard/wall indicators, leap seconds, transitions, and local time types.
-2. **64-bit Transition Records**: For V2 and V3 files, the parser bypasses the initial 32-bit datablock and reads the subsequent 64-bit datablock. It extracts the chronological transition times (as 64-bit integers) and maps each transition to a local time type record (which specifies the UTC offset and DST status).
-3. **POSIX TZ String Decoding**: At the end of V2/V3 TZif files, the parser extracts the POSIX-style TZ environment variable string (e.g., `EST5EDT,M3.2.0,M11.1.0`). The TZ string format is nice and simple because it describes the transitions going forward in a simple way without explicitly defining all transitions.
-4. **Transition Rule Conversion**: A specialized parser in [ical/tzif/tz_rule.py](https://github.com/allenporter/ical/blob/main/ical/tzif/tz_rule.py) decodes the POSIX string into standard iCalendar recurrence rules (`RRULE`).
-
-This custom implementation allows `ical` to accurately represent real-world historical and future timezone transitions. For example, when Türkiye abolished DST in 2016 or when Samarkand adjusted its offset rules in 2024, `ical` extracts these rules directly from the latest binary `tzdata` updates, generating compliant `VTIMEZONE` blocks dynamically without hardcoded tables.
-
-These are further helpful resources if you want to learn more:
-- https://developer.ibm.com/articles/au-aix-posix/
-- https://www.di-mgt.com.au/wclock/help/wclo_tzexplain.html
+Because rules are read directly from the installed `tzdata` or OS database, policy changes such as Türkiye abolishing DST in 2016 or regional offset updates in Central Asia are reflected without hardcoded tables in `ical`. For internal module details and references on the POSIX `TZ` syntax, see [`ical/tzif/README.md`](../ical/tzif/README.md).
 
 ---
 
-## Microsoft Exchange and Outlook Timezones
+## Windows Timezones and Legacy `VTIMEZONE` Feeds
 
-Microsoft Exchange Server and Outlook have historical timezone formats that deviate from the standard IANA timezone database names. When they export iCalendar files, they frequently write the `TZID` parameter using **Windows Standard Timezone Names** (like `W. Europe Standard Time`) rather than standard IANA names (like `Europe/Berlin`). Because standard libraries like Python's `zoneinfo` only recognize standard IANA keys, attempting to parse these feeds directly would normally crash the parser.
+Microsoft Exchange Server, Outlook, and several other calendar producers frequently emit Windows timezone names (such as `W. Europe Standard Time`) in `TZID` parameters instead of IANA identifiers (`Europe/Berlin`). Because `zoneinfo` only accepts IANA keys, strict parsing rejects these feeds.
 
-`ical` handles Microsoft Exchange Server feeds by detecting the `Microsoft Exchange Server` identifier in the calendar's generator metadata (`PRODID`) and enabling a robust two-layer compatibility handler:
+Handling non-IANA timezone names requires opting into compatibility mode via `ical.compat.enable_compat_mode()`:
 
-- **Extended Timezone Mapping:** `ical` loads a generated mapping based on Unicode CLDR (Common Locale Data Repository) Windows-to-IANA translations (contained in [ical/tzif/extended_timezones.py](https://github.com/allenporter/ical/blob/main/ical/tzif/extended_timezones.py)). When a property references a Windows name (e.g. `TZID=W. Europe Standard Time`), the compatibility layer resolves it dynamically to its standard IANA equivalent (`Europe/Berlin`), enabling native performance and correctness.
-- **Invalid Timezone Fallback:** If the calendar file references a completely unrecognized or invalid timezone string that cannot be resolved, `ical` prevents a parser crash by falling back to treating the property as a naive/floating datetime (setting `tzinfo = None` instead of raising a `ParameterValueError`), allowing the rest of the calendar to be processed safely.
+- In compatibility mode, `ical` enables extended Windows-to-IANA timezone mapping (backed by the CLDR table in [ical/tzif/extended_timezones.py](https://github.com/allenporter/ical/blob/main/ical/tzif/extended_timezones.py)) for **all** calendar producers, not only Microsoft Exchange Server. A `TZID` like `W. Europe Standard Time` resolves to `Europe/Berlin`.
+- When `PRODID` identifies Microsoft Exchange Server, compatibility mode also enables invalid-timezone fallback (`allow_invalid_timezones`), treating completely unrecognized `TZID` values as floating (`tzinfo=None`) instead of raising `ParameterValueError`.
 
-### Performance Heroics for 1601-Epoch Custom Timezones
+For the full list of compatibility flags, provider heuristics, and usage examples, see the [Compatibility guide](compatibility.md).
 
-Microsoft Exchange Server and Outlook custom timezone definitions (`VTIMEZONE` blocks) frequently include start dates (`DTSTART`) going back *hundreds of years* into the past. To parse a timezone-aware datetime, a client must evaluate these timezone transitions and find the appropriate offset for the date on the calendar. In naive implementations, resolving offsets requires expanding the timezone's recurrence rule all the way from year 1601 to the date on the calendar for every single datetime offset query, causing poor performance when parsing calendar feeds with many events.
+### Lazy Caching for 1601-Epoch Custom Timezones
 
-`ical` solves this through a custom [CachedTransitionTimeline](https://github.com/allenporter/ical/blob/main/ical/iter.py) utility. Timezone transition recurrences are evaluated lazily. The underlying recurrence rule is only expanded up to the highest date queried so far and cached. Subsequent offset queries at or before that date read from the cache using binary search (`bisect_right`). A year-1601 recurrence is therefore expanded only once up to the query threshold rather than on every lookup.
+Exchange and Outlook `VTIMEZONE` blocks often set observance `DTSTART` values back to the year 1601. If a custom `tzinfo` expanded that recurrence rule from 1601 up to the present on every `utcoffset()` call, parsing a calendar with hundreds of events would stall.
+
+`ical` avoids repeated expansion with [CachedTransitionTimeline](https://github.com/allenporter/ical/blob/main/ical/_iter_cache.py). Observance transitions are materialized lazily and cached only up to the highest timestamp queried so far. Subsequent lookups at or before that watermark use binary search (`bisect_right` / `bisect_left`), so a 1601-epoch rule is expanded at most once up to the dates the calendar actually uses.
 
 ---
 
-## UNTIL Timezones
+## Mismatched `UNTIL` Timezones
 
-You'll often find that timezones are used inconsistently in the iCalendar spec. In particular, according to RFC 5545 section 3.3.10:
+RFC 5545 Section 3.3.10 requires `UNTIL` to match `DTSTART`'s value type and, when `DTSTART` is timezone-aware, to be written in UTC:
 > "If the DTSTART property is specified as a DATE-TIME with a local time and a time zone reference, then the UNTIL rule part MUST be specified as a DATE-TIME with UTC time."
 
-In practice, major calendar providers frequently violate this constraint, generating files where `DTSTART` is a `DATE-TIME` with a timezone, but the `UNTIL` property in the `RRULE` is formatted as a `DATE` (without time/timezone information). This mismatch causes strict RFC-compliant parsers to reject the calendar.
-
-`ical` accepts these files regardless of which provider wrote them: when `DTSTART` is a `DATE-TIME` and `UNTIL` is a `DATE`, the `UNTIL` is read as the last second of that day in `DTSTART`'s zone, so an occurrence on the `UNTIL` day is kept. When `DTSTART` is timezone-aware, the result is converted to UTC, as the RFC requires. No [compatibility mode](compatibility.html) is needed.
+Many calendar providers violate this rule by emitting a `DATE`-only `UNTIL` alongside a timezone-aware `DATE-TIME` `DTSTART`. `ical` normalizes this unconditionally without needing [compatibility mode](compatibility.md): a `DATE` `UNTIL` under a `DATE-TIME` `DTSTART` is interpreted as `23:59:59` in `DTSTART`'s timezone (keeping occurrences on the `UNTIL` date) and converted to UTC when `DTSTART` is timezone-aware:
 
 ```python
 # From ical/component.py
@@ -245,37 +258,39 @@ until = datetime.datetime.combine(
     date_value, datetime.time(23, 59, 59), tzinfo=dtstart.tzinfo
 )
 if dtstart.tzinfo is not None:
-    until = until.astimezone(datetime.timezone.utc)
+    until = until.astimezone(datetime.UTC)
 ```
 
----
-
-## Non-Standard Timezones: `X-WR-TIMEZONE`
-
-Google Calendar and other clients often export calendars containing the non-standard `X-WR-TIMEZONE` top-level property (e.g., `X-WR-TIMEZONE:America/New_York`).
-- `X-WR-TIMEZONE` is intended to specify a default timezone for naive/floating datetimes in the calendar.
-- However, it is not part of the RFC 5545 standard, and relying on it can lead to parsing errors on systems that do not recognize it.
-
-`ical` remains strictly compliant by always parsing and generating real, fully-described `VTIMEZONE` blocks for any timezone-aware times, ensuring your exported calendars remain readable by any standard client, regardless of whether they recognize `X-WR-TIMEZONE`.
+Floating `UNTIL` values on timezone-aware `DTSTART` properties are similarly interpreted in `DTSTART`'s timezone and converted to UTC.
 
 ---
 
-## Summary: Why Doing Timezones Right is Hard
+## Handling `X-WR-TIMEZONE`
 
-If there is one key lesson from building the `ical` library, it is that **doing calendar timezones right is exceptionally hard.**
+Google Calendar and several other exporters include the non-standard `X-WR-TIMEZONE` calendar property (for example, `X-WR-TIMEZONE:America/New_York`) to declare a default timezone for floating datetimes in the calendar.
 
-Timezone handling in iCalendar files is not just a mathematical exercise of adding offsets to datetimes. Instead, it is a complex intersection of:
-- **Historical and Political Reality:** Timezone databases are dynamic. Offset rules change frequently due to political decisions (like Türkiye abolishing DST, or regional changes in Central Asia), making hardcoded rule tables useless.
-- **Incompatible Ecosystems:** Python standard libraries and external packages evolved separately. Bridging the legacy `pytz` API, the historical `dateutil.rrule` recurrence logic, and modern PEP 495/615 standards under a single codebase is a maze of technical constraints.
-- **Broken Real-World Feeds:** Major industry providers (like Google Calendar, Outlook, and Microsoft Exchange Server) continuously generate standard-violating iCalendar feeds. From Google's `UNTIL` rule date-time mismatches to Exchange's 1601-epoch custom timezone transitions and Registry-specific naming conventions, the calendar engine must serve as a highly resilient compatibility adapter.
+Rather than ignoring `X-WR-TIMEZONE`, `ical` parses it explicitly during `Calendar` validation (`ical/calendar.py`):
+
+1. `Calendar` reads `X-WR-TIMEZONE` into `calendar.x_wr_timezone` and resolves it against the calendar's `VTIMEZONE` components first, then against system/`tzdata` timezones via `timezoneinfo.resolve_tzinfo(..., allow_invalid=True)`. If the value cannot be resolved, `ical` logs a warning and leaves floating datetimes naive.
+2. The resolved timezone is exposed as `ParseContext.default_tzinfo` while validating child components. Any floating `DATE-TIME` on scheduling properties (`DTSTART`, `DTEND`, `DUE`, `EXDATE`, `RDATE`, and `RECURRENCE-ID`) is promoted to that timezone instead of remaining naive.
+3. If the calendar does not already contain a `VTIMEZONE` matching `X-WR-TIMEZONE`, `ical` synthesizes one via `Timezone.from_tzif()` and appends it to `calendar.timezones`.
+
+That combination lets `ical` read calendars that rely on `X-WR-TIMEZONE` while still producing self-contained RFC 5545 streams with real `VTIMEZONE` blocks when serialized back out.
+
+---
+
+## Why Calendar Timezones Stay Tricky
+
+Building `ical` highlighted three reasons timezone handling in calendar software is harder than simple offset arithmetic:
+
+- Timezone rules are political, not purely mathematical. Governments change offsets and abolish or restore DST, so hardcoded tables go stale quickly.
+- Python's datetime ecosystem spans multiple eras (`pytz`, `dateutil.rrule`, PEP 495 `fold`, and PEP 615 `zoneinfo`), and RFC 5545 adds constraints like self-contained `VTIMEZONE` blocks that none of those libraries solve alone.
+- Real-world feeds regularly bend RFC 5545, from `DATE`-typed `UNTIL` values and `X-WR-TIMEZONE` defaults to Windows `TZID` names and 1601-epoch `VTIMEZONE` rules.
 
 ### Case Study: Home Assistant
 
-The original motivation for building this library was to support **Home Assistant**, the open-source
-home automation platform. In home automation, calendar precision is critical:
+`ical` was originally built to power calendar integrations in **Home Assistant**, where timezone mistakes show up immediately in physical automations:
 
-- **Triggering physical events:** A calendar event scheduling a heater to turn on at 8:00 AM must resolve to exactly 8:00 AM local time, and they expect it to work consistently and reliably.
-- **Integrations must not fail:** When a remote Google Calendar feed violates the RFC, or an Outlook server exports a legacy Windows timezone, the home automation system must silently heal the feed rather than crashing the background scheduler -- and users expect to bring their own calendar and have it just work.
-- **All-day event shifts and timeline order:** In home automation, the "home" itself acts as the viewer. All-day events (like holidays) are defined as date-only values (e.g., `2026-12-25`). If the parser naively expands this date in UTC (starting at `00:00:00Z`), it translates to `2026-12-24 16:00:00-08:00` for a home in California (PST). If the user has a Christmas Eve event scheduled at 6:00 PM local time, the calendar timeline's chronological order becomes jumbled, sorting the all-day Christmas event *before* the Christmas Eve dinner event. Because automation engines query the timeline for the "next upcoming event" or "currently active event" to schedule physical state changes, this ordering mismatch causes triggers to fire out of sequence. `ical` resolves this by anchoring all-day events to the local home timezone, expanding them to a proper local midnight-to-midnight window so that timeline ordering remains correct.
-
-By combining native standard `zoneinfo` performance, zero-dependency binary `TZif` parsing, custom `IcsTimezoneInfo` evaluation, and compatibility-mode heuristics, `ical` hides these excruciating timezone details behind a clean, standard-compliant, and developer-friendly interface.
+- A calendar event that turns on a heater at 8:00 AM needs to fire at 8:00 AM local time across both DST transitions.
+- Remote feeds from Google Calendar, Outlook, or Exchange servers often contain non-conforming `UNTIL` values or Windows timezone names; compatibility mode lets an integration parse them instead of breaking the user's schedule.
+- All-day events must be anchored to the home's viewer timezone. If an all-day holiday like `2026-12-25` were expanded in UTC (`00:00:00Z`), it would start at `2026-12-24 16:00:00-08:00` in California, sorting Christmas Day *before* a 6:00 PM Christmas Eve dinner on the timeline. Anchoring all-day events to local midnight-to-midnight in the viewer timezone keeps timeline order and automation triggers consistent.
