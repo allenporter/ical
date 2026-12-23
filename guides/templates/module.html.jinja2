@@ -152,9 +152,9 @@
 {% block module_info %}
     {% set is_guide = module.modulename.startswith("ical.guides") %}
     {% set is_home = (module.modulename == "ical") %}
-    {% set custom_edit_url = nav_edit_urls.get(module.modulename, edit_url) %}
     <section class="module-info">
         {% block edit_button %}
+            {% set custom_edit_url = nav_edit_urls.get(module.modulename, edit_url) %}
             {% if custom_edit_url and module.modulename != "ical.guides" %}
                 <a class="pdoc-button git-button" href="{{ custom_edit_url }}">Edit on GitHub</a>
             {% endif %}
