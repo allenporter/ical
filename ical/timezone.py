@@ -511,3 +511,23 @@ class TimezoneModel(ComponentModel):
 
     timezones: list[Timezone] = Field(alias="vtimezone", default_factory=list)
     """Timezones associated with this calendar."""
+
+
+def build_tzinfos(timezones: list[Timezone]) -> dict[str, datetime.tzinfo]:
+    """Build a TZID-to-tzinfo lookup map from parsed VTIMEZONE components."""
+    native_tzids = timezoneinfo.native_timezones()
+    system_tzids = timezoneinfo.available_timezones()
+    tzinfos: dict[str, datetime.tzinfo] = {}
+    for timezone in timezones:
+        if timezone.tz_id in native_tzids:
+            continue
+        if timezone.tz_id in system_tzids:
+            try:
+                tzinfos[timezone.tz_id] = timezoneinfo.read_tzinfo(
+                    timezone.tz_id, resolved_key_as_name=False
+                )
+            except timezoneinfo.TimezoneInfoError:
+                tzinfos[timezone.tz_id] = IcsTimezoneInfo.from_timezone(timezone)
+        else:
+            tzinfos[timezone.tz_id] = IcsTimezoneInfo.from_timezone(timezone)
+    return tzinfos

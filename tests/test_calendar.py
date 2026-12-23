@@ -20,7 +20,7 @@ from ical.exceptions import CalendarParseError
 from ical.parse_context import with_timezones
 from ical.parsing.component import parse_content
 from ical.parsing.property import ParsedProperty
-from ical.timezone import Observance, Timezone
+from ical.timezone import IcsTimezoneInfo, Observance, Timezone
 from ical.types.date_time import DateTimeEncoder
 from ical.types.recur import Recur
 from ical.types import Uri
@@ -831,3 +831,32 @@ def test_default_tzinfo_matches_uppercase_property_name() -> None:
             ParsedProperty(name="DTSTART", value="20260709T090000")
         )
     assert dt == datetime.datetime(2026, 7, 9, 9, 0, tzinfo=ny_tz)
+
+
+def test_propagate_timezones_uses_custom_vtimezone_for_x_wr_timezone() -> None:
+    """X-WR-TIMEZONE resolves from a custom VTIMEZONE defined in the calendar."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "X-WR-TIMEZONE:Custom/MyZone\n"
+        "BEGIN:VTIMEZONE\n"
+        "TZID:Custom/MyZone\n"
+        "BEGIN:STANDARD\n"
+        "DTSTART:19701101T020000\n"
+        "TZOFFSETFROM:+0300\n"
+        "TZOFFSETTO:+0200\n"
+        "END:STANDARD\n"
+        "END:VTIMEZONE\n"
+        "BEGIN:VEVENT\n"
+        "UID:custom-1\n"
+        "DTSTART:20260501T090000\n"
+        "DTEND:20260501T100000\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+    dtstart = calendar.events[0].dtstart
+    assert isinstance(dtstart, datetime.datetime)
+    assert isinstance(dtstart.tzinfo, IcsTimezoneInfo)
+    assert dtstart.utcoffset() == datetime.timedelta(hours=2)

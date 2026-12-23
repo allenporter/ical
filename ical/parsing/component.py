@@ -126,18 +126,13 @@ def _ics_format_error(detailed_error: str, line_number: int) -> CalendarParseErr
     )
 
 
-def _iter_properties(content: str) -> Generator[tuple[int, ParsedProperty], None, None]:
-    """Unfold content and yield (1-based line number, ParsedProperty) pairs."""
-    for line_no, contentline in _unfolded_lines_with_numbers(content):
-        if not contentline:
-            continue
-        try:
-            yield line_no, ParsedProperty.from_ics(contentline)
-        except CalendarParseError as err:
-            detailed = (
-                f"{err}: {err.detailed_error}" if err.detailed_error else str(err)
-            )
-            raise _ics_format_error(detailed, line_no) from err
+def _parse_property_line(line_no: int, contentline: str) -> ParsedProperty:
+    """Parse a single unfolded content line into a ParsedProperty."""
+    try:
+        return ParsedProperty.from_ics(contentline)
+    except CalendarParseError as err:
+        detailed = f"{err}: {err.detailed_error}" if err.detailed_error else str(err)
+        raise _ics_format_error(detailed, line_no) from err
 
 
 def parse_content(content: str) -> list[ParsedComponent]:
@@ -152,7 +147,10 @@ def parse_content(content: str) -> list[ParsedComponent]:
     """
     stack: list[ParsedComponent] = [ParsedComponent(name="stream")]
     begin_lines: list[int] = [0]
-    for line_no, prop in _iter_properties(content):
+    for line_no, contentline in _unfolded_lines_with_numbers(content):
+        if not contentline:
+            continue
+        prop = _parse_property_line(line_no, contentline)
         if prop.name == ATTR_BEGIN_LOWER:
             stack.append(ParsedComponent(name=prop.value.lower()))
             begin_lines.append(line_no)
