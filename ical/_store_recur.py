@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Generator, Sequence
-import copy
 import datetime
 from enum import Enum, auto
 import logging
@@ -100,36 +99,23 @@ def collect_missing_timezones(
         ):
             continue
         tzinfo = dtvalue.tzinfo
-        # Reject fixed-offset datetime.timezone before checking seen_ids so a
-        # colliding name (e.g. name="America/New_York") cannot reuse an IANA VTIMEZONE.
-        if isinstance(tzinfo, datetime.timezone):
-            raise exc(
-                f"No timezone information available for event: {tzinfo}. "
-                "Fixed-offset datetime.timezone values are not supported; "
-                "convert to datetime.UTC or an IANA zoneinfo.ZoneInfo."
-            )
         key = (
             tzinfo.timezone.tz_id
             if isinstance(tzinfo, IcsTimezoneInfo)
             else str(tzinfo)
         )
-        if not key.strip() or any(ord(ch) < 32 or ord(ch) == 127 for ch in key):
-            raise exc(
-                "No timezone information available for event: "
-                "TZID cannot be empty or contain control characters"
-            )
-        if key in seen_ids:
+        # Skip already-registered TZIDs, except fixed-offset datetime.timezone
+        # which must always fail even if its name collides with a registered TZID.
+        if not isinstance(tzinfo, datetime.timezone) and key and key in seen_ids:
             continue
-        if isinstance(tzinfo, IcsTimezoneInfo):
-            added.append(copy.deepcopy(tzinfo.timezone))
-        else:
-            try:
-                added.append(Timezone.from_tzif(key))
-            except TimezoneInfoError as err:
-                raise exc(
-                    f"No timezone information available for event: {key}"
-                ) from err
-        seen_ids.add(key)
+        try:
+            tz = Timezone.from_tzinfo(tzinfo)
+        except TimezoneInfoError as err:
+            raise exc(
+                f"No timezone information available for event: {key}: {err}"
+            ) from err
+        added.append(tz)
+        seen_ids.add(tz.tz_id)
     return added
 
 

@@ -275,6 +275,33 @@ class Timezone(ComponentModel):
             daylight = []
         return Timezone(tzid=key, standard=standard, daylight=daylight)
 
+    @classmethod
+    def from_tzinfo(cls, tzinfo: datetime.tzinfo) -> Timezone:
+        """Create a Timezone component from a datetime.tzinfo.
+
+        Returns an independent copy when given an ``IcsTimezoneInfo``, or builds
+        a ``Timezone`` from TZif data for IANA timezones. Raises
+        ``TimezoneInfoError`` for fixed-offset ``datetime.timezone`` values,
+        invalid ``TZID`` strings, or unknown timezones.
+        """
+        if isinstance(tzinfo, datetime.timezone):
+            raise timezoneinfo.TimezoneInfoError(
+                f"Fixed-offset datetime.timezone ({tzinfo}) is not supported; "
+                "convert to datetime.UTC or an IANA zoneinfo.ZoneInfo."
+            )
+        key = (
+            tzinfo.timezone.tz_id
+            if isinstance(tzinfo, IcsTimezoneInfo)
+            else str(tzinfo)
+        )
+        if not key.strip() or any(ord(ch) < 32 or ord(ch) == 127 for ch in key):
+            raise timezoneinfo.TimezoneInfoError(
+                "TZID cannot be empty or contain control characters"
+            )
+        if isinstance(tzinfo, IcsTimezoneInfo):
+            return copy.deepcopy(tzinfo.timezone)
+        return cls.from_tzif(key)
+
     def _observances(
         self,
     ) -> Iterable[tuple[datetime.datetime | datetime.date, _Transition]]:

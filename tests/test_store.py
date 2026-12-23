@@ -4953,8 +4953,8 @@ def test_fixed_offset_timezone_rejected(
     """Non-UTC fixed-offset datetime.timezone is rejected even if its name matches a TZID."""
     calendar.timezones.append(Timezone.from_tzif("America/New_York"))
     pattern = (
-        rf"No timezone information available for event: {expected_label}\. "
-        r"Fixed-offset datetime\.timezone values are not supported; "
+        rf"No timezone information available for event: {expected_label}: "
+        rf"Fixed-offset datetime\.timezone \({expected_label}\) is not supported; "
         r"convert to datetime\.UTC or an IANA zoneinfo\.ZoneInfo\."
     )
     with pytest.raises(EventStoreError, match=pattern):
@@ -4989,7 +4989,7 @@ def test_rdate_period_end_fixed_offset_rejected(
     )
     with pytest.raises(
         EventStoreError,
-        match=r"Fixed-offset datetime\.timezone values are not supported",
+        match=r"Fixed-offset datetime\.timezone \(America/New_York\) is not supported",
     ):
         store.add(
             Event(
