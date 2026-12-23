@@ -1,12 +1,12 @@
 # ical
 
-> Python iCalendar library (RFC 5545) with built-in recurrence expansion and store APIs for events and to-dos.
+> Python iCalendar library (RFC 5545) with built-in recurrence expansion and editing support for events and to-dos.
 
 ## Overview
 
 `ical` is a Python implementation of RFC 5545 iCalendar built on Pydantic v2 for data parsing, validation, and full type annotations (`py.typed`). It implements RFC 5545 (core iCalendar), RFC 6868 (parameter value encoding), RFC 7986 (component property extensions), and RFC 8536 (TZif format).
 
-Recurring events and to-dos are expanded natively through a sorted chronological `Timeline` interface, without requiring a separate recurrence package. For applications that create and edit calendar items, `EventStore` and `TodoStore` handle single-instance and recurring edits (including `RECURRENCE-ID` overrides, "this and all future instances" splits, and timezone offsets).
+Recurring events and to-dos are expanded natively in chronological order through a timeline interface, without requiring a separate recurrence package. For applications that create and modify calendar items, EventStore and TodoStore handle single-instance overrides, "this and all future instances" splits, and timezone offsets automatically. Working with calendars in Python is notoriously tricky in real-world applications, and ical brings parsing, recurrence, timezones, and editing together in one place.
 
 ## Used By
 
