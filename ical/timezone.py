@@ -378,6 +378,18 @@ class Timezone(ComponentModel):
         fold = 1 if delta < _ZERO and utc_naive + offset < transition.local_onset else 0
         return offset, fold
 
+    def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Self:
+        """Return a deep copy with its cached observance timeline cleared.
+
+        ``CachedTransitionTimeline.__deepcopy__`` retains a reference to the
+        source iterator's captured ``Observance`` objects; clearing
+        ``_observance_timeline`` ensures the copy rebuilds lazily from its own
+        copied ``standard`` and ``daylight`` lists.
+        """
+        result = super().__deepcopy__(memo)
+        result._observance_timeline = None
+        return result
+
     @model_validator(mode="after")
     def parse_required_timezoneinfo(self) -> Self:
         """Require at least one standard or daylight definition."""
@@ -400,6 +412,11 @@ class IcsTimezoneInfo(datetime.tzinfo):
     def __init__(self, timezone: Timezone) -> None:
         """Initialize IcsTimezoneInfo."""
         self._timezone = timezone
+
+    @property
+    def timezone(self) -> Timezone:
+        """Return the backing Timezone model."""
+        return self._timezone
 
     def __deepcopy__(self, memo: Any) -> IcsTimezoneInfo:
         """Return a deep copy of the timezone object."""

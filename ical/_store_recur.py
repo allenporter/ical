@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator, Sequence
+import copy
 import datetime
 from enum import Enum, auto
 import logging
@@ -13,7 +14,7 @@ from .event import Event
 from .exceptions import StoreError
 from ._iter_combinators import SeekableIterable
 from ._iter_rrule import as_rrule, has_occurrence
-from .timezone import Timezone
+from .timezone import IcsTimezoneInfo, Timezone
 from .todo import Todo
 from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType
 from .tzif.timezoneinfo import TimezoneInfoError
@@ -58,6 +59,21 @@ def rdate_start(
     return val.start if isinstance(val, Period) else val
 
 
+def _is_utc_timezone(tzinfo: datetime.tzinfo) -> bool:
+    """Return True for datetime.UTC or a UTC-named zero-offset timezone.
+
+    ``local_timezone()`` returns ``datetime.timezone(timedelta(0), 'UTC')`` on
+    UTC hosts, which compares equal to ``datetime.UTC`` without being the same
+    singleton, while named non-UTC zero-offset zones (e.g. ``name="EST"``) must
+    still be rejected.
+    """
+    return (
+        isinstance(tzinfo, datetime.timezone)
+        and tzinfo == datetime.UTC
+        and tzinfo.tzname(None) == "UTC"
+    )
+
+
 def collect_missing_timezones(
     item: Event | Todo,
     timezones: list[Timezone],
@@ -65,9 +81,13 @@ def collect_missing_timezones(
 ) -> list[Timezone]:
     """Resolve all VTIMEZONEs needed for item without mutating timezones.
 
-    Inspects dtstart, dtend/due, recurrence_id, rdate, and exdate so every
-    referenced TZID is covered (RFC 5545 §3.2.19) and any lookup failure
-    raises before the caller commits changes to calendar.timezones.
+    Inspects dtstart, dtend/due, recurrence_id, rdate (including Period end),
+    and exdate so every referenced TZID is covered (RFC 5545 §3.2.19) and any
+    lookup failure raises before the caller commits changes to
+    calendar.timezones. ``IcsTimezoneInfo`` values contribute a deep copy of
+    their backing ``Timezone`` when absent (keeping the first definition if a
+    TZID is already present), while non-UTC fixed-offset ``datetime.timezone``
+    values raise ``exc``.
     """
     candidates: list[datetime.datetime | datetime.date | None] = [item.dtstart]
     if isinstance(item, Event):
@@ -76,7 +96,12 @@ def collect_missing_timezones(
         candidates.append(item.due)
     if item.recurrence_id is not None:
         candidates.append(RecurrenceId.to_value(item.recurrence_id))
-    candidates.extend(rdate_start(rd) for rd in item.rdate)
+    for rd in item.rdate:
+        if isinstance(rd, Period):
+            candidates.append(rd.start)
+            candidates.append(rd.end)
+        else:
+            candidates.append(rd)
     candidates.extend(item.exdate)
 
     seen_ids = {tz.tz_id for tz in timezones}
@@ -84,17 +109,42 @@ def collect_missing_timezones(
     for dtvalue in candidates:
         if (
             not isinstance(dtvalue, datetime.datetime)
-            or not dtvalue.tzinfo
-            or dtvalue.tzinfo == datetime.UTC
+            or dtvalue.tzinfo is None
+            or _is_utc_timezone(dtvalue.tzinfo)
         ):
             continue
-        key = str(dtvalue.tzinfo)
+        tzinfo = dtvalue.tzinfo
+        # Reject fixed-offset datetime.timezone before checking seen_ids so a
+        # colliding name (e.g. name="America/New_York") cannot reuse an IANA VTIMEZONE.
+        if isinstance(tzinfo, datetime.timezone):
+            raise exc(
+                f"No timezone information available for event: {tzinfo}. "
+                "Fixed-offset datetime.timezone values are not supported; "
+                "convert to datetime.UTC or an IANA zoneinfo.ZoneInfo."
+            )
+        key = (
+            tzinfo.timezone.tz_id
+            if isinstance(tzinfo, IcsTimezoneInfo)
+            else str(tzinfo)
+        )
+        if not key.strip() or any(ord(ch) < 32 or ord(ch) == 127 for ch in key):
+            raise exc(
+                "No timezone information available for event: "
+                "TZID cannot be empty or contain control characters"
+            )
         if key in seen_ids:
             continue
-        try:
-            added.append(Timezone.from_tzif(key))
-        except TimezoneInfoError as err:
-            raise exc(f"No timezone information available for event: {key}") from err
+        if isinstance(tzinfo, IcsTimezoneInfo):
+            # Deepcopy so calendar.timezones stays isolated from caller-owned
+            # Timezone objects and their cached _observance_timeline.
+            added.append(copy.deepcopy(tzinfo.timezone))
+        else:
+            try:
+                added.append(Timezone.from_tzif(key))
+            except TimezoneInfoError as err:
+                raise exc(
+                    f"No timezone information available for event: {key}"
+                ) from err
         seen_ids.add(key)
     return added
 

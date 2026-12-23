@@ -249,7 +249,10 @@ class GenericStore(Generic[_T]):
 
         The store will ensure the `ical.calendar.Calendar` has the necessary
         `ical.timezone.Timezone` needed to fully specify the time information
-        when encoded.
+        when encoded. `IcsTimezoneInfo` values preserve a deep copy of their
+        backing `Timezone` when missing. Non-UTC fixed-offset
+        `datetime.timezone` values are rejected with `StoreError`; convert them
+        to `datetime.UTC` or an IANA `zoneinfo.ZoneInfo`.
         """
         update: dict[str, Any] = {}
         if not item.created:
@@ -513,7 +516,10 @@ class GenericStore(Generic[_T]):
 
         The store will ensure the `ical.calendar.Calendar` has the necessary
         `ical.timezone.Timezone` needed to fully specify the item time information
-        when encoded.
+        when encoded. `IcsTimezoneInfo` values preserve a deep copy of their
+        backing `Timezone` when missing. Non-UTC fixed-offset
+        `datetime.timezone` values are rejected with `StoreError`; convert them
+        to `datetime.UTC` or an IANA `zoneinfo.ZoneInfo`.
         """
         first_instance_rid: str | None = None
         if self._is_first_instance_split(uid, recurrence_id, recurrence_range):
