@@ -6,70 +6,65 @@
 
 | Area | Modules | Responsibility |
 | --- | --- | --- |
-| Wire parsing & folding | `ical/parsing/property.py`, `ical/parsing/component.py`, `ical/parsing/const.py` | Hand-written RFC 5545 contentline unfolding, folding, and component tree parsing (`ParsedProperty`, `ParsedPropertyParameter`, `ParsedComponent`). |
-| Component & type bridge | `ical/component.py`, `ical/types/`, `ical/calendar_stream.py` | `ComponentModel` base class, RFC 5545 data type encoders/decoders (including `Frequency` and `Recur`), and `IcsCalendarStream` entry point. |
-| Calendar components | `ical/calendar.py`, `ical/event.py`, `ical/todo.py`, `ical/journal.py`, `ical/freebusy.py`, `ical/alarm.py` | Pydantic models for `VCALENDAR`, `VEVENT`, `VTODO`, `VJOURNAL`, `VFREEBUSY`, and `VALARM`. |
-| Recurrence & timelines | `ical/iter.py`, `ical/_iter_combinators.py`, `ical/_iter_cache.py`, `ical/_iter_rrule.py`, `ical/recur_adapter.py`, `ical/timeline.py` | Lazy recurrence expansion, stream caching, seekable fast-forwarding, and chronological `Timeline` queries. |
+| Wire parsing & folding | `ical/parsing/` | Hand-written RFC 5545 contentline unfolding, folding, and syntax tree parsing. |
+| Component & type bridge | `ical/component.py`, `ical/types/`, `ical/calendar_stream.py` | Base `ComponentModel`, RFC 5545 data type conversion, and `IcsCalendarStream` entry points. |
+| Calendar components | `ical/calendar.py`, `ical/event.py`, `ical/todo.py`, `ical/journal.py`, `ical/freebusy.py`, `ical/alarm.py` | Typed Pydantic models for `VCALENDAR`, `VEVENT`, `VTODO`, `VJOURNAL`, `VFREEBUSY`, and `VALARM`. |
+| Recurrence & timelines | `ical/iter.py`, `ical/_iter_*.py`, `ical/recur_adapter.py`, `ical/timeline.py` | Lazy recurrence expansion, caching, fast-forwarding, and chronological `Timeline` queries. |
 | Mutation stores | `ical/store.py`, `ical/_store_recur.py`, `ical/_recur_range.py` | `EventStore` and `TodoStore` lifecycle management, recurrence editing, and range splitting. |
-| Compatibility layer | `ical/compat/`, `ical/parse_context.py` | Scoped `ContextVar` parse state (`ParseContext`, `CompatOptions`) for relaxing strict RFC 5545 validation on real-world calendars. |
+| Compatibility layer | `ical/compat/`, `ical/parse_context.py` | Opt-in scoped parse flags (`CompatOptions`) for handling real-world non-compliant `.ics` feeds. |
 | Timezones | `ical/tzif/`, `ical/timezone.py` | TZif v2/v3 parsing, POSIX TZ rule evaluation, and `VTIMEZONE` generation/resolution. |
-| Specification tests | `tests/spec/` | RFC 5545 specification compliance checks, oracle comparisons, and bounded model checking. |
+| Specification tests | `tests/spec/` | Clean-room ABNF grammar checks, reference oracle comparisons, and bounded model checking. |
 
-For deeper walkthroughs of individual subsystems, see:
+For in-depth technical articles on individual subsystems, see:
 - [Recurrence Rules & Event Generation](guides/recurrence.md)
 - [Timezones, DST Folds, and TZif in iCalendar](guides/timezone.md)
-- [Compatibility Guide](guides/compatibility.md)
+- [Real-World Calendar Compatibility](guides/compatibility.md)
 - [Specification-Driven Verification and Bounded Model Checking](guides/verification.md)
 
 ## Data Model
 
-The calendar data model is built on [Pydantic](https://github.com/pydantic/pydantic) v2 models. Pydantic gives each component typed fields and validation rules that can be shared across models. The structure mirrors RFC 5545, with a dedicated model for each component type such as `Calendar`, `Event`, `Todo`, `Journal`, `FreeBusy`, and `Alarm`.
+`ical` models RFC 5545 components (`Calendar`, `Event`, `Todo`, `Journal`, `FreeBusy`, `Alarm`) with [Pydantic](https://github.com/pydantic/pydantic) v2. Using Pydantic gives callers strict validation, clear error reporting, and full type annotations whether a component came from an `.ics` file or was constructed directly in Python.
 
 ## Parsing
 
-RFC 5545 defines a text format made up of nested components (such as `VCALENDAR`, `VEVENT`, and `VTODO`) and properties (such as `SUMMARY`, `DTSTART`, and `DUE`). Properties can also carry parameters like a timezone (`TZID`) or alternate text representation (`ALTREP`).
+Parsing is split into two stages so syntax handling stays decoupled from calendar semantics:
 
-The hand-written parser in `ical/parsing/property.py` unfolds physical lines and parses each contentline into a `ParsedProperty` containing a name, value, and list of `ParsedPropertyParameter` entries. `ical/parsing/component.py` walks the stream of properties using a stack of `BEGIN`/`END` markers to assemble a tree of `ParsedComponent` objects. At this stage the parser only represents syntax; it does not interpret property semantics or types.
+1. **Wire syntax (`ical/parsing/`):** Unfolds physical lines, parses each contentline into a property name, value, and parameters, and assembles nested `BEGIN`/`END` blocks into a raw component tree. The parser originally used `pyparsing`, was hand-rolled for performance, and is still differentially validated against a clean-room `pyparsing` implementation of the RFC 5545 Section 3.1 ABNF grammar in `tests/spec/`.
+2. **Typed models (`ical/component.py`, `ical/types/`):** Converts the syntax tree into validated Pydantic models, translating RFC 5545 value types (like `DATE`, `DATE-TIME`, and `DURATION`) into native Python types while preserving property parameters needed for round-trip serialization.
 
-`ComponentModel` in `ical/component.py` bridges that syntax tree to the typed Pydantic models. It maps RFC 5545 value types (such as `DATE` and `DATE-TIME`) to Python types (`datetime.date`, `datetime.datetime`) via the data type registry in `ical/types/data_types.py` and Pydantic v2 `@model_validator` hooks (`_parse_component` and `_capture_text_property_params`). The same models accept either parser output from `IcsCalendarStream.from_ics()` or plain Python values passed by callers constructing objects directly.
-
-Real-world `.ics` files often deviate from strict RFC 5545. Scoped compatibility flags live in `ParseContext` and `CompatOptions` (`ical/parse_context.py`) and are exposed through `ical/compat/`; see the [Compatibility Guide](guides/compatibility.md) for details.
+By default, parsing enforces strict RFC 5545 rules. When reading messy real-world feeds from Outlook, Exchange, or other providers, callers can opt into scoped relaxations through `ical.compat` (backed by `ContextVar` state in `ical/parse_context.py`). See the [Real-World Calendar Compatibility](guides/compatibility.md) technical article for details.
 
 ## Encoding
 
-Encoding reverses the pipeline, converting Pydantic models back into RFC 5545 text. `ComponentModel.__encode_component_root__` calls `model_dump(mode="json", by_alias=True, exclude_none=True, context={"ics": True})`, which invokes `@field_serializer` (`_serialize_fields`) and `@model_serializer` (`_serialize_model`) to serialize field values and preserved property parameters. `ComponentModel.__encode_component__` then walks the serialized dictionary to build a `ParsedComponent` tree with the appropriate properties, parameters, and nested subcomponents. Finally, `IcsCalendarStream.ics()` hands that tree to `ical/parsing/component.py` for contentline formatting and 75-octet UTF-8 line folding.
+Encoding reverses the two-stage pipeline. Typed Pydantic models serialize their fields back into RFC 5545 values and preserved parameters, rebuild the nested component tree, and hand it to `ical/parsing/` for contentline formatting, CRLF line endings, and 75-octet UTF-8 line folding.
 
 ## Recurrence
 
-The recurrence design draws on the [recurrence overview](https://github.com/bmoeskau/Extensible/blob/master/recurrence-overview.md) from Calendar Pro and follows RFC 5545 recurrence semantics. See [Recurrence Rules & Event Generation](guides/recurrence.md) for the full design and edge cases.
+Rather than denormalizing recurring events into pre-expanded rows on write (which makes editing and storage complex), `ical` keeps the storage format simple and expands recurring rules at read time. Each recurring `Event` or `Todo` stores its `RRULE`, `RDATE`, `EXDATE`, and `RECURRENCE-ID` fields directly, following RFC 5545 and the [Calendar Pro recurrence overview](https://github.com/bmoeskau/Extensible/blob/master/recurrence-overview.md). All seven RFC 5545 frequencies (`SECONDLY` through `YEARLY`) are supported via `dateutil.rrule`.
 
-### Recurrence Format
+### Timelines and Lazy Expansion
 
-All seven RFC 5545 frequencies (`SECONDLY`, `MINUTELY`, `HOURLY`, `DAILY`, `WEEKLY`, `MONTHLY`, and `YEARLY`) are supported through `Frequency` and `Recur` in `ical/types/recur.py`, backed by [`dateutil.rrule`](https://dateutil.readthedocs.io/en/stable/rrule.html) via `ical/_iter_rrule.py`. The library keeps no separate internal database; an `RRULE` is stored directly as a field on `Event`/`Todo` alongside `RDATE`, `EXDATE`, and `RECURRENCE-ID`.
+In much of the Python calendar ecosystem, reading a calendar means pairing a parser with a separate recurrence package and manually merging one-off events with expanded recurring instances. `ical` solves this natively with `Timeline` (`ical/timeline.py`), which presents a single chronological stream across both one-off and recurring items.
 
-### Event Generation
+Because recurring rules can repeat indefinitely and real calendars can span years of history, the timeline engine (`ical/_iter_*.py`, `ical/recur_adapter.py`) is built around lazy iteration and caching for performance:
 
-`Timeline` (`ical/timeline.py`, aliasing `SortableItemTimeline[Event]` in `ical/iter.py`) presents a unified chronological stream over both one-off and recurring components. Because recurring rules can repeat indefinitely, instances are produced lazily rather than materialized up front:
+- Recurring series are expanded on demand rather than materialized up front, and merged chronologically with one-off items via lazy heap merging (`MergedIterable`).
+- Range queries (`overlapping`, `included`, `on_date`, `active_after`) fast-forward past old history instead of scanning from the start of a series (`SeekableIterable`, binary-searched one-off indexes).
+- Thread-safe prefix caches (`LazyCachedIterable`, `CachedTransitionTimeline`) reuse previously computed recurrence instances and timezone transitions across repeated queries.
 
-- `SortedItemIterable` (`ical/_iter_combinators.py`) sorts non-recurring items once on first access and indexes a prefix-max end bound so `iter_after()` seeks in O(log N) time with `bisect`.
-- `RecurIterable` (`ical/_iter_combinators.py`) and `RulesetIterable` (`ical/_iter_rrule.py`) expand each recurring series lazily, wired together by `ical/recur_adapter.py`.
-- `MergedIterable` (`ical/_iter_combinators.py`) merges the sorted streams lazily using `heapq.merge`, pulling the next chronological item without materializing unbounded rules.
-- `SeekableIterable` (`ical/_iter_combinators.py`) lets timeline range queries (`included`, `overlapping`, `at_instant`, `start_after`, `active_after`) fast-forward past historical occurrences instead of scanning from the beginning of a series.
-- `LazyCachedIterable` and `CachedTransitionTimeline` (`ical/_iter_cache.py`) provide thread-safe, append-only prefix caching for recurrence streams and timezone transitions so repeated queries avoid redundant work.
-
-Each generated instance of a recurring component shares the master's `UID` and receives a `RECURRENCE-ID` corresponding to its original occurrence start time.
+Each expanded occurrence shares the master's `UID` and receives a `RECURRENCE-ID` for its original start time. See the [Recurrence Rules & Event Generation](guides/recurrence.md) technical article for the full walkthrough.
 
 ### Recurrence Editing
 
-`EventStore` and `TodoStore` (`ical/store.py`, with helpers in `ical/_store_recur.py` and `ical/_recur_range.py`) manage edits to recurring series:
+`EventStore` and `TodoStore` (`ical/store.py`) handle stateful mutations so callers do not have to manage RFC 5545 recurrence invariants by hand:
 
-- Editing a whole series (without a `RECURRENCE-ID`) updates the master component in place.
-- Single-instance edits follow `RFC_OVERRIDE_ONLY`: the store forks a sibling override component with the same `UID` and the target `RECURRENCE-ID`, without adding an `EXDATE` to the master.
-- Single-instance deletes add the target occurrence to the master's `EXDATE` list (and remove any matching override).
-- `THIS_AND_FUTURE` edits truncate the original master with `UNTIL` and fork a new-`UID` segment linked via `RELATED-TO`.
+- Whole-series edits update the master component in place.
+- Single-instance edits fork a sibling override with the same `UID` and target `RECURRENCE-ID`, leaving the master's `EXDATE` untouched (`RFC_OVERRIDE_ONLY`).
+- Single-instance deletes add the occurrence to the master's `EXDATE` list and remove any matching override.
+- `THIS_AND_FUTURE` edits truncate the original master with `UNTIL` and fork a new series linked via `RELATED-TO`.
 
 ## Timezones and Verification
 
-Timezone handling (reading system and `tzdata` TZif files, evaluating POSIX TZ rules, and generating `VTIMEZONE` components) lives in `ical/tzif/` and `ical/timezone.py`. See [Timezones, DST Folds, and TZif in iCalendar](guides/timezone.md) and [ical/tzif/README.md](ical/tzif/README.md) for details.
+Timezone handling (reading system and `tzdata` TZif files, evaluating POSIX TZ rules, and synthesizing `VTIMEZONE` blocks) lives in `ical/tzif/` and `ical/timezone.py`. See [Timezones, DST Folds, and TZif in iCalendar](guides/timezone.md) and [ical/tzif/README.md](ical/tzif/README.md).
 
-RFC 5545 compliance, recurrence invariants, and stateful store edit sequences are verified in `tests/spec/` using specification rules, an independent oracle, and bounded model checking. See [Specification-Driven Verification and Bounded Model Checking](guides/verification.md).
+RFC 5545 compliance, wire-format ABNF checks, recurrence invariants, and multi-step store edits are verified in `tests/spec/` using specification rules, an independent reference oracle, and bounded model checking. See [Specification-Driven Verification and Bounded Model Checking](guides/verification.md).
