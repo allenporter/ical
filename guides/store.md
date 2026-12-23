@@ -9,7 +9,7 @@ You can append directly to `calendar.events` or `calendar.todos`, or manage them
 | Approach | Best for | What it handles |
 | --- | --- | --- |
 | `EventStore` / `TodoStore` | Apps that create, edit, complete, or delete items over time, especially recurring series | Populates `created`, `dtstamp`, `last_modified`, and `sequence`; injects missing `VTIMEZONE` blocks into `calendar.timezones`; splits recurring series and manages `RECURRENCE-ID` overrides and `EXDATE` exclusions; manages `Todo.completed` timestamps on status changes. |
-| Direct `calendar.events.append(...)` | One-shot static `.ics` export built from scratch | Minimal overhead when you never edit or split recurring items after creation (you are responsible for `VTIMEZONE` components and revision fields if needed). |
+| Direct `calendar.events.append(...)` | One-shot static `.ics` export built from scratch | Minimal overhead when you never edit or split recurring items after creation, but mutating the list directly can produce invalid `.ics` files (such as missing `VTIMEZONE` definitions, duplicate `UID`s, or inconsistent `RECURRENCE-ID` overrides) unless you maintain those RFC 5545 invariants yourself. |
 
 Both `EventStore` and `TodoStore` mutate the `Calendar` object you pass to them in place.
 
