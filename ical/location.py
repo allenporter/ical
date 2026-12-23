@@ -34,14 +34,14 @@ class Location(ComponentModel):
     """Latitude and longitude global position for the location."""
 
     location_type: list[str] = Field(alias=_LOCATION_TYPE, default_factory=list)
-    """One or more RFC 4589 location types (e.g., ``auditorium``, ``parking``).
+    """One or more RFC 4589 location types (e.g., `auditorium`, `parking`).
 
     RFC 9073 §6.1 encodes multiple types as comma-separated TEXT values within a
-    single ``LOCATION-TYPE`` property, and §7.2 forbids repeating the property.
+    single `LOCATION-TYPE` property, and §7.2 forbids repeating the property.
     """
 
     extras: list[ExtraProperty] = Field(default_factory=list)
-    """Additional properties such as ``STRUCTURED-DATA``, ``X-*``, or IANA extensions."""
+    """Additional properties such as `STRUCTURED-DATA`, `X-*`, or IANA extensions."""
 
     @classmethod
     def _parse_property(

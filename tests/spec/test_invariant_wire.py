@@ -861,22 +861,12 @@ def test_wire_invariant_vfreebusy_rejects_negative_examples(example: Any) -> Non
         IcsCalendarStream.calendar_from_ics(example.ics_after)
 
 
-@pytest.mark.parametrize(
-    ("parent", "body_lines"),
-    [
-        pytest.param("VEVENT", ["DTSTART:20250501T090000Z"], id="vevent"),
-        pytest.param("VTODO", ["SUMMARY:Task"], id="vtodo"),
-        pytest.param("VJOURNAL", ["SUMMARY:Note"], id="vjournal"),
-        pytest.param("VFREEBUSY", ["SEQUENCE:1"], id="vfreebusy"),
-    ],
-)
-def test_wire_invariants_vlocation_roundtrip(
-    parent: str, body_lines: list[str]
-) -> None:
+@pytest.mark.parametrize("parent", ["VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"])
+def test_wire_invariants_vlocation_roundtrip(parent: str) -> None:
     """I-W-001..005 hold for RFC 9073 VLOCATION inside every supported parent component."""
     ics_in = _wrap_component(
         parent,
-        body_lines,
+        ["DTSTART:20250501T090000Z"],
         extra=(
             "BEGIN:VLOCATION\r\n"
             "UID:loc-1\r\n"
@@ -889,13 +879,13 @@ def test_wire_invariants_vlocation_roundtrip(
     )
     cal = IcsCalendarStream.calendar_from_ics(ics_in)
     ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    checks = [
-        (_INV_WIRE_ABNF, WirePair(ics_after=ics_out)),
-        (_INV_PARAMS_PRESERVED, WirePair(ics_before=ics_in, ics_after=ics_out)),
-        (_INV_ROUNDTRIP_IDEMPOTENT, WirePair(ics_before=ics_in, ics_after=ics_out)),
-        (_INV_TEXT_ESCAPING, WirePair(ics_before=ics_in, ics_after=ics_out)),
-        (_INV_CALENDAR_NESTING, WirePair(ics_after=ics_out)),
-    ]
-    for inv, pair in checks:
+    pair = WirePair(ics_before=ics_in, ics_after=ics_out)
+    for inv in (
+        _INV_WIRE_ABNF,
+        _INV_PARAMS_PRESERVED,
+        _INV_ROUNDTRIP_IDEMPOTENT,
+        _INV_TEXT_ESCAPING,
+        _INV_CALENDAR_NESTING,
+    ):
         errors = run_wire_check(inv, pair)
         assert not errors, f"{parent} {inv.id}: {errors}"

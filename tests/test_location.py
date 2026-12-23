@@ -17,29 +17,24 @@ from ical.todo import Todo
 from ical.types import ExtraProperty, ExtraPropertyParameter, Geo
 
 
-def _wrap_calendar(component_lines: list[str]) -> str:
+def _event_with_vlocation(*vlocation_lines: str) -> str:
     return "\r\n".join(
         [
             "BEGIN:VCALENDAR",
             "VERSION:2.0",
             "PRODID:-//Test//Test//EN",
-            *component_lines,
+            "BEGIN:VEVENT",
+            "UID:evt-1",
+            "DTSTAMP:20250315T120000Z",
+            "DTSTART:20250315T150000Z",
+            "BEGIN:VLOCATION",
+            *vlocation_lines,
+            "END:VLOCATION",
+            "END:VEVENT",
             "END:VCALENDAR",
             "",
         ]
     )
-
-
-def _location_lines(
-    *extra_lines: str,
-    uid: str | None = "loc-1",
-) -> list[str]:
-    lines = ["BEGIN:VLOCATION"]
-    if uid is not None:
-        lines.append(f"UID:{uid}")
-    lines.extend(extra_lines)
-    lines.append("END:VLOCATION")
-    return lines
 
 
 def test_construct_location() -> None:
@@ -62,69 +57,55 @@ def test_construct_location() -> None:
 
 def test_location_requires_uid() -> None:
     """RFC 9073 §7.2 requires UID on VLOCATION."""
-    ics = _wrap_calendar(
-        [
-            "BEGIN:VEVENT",
-            "UID:evt-bad-loc",
-            "DTSTAMP:20250315T120000Z",
-            "DTSTART:20250315T150000Z",
-            *_location_lines(uid=None),
-            "END:VEVENT",
-        ]
-    )
     with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
+        IcsCalendarStream.calendar_from_ics(_event_with_vlocation())
 
 
 @pytest.mark.parametrize(
-    "duplicate_line",
+    "vlocation_lines",
     [
-        pytest.param("UID:loc-1", id="duplicate-uid"),
-        pytest.param("LOCATION-TYPE:hotel", id="duplicate-location-type"),
+        pytest.param(("UID:loc-1", "UID:loc-2"), id="duplicate-uid"),
+        pytest.param(
+            ("UID:loc-1", "LOCATION-TYPE:hotel", "LOCATION-TYPE:restaurant"),
+            id="duplicate-location-type",
+        ),
     ],
 )
-def test_duplicate_single_valued_property_rejected(duplicate_line: str) -> None:
+def test_duplicate_single_valued_property_rejected(
+    vlocation_lines: tuple[str, ...],
+) -> None:
     """RFC 9073 §7.2 forbids repeating single-valued properties on VLOCATION."""
-    base = [duplicate_line] if not duplicate_line.startswith("UID:") else []
-    ics = _wrap_calendar(
-        [
-            "BEGIN:VEVENT",
-            "UID:evt-dup-prop",
-            "DTSTAMP:20250315T120000Z",
-            "DTSTART:20250315T150000Z",
-            *_location_lines(*base, duplicate_line),
-            "END:VEVENT",
-        ]
-    )
     with pytest.raises(CalendarParseError, match="Expected one value for field"):
-        IcsCalendarStream.calendar_from_ics(ics)
+        IcsCalendarStream.calendar_from_ics(_event_with_vlocation(*vlocation_lines))
 
 
 def test_vevent_multiple_vlocations_and_legacy_location() -> None:
     """Multiple VLOCATIONs coexist with RFC 5545 LOCATION and round-trip cleanly."""
-    ics = _wrap_calendar(
-        [
-            "BEGIN:VEVENT",
-            "UID:evt-concert",
-            "DTSTAMP:20250315T120000Z",
-            "SUMMARY:Beethoven Piano Sonatas",
-            "DTSTART:20250315T150000Z",
-            "DTEND:20250315T163000Z",
-            "LOCATION:123 Main St\\, Springfield",
-            *_location_lines(
-                "NAME:The venue",
-                "DESCRIPTION:Main concert hall\\, 2nd floor",
-                "GEO:40.7651;-73.9799",
-                "LOCATION-TYPE:AUDITORIUM",
-                uid="123456-abcdef-98765432",
-            ),
-            *_location_lines(
-                "NAME:Parking for the venue",
-                "LOCATION-TYPE:PARKING",
-                uid="123456-abcdef-87654321",
-            ),
-            "END:VEVENT",
-        ]
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-concert\r\n"
+        "DTSTAMP:20250315T120000Z\r\n"
+        "SUMMARY:Beethoven Piano Sonatas\r\n"
+        "DTSTART:20250315T150000Z\r\n"
+        "DTEND:20250315T163000Z\r\n"
+        "LOCATION:123 Main St\\, Springfield\r\n"
+        "BEGIN:VLOCATION\r\n"
+        "UID:123456-abcdef-98765432\r\n"
+        "NAME:The venue\r\n"
+        "DESCRIPTION:Main concert hall\\, 2nd floor\r\n"
+        "GEO:40.7651;-73.9799\r\n"
+        "LOCATION-TYPE:AUDITORIUM\r\n"
+        "END:VLOCATION\r\n"
+        "BEGIN:VLOCATION\r\n"
+        "UID:123456-abcdef-87654321\r\n"
+        "NAME:Parking for the venue\r\n"
+        "LOCATION-TYPE:PARKING\r\n"
+        "END:VLOCATION\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
     )
     calendar = IcsCalendarStream.calendar_from_ics(ics)
     event = calendar.events[0]
@@ -156,38 +137,30 @@ def test_vevent_multiple_vlocations_and_legacy_location() -> None:
 
 
 @pytest.mark.parametrize(
-    ("raw_value", "expected_parsed", "expected_wire"),
+    ("raw_line", "expected_parsed"),
     [
-        pytest.param("AUDITORIUM", ["AUDITORIUM"], "AUDITORIUM", id="single"),
+        pytest.param("LOCATION-TYPE:AUDITORIUM", ["AUDITORIUM"], id="single"),
         pytest.param(
-            "hotel,restaurant",
+            "LOCATION-TYPE:hotel,restaurant",
             ["hotel", "restaurant"],
-            "hotel,restaurant",
             id="comma-separated",
         ),
         pytest.param(
-            r"hotel\,suite,path\\dir,cafe",
+            r"LOCATION-TYPE:hotel\,suite,path\\dir,cafe",
             ["hotel,suite", "path\\dir", "cafe"],
-            r"hotel\,suite,path\\dir,cafe",
             id="escaped-comma-and-backslash",
         ),
-        pytest.param("", [""], "", id="empty-value"),
+        pytest.param("LOCATION-TYPE:", [""], id="empty-value"),
+        pytest.param(
+            "LOCATION-TYPE;LANGUAGE=en;X-CUSTOM=1:hotel,restaurant",
+            ["hotel", "restaurant"],
+            id="with-params",
+        ),
     ],
 )
-def test_location_type_roundtrip(
-    raw_value: str, expected_parsed: list[str], expected_wire: str
-) -> None:
-    """LOCATION-TYPE preserves comma delimiters and escaped TEXT characters on a single line."""
-    ics = _wrap_calendar(
-        [
-            "BEGIN:VEVENT",
-            "UID:evt-loctype",
-            "DTSTAMP:20250315T120000Z",
-            "DTSTART:20250315T150000Z",
-            *_location_lines(f"LOCATION-TYPE:{raw_value}"),
-            "END:VEVENT",
-        ]
-    )
+def test_location_type_roundtrip(raw_line: str, expected_parsed: list[str]) -> None:
+    """LOCATION-TYPE preserves delimiters, escapes, and parameters on a single line."""
+    ics = _event_with_vlocation("UID:loc-1", raw_line)
     calendar = IcsCalendarStream.calendar_from_ics(ics)
     location = calendar.events[0].locations[0]
     assert location.name is None
@@ -197,49 +170,18 @@ def test_location_type_roundtrip(
         calendar, options=EncodeOptions(crlf=True)
     )
     assert serialized.count("LOCATION-TYPE") == 1
-    assert f"LOCATION-TYPE:{expected_wire}\r\n" in serialized
+    assert f"{raw_line}\r\n" in serialized
     reparsed = IcsCalendarStream.calendar_from_ics(serialized)
     assert reparsed.events[0].locations[0].location_type == expected_parsed
 
 
-def test_location_type_preserves_params_on_single_line() -> None:
-    """Parameters on LOCATION-TYPE stay attached once to the single serialized line."""
-    ics = _wrap_calendar(
-        [
-            "BEGIN:VEVENT",
-            "UID:evt-lt-params",
-            "DTSTAMP:20250315T120000Z",
-            "DTSTART:20250315T150000Z",
-            *_location_lines("LOCATION-TYPE;LANGUAGE=en;X-CUSTOM=1:hotel,restaurant"),
-            "END:VEVENT",
-        ]
-    )
-    calendar = IcsCalendarStream.calendar_from_ics(ics)
-    assert calendar.events[0].locations[0].location_type == ["hotel", "restaurant"]
-    serialized = IcsCalendarStream.calendar_to_ics(
-        calendar, options=EncodeOptions(crlf=True)
-    )
-    assert serialized.count("LOCATION-TYPE") == 1
-    assert "LOCATION-TYPE;LANGUAGE=en;X-CUSTOM=1:hotel,restaurant\r\n" in serialized
-    reparsed = IcsCalendarStream.calendar_from_ics(serialized)
-    assert reparsed.events[0].locations[0].location_type == ["hotel", "restaurant"]
-
-
 def test_location_structured_data_and_unknown_props_in_extras() -> None:
     """STRUCTURED-DATA and unknown properties are captured in extras and round-trip."""
-    ics = _wrap_calendar(
-        [
-            "BEGIN:VEVENT",
-            "UID:evt-extra",
-            "DTSTAMP:20250315T120000Z",
-            "DTSTART:20250315T150000Z",
-            *_location_lines(
-                'STRUCTURED-DATA;VALUE=URI;SCHEMA="https://schema.org/Place":'
-                "https://example.com/venue.jsonld",
-                "X-ROOM-NUMBER:402",
-            ),
-            "END:VEVENT",
-        ]
+    ics = _event_with_vlocation(
+        "UID:loc-1",
+        'STRUCTURED-DATA;VALUE=URI;SCHEMA="https://schema.org/Place":'
+        "https://example.com/venue.jsonld",
+        "X-ROOM-NUMBER:402",
     )
     calendar = IcsCalendarStream.calendar_from_ics(ics)
     location = calendar.events[0].locations[0]
@@ -266,18 +208,10 @@ def test_location_structured_data_and_unknown_props_in_extras() -> None:
 
 def test_location_copy_and_validate_preserves_fields() -> None:
     """copy_and_validate preserves name, location_type, and untouched params."""
-    ics = _wrap_calendar(
-        [
-            "BEGIN:VEVENT",
-            "UID:evt-copy",
-            "DTSTAMP:20250315T120000Z",
-            "DTSTART:20250315T150000Z",
-            *_location_lines(
-                "NAME:Main Hall",
-                "LOCATION-TYPE;LANGUAGE=en:auditorium,theater",
-            ),
-            "END:VEVENT",
-        ]
+    ics = _event_with_vlocation(
+        "UID:loc-1",
+        "NAME:Main Hall",
+        "LOCATION-TYPE;LANGUAGE=en:auditorium,theater",
     )
     location = IcsCalendarStream.calendar_from_ics(ics).events[0].locations[0]
     copied = location.copy_and_validate({"description": "Updated"})

@@ -109,10 +109,17 @@ _TOP_LEVEL_CALENDAR_COMPONENTS = frozenset(
     {"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY", "VTIMEZONE"}
 )
 _TZ_OBSERVANCE_COMPONENTS = frozenset({"STANDARD", "DAYLIGHT"})
-_LEAF_COMPONENTS = frozenset(
-    {"VJOURNAL", "VFREEBUSY", "VALARM", "VLOCATION", "STANDARD", "DAYLIGHT"}
+_NO_EXTENSION_CHILD_PARENTS = frozenset(
+    {
+        "VTIMEZONE",
+        "VJOURNAL",
+        "VFREEBUSY",
+        "VALARM",
+        "VLOCATION",
+        "STANDARD",
+        "DAYLIGHT",
+    }
 )
-_VLOCATION_PARENTS = frozenset({"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"})
 
 
 def _unescape_text_value(
@@ -208,16 +215,14 @@ def _is_allowed_child(parent: str, child: str) -> bool:
     if child == "VCALENDAR":
         return False
     if child == "VLOCATION":
-        return parent in _VLOCATION_PARENTS
-    if parent in _LEAF_COMPONENTS:
-        return False
+        return parent in ("VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY")
     if child in _TZ_OBSERVANCE_COMPONENTS:
         return parent == "VTIMEZONE"
     if child == "VALARM":
         return parent in ("VEVENT", "VTODO")
     if child in _TOP_LEVEL_CALENDAR_COMPONENTS:
         return parent == "VCALENDAR"
-    return parent != "VTIMEZONE"
+    return parent not in _NO_EXTENSION_CHILD_PARENTS
 
 
 def wire_calendar_structure_and_nesting(pair: WirePair) -> list[str]:
