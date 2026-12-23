@@ -5208,6 +5208,42 @@ def test_falsy_custom_tzinfo_not_treated_as_naive(
     assert [tz_comp.tz_id for tz_comp in calendar.timezones] == ["America/New_York"]
 
 
+def test_unknown_custom_tzinfo_rejected_with_store_error(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """A non-fixed-offset tzinfo missing from TZif raises EventStoreError cleanly."""
+
+    class _UnknownTz(datetime.tzinfo):
+        def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta:
+            return datetime.timedelta(hours=2)
+
+        def dst(self, dt: datetime.datetime | None) -> datetime.timedelta:
+            return datetime.timedelta(0)
+
+        def tzname(self, dt: datetime.datetime | None) -> str:
+            return "Unknown/Zone"
+
+        def __str__(self) -> str:
+            return "Unknown/Zone"
+
+    tz = _UnknownTz()
+    with pytest.raises(
+        EventStoreError,
+        match=r"No timezone information available for event: Unknown/Zone",
+    ):
+        store.add(
+            Event(
+                uid="unknown-tz",
+                summary="Unknown TZ",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=tz),
+                dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=tz),
+            )
+        )
+    assert not calendar.events
+    assert not calendar.timezones
+
+
 @pytest.mark.parametrize(
     "utc_tz",
     [
