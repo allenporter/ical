@@ -56,3 +56,27 @@ def test_recurring_with_single_change() -> None:
     assert events[2].summary == "Initial Title"
     assert events[2].recurrence_id == "20260203T100000"
     assert events[2].dtstart == datetime.datetime(2026, 2, 3, 10, 0, tzinfo=tz)
+
+
+def test_icloud_stray_rrule_overrides() -> None:
+    """iCloud series with stray RRULEs on 7 overrides terminates at master UNTIL (#710)."""
+    filename = Path("tests/examples/testdata/icloud_stray_rrule_overrides.ics")
+    calendar = IcsCalendarStream.calendar_from_ics(filename.read_text(encoding="utf-8"))
+
+    tz = zoneinfo.ZoneInfo("Europe/Amsterdam")
+    all_events = list(calendar.timeline_tz(tz))
+    assert all_events
+    assert max(ev.start for ev in all_events) <= datetime.datetime(
+        2026, 5, 25, 23, 59, 59, tzinfo=tz
+    )
+    # Overridden Oct 21 slot moves to Oct 20 and does not duplicate Oct 21.
+    oct_window = [
+        (ev.recurrence_id, ev.start)
+        for ev in calendar.timeline_tz(tz).overlapping(
+            datetime.datetime(2025, 10, 18, 0, 0, tzinfo=tz),
+            datetime.datetime(2025, 10, 25, 0, 0, tzinfo=tz),
+        )
+    ]
+    assert oct_window == [
+        ("20251021T180000", datetime.datetime(2025, 10, 20, 18, 0, tzinfo=tz)),
+    ]
