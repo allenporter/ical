@@ -41,8 +41,16 @@ _DEFAULT_TIME_DELTA = datetime.timedelta(hours=2)
 _DAYS_IN_MONTH = (0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
 
-def _parse_time(values: dict[str, Any]) -> datetime.timedelta | None:
-    """Convert an offset from [+/-]hh[:mm[:ss]] to a valid timedelta pydantic format.
+def _add_clamped(dt: datetime.datetime, delta: datetime.timedelta) -> datetime.datetime:
+    """Return ``dt + delta``, clamped to ``[datetime.min, datetime.max]``."""
+    try:
+        return dt + delta
+    except OverflowError:
+        return datetime.datetime.max if delta > _ZERO else datetime.datetime.min
+
+
+def _parse_time(values: dict[str, Any], *, max_hours: int) -> datetime.timedelta | None:
+    """Convert an offset from [+/-]hh[:mm[:ss]] to a valid timedelta.
 
     The parse tree dict expects fields of hour, minutes, seconds (see tz_time rule in parser).
     """
@@ -56,12 +64,14 @@ def _parse_time(values: dict[str, Any]) -> datetime.timedelta | None:
         hour = hour[1:]
     minutes = values.get("minutes") or "0"
     seconds = values.get("seconds") or "0"
-    try:
-        return datetime.timedelta(
-            seconds=sign * (int(hour) * 60 * 60 + int(minutes) * 60 + int(seconds))
-        )
-    except OverflowError as err:
-        raise ValueError(f"TZ rule offset out of range: {values}") from err
+    int_hour = int(hour)
+    int_minutes = int(minutes)
+    int_seconds = int(seconds)
+    if int_hour > max_hours or int_minutes > 59 or int_seconds > 59:
+        raise ValueError(f"TZ rule offset out of range: {values}")
+    return datetime.timedelta(
+        seconds=sign * (int_hour * 60 * 60 + int_minutes * 60 + int_seconds)
+    )
 
 
 @dataclass
@@ -74,6 +84,13 @@ class RuleDay:
     time: datetime.timedelta
     """Offset of time in current local time when the rule goes into effect, default of 02:00:00."""
 
+    def __post_init__(self) -> None:
+        """Validate Julian day bounds per RFC 8536 §3.3.1."""
+        if not 1 <= self.day_of_year <= 365:
+            raise ValueError(
+                f"TZ rule Julian day must be between 1 and 365: {self.day_of_year}"
+            )
+
 
 @dataclass(frozen=True)
 class _OffsetRRule(Iterable[datetime.datetime]):
@@ -84,7 +101,9 @@ class _OffsetRRule(Iterable[datetime.datetime]):
 
     def __iter__(self) -> Iterator[datetime.datetime]:
         for dt in self.base_rule:
-            yield dt.replace(hour=0, minute=0, second=0, microsecond=0) + self.offset
+            yield _add_clamped(
+                dt.replace(hour=0, minute=0, second=0, microsecond=0), self.offset
+            )
 
 
 @dataclass
@@ -102,6 +121,19 @@ class RuleDate:
 
     time: datetime.timedelta
     """Offset of time in current local time when the rule goes into effect, default of 02:00:00."""
+
+    def __post_init__(self) -> None:
+        """Validate month, week, and weekday bounds per RFC 8536 §3.3.1."""
+        if not 1 <= self.month <= 12:
+            raise ValueError(f"TZ rule month must be between 1 and 12: {self.month}")
+        if not 1 <= self.week_of_month <= 5:
+            raise ValueError(
+                f"TZ rule week of month must be between 1 and 5: {self.week_of_month}"
+            )
+        if not 0 <= self.day_of_week <= 6:
+            raise ValueError(
+                f"TZ rule day of week must be between 0 and 6: {self.day_of_week}"
+            )
 
     def as_rrule(
         self, dtstart: datetime.datetime | None = None
@@ -267,7 +299,7 @@ def _rule_occurrence_from_match(
     match: re.Match[str], default_offset: datetime.timedelta
 ) -> RuleOccurrence:
     """Create a rule occurrence from a regex match."""
-    offset = _parse_time(match.groupdict())
+    offset = _parse_time(match.groupdict(), max_hours=24)
     name = match.group("name")
     # RFC 8536 §3.3.1 / POSIX TZ: <...> are quoting delimiters around
     # numeric/signed designations, not part of the timezone abbreviation.
@@ -281,7 +313,7 @@ def _rule_occurrence_from_match(
 
 def _rule_date_from_match(match: re.Match[str]) -> RuleDay | RuleDate:
     """Create a rule date from a regex match."""
-    time = _parse_time(match.groupdict())
+    time = _parse_time(match.groupdict(), max_hours=167)
     if time is None:
         time = _DEFAULT_TIME_DELTA
     if match["day_of_year"] is not None:

@@ -117,9 +117,10 @@ class Observance(ComponentModel):
             and isinstance(rrule.until, datetime.datetime)
             and rrule.until.tzinfo is not None
         ):
-            local_until = (
-                rrule.until.astimezone(datetime.UTC) + self.tz_offset_from.offset
-            ).replace(tzinfo=None)
+            local_until = _add_clamped(
+                rrule.until.astimezone(datetime.UTC).replace(tzinfo=None),
+                self.tz_offset_from.offset,
+            )
             rrule = rrule.model_copy(update={"until": local_until})
         return RulesetIterable(
             self.start_datetime,

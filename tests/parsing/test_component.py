@@ -2,13 +2,20 @@
 
 import json
 import pathlib
+import random
 from typing import Any
 
 import pytest
 from syrupy import SnapshotAssertion
 
+from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
-from ical.parsing.component import EncodeOptions, encode_content, parse_content
+from ical.parsing.component import (
+    _MAX_COMPONENT_DEPTH,
+    EncodeOptions,
+    encode_content,
+    parse_content,
+)
 
 TESTDATA_PATH = pathlib.Path("tests/parsing/testdata/valid/")
 TESTDATA_FILES = list(TESTDATA_PATH.glob("*.ics"))
@@ -234,3 +241,88 @@ def test_parse_content_syntax_error_reports_line_number(
     assert err.line_number == expected_line
     assert f"(line {expected_line})" in str(err)
     assert err.detailed_error is not None
+
+
+def test_component_nesting_depth_boundary() -> None:
+    """Nesting at _MAX_COMPONENT_DEPTH succeeds; deeper nesting raises CalendarParseError."""
+    at_limit = (
+        "BEGIN:VCALENDAR\n" * _MAX_COMPONENT_DEPTH
+        + "END:VCALENDAR\n" * _MAX_COMPONENT_DEPTH
+    )
+    components = parse_content(at_limit)
+    assert len(components) == 1
+    assert "vcalendar" in components[0].as_dict()
+    assert encode_content(components).startswith("BEGIN:VCALENDAR\n")
+
+    over_limit = "BEGIN:VCALENDAR\n" * (
+        _MAX_COMPONENT_DEPTH + 1
+    ) + "END:VCALENDAR\n" * (_MAX_COMPONENT_DEPTH + 1)
+    with pytest.raises(CalendarParseError) as exc_info:
+        parse_content(over_limit)
+    assert exc_info.value.line_number == _MAX_COMPONENT_DEPTH + 1
+    assert "nesting depth" in (exc_info.value.detailed_error or "")
+
+
+@pytest.mark.parametrize(
+    "component_name", ["VCALENDAR", "VEVENT", "VALARM", "X-CUSTOM"]
+)
+def test_deep_nesting_via_calendar_stream_raises_parse_error(
+    component_name: str,
+) -> None:
+    """Deeply nested components fail with CalendarParseError, never RecursionError."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        + f"BEGIN:{component_name}\n" * 1200
+        + f"END:{component_name}\n" * 1200
+        + "END:VCALENDAR\n"
+    )
+    with pytest.raises(CalendarParseError) as exc_info:
+        IcsCalendarStream.from_ics(ics)
+    assert "nesting depth" in (exc_info.value.detailed_error or "")
+
+
+def test_pathological_folding_and_large_multibyte_lines() -> None:
+    """Many folded continuation lines and large multi-byte UTF-8 values parse and fold linearly."""
+    folded = "BEGIN:VEVENT\nSUMMARY:a" + "\n b" * 20_000 + "\nEND:VEVENT"
+    parsed = parse_content(folded)
+    assert len(parsed[0].properties[0].value) == 20_001
+
+    emoji_summary = "🎉" * 10_000
+    parsed_emoji = parse_content(f"BEGIN:VEVENT\nSUMMARY:{emoji_summary}\nEND:VEVENT")
+    encoded = encode_content(parsed_emoji)
+    assert all(len(line.encode("utf-8")) <= 75 for line in encoded.split("\n"))
+    assert parse_content(encoded)[0].properties[0].value == emoji_summary
+
+
+def test_adversarial_ics_fuzz_clean_error_contract() -> None:
+    """Deterministic fuzzing of malformed ICS payloads only yields valid trees or CalendarParseError."""
+    rng = random.Random(927)
+    tokens = [
+        "BEGIN:VCALENDAR",
+        "END:VCALENDAR",
+        "BEGIN:VEVENT",
+        "END:VEVENT",
+        "BEGIN:VALARM",
+        "END:VALARM",
+        "SUMMARY:hello",
+        'DESCRIPTION;ALTREP="http://x":text',
+        " folded",
+        "\ttabfold",
+        'PROP;A=1;B="unclosed:val',
+        "BADLINE",
+        "SUMMARY:with\x00nul",
+        "SUMMARY:with\rcr",
+        "SUMMARY:\ud800surrogate",
+        "",
+    ]
+    for _ in range(200):
+        num_lines = rng.randint(1, 25)
+        payload = "\n".join(rng.choices(tokens, k=num_lines))
+        try:
+            components = parse_content(payload)
+        except CalendarParseError:
+            continue
+        # Valid parses must also convert to dict and encode cleanly without crashing.
+        for comp in components:
+            comp.as_dict()
+        encode_content(components)
