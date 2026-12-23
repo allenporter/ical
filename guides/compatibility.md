@@ -190,4 +190,4 @@ Strict mode parses these patterns without any compatibility fixup:
 
 Libraries like `icalendar` accept malformed input silently by default, which can postpone errors until recurrence expansion or timezone conversion later in an application. `ical` takes the opposite stance: strict validation by default for predictable models, paired with an explicit, scoped compatibility layer when reading untrusted third-party feeds.
 
-For more on querying parsed calendars, see the [documentation index](index.md). If you encounter a real-world feed that still fails to parse under `enable_compat_mode()`, see [CONTRIBUTING.md](../CONTRIBUTING.md) for how to report the quirk or contribute a new compatibility fixup.
+For more on querying parsed calendars, see the [documentation index](index.md). If you encounter a real-world feed that still fails to parse under `enable_compat_mode()`, first ask the calendar provider to fix their non-compliant output; if that is not possible, see [CONTRIBUTING.md](../CONTRIBUTING.md) for how to report the quirk or contribute a new compatibility fixup.
