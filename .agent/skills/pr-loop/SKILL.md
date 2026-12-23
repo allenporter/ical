@@ -84,28 +84,18 @@ advancing. Check `git diff --name-only` and revert any incidental `uv.lock`
 changes (`git checkout -- uv.lock`) unless dependencies were intentionally
 updated.
 
-## Stage 4: Hostile Adversarial Diff Review
-1. Invoke a fresh read-only `research` subagent against `git diff origin/main`
-   to audit:
-   - RFC 5545 / 8536 / 9073 correctness and subtle calendar edge cases (DST
-     folds/gaps, all-day `DATE` vs. `DATE-TIME`, floating times, recurrence
-     overrides)
-   - Untrusted-input safety (bounds on memory, CPU, nesting, and clean
-     documented exception contracts)
-   - Dead state, silent fallbacks, or unreachable branches (`codecov/patch`)
-   - Test quality (no silent normalization, no coupling to temporary bugs,
-     end-to-end assertions)
-   - Compliance with `AGENTS.md` and CI checks (`ruff`, `ty`, `codespell`,
-     `yamllint`).
-2. Fix **every BLOCKING finding** and only high-signal non-blocking findings,
-   then re-run Stage 3. Do not add speculative shims or bespoke helpers for
-   contrived edge cases when matching existing codebase contracts is simpler,
-   and keep added tests proportional rather than writing one synthetic stub
-   test per review bullet.
+## Stage 4: Adversarial Code Review
+1. Run the `code-review` skill (`.agent/skills/code-review/SKILL.md`) against
+   `git diff origin/main` (ship bar: 9–10 with no `0`s).
+2. Fix every **Blocking** and **High-Signal Non-Blocking** finding from the
+   report, leave **Deferred / Skipped** items out of the PR, and re-run Stage 3.
 
 ## Stage 5: Ship & Close Issue
 1. Review `git status` and `git diff origin/main` one final time.
 2. Commit cleanly, push the branch, and open a PR against `main` via
-   `gh pr create --base main` referencing `Closes #<issue>`.
+   `gh pr create --base main`. Lead the PR description with `Closes #<issue>`,
+   and explain in plain English what was broken or missing before, why this
+   approach was chosen (including any tradeoffs), and what tests cover — avoid
+   file-by-file symbol dumps.
 3. Once merged, sync with `origin/main`, clean up the merged branch/worktree,
    and advance to the next open issue.
