@@ -12,7 +12,7 @@ from ical.calendar_stream import IcsCalendarStream
 cal = IcsCalendarStream.calendar_from_ics(ics_content)
 
 # Recurring events are expanded lazily as you iterate
-for event in cal.timeline:
+for event in cal.timeline.today():
     print(event.start, event.summary)
 ```
 
