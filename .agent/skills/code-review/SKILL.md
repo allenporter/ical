@@ -29,8 +29,15 @@ than duplicating their rules here.
    - Confirm new logic lives in the right layer (for example, `ical/tzif/`
      stays Pydantic-free, `Timezone` factories belong in `ical/timezone.py`,
      and store helpers in `ical/_store_recur.py` stay pure).
-   - Flag parallel shims or new helpers where an existing public contract or
-     helper can be reused.
+   - **Extend existing data models over parallel structures**: question new
+     parallel types or pipelines when extending existing domain or parse
+     objects would solve the problem directly.
+   - **Public API cohesion**: verify a new capability uses one idiomatic,
+     consistent pattern across sibling entry points rather than mixing
+     competing styles or mutating out-parameters.
+   - **Clean data flow & type precision**: flag side-effecting output channels
+     smuggled through read-only contexts, magic sentinel keys, or widened
+     `Any` types used to pass metadata across layers.
 
 ## Step 2: Run Fresh-Context Adversarial Audit
 
@@ -45,8 +52,9 @@ diff to check:
    documented exception contracts.
 3. **Contract consistency & patch coverage**: no dead state, silent fallbacks,
    unreachable branches (`codecov/patch`), suppressions (`# type: ignore`,
-   `# noqa`, `# pylint: disable`), or speculative checks that diverge from how
-   existing encoders/models behave.
+   `# noqa`, `# pylint: disable`), widened `Any` signatures / sentinel keys,
+   mutable state in read-only contexts, competing public APIs, or speculative
+   checks that diverge from how existing encoders/models behave.
 
 ## Step 3: Audit Docstrings, PR Description & Test Proportionality
 
@@ -75,7 +83,9 @@ diff to check:
      checks pass.
 2. Classify each finding before making or requesting edits:
    - **Blocking**: bugs, RFC/invariant violations, regressions, layer
-     violations, or failing CI/coverage.
+     violations, architectural or API design flaws (parallel object
+     hierarchies, competing public APIs, mutating out-parameters, or mutable
+     output state in read-only contexts), or failing CI/coverage.
    - **High-Signal Non-Blocking**: clear simplifications, plain-English
      docstring fixes, or trimming redundant/bloated tests.
    - **Deferred / Skipped**: contrived edge cases requiring speculative shims
