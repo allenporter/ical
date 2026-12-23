@@ -18,6 +18,7 @@
 For in-depth technical articles on individual subsystems, see:
 - [Recurrence Rules & Event Generation](guides/recurrence.md)
 - [Timezones, DST Folds, and TZif in iCalendar](guides/timezone.md)
+- [RFC 8536 and TZif](guides/tzif.md)
 - [Real-World Calendar Compatibility](guides/compatibility.md)
 - [Specification-Driven Verification and Bounded Model Checking](guides/verification.md)
 

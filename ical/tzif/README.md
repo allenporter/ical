@@ -2,7 +2,7 @@
 
 This internal subpackage (`ical.tzif`) provides time transitions for timezones. It does not bundle timezone data directly; instead, it reads from the same sources as Python's `zoneinfo` module (the system timezone database or the `tzdata` package).
 
-For the higher-level overview of how `ical` resolves and serializes timezones, see [guides/timezone.md](../../guides/timezone.md).
+For the higher-level overview of how `ical` resolves and serializes timezones, see [guides/timezone.md](../../guides/timezone.md). For the deep dive into the RFC 8536 binary format, real-world rule changes, and keeping `tzdata` current, see [guides/tzif.md](../../guides/tzif.md).
 
 ## Modules
 

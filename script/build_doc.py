@@ -77,6 +77,12 @@ GUIDE_SPECS: list[GuideSpec] = [
         path=GUIDES_SRC_DIR / "timezone.md",
     ),
     GuideSpec(
+        slug="tzif",
+        title="RFC 8536 & TZif Timezone Data",
+        section="Technical Articles",
+        path=GUIDES_SRC_DIR / "tzif.md",
+    ),
+    GuideSpec(
         slug="verification",
         title="Specification & Model Checking",
         section="Technical Articles",

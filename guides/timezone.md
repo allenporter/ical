@@ -101,7 +101,7 @@ Two constraints remain for an iCalendar library. First, `ZoneInfo` is an opaque 
 `ical` combines standard `zoneinfo.ZoneInfo` with two focused internal components:
 
 - Standard IANA timezone names (like `America/New_York`) use `zoneinfo.ZoneInfo` directly for datetime arithmetic, fold handling, and interoperability with the rest of the Python ecosystem.
-- Exporting `VTIMEZONE` blocks uses `ical`'s zero-dependency binary `TZif` parser (`ical.tzif`), which reads the same system `TZPATH` and `tzdata` sources as `zoneinfo` to extract future observance rules.
+- Exporting `VTIMEZONE` blocks uses `ical.tzif`, whose stdlib-only binary parser (`ical/tzif/tzif.py`) reads the same system `TZPATH` and `tzdata` sources as `zoneinfo` to extract future observance rules.
 - Custom or non-IANA `VTIMEZONE` definitions imported from an `.ics` stream are parsed into `IcsTimezoneInfo` (a `datetime.tzinfo` subclass in `ical/timezone.py`) that resolves offsets from the stream's own `STANDARD` and `DAYLIGHT` `RRULE`/`RDATE` observances.
 
 ---
@@ -209,20 +209,9 @@ Constructing these blocks by hand is tedious and breaks whenever governments cha
 
 ## Decoding TZif (RFC 8536)
 
-Because `zoneinfo.ZoneInfo` does not expose its transition rules, `ical` includes a zero-dependency binary parser for **TZif (Time Zone Information Format)** files ([RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536.html)) in the `ical.tzif` package. It reads from the same `tzdata` package and system `TZPATH` directories that `zoneinfo` uses.
+Because `zoneinfo.ZoneInfo` does not expose its transition rules, `ical.tzif` includes a stdlib-only binary parser (`ical/tzif/tzif.py`) for **TZif (Time Zone Information Format)** files ([RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536.html)). It reads v1/v2/v3 headers, 64-bit transition tables, and the ongoing POSIX `TZ` footer (including quoted `<...>` designations and extended transition hours outside `00:00`–`24:00`) from the `tzdata` package and system `TZPATH`.
 
-When `Timezone.from_tzif()` builds a `VTIMEZONE`, the parser runs through four stages:
-
-1. Header parsing with `struct` validates the 44-byte `TZif` header, version (v1, v2, or v3), and record counts.
-2. For v2 and v3 files, the parser skips the 32-bit block and reads the 64-bit transition records and local time types.
-3. From the v2/v3 footer, it parses the POSIX `TZ` string (for example, `EST5EDT,M3.2.0,M11.1.0`) that describes ongoing rules without enumerating every future year.
-4. [ical/tzif/tz_rule.py](https://github.com/allenporter/ical/blob/main/ical/tzif/tz_rule.py) translates that POSIX rule into RFC 5545 `Observance` entries and `RRULE` strings.
-
-The POSIX rule parser handles two edge cases that appear in modern IANA data:
-- Quoted angle-bracket designations such as `<-03>` have their `<...>` delimiters stripped to `-03` per RFC 8536 Section 3.3.1 rather than leaking brackets into `TZNAME`.
-- Extended POSIX transition hours outside `00:00`–`24:00` (negative hours like `M3.5.0/-1` or hours `>= 24` like `M3.4.4/26`, used by zones whose transitions occur relative to a neighboring day) are translated into `BYDAY` + `BYMONTHDAY` recurrence rules, splitting across two observances when the shifted 7-day window straddles a month boundary.
-
-Because rules are read directly from the installed `tzdata` or OS database, policy changes such as Türkiye abolishing DST in 2016 or regional offset updates in Central Asia are reflected without hardcoded tables in `ical`. For internal module details and references on the POSIX `TZ` syntax, see [`ical/tzif/README.md`](../ical/tzif/README.md).
+For the full walkthrough of the TZif binary layout, real-world timezone changes (Moscow, Türkiye, Samoa, Morocco), why `Timezone.from_tzif()` emits only the ongoing rule while `ZoneInfo` preserves history, and keeping `tzdata` current, see [RFC 8536 and TZif](tzif.md). For internal module details and POSIX `TZ` syntax references, see [`ical/tzif/README.md`](../ical/tzif/README.md).
 
 ---
 
