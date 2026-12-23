@@ -536,3 +536,42 @@ def test_display_alarm_missing_description_strict_vs_compat() -> None:
     roundtripped_ics = IcsCalendarStream.calendar_to_ics(calendar)
     strict_calendar = IcsCalendarStream.calendar_from_ics(roundtripped_ics)
     assert strict_calendar.events[0].alarm[0].description == ""
+
+
+def test_bare_p_trigger_parses_as_zero_and_serializes_pt0s() -> None:
+    """VALARM TRIGGER:P loads as zero duration by default and saves as PT0S."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "VERSION:2.0\n"
+        "PRODID:-//Test//Test//EN\n"
+        "BEGIN:VEVENT\n"
+        "UID:legacy-zero-trigger\n"
+        "DTSTAMP:20250101T000000Z\n"
+        "DTSTART:20250101T100000Z\n"
+        "DTEND:20250101T110000Z\n"
+        "SUMMARY:Meeting\n"
+        "BEGIN:VALARM\n"
+        "ACTION:DISPLAY\n"
+        "DESCRIPTION:Reminder\n"
+        "TRIGGER:P\n"
+        "END:VALARM\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+
+    alarm = calendar.events[0].alarm[0]
+    assert alarm.trigger == datetime.timedelta(0)
+    assert alarm.trigger_times(
+        datetime.datetime(2025, 1, 1, 10, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2025, 1, 1, 11, 0, tzinfo=datetime.UTC),
+    ) == [datetime.datetime(2025, 1, 1, 10, 0, tzinfo=datetime.UTC)]
+
+    saved = IcsCalendarStream.calendar_to_ics(calendar)
+    lines = saved.splitlines()
+    assert "TRIGGER:PT0S" in lines
+    assert "TRIGGER:P" not in lines
+
+    reloaded = IcsCalendarStream.calendar_from_ics(saved)
+    assert reloaded.events[0].alarm[0].trigger == datetime.timedelta(0)

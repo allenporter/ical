@@ -33,9 +33,18 @@ class DurationEncoder:
 
     @classmethod
     def __parse_property_value__(cls, prop: ParsedProperty) -> datetime.timedelta:
-        """Parse a rfc5545 into a datetime.date."""
+        """Parse an RFC 5545 DURATION value into a datetime.timedelta.
+
+        Accepts bare ``"P"`` as ``datetime.timedelta(0)`` for backwards
+        compatibility.
+        """
         if not isinstance(prop, ParsedProperty):
             raise ValueError(f"Expected ParsedProperty but was {prop}")
+        if prop.value == "P":
+            # Older versions of ical (<= 14.3.1) serialized timedelta(0) as bare "P" (#702).
+            # Accept it by default so persisted .ics files continue to load, while
+            # re-serializing as "PT0S".
+            return datetime.timedelta(0)
         compat_enabled = get_parse_context().compat.duration
         match = DURATION_REGEX.fullmatch(prop.value)
         if not match and compat_enabled:
@@ -45,7 +54,8 @@ class DurationEncoder:
         sign, weeks, days, hours, minutes, seconds = match.groups()
         # In compat mode, tolerate a trailing 'T' after a date part (e.g. -P1DT)
         # and repeated '-' signs on components of a negative duration (e.g.
-        # -P0DT-8H-30M), but reject bare P/PT or '-' inside a positive duration.
+        # -P0DT-8H-30M), but reject -P, +P, PT, -PT, +PT, or '-' inside a
+        # positive duration (exact legacy bare 'P' is handled above).
         if (
             not any((weeks, days, hours, minutes, seconds))
             or (

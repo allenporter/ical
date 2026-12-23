@@ -76,17 +76,18 @@ def test_duration_direct_compat(value: str, expected: datetime.timedelta) -> Non
 @pytest.mark.parametrize(
     "invalid_value",
     [
-        "P",
         "-P",
+        "+P",
         "PT",
         "-PT",
+        "+PT",
         "P0DT-8H",
         "+P0DT-8H",
         "P1DT-2H",
     ],
 )
 def test_duration_invalid_even_in_compat_mode(invalid_value: str) -> None:
-    """Test that bare P/PT and negative components in positive durations still fail."""
+    """Test that signed bare P, bare PT, and negative components in positive durations still fail."""
     with (
         duration_compat.enable_duration_compat(),
         pytest.raises(ValueError, match="Expected value to match DURATION pattern"),
