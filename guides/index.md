@@ -8,6 +8,7 @@ Task-oriented guides with runnable examples for common calendar workflows:
 
 - [Querying Calendars, Timelines, and Components](timelines.md): Loading `.ics` files and remote URLs, running bounded date-range queries with viewer timezones, and working with events, to-dos, journals, alarms, and free/busy blocks.
 - [Managing Events and To-Dos with Stores](store.md): Creating, editing, and deleting events and to-dos (including recurring series overrides and `THIS_AND_FUTURE` splits) with `EventStore` and `TodoStore`.
+- [Calendar Compatibility Guide](compatibility.md): Strict RFC 5545 parsing by default, opt-in `enable_compat_mode()`, and documented quirks from Exchange, Google, and Apple.
 
 ## Technical Articles
 
@@ -15,5 +16,4 @@ Engineering articles on the library's design, RFC 5545 edge cases, and verificat
 
 - [Recurrence Rules and Event Generation](recurrence.md): Lazy expansion, incremental caching, write-side vs. read-side expansion, and `RECURRENCE-ID` overrides.
 - [Timezones, DST Folds, and TZif in iCalendar](timezone.md): Viewer timezones, DST ambiguity, `TZif` parsing, `X-WR-TIMEZONE`, and Windows timezones.
-- [Real-World Calendar Compatibility](compatibility.md): Strict RFC 5545 parsing by default, opt-in `enable_compat_mode()`, and documented quirks from Exchange, Google, and Apple.
 - [Practical Specification and Bounded Model Checking](verification.md): RFC 5545 specification coverage, reference-oracle invariants, and bounded state-space testing.

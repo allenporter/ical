@@ -148,9 +148,9 @@ Browse the [documentation hub](https://allenporter.github.io/ical/ical/guides.ht
 
 - [Querying Calendars, Timelines, and Components](https://allenporter.github.io/ical/ical/guides/timelines.html): Loading `.ics` files and URLs, timezone-aware range queries, and working with calendar components.
 - [Managing Events and To-Dos with Stores](https://allenporter.github.io/ical/ical/guides/store.html): Creating, editing, and deleting events and to-dos, including recurring series overrides.
+- [Calendar Compatibility Guide](https://allenporter.github.io/ical/ical/guides/compatibility.html): Strict RFC 5545 parsing, `enable_compat_mode()`, and third-party feed quirks.
 - [Recurrence Rules and Event Generation](https://allenporter.github.io/ical/ical/guides/recurrence.html): Lazy expansion, incremental caching, and `RECURRENCE-ID` overrides.
 - [Timezones, DST Folds, and TZif in iCalendar](https://allenporter.github.io/ical/ical/guides/timezone.html): Viewer timezones, DST ambiguity, `TZif` parsing, and Windows timezones.
-- [Real-World Calendar Compatibility](https://allenporter.github.io/ical/ical/guides/compatibility.html): Strict RFC 5545 parsing, `enable_compat_mode()`, and third-party feed quirks.
 - [Practical Specification and Bounded Model Checking](https://allenporter.github.io/ical/ical/guides/verification.html): Reference-oracle invariants and bounded state-space testing.
 
 ## Supported RFCs
