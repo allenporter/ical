@@ -1182,3 +1182,53 @@ END:VCALENDAR"""
         IcsCalendarStream.calendar_from_ics(ics_content)
     assert exc_info.value.detailed_error is not None
     assert "dtstart" in exc_info.value.detailed_error
+
+
+def test_from_tzinfo_iana_and_custom_ics_timezone() -> None:
+    """Timezone.from_tzinfo builds from IANA ZoneInfo and deep-copies IcsTimezoneInfo."""
+    ny = Timezone.from_tzinfo(zoneinfo.ZoneInfo("America/New_York"))
+    assert ny.tz_id == "America/New_York"
+
+    custom = _customized_timezone()
+    copied = Timezone.from_tzinfo(IcsTimezoneInfo.from_timezone(custom))
+    assert copied.tz_id == custom.tz_id
+    assert copied is not custom
+    assert copied.standard is not custom.standard
+
+
+@pytest.mark.parametrize(
+    ("tzinfo", "match"),
+    [
+        (
+            datetime.timezone(datetime.timedelta(hours=-5)),
+            r"Fixed-offset datetime\.timezone \(UTC-05:00\) is not supported",
+        ),
+        (
+            datetime.UTC,
+            r"Fixed-offset datetime\.timezone \(UTC\) is not supported",
+        ),
+        (
+            IcsTimezoneInfo.from_timezone(
+                Timezone(
+                    tzid=" ",
+                    standard=[
+                        Observance(
+                            dtstart=datetime.datetime(2020, 1, 1, 0, 0),
+                            tzoffsetfrom=UtcOffset(datetime.timedelta(0)),
+                            tzoffsetto=UtcOffset(datetime.timedelta(0)),
+                        )
+                    ],
+                )
+            ),
+            r"TZID cannot be empty or contain control characters",
+        ),
+    ],
+    ids=["fixed_offset", "utc", "blank_tzid"],
+)
+def test_from_tzinfo_rejects_invalid_timezones(
+    tzinfo: datetime.tzinfo,
+    match: str,
+) -> None:
+    """Timezone.from_tzinfo raises TimezoneInfoError for unsupported tzinfo values."""
+    with pytest.raises(TimezoneInfoError, match=match):
+        Timezone.from_tzinfo(tzinfo)

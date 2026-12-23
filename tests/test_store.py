@@ -29,8 +29,9 @@ from ical.store import (
     TodoStoreError,
 )
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
+from ical.timezone import IcsTimezoneInfo, Observance, Timezone
 from ical.types.recur import Range, Recur, RecurrenceId
-from ical.types import Period, RelationshipType, RelatedTo
+from ical.types import Period, RelationshipType, RelatedTo, UtcOffset
 
 TZ = zoneinfo.ZoneInfo("America/Los_Angeles")
 
@@ -4783,3 +4784,290 @@ def test_single_edit_before_and_on_last_this_and_future_override(
         ("2025-05-01T09:00:00+00:00", "Day 1 Edited"),
         ("2025-05-02T10:00:00+00:00", "Day 2 Final"),
     ]
+
+
+def _custom_timezone(tz_id: str = "Custom/Zone") -> Timezone:
+    """Build a minimal non-IANA Timezone with a fixed +03:00 STANDARD observance."""
+    offset = UtcOffset(offset=datetime.timedelta(hours=3))
+    return Timezone(
+        tzid=tz_id,
+        standard=[
+            Observance(
+                dtstart=datetime.datetime(2020, 1, 1, 0, 0, 0),
+                tzoffsetfrom=offset,
+                tzoffsetto=offset,
+                tzname=["CST3"],
+            )
+        ],
+    )
+
+
+def test_add_event_preserves_custom_ics_timezone(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Adding an event with IcsTimezoneInfo registers one isolated VTIMEZONE."""
+    custom_tz = _custom_timezone()
+    ics_tz = IcsTimezoneInfo.from_timezone(custom_tz)
+    store.add(
+        Event(
+            uid="custom-tz-ev",
+            summary="Custom TZ Event",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=ics_tz),
+            dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=ics_tz),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            rdate=[datetime.datetime(2026, 5, 5, 9, 0, tzinfo=ics_tz)],
+            exdate=[datetime.datetime(2026, 5, 2, 9, 0, tzinfo=ics_tz)],
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["Custom/Zone"]
+
+    # Mutating the caller's Timezone must not poison the stored VTIMEZONE cache.
+    custom_tz.standard[0].tz_offset_to = UtcOffset(offset=datetime.timedelta(hours=9))
+    obs_info = calendar.timezones[0].get_observance(datetime.datetime(2026, 5, 1, 9, 0))
+    assert obs_info is not None
+    assert obs_info.observance.tz_offset_to.offset == datetime.timedelta(hours=3)
+
+    ics = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "TZID=Custom/Zone:20260501T090000" in ics
+    roundtripped = IcsCalendarStream.calendar_from_ics(ics)
+    assert [tz.tz_id for tz in roundtripped.timezones] == ["Custom/Zone"]
+    assert [ev.start_datetime for ev in roundtripped.timeline_tz(datetime.UTC)] == [
+        datetime.datetime(2026, 5, 1, 6, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2026, 5, 5, 6, 0, tzinfo=datetime.UTC),
+    ]
+
+
+def test_edit_event_with_custom_ics_timezone(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Editing an event to IcsTimezoneInfo registers its VTIMEZONE without duplicates."""
+    store.add(
+        Event(
+            uid="edit-custom-tz",
+            summary="Meeting",
+            dtstart=datetime.datetime(2026, 5, 1, 6, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2026, 5, 1, 7, 0, tzinfo=datetime.UTC),
+        )
+    )
+    ics_tz = IcsTimezoneInfo.from_timezone(_custom_timezone())
+    store.edit(
+        "edit-custom-tz",
+        Event(
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=ics_tz),
+            dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=ics_tz),
+        ),
+    )
+    store.add(
+        Event(
+            uid="second-custom-tz",
+            summary="Second",
+            dtstart=datetime.datetime(2026, 5, 2, 9, 0, tzinfo=ics_tz),
+            dtend=datetime.datetime(2026, 5, 2, 10, 0, tzinfo=ics_tz),
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["Custom/Zone"]
+    roundtripped = IcsCalendarStream.calendar_from_ics(
+        IcsCalendarStream.calendar_to_ics(calendar)
+    )
+    assert [ev.start_datetime for ev in roundtripped.timeline_tz(datetime.UTC)] == [
+        datetime.datetime(2026, 5, 1, 6, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2026, 5, 2, 6, 0, tzinfo=datetime.UTC),
+    ]
+
+
+def test_add_todo_with_custom_ics_timezone(
+    calendar: Calendar,
+    todo_store: TodoStore,
+) -> None:
+    """Adding a due-only todo with IcsTimezoneInfo registers one isolated VTIMEZONE."""
+    custom_tz = _custom_timezone()
+    ics_tz = IcsTimezoneInfo.from_timezone(custom_tz)
+    todo_store.add(
+        Todo(
+            uid="custom-tz-todo",
+            summary="Task",
+            due=datetime.datetime(2026, 5, 2, 12, 0, tzinfo=ics_tz),
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["Custom/Zone"]
+    assert calendar.timezones[0] is not custom_tz
+    roundtripped = IcsCalendarStream.calendar_from_ics(
+        IcsCalendarStream.calendar_to_ics(calendar)
+    )
+    due = roundtripped.todos[0].due
+    assert isinstance(due, datetime.datetime)
+    assert due.utcoffset() == datetime.timedelta(hours=3)
+
+
+def test_edit_todo_with_custom_ics_timezone(
+    calendar: Calendar,
+    todo_store: TodoStore,
+) -> None:
+    """Editing a todo to IcsTimezoneInfo registers its VTIMEZONE."""
+    todo_store.add(
+        Todo(
+            uid="edit-custom-tz-todo",
+            summary="Task",
+            dtstart=datetime.datetime(2026, 5, 1, 6, 0, tzinfo=datetime.UTC),
+            due=datetime.datetime(2026, 5, 2, 6, 0, tzinfo=datetime.UTC),
+        )
+    )
+    ics_tz = IcsTimezoneInfo.from_timezone(_custom_timezone())
+    todo_store.edit(
+        "edit-custom-tz-todo",
+        Todo(
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=ics_tz),
+            due=datetime.datetime(2026, 5, 2, 9, 0, tzinfo=ics_tz),
+        ),
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["Custom/Zone"]
+    roundtripped = IcsCalendarStream.calendar_from_ics(
+        IcsCalendarStream.calendar_to_ics(calendar)
+    )
+    due = roundtripped.todos[0].due
+    assert isinstance(due, datetime.datetime)
+    assert due.utcoffset() == datetime.timedelta(hours=3)
+
+
+@pytest.mark.parametrize(
+    ("fixed_tz", "expected_label"),
+    [
+        (datetime.timezone(datetime.timedelta(hours=-5)), "UTC-05:00"),
+        (datetime.timezone(datetime.timedelta(hours=-5), name="EST"), "EST"),
+        (
+            datetime.timezone(datetime.timedelta(hours=-5), name="America/New_York"),
+            "America/New_York",
+        ),
+    ],
+    ids=["unnamed_minus5", "named_est", "iana_collision"],
+)
+def test_fixed_offset_timezone_rejected(
+    calendar: Calendar,
+    store: EventStore,
+    todo_store: TodoStore,
+    fixed_tz: datetime.timezone,
+    expected_label: str,
+) -> None:
+    """Non-UTC fixed-offset datetime.timezone is rejected even if its name matches a TZID."""
+    calendar.timezones.append(Timezone.from_tzif("America/New_York"))
+    pattern = (
+        rf"No timezone information available for event: {expected_label}: "
+        rf"Fixed-offset datetime\.timezone \({expected_label}\) is not supported; "
+        r"convert to datetime\.UTC or an IANA zoneinfo\.ZoneInfo\."
+    )
+    with pytest.raises(EventStoreError, match=pattern):
+        store.add(
+            Event(
+                uid="fixed-offset-ev",
+                summary="Fixed offset",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=fixed_tz),
+                dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=fixed_tz),
+            )
+        )
+    with pytest.raises(TodoStoreError, match=pattern):
+        todo_store.add(
+            Todo(
+                uid="fixed-offset-todo",
+                summary="Fixed offset",
+                due=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=fixed_tz),
+            )
+        )
+    assert not calendar.events
+    assert not calendar.todos
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+
+
+def test_rdate_period_end_fixed_offset_rejected(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """A colliding fixed-offset timezone on RDATE Period.end is rejected atomically."""
+    colliding_tz = datetime.timezone(
+        datetime.timedelta(hours=-5), name="America/New_York"
+    )
+    with pytest.raises(
+        EventStoreError,
+        match=r"Fixed-offset datetime\.timezone \(America/New_York\) is not supported",
+    ):
+        store.add(
+            Event(
+                uid="period-end-fixed",
+                summary="Period End Fixed",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+                dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=NY_TZ),
+                rdate=[
+                    Period(
+                        start=datetime.datetime(2026, 5, 3, 9, 0, tzinfo=NY_TZ),
+                        end=datetime.datetime(2026, 5, 3, 10, 0, tzinfo=colliding_tz),
+                    )
+                ],
+            )
+        )
+    assert not calendar.events
+    assert not calendar.timezones
+
+
+@pytest.mark.parametrize(
+    "tz_id",
+    ["", "   ", "Bad\r\nSUMMARY:INJECTED"],
+    ids=["empty", "whitespace", "control_chars"],
+)
+def test_invalid_tzid_ics_timezone_rejected(
+    calendar: Calendar,
+    store: EventStore,
+    tz_id: str,
+) -> None:
+    """An IcsTimezoneInfo with an empty, blank, or control-char TZID raises EventStoreError."""
+    ics_tz = IcsTimezoneInfo.from_timezone(_custom_timezone(tz_id=tz_id))
+    with pytest.raises(
+        EventStoreError,
+        match=r"TZID cannot be empty or contain control characters",
+    ):
+        store.add(
+            Event(
+                uid="invalid-tzid",
+                summary="Invalid TZID",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=ics_tz),
+                dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=ics_tz),
+            )
+        )
+    assert not calendar.events
+    assert not calendar.timezones
+
+
+def test_unknown_tzinfo_rejected_with_store_error(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """A non-fixed-offset tzinfo missing from TZif raises EventStoreError."""
+
+    class _UnknownTz(datetime.tzinfo):
+        def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta:
+            return datetime.timedelta(hours=2)
+
+        def dst(self, dt: datetime.datetime | None) -> datetime.timedelta:
+            return datetime.timedelta(0)
+
+        def tzname(self, dt: datetime.datetime | None) -> str:
+            return "Unknown/Zone"
+
+        def __str__(self) -> str:
+            return "Unknown/Zone"
+
+    tz = _UnknownTz()
+    with pytest.raises(
+        EventStoreError,
+        match=r"No timezone information available for event: Unknown/Zone",
+    ):
+        store.add(
+            Event(
+                uid="unknown-tz",
+                summary="Unknown TZ",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=tz),
+                dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=tz),
+            )
+        )
+    assert not calendar.events
+    assert not calendar.timezones

@@ -13,7 +13,7 @@ from .event import Event
 from .exceptions import StoreError
 from ._iter_combinators import SeekableIterable
 from ._iter_rrule import as_rrule, has_occurrence
-from .timezone import Timezone
+from .timezone import IcsTimezoneInfo, Timezone
 from .todo import Todo
 from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType
 from .tzif.timezoneinfo import TimezoneInfoError
@@ -63,11 +63,13 @@ def collect_missing_timezones(
     timezones: list[Timezone],
     exc: type[StoreError],
 ) -> list[Timezone]:
-    """Resolve all VTIMEZONEs needed for item without mutating timezones.
+    """Return any VTIMEZONEs needed by item that are not already in timezones.
 
     Inspects dtstart, dtend/due, recurrence_id, rdate, and exdate so every
-    referenced TZID is covered (RFC 5545 §3.2.19) and any lookup failure
-    raises before the caller commits changes to calendar.timezones.
+    referenced TZID is covered (RFC 5545 §3.2.19) and any invalid or
+    unresolvable timezone raises exc before calendar.timezones is mutated.
+    Custom IcsTimezoneInfo definitions are copied when absent; non-UTC
+    fixed-offset datetime.timezone values raise exc.
     """
     candidates: list[datetime.datetime | datetime.date | None] = [item.dtstart]
     if isinstance(item, Event):
@@ -76,7 +78,12 @@ def collect_missing_timezones(
         candidates.append(item.due)
     if item.recurrence_id is not None:
         candidates.append(RecurrenceId.to_value(item.recurrence_id))
-    candidates.extend(rdate_start(rd) for rd in item.rdate)
+    for rd in item.rdate:
+        if isinstance(rd, Period):
+            candidates.append(rd.start)
+            candidates.append(rd.end)
+        else:
+            candidates.append(rd)
     candidates.extend(item.exdate)
 
     seen_ids = {tz.tz_id for tz in timezones}
@@ -84,18 +91,31 @@ def collect_missing_timezones(
     for dtvalue in candidates:
         if (
             not isinstance(dtvalue, datetime.datetime)
-            or not dtvalue.tzinfo
-            or dtvalue.tzinfo == datetime.UTC
+            or dtvalue.tzinfo is None
+            or (
+                isinstance(dtvalue.tzinfo, datetime.timezone)
+                and dtvalue.tzinfo == datetime.UTC
+            )
         ):
             continue
-        key = str(dtvalue.tzinfo)
-        if key in seen_ids:
+        tzinfo = dtvalue.tzinfo
+        key = (
+            tzinfo.timezone.tz_id
+            if isinstance(tzinfo, IcsTimezoneInfo)
+            else str(tzinfo)
+        )
+        # Skip already-registered TZIDs, except fixed-offset datetime.timezone
+        # which must always fail even if its name collides with a registered TZID.
+        if not isinstance(tzinfo, datetime.timezone) and key and key in seen_ids:
             continue
         try:
-            added.append(Timezone.from_tzif(key))
+            tz = Timezone.from_tzinfo(tzinfo)
         except TimezoneInfoError as err:
-            raise exc(f"No timezone information available for event: {key}") from err
-        seen_ids.add(key)
+            raise exc(
+                f"No timezone information available for event: {key}: {err}"
+            ) from err
+        added.append(tz)
+        seen_ids.add(tz.tz_id)
     return added
 
 
