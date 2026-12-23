@@ -1,5 +1,7 @@
 # Design
 
+> **Historical note:** This document is preserved as the original initial design article for `ical` and no longer reflects the current implementation. For the current codebase architecture and module map, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Data Model
 
 The calendar data model is described using [pydantic](https://github.com/samuelcolvin/pydantic)
