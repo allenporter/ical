@@ -14,6 +14,7 @@
 ## 3. Prefer Minimal, Idiomatic Changes
 - Keep diffs tight: avoid reformatting unrelated docstrings or comments, and avoid adding speculative behavior or formats that neither the specification nor callers require.
 - Match the surrounding module's docstring and comment style rather than introducing new markup conventions.
+- Write docstrings in plain English describing the caller-facing contract rather than implementation mechanics (e.g., avoid mentioning internal helpers, cache fields, or copying strategy in public/method docstrings); put internal *why* rationale in brief inline comments instead.
 - Check existing docstrings, public contracts, and internal helpers before adding new constructor hooks, wrapper flags, or `if/else` shims (e.g., reuse `item.uid` or `as_rrule` directly rather than inventing parallel options).
 - Prefer standard-library primitives over bespoke caching, locking, or multi-mode state machines unless benchmarks justify the added complexity.
 - Before implementing performance optimizations, check how real callers use the API and validate changes with before/after benchmarks.
@@ -29,6 +30,7 @@
 ## 4. Write Focused, Self-Contained Tests
 - Every PR must include tests for its own changes in the matching test module named for the module under test (e.g., `foo.py` -> `test_foo.py`, rather than creating ad-hoc feature files like `test_foo_bar_baz.py`).
 - Keep each test method minimal and focused on a single behavior; avoid test methods that bundle multiple separable scenarios.
+- Keep test diffs proportional to the change: extend or complement existing tests rather than duplicating them, and avoid writing synthetic stub/subclass tests for contrived edge cases unless they guard a real failure mode or required patch-coverage branch.
 - Avoid `_assert_*` test helper wrappers; prefer pure helpers returning data or violations with direct `assert` statements in the test, or split into separate focused tests.
 - Prefer standard-library configuration mechanisms over reaching into package internals in test fixtures.
 - Assert end-to-end observable outcomes (e.g., `calendar.timeline` or serialized output) in addition to internal fields so behavioral regressions aren't masked.
