@@ -93,6 +93,9 @@ updated.
 ## Stage 5: Ship & Close Issue
 1. Review `git status` and `git diff origin/main` one final time.
 2. Commit cleanly, push the branch, and open a PR against `main` via
-   `gh pr create --base main` referencing `Closes #<issue>`.
+   `gh pr create --base main`. Lead the PR description with `Closes #<issue>`,
+   and explain in plain English what was broken or missing before, why this
+   approach was chosen (including any tradeoffs), and what tests cover — avoid
+   file-by-file symbol dumps.
 3. Once merged, sync with `origin/main`, clean up the merged branch/worktree,
    and advance to the next open issue.
