@@ -1,4 +1,4 @@
-# Timezones, DST Folds, and TZif in iCalendar
+# Timezones and DST Folds in iCalendar
 
 Timezone handling in RFC 5545 is a frequent source of subtle bugs in Python calendar applications. Calendars arrive with missing `VTIMEZONE` blocks or non-standard timezone names, host timezone databases drift across machines, Daylight Saving Time (DST) transitions shift or repeat wall-clock times twice a year, and Python's own timezone ecosystem has evolved through several incompatible APIs.
 

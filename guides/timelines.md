@@ -334,5 +334,5 @@ for fb in cal.freebusy:
 
 - [Managing Events & To-Dos with Stores](store.md) for adding, editing, and deleting events and to-dos safely.
 - [Recurrence Rules & Event Generation](recurrence.md) for how `RRULE`, `RDATE`, `EXDATE`, and `RECURRENCE-ID` overrides expand under the hood.
-- [Timezones, DST Folds, and TZif in iCalendar](timezone.md) for DST transitions, viewer timezones, and `VTIMEZONE` handling.
+- [Timezones and DST Folds in iCalendar](timezone.md) for DST transitions, viewer timezones, and `VTIMEZONE` handling.
 - [Calendar Compatibility Layer](compatibility.md) for details on `enable_compat_mode` and provider-specific quirks.

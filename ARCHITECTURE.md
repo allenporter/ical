@@ -18,7 +18,7 @@
 For in-depth technical articles on individual subsystems, see:
 - [Recurrence Rules & Event Generation](guides/recurrence.md)
 - [RECURRENCE-ID, RANGE=THISANDFUTURE, and Why Calendar Editing Is Hard](guides/recurrence-editing.md)
-- [Timezones, DST Folds, and TZif in iCalendar](guides/timezone.md)
+- [Timezones and DST Folds in iCalendar](guides/timezone.md)
 - [RFC 8536 and TZif](guides/tzif.md)
 - [Real-World Calendar Compatibility](guides/compatibility.md)
 - [Specification-Driven Verification and Bounded Model Checking](guides/verification.md)
@@ -69,6 +69,6 @@ See [RECURRENCE-ID, RANGE=THISANDFUTURE, and Why Calendar Editing Is Hard](guide
 
 ## Timezones and Verification
 
-Timezone handling (reading system and `tzdata` TZif files, evaluating POSIX TZ rules, and synthesizing `VTIMEZONE` blocks) lives in `ical/tzif/` and `ical/timezone.py`. See [Timezones, DST Folds, and TZif in iCalendar](guides/timezone.md), [RFC 8536 and TZif](guides/tzif.md), and [ical/tzif/README.md](ical/tzif/README.md).
+Timezone handling (reading system and `tzdata` TZif files, evaluating POSIX TZ rules, and synthesizing `VTIMEZONE` blocks) lives in `ical/tzif/` and `ical/timezone.py`. See [Timezones and DST Folds in iCalendar](guides/timezone.md), [RFC 8536 and TZif](guides/tzif.md), and [ical/tzif/README.md](ical/tzif/README.md).
 
 RFC 5545 compliance, wire-format ABNF checks, recurrence invariants, and multi-step store edits are verified in `tests/spec/` using specification rules, an independent reference oracle, and bounded model checking. See [Specification-Driven Verification and Bounded Model Checking](guides/verification.md).

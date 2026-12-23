@@ -248,4 +248,4 @@ Just like `EventStore`, `TodoStore` mutates `cal` in place, so `IcsCalendarStrea
 - [Querying Calendars, Timelines & Components](timelines.md) for reading `.ics` files, querying timelines, and working with other RFC 5545 components.
 - [Recurrence Rules & Event Generation](recurrence.md) for how recurrence sets, overrides, and `THIS_AND_FUTURE` splits behave on the timeline.
 - [RECURRENCE-ID, RANGE=THISANDFUTURE, and Why Calendar Editing Is Hard](recurrence-editing.md) for before/after `.ics` examples, DST-safe `UNTIL` truncation, and recurring edit edge cases.
-- [Timezones & Custom TzInfo](timezone.md) for how `VTIMEZONE` injection and DST transitions work.
+- [Timezones and DST Folds in iCalendar](timezone.md) for how `VTIMEZONE` injection and DST transitions work.

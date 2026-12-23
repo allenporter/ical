@@ -298,7 +298,7 @@ Fall-back transitions add another wrinkle. When clocks repeat 1:30 AM on Novembe
 2026-11-01T01:30:00-05:00  fold=1  rid=20261101T063000Z
 ```
 
-For full coverage of DST folds, gaps, and `VTIMEZONE` synthesis, see [Timezones, DST Folds, and TZif in iCalendar](timezone.md).
+For full coverage of DST folds, gaps, and `VTIMEZONE` synthesis, see [Timezones and DST Folds in iCalendar](timezone.md).
 
 ## Edge cases `EventStore` handles
 
@@ -419,6 +419,6 @@ With `icalendar`, you get direct access to the raw component tree, which is a go
 
 - [Managing Events and To-Dos with Stores](store.md) for everyday `EventStore` and `TodoStore` workflows, partial updates, and `todo_list()`.
 - [Recurrence Rules and Event Generation](recurrence.md) for lazy expansion, prefix caching, and read-side `RANGE=THISANDFUTURE` stream slicing.
-- [Timezones, DST Folds, and TZif in iCalendar](timezone.md) for DST gaps, folds, and `VTIMEZONE` handling.
+- [Timezones and DST Folds in iCalendar](timezone.md) for DST gaps, folds, and `VTIMEZONE` handling.
 - [Specification-Driven Verification and Bounded Model Checking](verification.md) for how `ical` verifies recurrence-editing invariants across multi-step edit sequences.
 - [ARCHITECTURE.md](../ARCHITECTURE.md) for the module map covering `ical/store.py`, `ical/_store_recur.py`, and `ical/_recur_range.py`.

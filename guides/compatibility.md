@@ -144,7 +144,7 @@ RFC 5545 Section 3.3.10 requires `UNTIL` in an `RRULE` to be floating when `DTST
 
 Microsoft Exchange and Outlook emit Windows timezone names (such as `Eastern Standard Time` or `W. Europe Standard Time`) without a matching `VTIMEZONE` block, and non-Exchange CalDAV servers often re-serve those invitations. With `extended_timezones` enabled (for all producers in compat mode), `ical` maps known Windows `TZID` names to their corresponding IANA timezones via its built-in CLDR mapping table.
 
-When a calendar *does* include a `VTIMEZONE` block for a non-IANA `TZID`, `ical` parses that `VTIMEZONE` directly even in strict mode and preserves the original `TZID` name on round-trip serialization. See [Timezones, DST Folds, and TZif in iCalendar](timezone.md) for the full resolution order.
+When a calendar *does* include a `VTIMEZONE` block for a non-IANA `TZID`, `ical` parses that `VTIMEZONE` directly even in strict mode and preserves the original `TZID` name on round-trip serialization. See [Timezones and DST Folds in iCalendar](timezone.md) for the full resolution order.
 
 ### Unrecognized Custom Timezones (`allow_invalid_timezones`, Exchange Only)
 

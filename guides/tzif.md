@@ -25,7 +25,7 @@ This is the central tension of iCalendar timezones. RFC 5545 tries to make every
 
 That is why `ical` includes `ical.tzif`, a parser for the binary **TZif** files ([RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536)) that back `zoneinfo` and the `tzdata` package.
 
-If you only need to query a calendar in a viewer timezone, start with the [Timelines guide](timelines.md). For viewer timezones, DST folds, Windows `TZID`s, and `X-WR-TIMEZONE`, see [Timezones, DST Folds, and TZif in iCalendar](timezone.md).
+If you only need to query a calendar in a viewer timezone, start with the [Timelines guide](timelines.md). For viewer timezones, DST folds, Windows `TZID`s, and `X-WR-TIMEZONE`, see [Timezones and DST Folds in iCalendar](timezone.md).
 
 ---
 
