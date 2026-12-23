@@ -105,7 +105,13 @@ Deleting a single occurrence is simpler: the parent `VEVENT` records the cancell
 
 Mutating `cal.events` directly works for read-only scripts or simple creations, but editing a recurring event in an interactive calendar app requires keeping `UID`, `RECURRENCE-ID`, `EXDATE`, `UNTIL`, `SEQUENCE`, `RELATED-TO`, and `DTSTAMP` consistent.
 
-`EventStore` handles those transitions across three scopes: single-instance edits write a sibling `RECURRENCE-ID` override without adding `EXDATE` (single-instance deletes add `EXDATE`), `THIS_AND_FUTURE` edits truncate the master with an inclusive `UNTIL` and fork a new `UID` linked via `RELATED-TO` (`NEXT`/`FIRST`), and omitting `recurrence_id` updates the master in place (keeping valid overrides and pruning invalidated ones) or deletes all components sharing that `UID` (cascading `RELTYPE=PARENT` children). See [RECURRENCE-ID, RANGE=THISANDFUTURE, and Why Calendar Editing Is Hard](recurrence-editing.md) for before/after `.ics` output, `UNTIL` rules across `DATE`/floating/aware values, and editing edge cases.
+`EventStore` handles edits across three scopes:
+
+- Single occurrence: edits create a sibling override without adding `EXDATE`, while deletes add `EXDATE`.
+- This and future: truncates the master before the split point and, for edits, forks a linked series with a new `UID`.
+- Whole series: updates the master in place (pruning invalidated overrides) or deletes every component sharing that `UID`.
+
+See [RECURRENCE-ID, RANGE=THISANDFUTURE, and Why Calendar Editing Is Hard](recurrence-editing.md) for before/after `.ics` output, `UNTIL` truncation rules, and edge cases.
 
 ### Write Side vs. Read Side: Why Both Exist
 

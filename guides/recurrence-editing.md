@@ -302,7 +302,7 @@ For full coverage of DST folds, gaps, and `VTIMEZONE` synthesis, see [Timezones,
 
 ## Edge cases `EventStore` handles
 
-Real calendar edits rarely stop at one rename. The table below summarizes the edge cases where naive implementations silently corrupt calendars, and what `EventStore` does instead:
+The table below summarizes how `EventStore` handles common multi-step editing edge cases:
 
 | Scenario | Behavior in `EventStore` |
 | --- | --- |
@@ -340,7 +340,7 @@ store.add(
 
 mar9 = next(cal.timeline_tz(_TZ).on_date(datetime.date(2026, 3, 9)))
 
-# 1. Override March 9: move to Tuesday March 10 and extend duration to 60 minutes
+# Override March 9: move to Tuesday March 10 and extend duration to 60 minutes
 store.edit(
     mar9.uid,
     Event(
@@ -351,7 +351,7 @@ store.edit(
     recurrence_id=mar9.recurrence_id,
 )
 
-# 2. Re-edit the same occurrence: move start again without passing end
+# Re-edit the same occurrence: move start again without passing end
 store.edit(
     mar9.uid,
     Event(start=datetime.datetime(2026, 3, 11, 11, 0, tzinfo=_TZ)),
@@ -364,7 +364,7 @@ print(
     f"duration={override.computed_duration} seq={override.sequence}"
 )
 
-# 3. Delete the edited occurrence: removes override and adds EXDATE to master
+# Delete the edited occurrence: removes override and adds EXDATE to master
 store.delete(mar9.uid, recurrence_id=mar9.recurrence_id)
 print(f"events={len(cal.events)} master_exdate={cal.events[0].exdate}")
 ```
@@ -400,9 +400,9 @@ EventStoreError -> Can't update single instance with rrule (rrule=freq=<Frequenc
 
 `tests/spec/` checks these rules across multi-step edit sequences using bounded model checking and an independent reference oracle. See [Specification-Driven Verification and Bounded Model Checking](verification.md) for how it verifies invariants such as unique `(UID, RECURRENCE-ID)` keys and failure atomicity.
 
-## Why other Python calendar libraries leave editing to you
+## How this compares with other Python calendar libraries
 
-Most Python iCalendar libraries treat recurring edits as application code outside the library's scope:
+Python iCalendar libraries differ in how much of the recurring-edit lifecycle they manage for you:
 
 | Responsibility | `ical` (`EventStore` / `TodoStore`) | `icalendar` (+ `recurring-ical-events`) | `ics.py` |
 | --- | --- | --- | --- |
@@ -413,7 +413,7 @@ Most Python iCalendar libraries treat recurring edits as application code outsid
 | `VTIMEZONE` injection | Handled automatically on add/edit | Explicit `Calendar.add_missing_timezones()` call | Manual |
 | Revision fields (`DTSTAMP`, `SEQUENCE`, `LAST-MODIFIED`) | Handled automatically | Manual | Manual |
 
-With `icalendar`, you have direct control over the raw component tree, which is the right fit when you need Python < 3.11 or custom low-level property manipulation. You still have to write and test the recurrence invariants yourself: computing DST-safe UTC `UNTIL` bounds, keeping `RECURRENCE-ID` pinned across re-edits, switching between `DTEND` and `DURATION` without leaving both set, recalculating remaining `COUNT`, pruning stale `EXDATE` and `RDATE` entries, and cleaning up orphaned overrides. `EventStore` moves that bookkeeping into one tested API while leaving `cal.events` directly inspectable and serializable to standard `.ics`.
+With `icalendar`, you get direct access to the raw component tree, which is a good fit when you need Python < 3.11 or low-level property control. High-level recurring-event editing has not traditionally been built in (though work in that ecosystem is evolving), so applications editing recurring series directly have to maintain these invariants themselves: DST-safe UTC `UNTIL` bounds, pinned `RECURRENCE-ID` values across re-edits, `DTEND`/`DURATION` exclusivity, remaining `COUNT` updates, and `EXDATE`/`RDATE`/override cleanup. `EventStore` packages that state machine into a tested API while keeping `cal.events` directly inspectable and serializable to standard `.ics`.
 
 ## Where to go next
 
