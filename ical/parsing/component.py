@@ -120,6 +120,29 @@ def _fold(contentline: str) -> list[str]:
     return lines
 
 
+def _ics_format_error(detailed_error: str, line_number: int) -> CalendarParseError:
+    """Build a standard ICS syntax CalendarParseError for a source line."""
+    return CalendarParseError(
+        "Calendar contents are not valid ICS format, see the detailed_error for more information",
+        detailed_error=detailed_error,
+        line_number=line_number,
+    )
+
+
+def _iter_properties(content: str) -> Generator[tuple[int, ParsedProperty], None, None]:
+    """Unfold content and yield (1-based line number, ParsedProperty) pairs."""
+    for line_no, contentline in _unfolded_lines_with_numbers(content):
+        if not contentline:
+            continue
+        try:
+            yield line_no, ParsedProperty.from_ics(contentline)
+        except CalendarParseError as err:
+            detailed = (
+                f"{err}: {err.detailed_error}" if err.detailed_error else str(err)
+            )
+            raise _ics_format_error(detailed, line_no) from err
+
+
 def parse_content(content: str) -> list[ParsedComponent]:
     """Parse content into raw properties.
 
@@ -130,50 +153,35 @@ def parse_content(content: str) -> list[ParsedComponent]:
     minimum possible parsing into a dictionary of objects to get the right structure.
     All the more detailed parsing of the objects is handled by pydantic, elsewhere.
     """
-    stack: list[tuple[int, ParsedComponent]] = [(0, ParsedComponent(name="stream"))]
-    for line_no, contentline in _unfolded_lines_with_numbers(content):
-        if not contentline:
-            continue
-        try:
-            prop = ParsedProperty.from_ics(contentline)
-        except CalendarParseError as err:
-            detailed_error = (
-                f"{err}: {err.detailed_error}" if err.detailed_error else str(err)
-            )
-            raise CalendarParseError(
-                "Calendar contents are not valid ICS format, see the detailed_error for more information",
-                detailed_error=detailed_error,
-                line_number=line_no,
-            ) from err
+    stack: list[ParsedComponent] = [ParsedComponent(name="stream")]
+    begin_lines: list[int] = [0]
+    for line_no, prop in _iter_properties(content):
         if prop.name == ATTR_BEGIN_LOWER:
-            stack.append((line_no, ParsedComponent(name=prop.value.lower())))
+            stack.append(ParsedComponent(name=prop.value.lower()))
+            begin_lines.append(line_no)
         elif prop.name == ATTR_END_LOWER:
             if len(stack) <= 1:
-                raise CalendarParseError(
-                    "Calendar contents are not valid ICS format, see the detailed_error for more information",
-                    detailed_error=f"Unexpected '{prop.ics()}' without matching BEGIN",
-                    line_number=line_no,
+                raise _ics_format_error(
+                    f"Unexpected '{prop.ics()}' without matching BEGIN", line_no
                 )
-            _, component = stack.pop()
+            component = stack.pop()
+            begin_lines.pop()
             if prop.value.lower() != component.name:
-                raise CalendarParseError(
-                    "Calendar contents are not valid ICS format, see the detailed_error for more information",
-                    detailed_error=f"Unexpected '{prop}', expected {ATTR_END}:{component.name}",
-                    line_number=line_no,
+                raise _ics_format_error(
+                    f"Unexpected '{prop}', expected {ATTR_END}:{component.name}",
+                    line_no,
                 )
-            stack[-1][1].components.append(component)
+            stack[-1].components.append(component)
         else:
-            stack[-1][1].properties.append(prop)
+            stack[-1].properties.append(prop)
 
     if len(stack) > 1:
-        begin_line, unclosed = stack[-1]
-        raise CalendarParseError(
-            "Calendar contents are not valid ICS format, see the detailed_error for more information",
-            detailed_error=f"Unexpected end of input, missing {ATTR_END}:{unclosed.name.upper()}",
-            line_number=begin_line,
+        raise _ics_format_error(
+            f"Unexpected end of input, missing {ATTR_END}:{stack[-1].name.upper()}",
+            begin_lines[-1],
         )
 
-    return stack[0][1].components
+    return stack[0].components
 
 
 def encode_content(
