@@ -76,7 +76,7 @@ Without `uv`, run `python script/build_doc.py` from your activated virtual envir
 
 1. Add a boolean flag (defaulting to `False`) to `CompatOptions` and update `CompatOptions.merge()` in `ical/parse_context.py`.
 2. Add a small helper module in `ical/compat/` (or extend an existing one) that wraps `with_compat_options(...)` and checks `get_parse_context().compat.<flag>`.
-3. Enable the flag in `enable_compat_mode()` in `ical/compat/make_compat.py` — either unconditionally for broadly safe fixups or scoped to a specific `PRODID` when the workaround is provider-specific.
+3. Enable the flag in `enable_compat_mode()` in `ical/compat/make_compat.py` (either unconditionally for broadly safe fixups or scoped to a specific `PRODID` when the workaround is provider-specific).
 4. Check `get_parse_context().compat.<flag>` at the relevant parsing or validation boundary so strict parsing remains unchanged when the flag is off.
 5. Add unit and `.ics` regression tests in `tests/compat/` verifying both that strict mode rejects the malformed input and that compat mode parses and re-serializes it cleanly.
 

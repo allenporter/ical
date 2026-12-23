@@ -15,6 +15,8 @@ If you are deciding where to spend human review time, **steps 2 and 3 (the polic
 
 This guide walks through how that workflow applies to `ical`'s recurring-event store, alongside brief examples from an e-commerce storefront and a permissions system to show how it transfers to other domains. It also places this approach alongside fuzzers, compiler proofs, and dedicated model checkers, and shows how to run and extend `tests/spec/`.
 
+If you are looking to use `EventStore` or `TodoStore` in an application, start with the [Managing Recurring Events and Todos](store.md) guide. For how `ical` expands recurrence rules and `RECURRENCE-ID` overrides, see [Recurrence Rules & Event Generation](recurrence.md).
+
 ## Why Recurring Calendar Editing Is Hard
 
 You do not need to know `ical` or RFC 5545 to follow the problem. Everyone uses recurring meetings, so they look simple on the surface, but the underlying state machine has a lot of sharp edges:
@@ -147,7 +149,7 @@ If an LLM helps write the rules, invariants, and reference model, the obvious ri
 
 ## Running and Extending `tests/spec/`
 
-All spec verification commands run through `./script/test`:
+All spec verification commands run through `./script/test` (see [CONTRIBUTING.md](../CONTRIBUTING.md) for local environment setup):
 
 ```bash
 # Run the full clean-room spec, invariant, and compliance suite
@@ -166,4 +168,4 @@ All spec verification commands run through `./script/test`:
 ICAL_EXHAUSTIVE_SPEC=1 ./script/test tests/spec/
 ```
 
-When adding new rules, invariants, or compliance checks, see `tests/spec/AGENTS.md` for the directory architecture and bridge constraints. Rule JSON files live under `tests/spec/rules/`, invariant definitions under `tests/spec/invariants/`, and their Python predicates under `tests/spec/checks/`.
+When adding new rules, invariants, or compliance checks, see [tests/spec/AGENTS.md](../tests/spec/AGENTS.md) for the directory architecture and bridge constraints, and [DESIGN.md](../DESIGN.md) for how `ical`'s store, parser, and recurrence layers fit together. Rule JSON files live under `tests/spec/rules/`, invariant definitions under `tests/spec/invariants/`, and their Python predicates under `tests/spec/checks/`.
