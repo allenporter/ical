@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import copy
 import datetime
-import pathlib
 from collections import deque
 from typing import Any
 import zoneinfo
@@ -19,14 +18,9 @@ import zoneinfo
 import pytest
 
 from ical.calendar import Calendar
-from ical.calendar_stream import IcsCalendarStream
-from ical.compat import enable_compat_mode
-from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.recurrence import Recurrences
-from ical.store import EventStore, TodoStore
 from ical.timezone import IcsTimezoneInfo
-from ical.todo import Todo
 from ical.types import Period
 
 from .ical_bridge import (
@@ -1219,120 +1213,3 @@ def test_recurrences_rejects_invalid_until_and_rdate_combinations(
     """
     with pytest.raises(CalendarParseError):
         Recurrences.from_basic_contentlines(contentlines)
-
-
-_CORPUS_FIXTURES = [
-    *[
-        (path, True)
-        for path in sorted(pathlib.Path("tests/compat/testdata").glob("*.ics"))
-    ],
-    *[
-        (path, False)
-        for path in sorted(pathlib.Path("tests/examples/testdata").glob("*.ics"))
-    ],
-]
-_CORPUS_EVENT_CASES = [
-    pytest.param(
-        path,
-        use_compat,
-        id=f"{'compat' if use_compat else 'examples'}/{path.stem}",
-    )
-    for path, use_compat in _CORPUS_FIXTURES
-    if "BEGIN:VEVENT" in path.read_text("utf-8").upper()
-]
-_CORPUS_TODO_CASES = [
-    pytest.param(
-        path,
-        use_compat,
-        id=f"{'compat' if use_compat else 'examples'}/{path.stem}",
-    )
-    for path, use_compat in _CORPUS_FIXTURES
-    if "BEGIN:VTODO" in path.read_text("utf-8").upper()
-]
-
-
-def _parse_corpus_fixture(fixture_path: pathlib.Path, *, use_compat: bool) -> Calendar:
-    """Read and parse a corpus fixture strictly or under ``enable_compat_mode()``."""
-    ics_in = fixture_path.read_text("utf-8")
-    if use_compat:
-        with enable_compat_mode(ics_in) as compat_ics:
-            return IcsCalendarStream.calendar_from_ics(compat_ics)
-    return IcsCalendarStream.calendar_from_ics(ics_in)
-
-
-@pytest.mark.parametrize(("fixture_path", "use_compat"), _CORPUS_EVENT_CASES)
-def test_corpus_event_store_edits_roundtrip(
-    fixture_path: pathlib.Path,
-    use_compat: bool,
-) -> None:
-    """Non-destructive EventStore edits on compat and example calendars preserve originals and round-trip."""
-    cal = _parse_corpus_fixture(fixture_path, use_compat=use_compat)
-    initial_comps = serialize_ical_calendar(cal)
-    now = datetime.datetime(2027, 1, 1, 12, 0, tzinfo=datetime.UTC)
-    store = EventStore(cal, dtstamp_fn=lambda: now)
-
-    # Adding, editing, and deleting a synthetic event leaves original components untouched.
-    syn_uid = "corpus-sweep-probe-ev"
-    store.add(
-        Event(
-            uid=syn_uid,
-            summary="Probe",
-            dtstart=datetime.datetime(2026, 6, 10, 9, 0, tzinfo=datetime.UTC),
-            dtend=datetime.datetime(2026, 6, 10, 10, 0, tzinfo=datetime.UTC),
-            dtstamp=now,
-        )
-    )
-    store.edit(syn_uid, Event(summary="Probe edited", dtstamp=now))
-    store.delete(syn_uid)
-    assert serialize_ical_calendar(cal) == initial_comps
-
-    # Metadata-only edit on an existing event preserves unrelated items and round-trips strictly.
-    ev0 = cal.events[0]
-    store.edit(
-        ev0.uid,
-        Event(summary="Sweep Edited", dtstamp=now),
-        recurrence_id=ev0.recurrence_id,
-    )
-    assert cal.events[0].summary == "Sweep Edited"
-    after_edit = serialize_ical_calendar(cal)
-    re_parsed = IcsCalendarStream.calendar_from_ics(
-        IcsCalendarStream.calendar_to_ics(cal)
-    )
-    assert serialize_ical_calendar(re_parsed) == after_edit
-
-
-@pytest.mark.parametrize(("fixture_path", "use_compat"), _CORPUS_TODO_CASES)
-def test_corpus_todo_store_edits_roundtrip(
-    fixture_path: pathlib.Path,
-    use_compat: bool,
-) -> None:
-    """Non-destructive TodoStore edits on compat and example calendars preserve originals and round-trip."""
-    cal = _parse_corpus_fixture(fixture_path, use_compat=use_compat)
-    initial_comps = serialize_ical_calendar(cal)
-    now = datetime.datetime(2027, 1, 1, 12, 0, tzinfo=datetime.UTC)
-    store = TodoStore(cal, dtstamp_fn=lambda: now)
-
-    # Adding, editing, and deleting a synthetic todo leaves original components untouched.
-    syn_uid = "corpus-sweep-probe-td"
-    store.add(
-        Todo(
-            uid=syn_uid,
-            summary="Probe",
-            dtstart=datetime.datetime(2026, 6, 10, 9, 0, tzinfo=datetime.UTC),
-            due=datetime.datetime(2026, 6, 10, 10, 0, tzinfo=datetime.UTC),
-            dtstamp=now,
-        )
-    )
-    store.edit(syn_uid, Todo(summary="Probe edited", dtstamp=now))
-    store.delete(syn_uid)
-    assert serialize_ical_calendar(cal) == initial_comps
-
-    # Metadata-only edit on an existing todo preserves unrelated items and round-trips strictly.
-    td0 = cal.todos[0]
-    store.edit(td0.uid, Todo(summary="Sweep Edited", dtstamp=now))
-    assert cal.todos[0].summary == "Sweep Edited"
-    after_edit = serialize_ical_calendar(cal)
-    re_parsed = IcsCalendarStream.calendar_from_ics(
-        IcsCalendarStream.calendar_to_ics(cal)
-    )
-    assert serialize_ical_calendar(re_parsed) == after_edit

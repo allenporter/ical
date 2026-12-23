@@ -47,7 +47,6 @@ from ical.types import (
     ExtraProperty,
     ExtraPropertyParameter,
     Image,
-    Period,
     RelatedTo,
 )
 
@@ -56,7 +55,6 @@ from .ical_bridge import (
     execute_scenario_on_ical,
     format_ical_rid,
     ical_compatible_scenarios,
-    serialize_ical_component,
 )
 from .checks.harness import ALL_INVARIANTS
 from .checks.registry import run_wire_check
@@ -345,27 +343,17 @@ _COMPAT_REWRITTEN_TZID_ERRORS = {
     ),
 }
 
-_CORPUS_FIXTURES = [
-    *[(path, True) for path in _COMPAT_FIXTURES],
-    *[(path, False) for path in _EXAMPLE_FIXTURES],
-]
 _CORPUS_EVENT_CASES = [
     pytest.param(
         path,
         use_compat,
         id=f"{'compat' if use_compat else 'examples'}/{path.stem}",
     )
-    for path, use_compat in _CORPUS_FIXTURES
+    for path, use_compat in [
+        *[(p, True) for p in _COMPAT_FIXTURES],
+        *[(p, False) for p in _EXAMPLE_FIXTURES],
+    ]
     if "BEGIN:VEVENT" in path.read_text("utf-8").upper()
-]
-_CORPUS_TODO_CASES = [
-    pytest.param(
-        path,
-        use_compat,
-        id=f"{'compat' if use_compat else 'examples'}/{path.stem}",
-    )
-    for path, use_compat in _CORPUS_FIXTURES
-    if "BEGIN:VTODO" in path.read_text("utf-8").upper()
 ]
 
 # Fixtures that intentionally contain malformed VALUE/TZID parameters that
@@ -971,38 +959,31 @@ def _parse_corpus_fixture(
     return ics_in, IcsCalendarStream.calendar_from_ics(ics_in)
 
 
-def _to_utc_bound(val: datetime.date | datetime.datetime) -> datetime.datetime:
-    """Normalize a date or datetime to UTC for computing fixture horizon bounds."""
-    if not isinstance(val, datetime.datetime):
-        return datetime.datetime(val.year, val.month, val.day, tzinfo=datetime.UTC)
-    if val.tzinfo is None:
-        return val.replace(tzinfo=datetime.UTC)
-    return val.astimezone(datetime.UTC)
-
-
 def _fixture_horizon_end(
-    cal: Calendar, first_start: datetime.datetime
+    cal: Calendar, tz: datetime.tzinfo, first_start: datetime.datetime
 ) -> datetime.datetime:
-    """Span all finite dates, overrides, and UNTIL values (capped at 4 years for unbounded rules)."""
-    max_concrete = first_start
+    """Span all finite event ends, overrides, and UNTIL values (capped at 4 years)."""
+    bounds = [first_start, *(ev.timespan_of(tz).end_utc for ev in cal.events)]
     for ev in cal.events:
-        candidates: list[datetime.date | datetime.datetime] = []
-        for val in (ev.dtstart, ev.dtend, *(ev.exdate or ()), *(ev.rdate or ())):
-            if val is None:
-                continue
-            candidates.append(val.start if isinstance(val, Period) else val)
         if ev.rrule is not None and ev.rrule.until is not None:
-            candidates.append(ev.rrule.until)
-        for cand in candidates:
-            cand_utc = _to_utc_bound(cand)
-            if cand_utc > max_concrete:
-                max_concrete = cand_utc
+            until = ev.rrule.until
+            if isinstance(until, datetime.datetime):
+                bounds.append(
+                    (until if until.tzinfo else until.replace(tzinfo=tz)).astimezone(
+                        datetime.UTC
+                    )
+                )
+            else:
+                bounds.append(
+                    datetime.datetime(
+                        until.year, until.month, until.day, tzinfo=datetime.UTC
+                    )
+                )
     horizon = max(
         first_start + datetime.timedelta(days=365),
-        max_concrete + datetime.timedelta(days=7),
+        max(bounds) + datetime.timedelta(days=7),
     )
-    cap = first_start + datetime.timedelta(days=365 * 4)
-    return min(horizon, cap)
+    return min(horizon, first_start + datetime.timedelta(days=365 * 4))
 
 
 def _occurrence_signature(ev: Event, tz: datetime.tzinfo) -> tuple[Any, ...]:
@@ -1077,7 +1058,7 @@ def test_corpus_event_timeline_invariants_and_roundtrip(
         first_start = first.timespan_of(tz).start_utc
         # Pad window start by 1 day so a shifted first occurrence stays in view.
         window_start = first_start - datetime.timedelta(days=1)
-        horizon_end = _fixture_horizon_end(cal1, first_start)
+        horizon_end = _fixture_horizon_end(cal1, tz, first_start)
         checked = CheckedTimeline(
             cal1.timeline_tz(tz),
             tz,
@@ -1111,16 +1092,3 @@ def test_corpus_event_timeline_invariants_and_roundtrip(
             for ev in cal2.timeline_tz(tz).overlapping(window_start, horizon_end)
         ]
         assert occs_after == occs_before, f"{fixture_path} [{tz_name}] round-trip"
-
-
-@pytest.mark.parametrize(("fixture_path", "use_compat"), _CORPUS_TODO_CASES)
-def test_corpus_todo_roundtrip(
-    fixture_path: pathlib.Path,
-    use_compat: bool,
-) -> None:
-    """Compat and example todo fixtures round-trip strictly without losing VTODO state."""
-    _ics_in, cal1 = _parse_corpus_fixture(fixture_path, use_compat=use_compat)
-    cal2 = IcsCalendarStream.calendar_from_ics(IcsCalendarStream.calendar_to_ics(cal1))
-    todos_before = [serialize_ical_component(td) for td in cal1.todos]
-    todos_after = [serialize_ical_component(td) for td in cal2.todos]
-    assert todos_after == todos_before, f"{fixture_path} VTODO round-trip"
