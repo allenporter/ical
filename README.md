@@ -140,7 +140,7 @@ store.add(Event(summary="Meeting", start=datetime(2024, 1, 15, 9, tzinfo=timezon
 | Store-level recurrence editing | `EventStore` / `TodoStore` | Manual | Manual |
 | Python versions | 3.11+ | 3.8+ | 3.7+ (no release since 2021) |
 
-Choose [`icalendar`](https://github.com/collective/icalendar) (optionally with [`recurring-ical-events`](https://github.com/niccokunzmann/python-recurring-ical-events)) if you need direct access to raw iCalendar component trees, jCal (JSON) support, or Python < 3.11. Choose [`ics.py`](https://github.com/ics-py/ics-py) only for simple read-only scripts that do not need recurrence support.
+Choose [`icalendar`](https://github.com/collective/icalendar) (optionally with [`recurring-ical-events`](https://github.com/niccokunzmann/python-recurring-ical-events)) if you need direct access to raw iCalendar component trees or Python < 3.11. Choose [`ics.py`](https://github.com/ics-py/ics-py) only for simple read-only scripts that do not need recurrence support.
 
 ## Guides and technical articles
 
