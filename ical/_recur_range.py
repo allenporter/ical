@@ -239,19 +239,17 @@ def find_stray_rrule_override_ids(uid_items: list[ItemType]) -> set[int]:
         and item.dtstart is not None
         and (recur := item.as_rrule()) is not None
     ]
-    if not masters:
-        return set()
 
-    stray_ids: set[int] = set()
-    for item in ambiguous:
-        if (rid_val := _parse_rid(item)) is None:
-            continue
-        for master_dtstart, master_recur in masters:
-            bound = _resolve_bound(rid_val, master_dtstart)
-            if bound is not None and _has_occurrence_at_or_after(master_recur, bound):
-                stray_ids.add(id(item))
-                break
-    return stray_ids
+    return {
+        id(item)
+        for item in ambiguous
+        if (rid_val := _parse_rid(item)) is not None
+        and any(
+            (bound := _resolve_bound(rid_val, master_dtstart)) is not None
+            and _has_occurrence_at_or_after(master_recur, bound)
+            for master_dtstart, master_recur in masters
+        )
+    }
 
 
 @dataclass(frozen=True)
