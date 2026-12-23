@@ -21,10 +21,12 @@ Use this workflow to audit existing docs or review a documentation PR in `ical`.
    - Missing up/down links (e.g., Technical Articles not linking up to How-Tos for quick usage or down to `DESIGN.md` for module maps).
    - Line-budget bloat in `README.md` (target ~150–190 lines).
 4. Flag AI writing tells and style issues:
-   - SaaS buzzwords (*"robust"*, *"seamlessly"*, *"effortlessly"*, *"just work"*, *"complete, modern solution"*, *"Performance Heroics"*).
-   - Bold-prefix prose bullet lists (`- **Catchy Label**: ...`) used in place of natural prose or tables.
-   - Heavy em-dash density or refactor-history narration ("previously...", "after the refactor...").
-   - Passive voice or vague caveats that hide strict defaults or optional dependencies.
+   - SaaS and AI excess vocabulary (*"robust"*, *"seamlessly"*, *"effortlessly"*, *"delve"*, *"leverage"*, *"streamline"*, *"empower"*, *"cutting-edge"*, *"landscape"*, *"tapestry"*, *"just work"*, *"complete, modern solution"*, *"Performance Heroics"*).
+   - Formulaic AI structures: negative parallelisms (*"not just X, but Y"*), compulsive triplets, throat-clearing or slide-deck intros (*"Here is an overview of..."*), wrap-up filler (*"Overall,"*, *"In conclusion,"*, *"Key takeaways:"*), inflated significance, and empty interpretive tack-ons.
+   - Formatting noise: bold-prefix prose bullet lists (`- **Catchy Label**: ...`) or deeply nested bullet soup where prose, numbered steps, or a table fits better; decorative emojis in headings/bullets; ASCII banners; unverified badges; or boilerplate sections/directory trees that add filler.
+   - Heavy em-dash density, uniform robotic sentence cadence, or refactor-history narration ("previously...", "after the refactor...").
+   - Passive voice, evasive hedging (*"typically"*, *"generally"*), unanchored metrics/percentages not backed by code or benchmarks, or vague caveats that hide exact behavior, strict defaults, or optional dependencies.
+   - In docstrings and comments: restating obvious syntax (*what* instead of *why*) or boilerplate `Args:`/`Returns:` blocks on self-evident helpers.
 
 ## Step 2: Verify Code Parity & Build Health
 
