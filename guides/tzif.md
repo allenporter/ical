@@ -2,7 +2,7 @@
 
 Suppose someone sent you a calendar invite in January 2026 for an October 15, 2026 meeting at 10:00 AM in Casablanca (`Africa/Casablanca`). When that invite was created, Morocco observed UTC+1 year-round (pausing only during Ramadan), so the `.ics` file embedded a `VTIMEZONE` snapshot encoding `+0100`.
 
-Then on September 20, 2026, Morocco changed its law and switched permanently to UTC+0 (`tzdata 2026c`). That was not a routine seasonal DST clock change: the government changed the rules *after* the invite had already been sent, leaving the embedded `VTIMEZONE` out of date.
+Then on September 20, 2026, Morocco changed its law and switched permanently to UTC+0 (`tzdata 2026c`). Because the government changed the rules after the invite was sent, the embedded `VTIMEZONE` went out of date.
 
 ```python
 import datetime
@@ -31,7 +31,7 @@ If you only need to query a calendar in a viewer timezone, start with the [Timel
 
 ## Governments Change Timezone Laws Every Year
 
-Timezone law changes are not rare historical edge cases. IANA ships multiple `tzdata` releases every year because countries abolish DST, reinstate it, shift their standard offset, or unify regions. Recent examples in `tzdata 2026.6`:
+IANA ships multiple `tzdata` releases every year because countries abolish DST, reinstate it, shift their standard offset, or unify regions. Recent changes in `tzdata 2026.6`:
 
 | Year | Country / IANA zone | Policy change | Current POSIX footer |
 | --- | --- | --- | --- |
@@ -48,12 +48,9 @@ Every one of those changes invalidated existing `.ics` invites whose embedded `V
 
 ## Why Embedded `VTIMEZONE` Snapshots Go Stale (and How `ical` Handles Them)
 
-RFC 5545 requires a `VTIMEZONE` component for every referenced `TZID` so that an `.ics` file can be read without external timezone data. In practice, two things happen:
+RFC 5545 requires a `VTIMEZONE` component for every referenced `TZID` so that an `.ics` file can be read without external timezone data. When exporting calendars, most producers keep files compact by emitting only the rule active at export time rather than decades of past laws. When those `.ics` files are later imported after a law change, the embedded `VTIMEZONE` still holds the old rule.
 
-1. **On export**, calendar producers rarely embed decades of historical laws; they emit only the rule active at export time so the `.ics` file stays compact. `ical` makes the same choice when generating `VTIMEZONE` blocks: `Timezone.from_tzif()` writes only the current ongoing rule (starting at `2010-01-01` by default) rather than every historical transition.
-2. **On import**, any `.ics` file generated before a law change carries an outdated `VTIMEZONE` snapshot.
-
-Take that January 2026 Casablanca invite, which still carries `+0100` in its embedded `VTIMEZONE` for an October 15, 2026 meeting. Compare what `ical` produces when that exact same stale `VTIMEZONE` is labeled with the standard IANA name `Africa/Casablanca` versus a custom non-IANA name:
+Take that January 2026 Casablanca invite, which carries `+0100` in its embedded `VTIMEZONE` for an October 15, 2026 meeting. Compare what `ical` produces when that stale `VTIMEZONE` is labeled with the standard IANA name `Africa/Casablanca` versus a custom non-IANA name:
 
 ```python
 import datetime
@@ -107,43 +104,37 @@ IANA TZID: 2026-10-15T10:00:00+00:00 -> 2026-10-15T10:00:00+00:00 ZoneInfo
 Custom TZID: 2026-10-15T10:00:00+01:00 -> 2026-10-15T09:00:00+00:00 IcsTimezoneInfo
 ```
 
-Here is what that means in practice:
+For standard IANA timezone names, `ical` ignores the embedded `VTIMEZONE` snapshot and resolves the timezone through Python's `zoneinfo.ZoneInfo` instead (see `build_tzinfos()` in `ical/timezone.py`). Both future events after a law change (October 2026 at `+00:00`) and historical events before a law change (August 2026 at `+01:00`) resolve to the right UTC instant as long as your local timezone database is up to date.
 
-- **For standard IANA timezone names**, `ical` ignores the embedded `VTIMEZONE` snapshot and resolves the timezone through Python's `zoneinfo.ZoneInfo` instead (see `build_tzinfos()` in `ical/timezone.py`). Both future events after a law change (October 2026 at `+00:00`) and historical events before a law change (August 2026 at `+01:00`) resolve to the right UTC instant as long as your local timezone database is up to date.
-- **For custom, non-IANA timezone names**, `ZoneInfo` has no matching zone, so `ical` evaluates the embedded `VTIMEZONE` block from the file (`IcsTimezoneInfo`). If that snapshot is stale, the event shifts by an hour. (Windows timezone names like `W. Europe Standard Time` can also be mapped to IANA rules in [compatibility mode](compatibility.md).)
-
-**Takeaway:** Do not rely on an `.ics` file's embedded `VTIMEZONE` to survive a government timezone change. For standard IANA `TZID`s, `ical` trusts your system/`tzdata` database, not the snapshot stored inside the file.
+For custom, non-IANA timezone names, `ZoneInfo` has no matching zone, so `ical` evaluates the embedded `VTIMEZONE` block from the file (`IcsTimezoneInfo`). When that snapshot is stale, the event shifts by an hour. Windows timezone names such as `W. Europe Standard Time` can also be mapped to IANA rules in [compatibility mode](compatibility.md).
 
 ---
 
 ## Why `zoneinfo.ZoneInfo` Alone Isn't Enough
 
-If `ZoneInfo` already handles reading calendars, why does `ical` need its own RFC 8536 TZif parser at all?
+`zoneinfo.ZoneInfo` is a black box. You can ask it what UTC offset applies on October 15, 2026, which is everything you need to *read* a calendar. You cannot ask it for the yearly recurrence rule that produces a zone's DST transitions, which is what you need to *write* a valid RFC 5545 `VTIMEZONE` block.
 
-**Takeaway:** `zoneinfo.ZoneInfo` is a black box. You can ask it "what is the UTC offset on October 15, 2026?", which is everything you need to *read* a calendar. You cannot ask it "what yearly recurrence rule produces this zone's DST transitions?", which is what you need to *write* a valid RFC 5545 `VTIMEZONE` block.
+Python's standard library parses TZif files internally inside `zoneinfo` (in C), without exposing the parsed transition tables or recurrence rules to Python code. Python iCalendar libraries work around that blind spot in two different ways:
 
-Python's standard library parses TZif files internally inside `zoneinfo` (in C), but it does not expose the parsed transition tables or recurrence rules to Python code. A Python iCalendar library that wants to generate `VTIMEZONE` blocks has two options:
-
-1. **Sample dates across a range:** Call `tzinfo.utcoffset()` repeatedly across decades to reverse-engineer when offsets change (the approach used by `icalendar` 6.0+'s `Calendar.add_missing_timezones()` and `Timezone.from_tzinfo()`, defaulting to `1970-01-01` through `2038-01-01`).
-2. **Read the TZif file directly:** Parse the binary file from `tzdata` or `/usr/share/zoneinfo/` and read the exact ongoing rule out of its footer without date-probing heuristics.
-
-`ical` takes the second approach via `ical.tzif`, using a stdlib-only binary parser (`ical/tzif/tzif.py`) so `EventStore`, `TodoStore`, and `Timezone.from_tzif()` can emit fresh, RFC-compliant `VTIMEZONE` blocks directly from the installed timezone database. The tradeoff is deliberate: `Timezone.from_tzif()` emits only the ongoing rule (compact `.ics` output with no multi-decade historical chains), while relying on `ZoneInfo` on read for pre-change timestamps.
+| Approach | Example | How it works | Tradeoff |
+| --- | --- | --- | --- |
+| Date sampling | `icalendar` 6.0+ (`Calendar.add_missing_timezones()`, `Timezone.from_tzinfo()`) | Probes `tzinfo.utcoffset()` across a date range (defaulting to `1970-01-01` through `2038-01-01`) to infer transitions | Can include historical transitions within the sampled window, at the cost of probing heuristics |
+| Direct TZif parsing | `ical` (`ical.tzif`, `Timezone.from_tzif()`) | Reads the binary TZif file from `tzdata` or `/usr/share/zoneinfo/` using a stdlib-only parser (`ical/tzif/tzif.py`) and translates the POSIX `TZ` footer directly into `RRULE`s | Compact, forward-looking `VTIMEZONE` blocks with no probing heuristics; relies on `ZoneInfo` on read for historical pre-change timestamps |
 
 ---
 
 ## What `ical.tzif` Reads From a TZif File
 
-You do not need to memorize the RFC 8536 binary layout to use `ical` (for the full byte-level specification, see [RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536) and [`ical/tzif/README.md`](../ical/tzif/README.md)). At a high level, a modern TZif v2/v3 file contains two pieces of data that matter to calendar code:
+You do not need to memorize the RFC 8536 binary layout to use `ical` (for the full byte-level specification, see [RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536) and [`ical/tzif/README.md`](../ical/tzif/README.md)). A modern TZif v2/v3 file contains two pieces of data that matter to calendar code:
 
 ```mermaid
 flowchart LR
     H["Historical Transition Table (64-bit timestamps)"] --> F["Ongoing POSIX TZ Footer (future rules)"]
 ```
 
-- The **historical transition table** lists past (and scheduled) UTC timestamps where the offset changed. `zoneinfo.ZoneInfo` uses this table to resolve historical dates accurately.
-- The **ongoing POSIX `TZ` footer** is a short rule string at the end of the file that describes how the timezone behaves from the last transition onward without listing every future year. `Timezone.from_tzif()` translates this footer directly into RFC 5545 `STANDARD`/`DAYLIGHT` observances and `RRULE`s.
+The historical transition table lists past and scheduled UTC timestamps where the offset changed, which `zoneinfo.ZoneInfo` uses to resolve historical dates accurately. The ongoing POSIX `TZ` footer sits at the end of the file as a short rule string describing how the timezone behaves from the last transition onward without enumerating every future year. `Timezone.from_tzif()` translates that footer directly into RFC 5545 `STANDARD`/`DAYLIGHT` observances and `RRULE`s.
 
-Because real governments have unusual transition schedules, `ical/tzif/tz_rule.py` has to translate several POSIX `TZ` quirks into RFC 5545 `RRULE`s (note also that POSIX offsets use the opposite sign from ISO 8601, so `CST6` means UTC-6 and `<+05>-5` means UTC+5):
+Because governments use unusual transition schedules, `ical/tzif/tz_rule.py` handles several POSIX `TZ` quirks when generating `RRULE`s (note also that POSIX offsets use the opposite sign from ISO 8601, so `CST6` means UTC-6 and `<+05>-5` means UTC+5):
 
 | IANA zone | POSIX footer (`tzdata 2026.6`) | Translation handled by `ical.tzif.tz_rule` |
 | --- | --- | --- |

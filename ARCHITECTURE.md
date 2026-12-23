@@ -66,6 +66,6 @@ Each expanded occurrence shares the master's `UID` and receives a `RECURRENCE-ID
 
 ## Timezones and Verification
 
-Timezone handling (reading system and `tzdata` TZif files, evaluating POSIX TZ rules, and synthesizing `VTIMEZONE` blocks) lives in `ical/tzif/` and `ical/timezone.py`. See [Timezones, DST Folds, and TZif in iCalendar](guides/timezone.md) and [ical/tzif/README.md](ical/tzif/README.md).
+Timezone handling (reading system and `tzdata` TZif files, evaluating POSIX TZ rules, and synthesizing `VTIMEZONE` blocks) lives in `ical/tzif/` and `ical/timezone.py`. See [Timezones, DST Folds, and TZif in iCalendar](guides/timezone.md), [RFC 8536 and TZif](guides/tzif.md), and [ical/tzif/README.md](ical/tzif/README.md).
 
 RFC 5545 compliance, wire-format ABNF checks, recurrence invariants, and multi-step store edits are verified in `tests/spec/` using specification rules, an independent reference oracle, and bounded model checking. See [Specification-Driven Verification and Bounded Model Checking](guides/verification.md).
