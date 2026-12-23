@@ -24,7 +24,10 @@ than duplicating their rules here.
    ```
    *(For an open GitHub PR, use `gh pr diff <pr>` and `gh pr view <pr>`.)*
 2. Verify focus and repo hygiene (`AGENTS.md` §1–§2): single cohesive change,
-   no unrelated refactors, and no incidental `uv.lock` diffs.
+   no unrelated refactors, no oversized multi-concern PRs that should be split,
+   no speculative "last 10%" complexity (unrequested warning logs, unused
+   error-reporting surfaces, or gratuitous signature churn), and no incidental
+   `uv.lock` diffs.
 3. Check module boundaries against `ARCHITECTURE.md`:
    - Confirm new logic lives in the right layer (for example, `ical/tzif/`
      stays Pydantic-free, `Timezone` factories belong in `ical/timezone.py`,
@@ -48,8 +51,10 @@ diff to check:
    fall-back folds and spring-forward gaps, `DATE` vs. floating vs. aware
    `DATE-TIME`, recurrence overrides, `VTIMEZONE` coverage, and atomic store
    failures (`I-T-008`).
-2. **Untrusted-input safety**: bounded memory, CPU, and nesting, with clean
-   documented exception contracts.
+2. **Untrusted-input safety & hot-path performance**: bounded memory, CPU, and
+   nesting with clean documented exception contracts; flag hot-path regressions
+   in `ical/parsing/` or recurrence iteration (e.g., replacing `str.find` with
+   per-line regexes when a single input-boundary check suffices).
 3. **Contract consistency & patch coverage**: no dead state, silent fallbacks,
    unreachable branches (`codecov/patch`), suppressions (`# type: ignore`,
    `# noqa`, `# pylint: disable`), widened `Any` signatures / sentinel keys,
@@ -61,7 +66,9 @@ diff to check:
 1. **Docstrings & comments**: Verify public/method docstrings follow the
    1,000 ft API Reference contract in `.agent/rules/documentation-style.md`
    and `AGENTS.md` §3 — plain-English caller contracts without internal
-   mechanics, with non-obvious *why* rationale in brief inline comments.
+   mechanics, with non-obvious *why* rationale stated once in a brief inline
+   comment (flag decorative section-banner "AI-slop" comments and repeated
+   version/issue boilerplate across code, docs, and tests).
 2. **PR description**: When reviewing an open PR (skipped for pre-PR local
    diffs), verify the description gives plain-English context and rationale
    (what was broken or missing before, why this approach was chosen, and any
@@ -69,7 +76,9 @@ diff to check:
    symbol lists.
 3. **Tests (`AGENTS.md` §4)**: Verify tests live in the matching
    `test_<module>.py` (and `tests/spec/` for wire/spec changes), assert
-   end-to-end outcomes, and stay proportional to the production diff (extending
+   end-to-end outcomes, avoid `if/else` conditionals inside test bodies and
+   `monkeypatch.setattr` on private internals, and stay proportional in both
+   diff size and wall-clock runtime to their bug-finding ROI (extending
    existing tests rather than duplicating them or adding synthetic stub
    subclasses for contrived edge cases).
 
@@ -85,9 +94,12 @@ diff to check:
    - **Blocking**: bugs, RFC/invariant violations, regressions, layer
      violations, architectural or API design flaws (parallel object
      hierarchies, competing public APIs, mutating out-parameters, or mutable
-     output state in read-only contexts), or failing CI/coverage.
-   - **High-Signal Non-Blocking**: clear simplifications, plain-English
-     docstring fixes, or trimming redundant/bloated tests.
+     output state in read-only contexts), hot-path performance regressions,
+     oversized multi-concern PRs that should be split, or failing CI/coverage.
+   - **High-Signal Non-Blocking**: clear simplifications, cutting speculative
+     "last 10%" bloat (e.g., noisy warnings + `caplog` plumbing, gratuitous
+     signature churn), plain-English docstring/comment cleanup, or trimming
+     redundant/slow/conditional tests.
    - **Deferred / Skipped**: contrived edge cases requiring speculative shims
      or synthetic stub tests, or out-of-scope follow-ups.
 
