@@ -149,9 +149,9 @@ def test_rewrite_guide_links_rewrites_known_guides(
             id="unknown-guide-md",
         ),
         pytest.param(
-            "[README](../README.md)",
+            "[Parent HTML](../guides.html)",
             False,
-            id="parent-relative-md",
+            id="parent-relative-html",
         ),
     ],
 )
@@ -160,6 +160,42 @@ def test_rewrite_guide_links_leaves_non_guide_links_untouched(
 ) -> None:
     """Existing .html links, external URLs, and non-guide .md links are preserved."""
     assert rewrite_guide_links(text, GUIDE_NAMES, is_index=is_index) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "is_index", "expected"),
+    [
+        pytest.param(
+            "[Contributing](../CONTRIBUTING.md)",
+            False,
+            "[Contributing](https://github.com/allenporter/ical/blob/main/CONTRIBUTING.md)",
+            id="guide-parent-contributing",
+        ),
+        pytest.param(
+            "[Contributing](../CONTRIBUTING.md)",
+            True,
+            "[Contributing](https://github.com/allenporter/ical/blob/main/CONTRIBUTING.md)",
+            id="index-parent-contributing",
+        ),
+        pytest.param(
+            "[Design](../DESIGN.md#section)",
+            False,
+            "[Design](https://github.com/allenporter/ical/blob/main/DESIGN.md#section)",
+            id="guide-parent-design-with-anchor",
+        ),
+        pytest.param(
+            "[TZif README](../ical/tzif/README.md)",
+            False,
+            "[TZif README](https://github.com/allenporter/ical/blob/main/ical/tzif/README.md)",
+            id="guide-parent-nested-readme",
+        ),
+    ],
+)
+def test_rewrite_guide_links_rewrites_repo_relative_links(
+    text: str, is_index: bool, expected: str
+) -> None:
+    """Parent-directory repo-relative .md links are rewritten to GitHub blob URLs."""
+    assert rewrite_guide_links(text, GUIDE_NAMES, is_index=is_index) == expected
 
 
 def test_temp_guides_setup(tmp_path: Path) -> None:

@@ -33,8 +33,10 @@ WRAPPER_TEMPLATE = """\
 \"\"\"
 """
 
+_REPO_BLOB_BASE_URL = "https://github.com/allenporter/ical/blob/main"
 _GUIDE_LINK_RE = re.compile(
-    r"(\[[^\]]+\]\()(?:\./)?([A-Za-z0-9_-]+)\.md(#[^)\s]*)?(\))"
+    r"(\[[^\]]+\]\()(?:\./)?"
+    r"(\.\./[A-Za-z0-9_-][A-Za-z0-9_./-]*|[A-Za-z0-9_-]+)\.md(#[^)\s]*)?(\))"
 )
 
 
@@ -42,20 +44,25 @@ def rewrite_guide_links(content: str, guide_names: set[str], *, is_index: bool) 
     """Rewrite relative markdown guide links for pdoc's HTML output layout.
 
     `guides/index.md` renders to `docs/ical/guides.html`, while each guide page
-    renders to `docs/ical/guides/{name}.html`. Leaves existing `.html` links,
-    external URLs, and non-guide `.md` links untouched.
+    renders to `docs/ical/guides/{name}.html`. Parent-directory repo-relative
+    markdown links (`../...`) are rewritten to GitHub blob URLs on `main` so
+    they do not 404 when published to GitHub Pages. Leaves existing `.html`
+    links, external URLs, and other non-guide `.md` links untouched.
     """
 
     def _replace(match: re.Match[str]) -> str:
         prefix, target, anchor, suffix = match.groups()
         anchor_str = anchor or ""
-        if target == "index":
-            html_target = "guides.html" if is_index else "../guides.html"
+        if target.startswith("../"):
+            repo_path = target.removeprefix("../")
+            rewritten = f"{_REPO_BLOB_BASE_URL}/{repo_path}.md"
+        elif target == "index":
+            rewritten = "guides.html" if is_index else "../guides.html"
         elif target in guide_names:
-            html_target = f"guides/{target}.html" if is_index else f"{target}.html"
+            rewritten = f"guides/{target}.html" if is_index else f"{target}.html"
         else:
             return match.group(0)
-        return f"{prefix}{html_target}{anchor_str}{suffix}"
+        return f"{prefix}{rewritten}{anchor_str}{suffix}"
 
     return _GUIDE_LINK_RE.sub(_replace, content)
 
