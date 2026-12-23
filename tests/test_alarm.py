@@ -539,10 +539,10 @@ def test_display_alarm_missing_description_strict_vs_compat() -> None:
     assert strict_calendar.events[0].alarm[0].description == ""
 
 
-def test_legacy_bare_p_trigger_parses_as_zero_and_serializes_pt0s(
+def test_bare_p_trigger_parses_as_zero_and_serializes_pt0s(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Legacy VALARM TRIGGER:P (from ical <= 14.3.1) loads by default and saves as PT0S."""
+    """VALARM TRIGGER:P loads as zero duration by default and saves as PT0S."""
     ics = (
         "BEGIN:VCALENDAR\n"
         "VERSION:2.0\n"

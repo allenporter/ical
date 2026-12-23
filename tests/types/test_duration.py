@@ -66,10 +66,10 @@ def test_duration_zero_encoding() -> None:
     assert roundtripped.duration == datetime.timedelta(0)
 
 
-def test_legacy_bare_p_duration_parses_as_zero_and_encodes_pt0s(
+def test_bare_p_duration_parses_as_zero_and_encodes_pt0s(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Test that legacy bare P from ical <= 14.3.1 parses as 0 with a warning and encodes PT0S."""
+    """Test that bare P parses as zero duration with a warning and encodes PT0S."""
     with caplog.at_level(logging.WARNING, logger="ical.types.duration"):
         model = FakeModel.model_validate(
             {"duration": [ParsedProperty(name="duration", value="P")]}

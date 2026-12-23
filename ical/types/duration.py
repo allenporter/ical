@@ -38,17 +38,17 @@ class DurationEncoder:
     def __parse_property_value__(cls, prop: ParsedProperty) -> datetime.timedelta:
         """Parse an RFC 5545 DURATION value into a datetime.timedelta.
 
-        Accepts exact legacy bare ``"P"`` (emitted for zero durations by
-        ``ical <= 14.3.1``) as ``datetime.timedelta(0)`` with a warning.
+        Accepts bare ``"P"`` as ``datetime.timedelta(0)`` with a warning for
+        backwards compatibility.
         """
         if not isinstance(prop, ParsedProperty):
             raise ValueError(f"Expected ParsedProperty but was {prop}")
         if prop.value == "P":
-            # ical <= 14.3.1 serialized datetime.timedelta(0) as bare "P" (#702).
-            # Accept it by default with a warning so persisted .ics files written
-            # by older versions continue to load, while re-serializing as "PT0S".
+            # Older versions of ical (<= 14.3.1) serialized timedelta(0) as bare "P" (#702).
+            # Accept it by default with a warning so persisted .ics files continue
+            # to load, while re-serializing as "PT0S".
             _LOGGER.warning(
-                "Accepting legacy bare 'P' duration as PT0S (emitted by ical <= 14.3.1); "
+                "Accepting non-standard bare 'P' duration as PT0S; "
                 "re-serialize to update it"
             )
             return datetime.timedelta(0)
