@@ -1,32 +1,30 @@
 # tzif
 
-This python library provides time transitions for timezones. This library does
-not directly provide time zone data, and instead uses the same sources as
-`zoneinfo` which includes the system timezone database or the `tzdata` package.
+This internal subpackage (`ical.tzif`) provides time transitions for timezones. It does not bundle timezone data directly; instead, it reads from the same sources as Python's `zoneinfo` module (the system timezone database or the `tzdata` package).
+
+For the higher-level overview of how `ical` resolves and serializes timezones, see [guides/timezone.md](../../guides/timezone.md).
+
+## Modules
+
+| Module | Responsibility |
+| --- | --- |
+| `timezoneinfo.py` | Locates and caches TZif files from `tzdata` or system `TZPATH`, resolves extended timezone names, and exposes `TimezoneInfo` and `TzInfo`. |
+| `tzif.py` | Binary parser for RFC 8536 TZif v1/v2/v3 files, reading transition times, local time types, leap seconds, and the v2/v3 footer. |
+| `tz_rule.py` | Parses POSIX TZ rule strings from TZif v2/v3 footers into `Rule` objects, including extended transition hours (such as `-167` to `167`) and quoted `<...>` designations. |
+| `model.py` | Core data classes (`Transition`, `LeapSecond`, `TimezoneInfo`) returned by the parser. |
+| `extended_timezones.py` | Windows-to-IANA timezone name mapping table; generated automatically by `script/update_tzlocal.py`. |
 
 ## Background
 
-iCalendar files are fully specified, and there is no ambiguity with respect
-to how times in timezones are interpreted. That is, an iCalendar contains a
-VTIMEZONE that has all local time transitions fully specified. That means
-that an iCalendar implementation must have a timezone database.
+iCalendar files are self-contained so there is no ambiguity in how local times are interpreted. A `VTIMEZONE` component encodes all relevant local time transitions explicitly, which requires access to a timezone database when generating or resolving timezones.
 
-[PEP 615](https://peps.python.org/pep-0615/) adds support for the IANA Time Zone
-Database in the base python and describes the datasources used to implement
-timezones and the `zoneinfo` package. However, those APIs do not expose all
-the underlying timezone transitions.
+[PEP 615](https://peps.python.org/pep-0615/) added support for the IANA Time Zone Database to the Python standard library via `zoneinfo`, but `zoneinfo` does not expose the underlying list of transitions or footer rules needed to construct `VTIMEZONE` components.
 
 ## Details
 
-This package works similarly to the `zoneinfo` package, exposing the underlying
-datasources for use by libraries that need timezone transitions. Timezone data
-is stored in the Time Zone Information Format (TZif) described in [rfc8536](https://datatracker.ietf.org/doc/html/rfc8536).
+This subpackage follows the same data source model as `zoneinfo`, reading Time Zone Information Format (TZif) files as defined in [RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536) from either the `tzdata` package or system `TZPATH` directories.
 
-The library will read both from the system TZ paths or from the tzdata package.
+TZif v2/v3 files include a footer containing a POSIX TZ string that describes ongoing DST transition rules after the last explicit transition. RFC 8536 §3.3.1 specifies the footer format and references POSIX TZ strings, and these two resources supplement it with concrete POSIX TZ syntax examples (not referenced directly in the RFC):
 
-TZif v3 files support a posix TZ string that describe the rules for the timezone
-going forward without explicit transitions. These two resources were helpful to
-better describe the string since it is not references in the RFC for TZif:
-
-   - https://developer.ibm.com/articles/au-aix-posix/
-   - https://www.di-mgt.com.au/wclock/help/wclo_tzexplain.html
+- https://developer.ibm.com/articles/au-aix-posix/
+- https://www.di-mgt.com.au/wclock/help/wclo_tzexplain.html
