@@ -194,6 +194,66 @@ def _parse_rid(item: Event | Todo | Journal) -> _DateOrDatetime | None:
         return None
 
 
+def _has_occurrence_at_or_after(
+    recur: Iterable[_DateOrDatetime],
+    bound: _DateOrDatetime,
+) -> bool:
+    """Return True if ``recur`` yields any occurrence at or after ``bound``."""
+    source: Iterable[_DateOrDatetime] = recur
+    if isinstance(recur, SeekableIterable):
+        cutoff = (
+            bound
+            if isinstance(bound, datetime.datetime)
+            else datetime.datetime.combine(bound, datetime.time())
+        )
+        source = recur.iter_after(cutoff)
+    return any(_is_at_or_after(dt, bound) for dt in source)
+
+
+def find_stray_rrule_override_ids(uid_items: list[ItemType]) -> set[int]:
+    """Identify single-instance overrides carrying a stray ``RRULE``.
+
+    Some external calendar producers (e.g. iCloud/Apple Calendar) copy the parent
+    series' ``RRULE`` onto a single-instance ``RECURRENCE-ID`` override (without
+    ``RANGE=THISANDFUTURE``). Meanwhile, legacy pre-NEW_UID split calendars use the
+    same shape after truncating the master strictly before ``RECURRENCE-ID``.
+
+    When a master component (no ``RECURRENCE-ID``) in ``uid_items`` still generates
+    occurrences at or after the override's ``RECURRENCE-ID``, treat the component as
+    a single-instance override rather than an independent recurring segment.
+    """
+    ambiguous = [
+        item
+        for item in uid_items
+        if item.recurrence_id
+        and item.recurrence_id.range != Range.THIS_AND_FUTURE
+        and item.rrule
+    ]
+    if not ambiguous:
+        return set()
+
+    masters: list[tuple[_DateOrDatetime, Iterable[_DateOrDatetime]]] = [
+        (item.dtstart, recur)
+        for item in uid_items
+        if not item.recurrence_id
+        and item.dtstart is not None
+        and (recur := item.as_rrule()) is not None
+    ]
+    if not masters:
+        return set()
+
+    stray_ids: set[int] = set()
+    for item in ambiguous:
+        if (rid_val := _parse_rid(item)) is None:
+            continue
+        for master_dtstart, master_recur in masters:
+            bound = _resolve_bound(rid_val, master_dtstart)
+            if bound is not None and _has_occurrence_at_or_after(master_recur, bound):
+                stray_ids.add(id(item))
+                break
+    return stray_ids
+
+
 @dataclass(frozen=True)
 class RecurringSlice(Generic[ItemType]):
     """A single sorted recurrence stream ready for ``RecurAdapter`` / ``RecurIterable``."""
@@ -205,6 +265,7 @@ class RecurringSlice(Generic[ItemType]):
 
 def plan_this_and_future_uid(
     uid_items: list[ItemType],
+    stray_rrule_ids: set[int],
 ) -> tuple[list[RecurringSlice[ItemType]], list[ItemType]]:
     """Plan recurring slices and standalone items for a UID with ``RANGE=THISANDFUTURE``."""
     recurring_streams: list[tuple[ItemType, Iterable[_DateOrDatetime]]] = []
@@ -212,7 +273,7 @@ def plan_this_and_future_uid(
     future_items: list[tuple[ItemType, _DateOrDatetime, bool]] = []
 
     for item in uid_items:
-        recur = item.as_rrule()
+        recur = None if id(item) in stray_rrule_ids else item.as_rrule()
         if recur is not None:
             recurring_streams.append((item, recur))
         else:

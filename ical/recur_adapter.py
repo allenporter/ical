@@ -19,7 +19,7 @@ from .iter import (
     LazySortableItem,
     SortableItem,
 )
-from ._recur_range import plan_this_and_future_uid
+from ._recur_range import find_stray_rrule_override_ids, plan_this_and_future_uid
 from .types.recur import Range, RecurrenceId
 from .types.period import Period
 from .event import Event
@@ -217,7 +217,9 @@ def merge_and_expand_items(
     iters: list[Iterable[SpanOrderedItem[ItemType]]] = []
     non_recurring: list[SpanOrderedItem[ItemType]] = []
     for uid_items in grouped.values():
-        # Collect recurrence_ids from edited single-instance overrides.
+        stray_rrule_ids = find_stray_rrule_override_ids(uid_items)
+        # Collect recurrence_ids from edited single-instance overrides (including
+        # overrides carrying a stray RRULE while the master still continues).
         # Kept as a list (not a set) because RecurrenceId inherits str hashing,
         # so overrides sharing a wall time in different TZIDs would collide.
         exclude_ids = [
@@ -225,8 +227,7 @@ def merge_and_expand_items(
             for item in uid_items
             if item.recurrence_id
             and item.recurrence_id.range != Range.THIS_AND_FUTURE
-            and not item.rrule
-            and not item.rdate
+            and ((not item.rrule and not item.rdate) or id(item) in stray_rrule_ids)
         ]
 
         # Imported calendars may carry RECURRENCE-ID;RANGE=THISANDFUTURE overrides
@@ -238,7 +239,9 @@ def merge_and_expand_items(
             item.recurrence_id and item.recurrence_id.range == Range.THIS_AND_FUTURE
             for item in uid_items
         ):
-            slices, standalone_items = plan_this_and_future_uid(uid_items)
+            slices, standalone_items = plan_this_and_future_uid(
+                uid_items, stray_rrule_ids
+            )
             iters.extend(
                 RecurIterable(
                     RecurAdapter(
@@ -258,8 +261,8 @@ def merge_and_expand_items(
             continue
 
         for item in uid_items:
-            if not (recur := item.as_rrule()):
-                # Non-recurring item (includes edited instances)
+            if id(item) in stray_rrule_ids or not (recur := item.as_rrule()):
+                # Non-recurring item (includes edited instances and stray-RRULE overrides)
                 non_recurring.append(
                     SortableItemValue(
                         item.timespan_of(tzinfo),

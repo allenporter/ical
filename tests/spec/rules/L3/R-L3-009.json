@@ -26,10 +26,11 @@
       "verbatim_quote": "Assuming an unbounded recurring calendar component scheduled to occur on Mondays and Wednesdays, the \"RANGE\" parameter could not be used to reschedule only the future Monday instances to occur on Tuesday instead. In such cases, the calendar application could simply truncate the unbounded recurring calendar component (i.e., with the \"COUNT\" or \"UNTIL\" rule parts), and create two new unbounded recurring calendar components for the future instances."
     }
   ],
-  "rationale": "Per RFC 8984 Section 4.3.1, draft-ietf-calext-jscalendar-icalendar Section 2.1.2, and invariant I-C-006, a conformant calendar store MUST NEVER emit a component carrying both `RECURRENCE-ID` and `RRULE`/`RDATE` on any write operation—splits MUST create a new-UID component per RFC 8984 Section 4.1.3 (R-L3-001). However, existing persisted calendars created by older stores may contain legacy shared-UID split segments (a component sharing the original `UID` with `RECURRENCE-ID` set to the split occurrence and `RRULE` set to the future schedule alongside a truncated master component). To avoid losing user events when reading such persisted calendars, read-only timeline expansion treats each recurring component (`RRULE` or `RDATE` present) as an independent recurring segment while applying standalone overrides (`RECURRENCE-ID` present and neither `RRULE` nor `RDATE` present) on top. How a store migrates or mutates such legacy shared-UID segments upon subsequent `edit` or `delete` operations is intentionally left as an open migration policy question (and rejected on write by the reference oracle).",
-  "store_implication": "1. Write prohibition: No store write operation (`add`, `edit`, `delete`) may ever create a component that carries both `RECURRENCE-ID` and `RRULE`/`RDATE`/`EXDATE` (enforced by invariant I-C-006).\n2. Legacy read-only expansion: When reading an imported or pre-existing persisted calendar containing a legacy shared-UID split segment (`legacy_input: true` in specification scenarios), timeline expansion MUST expand every component carrying `RRULE` or `RDATE` as a recurring segment (applying its own `EXDATE` exclusions) and apply standalone overrides (`RECURRENCE-ID` with neither `RRULE` nor `RDATE`) by matching occurrence `RECURRENCE-ID`.\n3. Open question on write: Modifying (`edit` or `delete`) a `UID` that currently holds legacy shared-UID split segments is unspecified by this specification (requiring an explicit store migration policy, such as upgrading legacy segments to distinct UIDs on write); the reference oracle raises `StoreError` when a write targets such a `UID`.",
+  "rationale": "Per RFC 8984 Section 4.3.1, draft-ietf-calext-jscalendar-icalendar Section 2.1.2, and invariant I-C-006, a conformant calendar store MUST NEVER emit a component carrying both `RECURRENCE-ID` and `RRULE`/`RDATE` on any write operation—splits MUST create a new-UID component per RFC 8984 Section 4.1.3 (R-L3-001). However, imported or pre-existing persisted calendars may contain a component sharing a `UID` with `RECURRENCE-ID` (without `RANGE=THISANDFUTURE`) and `RRULE` in two incompatible real-world shapes: (1) legacy shared-UID split segments created by older stores, where the master was truncated strictly before the segment's `RECURRENCE-ID`; and (2) single-instance overrides emitted by external providers (e.g., iCloud/Apple Calendar feeds) carrying a stray copy of the parent's `RRULE` while the master still generates occurrences at or after `RECURRENCE-ID`. Unconditionally ignoring `RRULE` (as some calendar clients do) would drop future occurrences from existing pre-NEW_UID persisted calendars, whereas unconditionally expanding `RRULE` causes single-instance overrides with stray rules to repeat indefinitely past the master's `UNTIL`. Read-only timeline expansion therefore disambiguates `RECURRENCE-ID` + `RRULE` components by checking whether a master component for the same `UID` still has occurrences at or after `RECURRENCE-ID`: if so, it is treated as a single-instance override (suppressing that master slot and ignoring the stray `RRULE`); otherwise, it is expanded as a legacy shared-UID split segment. Because this is strictly a read-side recovery policy for malformed/legacy inputs (forbidden on write by I-C-006), it is documented here under `STORE_POLICY` rather than added as a write-matrix `PolicyConfig` axis. How a store migrates or mutates legacy shared-UID segments upon subsequent `edit` or `delete` operations remains an open migration policy question (and is rejected on write by the reference oracle).",
+  "store_implication": "1. Write prohibition: No store write operation (`add`, `edit`, `delete`) may ever create a component that carries both `RECURRENCE-ID` and `RRULE`/`RDATE`/`EXDATE` (enforced by invariant I-C-006).\n2. Legacy read-only expansion and stray-RRULE disambiguation: When reading an imported or pre-existing persisted calendar containing a component with `RECURRENCE-ID` (without `RANGE=THISANDFUTURE`) and `RRULE` (`legacy_input: true` in specification scenarios): (a) if a master component (no `RECURRENCE-ID`) for the same `UID` still generates occurrences at or after that `RECURRENCE-ID`, timeline expansion MUST treat the component as a single-instance override—suppressing the matching master occurrence and emitting the override once without expanding its stray `RRULE`; (b) otherwise (when the master was truncated strictly before `RECURRENCE-ID` or is absent), timeline expansion MUST expand the component as a legacy shared-UID recurring segment (applying its own `EXDATE` exclusions) and apply standalone overrides on top. Legacy `RECURRENCE-ID` + `RDATE` segments (without `RRULE`) continue to expand as recurring segments.\n3. Open question on write: Modifying (`edit` or `delete`) a `UID` that currently holds legacy shared-UID split segments is unspecified by this specification (requiring an explicit store migration policy, such as upgrading legacy segments to distinct UIDs on write); the reference oracle raises `StoreError` when a write targets such a `UID`.",
   "edge_cases_and_counterexamples": [
-    "Reading a persisted calendar with `[segment2(uid=U, rid=20250503T090000, rrule=FREQ=DAILY;COUNT=2), master(uid=U, rid=None, rrule=FREQ=DAILY;UNTIL=20250503T085959)]`: read-only expansion emits all 4 occurrences (May 1..2 from master and May 3..4 from segment2) rather than dropping segment2's RRULE.",
+    "Reading a persisted calendar with `[segment2(uid=U, rid=20250503T090000, rrule=FREQ=DAILY;COUNT=2), master(uid=U, rid=None, rrule=FREQ=DAILY;UNTIL=20250503T085959)]`: because the master ends strictly before 2025-05-03T09:00:00, read-only expansion treats segment2 as a legacy split and emits all 4 occurrences (May 1..2 from master and May 3..4 from segment2).",
+    "Reading an imported calendar with `[master(uid=U, dtstart=2025-10-14T18:00, rrule=FREQ=WEEKLY;UNTIL=20251028T220000Z), override(uid=U, rid=20251021T180000, dtstart=2025-10-20T18:00, rrule=FREQ=WEEKLY;COUNT=5)]`: because the master still occurs at/after 2025-10-21T18:00, read-only expansion treats the override as a single-instance override—suppressing the Oct 21 master occurrence and emitting Oct 20 once instead of expanding the stray RRULE past the master's UNTIL.",
     "Attempting to add or produce a component with both `recurrence_id` and `rrule` during a normal store write violates invariant I-C-006 and MUST be rejected."
   ],
   "scenarios": [
@@ -91,6 +92,64 @@
           "dtstart": "2025-05-04T10:00:00",
           "dtend": "2025-05-04T10:30:00",
           "summary": "Legacy Future Segment"
+        }
+      ]
+    },
+    {
+      "name": "stray_rrule_on_single_instance_override_suppresses_master_and_emits_once",
+      "description": "Read-only timeline expansion of an imported calendar where a single-instance override carries a stray RRULE while the master continues at/after RECURRENCE-ID suppresses the master slot and emits the override once without expanding the stray RRULE.",
+      "legacy_input": true,
+      "initial_components": [
+        {
+          "type": "VTIMEZONE",
+          "tz_id": "Europe/Amsterdam"
+        },
+        {
+          "type": "VEVENT",
+          "uid": "stray-rrule-1",
+          "recurrence_id": null,
+          "summary": "Weekly Dinner",
+          "dtstart": "2025-10-14T18:00:00+02:00[Europe/Amsterdam]",
+          "dtend": "2025-10-15T00:00:00+02:00[Europe/Amsterdam]",
+          "rrule": "FREQ=WEEKLY;UNTIL=20251028T220000Z",
+          "sequence": 0
+        },
+        {
+          "type": "VEVENT",
+          "uid": "stray-rrule-1",
+          "recurrence_id": "TZID=Europe/Amsterdam:20251021T180000",
+          "summary": "Weekly Dinner (Moved)",
+          "dtstart": "2025-10-20T18:00:00+02:00[Europe/Amsterdam]",
+          "dtend": "2025-10-21T00:00:00+02:00[Europe/Amsterdam]",
+          "rrule": "FREQ=WEEKLY;COUNT=5",
+          "sequence": 0
+        }
+      ],
+      "operation": {
+        "op": "expand"
+      },
+      "expected_components": null,
+      "expected_timeline": [
+        {
+          "uid": "stray-rrule-1",
+          "recurrence_id": "20251014T180000",
+          "dtstart": "2025-10-14T18:00:00+02:00[Europe/Amsterdam]",
+          "dtend": "2025-10-15T00:00:00+02:00[Europe/Amsterdam]",
+          "summary": "Weekly Dinner"
+        },
+        {
+          "uid": "stray-rrule-1",
+          "recurrence_id": "20251021T180000",
+          "dtstart": "2025-10-20T18:00:00+02:00[Europe/Amsterdam]",
+          "dtend": "2025-10-21T00:00:00+02:00[Europe/Amsterdam]",
+          "summary": "Weekly Dinner (Moved)"
+        },
+        {
+          "uid": "stray-rrule-1",
+          "recurrence_id": "20251028T180000",
+          "dtstart": "2025-10-28T18:00:00+01:00[Europe/Amsterdam]",
+          "dtend": "2025-10-29T00:00:00+01:00[Europe/Amsterdam]",
+          "summary": "Weekly Dinner"
         }
       ]
     }

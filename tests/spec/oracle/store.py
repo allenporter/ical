@@ -1577,14 +1577,7 @@ class ReferenceStore:
         bool,
     ]:
         """Expand recurring segments and apply standalone overrides for a single UID."""
-        recurring_comps = sorted(
-            (
-                c
-                for c in u_comps
-                if c.get("rrule") or c.get("rdate") or c.get("recurrence_id") is None
-            ),
-            key=lambda c: c.get("recurrence_id") is not None,
-        )
+        masters = [c for c in u_comps if c.get("recurrence_id") is None]
         future_overrides = [
             c
             for c in u_comps
@@ -1599,6 +1592,21 @@ class ReferenceStore:
             if c.get("recurrence_id") is not None
             and c.get("recurrence_id_range") == "THISANDFUTURE"
             and (c.get("rrule") or c.get("rdate"))
+        ]
+        ambiguous_rid_rrule = [
+            c
+            for c in u_comps
+            if c.get("recurrence_id") is not None
+            and c.get("recurrence_id_range") != "THISANDFUTURE"
+            and c.get("rrule")
+        ]
+        legacy_rdate_segments = [
+            c
+            for c in u_comps
+            if c.get("recurrence_id") is not None
+            and c.get("recurrence_id_range") != "THISANDFUTURE"
+            and not c.get("rrule")
+            and c.get("rdate")
         ]
         standalone_overrides = [
             c
@@ -1622,9 +1630,11 @@ class ReferenceStore:
             (fc, parse_temporal(fc["recurrence_id"], "recurrence_id"))
             for fc in future_recurring
         ]
-        for rc in recurring_comps:
+        master_pts: list[ParsedTemporal] = []
+
+        def _expand_segment(rc: dict[str, Any], *, is_master: bool) -> None:
             if not rc.get("dtstart"):
-                continue
+                return
             pt_rc = parse_temporal(rc["dtstart"], "dtstart")
             rc_cutoff = future_recurring_cutoff(rc, pt_rc, future_rec_bounds)
             cand_rids = {
@@ -1639,6 +1649,38 @@ class ReferenceStore:
                     continue
                 expanded_map[rid_str] = (pt_occ, dur, rc)
                 slot_pts[rid_str] = pt_occ
+                if is_master:
+                    master_pts.append(pt_occ)
+
+        for rc in masters:
+            _expand_segment(rc, is_master=True)
+
+        # Disambiguate non-THISANDFUTURE components carrying RECURRENCE-ID + RRULE
+        # (R-L3-009): if a master still emits an occurrence at or after RECURRENCE-ID,
+        # treat it as a single-instance override with a stray RRULE; otherwise expand
+        # it as a legacy shared-UID split segment.
+        master_ref = seg_candidates[0][0] if seg_candidates else None
+        legacy_segments: list[dict[str, Any]] = list(legacy_rdate_segments)
+        for comp in ambiguous_rid_rrule:
+            pt_raw = parse_temporal(comp["recurrence_id"], "recurrence_id")
+            pt_rid = (
+                align_rid_to_master(comp["recurrence_id"], master_ref)
+                if master_ref is not None and pt_raw.is_date == master_ref.is_date
+                else pt_raw
+            )
+            if any(
+                pt.is_date == pt_rid.is_date
+                and pt.dt_utc_or_naive >= pt_rid.dt_utc_or_naive
+                for pt in master_pts
+            ):
+                standalone_overrides.append(comp)
+            else:
+                legacy_segments.append(comp)
+
+        for rc in (*legacy_segments, *future_recurring):
+            _expand_segment(rc, is_master=False)
+
+        recurring_comps = [*masters, *legacy_segments, *future_recurring]
 
         # Apply RANGE=THISANDFUTURE overrides (R-L3-011) in chronological boundary
         # order (higher sequence / later component wins ties), shifting all subsequent
