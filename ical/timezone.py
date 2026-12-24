@@ -18,7 +18,7 @@ import enum
 import logging
 from dataclasses import dataclass
 from typing import Annotated, Any, Self
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from pydantic import (
     BeforeValidator,
@@ -408,10 +408,26 @@ class Timezone(ComponentModel):
         fold = 1 if delta < _ZERO and utc_naive + offset < transition.local_onset else 0
         return offset, fold
 
+    def __copy__(self) -> Self:
+        """Return a shallow copy of this timezone."""
+        result = super().__copy__()
+        # Clear the cached timeline so the copy rebuilds on lookup rather than aliasing stale transitions.
+        result._observance_timeline = None
+        return result
+
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Self:
         """Return an independent deep copy of this timezone."""
         result = super().__deepcopy__(memo)
         # Clear the cached timeline so the copy rebuilds from its own copied observances.
+        result._observance_timeline = None
+        return result
+
+    def model_copy(
+        self, *, update: Mapping[str, Any] | None = None, deep: bool = False
+    ) -> Self:
+        """Return a copy of this timezone with optional field updates."""
+        result = super().model_copy(update=update, deep=deep)
+        # Reset here too in case a Pydantic version's model_copy bypasses __copy__/__deepcopy__.
         result._observance_timeline = None
         return result
 

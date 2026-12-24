@@ -1232,3 +1232,106 @@ def test_from_tzinfo_rejects_invalid_timezones(
     """Timezone.from_tzinfo raises TimezoneInfoError for unsupported tzinfo values."""
     with pytest.raises(TimezoneInfoError, match=match):
         Timezone.from_tzinfo(tzinfo)
+
+
+@pytest.mark.parametrize("deep", [False, True], ids=["shallow", "deep"])
+def test_timezone_model_copy_resets_cache(deep: bool) -> None:
+    """model_copy does not alias the original timezone's observance cache."""
+    tz = Timezone.from_tzif("Asia/Tokyo")
+    probe = datetime.datetime(2024, 1, 15, 12, 0)
+    assert tz.get_observance(probe) is not None
+    orig_timeline = tz._observance_timeline
+    assert orig_timeline is not None
+
+    copied = tz.model_copy(deep=deep)
+    assert copied._observance_timeline is None
+    assert tz._observance_timeline is orig_timeline
+
+    copied_obs = copied.get_observance(probe)
+    assert copied_obs is not None
+    assert copied_obs.observance.tz_offset_to.offset == datetime.timedelta(hours=9)
+    assert copied._observance_timeline is not None
+    assert copied._observance_timeline is not orig_timeline
+
+
+def test_timezone_copy_resets_cache() -> None:
+    """copy.copy clears the observance cache so reassigned observances take effect."""
+    tz = Timezone.from_tzif("Asia/Tokyo")
+    probe = datetime.datetime(2024, 1, 15, 12, 0)
+    assert tz.get_observance(probe) is not None
+    orig_timeline = tz._observance_timeline
+    assert orig_timeline is not None
+
+    copied = copy.copy(tz)
+    assert copied._observance_timeline is None
+    assert tz._observance_timeline is orig_timeline
+
+    copied.standard = [
+        Observance(
+            dtstart=datetime.datetime(2010, 1, 1, 0, 0),
+            tzoffsetfrom=UtcOffset(datetime.timedelta(hours=5)),
+            tzoffsetto=UtcOffset(datetime.timedelta(hours=5)),
+        )
+    ]
+    assert IcsTimezoneInfo.from_timezone(copied).utcoffset(probe) == datetime.timedelta(
+        hours=5
+    )
+    assert IcsTimezoneInfo.from_timezone(tz).utcoffset(probe) == datetime.timedelta(
+        hours=9
+    )
+
+
+@pytest.mark.parametrize("deep", [False, True], ids=["shallow", "deep"])
+def test_timezone_model_copy_update_standard_rebuilds_observances(deep: bool) -> None:
+    """model_copy(update={'standard': ...}) rebuilds offsets from the updated standard."""
+    tz = Timezone.from_tzif("Asia/Tokyo")
+    probe = datetime.datetime(2024, 1, 15, 12, 0)
+    assert tz.get_observance(probe) is not None
+    orig_timeline = tz._observance_timeline
+    assert orig_timeline is not None
+
+    new_standard = [
+        Observance(
+            dtstart=datetime.datetime(2010, 1, 1, 0, 0),
+            tzoffsetfrom=UtcOffset(datetime.timedelta(hours=5)),
+            tzoffsetto=UtcOffset(datetime.timedelta(hours=5)),
+        )
+    ]
+    copied = tz.model_copy(update={"standard": new_standard}, deep=deep)
+    assert copied._observance_timeline is None
+    assert tz._observance_timeline is orig_timeline
+
+    copied_tzinfo = IcsTimezoneInfo.from_timezone(copied)
+    assert copied_tzinfo.utcoffset(probe) == datetime.timedelta(hours=5)
+    assert datetime.datetime(2024, 1, 15, 12, 0, tzinfo=datetime.UTC).astimezone(
+        copied_tzinfo
+    ).utcoffset() == datetime.timedelta(hours=5)
+    assert IcsTimezoneInfo.from_timezone(tz).utcoffset(probe) == datetime.timedelta(
+        hours=9
+    )
+
+
+@pytest.mark.parametrize("deep", [False, True], ids=["shallow", "deep"])
+def test_timezone_model_copy_update_daylight_rebuilds_observances(deep: bool) -> None:
+    """model_copy(update={'daylight': ...}) rebuilds offsets from the updated daylight."""
+    tz = Timezone.from_tzif("America/New_York")
+    summer_probe = datetime.datetime(2024, 7, 15, 12, 0)
+    assert tz.get_observance(summer_probe) is not None
+    orig_timeline = tz._observance_timeline
+    assert orig_timeline is not None
+
+    new_daylight = [
+        tz.daylight[0].model_copy(
+            update={"tz_offset_to": UtcOffset(datetime.timedelta(hours=-3))}
+        )
+    ]
+    copied = tz.model_copy(update={"daylight": new_daylight}, deep=deep)
+    assert copied._observance_timeline is None
+    assert tz._observance_timeline is orig_timeline
+
+    assert IcsTimezoneInfo.from_timezone(copied).utcoffset(
+        summer_probe
+    ) == datetime.timedelta(hours=-3)
+    assert IcsTimezoneInfo.from_timezone(tz).utcoffset(
+        summer_probe
+    ) == datetime.timedelta(hours=-4)
