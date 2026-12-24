@@ -184,6 +184,28 @@ def _make_shifter(
     return shift_zoned, delta
 
 
+def is_this_and_future_override(item: Event | Todo | Journal) -> bool:
+    """Return True if ``item`` carries ``RECURRENCE-ID;RANGE=THISANDFUTURE``."""
+    return (
+        item.recurrence_id is not None
+        and item.recurrence_id.range == Range.THIS_AND_FUTURE
+    )
+
+
+def is_non_recurring_override(item: Event | Todo | Journal) -> bool:
+    """Return True if ``item`` is a non-recurring ``RECURRENCE-ID`` override."""
+    return item.recurrence_id is not None and not item.recurring
+
+
+def is_single_instance_override(item: Event | Todo | Journal) -> bool:
+    """Return True if ``item`` is a non-recurring single-instance override."""
+    return (
+        item.recurrence_id is not None
+        and item.recurrence_id.range != Range.THIS_AND_FUTURE
+        and not item.recurring
+    )
+
+
 def _parse_rid(item: Event | Todo | Journal) -> _DateOrDatetime | None:
     """Parse an item's ``RECURRENCE-ID`` into a date or datetime, or None."""
     if not item.recurrence_id:
@@ -225,8 +247,8 @@ def find_stray_rrule_override_ids(uid_items: list[ItemType]) -> set[int]:
     ambiguous = [
         item
         for item in uid_items
-        if item.recurrence_id
-        and item.recurrence_id.range != Range.THIS_AND_FUTURE
+        if item.recurrence_id is not None
+        and not is_this_and_future_override(item)
         and item.rrule
     ]
     if not ambiguous:
@@ -261,6 +283,52 @@ class RecurringSlice(Generic[ItemType]):
     shift_dt: ShiftFn | None = None
 
 
+def _applicable_this_and_future(
+    future_items: list[tuple[ItemType, _DateOrDatetime, bool]],
+    series: ItemType,
+    series_dtstart: _DateOrDatetime,
+) -> tuple[list[tuple[_DateOrDatetime, ItemType, bool]], set[int]]:
+    """Return sorted, deduplicated ``THISANDFUTURE`` entries applicable to ``series``.
+
+    Entries are resolved into ``series_dtstart``'s coordinate space, filtered to
+    bounds strictly after ``series``'s own ``RECURRENCE-ID`` (if any), and
+    deduplicated per bound keeping the highest ``SEQUENCE`` (tie-broken by
+    input order). Also returns the ``id()`` set of superseded non-recurring
+    overrides so callers can mark them consumed.
+    """
+    series_rid = _parse_rid(series)
+    series_bound = (
+        _resolve_bound(series_rid, series_dtstart) if series_rid is not None else None
+    )
+
+    applicable: list[tuple[_DateOrDatetime, ItemType, bool]] = []
+    for ov_item, rid_val, ov_is_recurring in future_items:
+        if ov_item is series:
+            continue
+        bound = _resolve_bound(rid_val, series_dtstart)
+        if bound is None:
+            continue
+        if series_bound is not None and (
+            bound == series_bound or not _is_at_or_after(bound, series_bound)
+        ):
+            continue
+        applicable.append((bound, ov_item, ov_is_recurring))
+
+    if not applicable:
+        return [], set()
+
+    applicable.sort(key=lambda entry: (entry[0], entry[1].sequence or 0))
+    # Keep only the highest-SEQUENCE override at each bound; record any
+    # superseded non-recurring override so it does not leak as standalone.
+    superseded_ids: set[int] = set()
+    by_bound: dict[_DateOrDatetime, tuple[_DateOrDatetime, ItemType, bool]] = {}
+    for entry in applicable:
+        if (prev := by_bound.get(entry[0])) is not None and not prev[2]:
+            superseded_ids.add(id(prev[1]))
+        by_bound[entry[0]] = entry
+    return list(by_bound.values()), superseded_ids
+
+
 def plan_this_and_future_uid(
     uid_items: list[ItemType],
     stray_rrule_ids: set[int],
@@ -277,7 +345,7 @@ def plan_this_and_future_uid(
         else:
             non_recurring_items.append(item)
 
-        if item.recurrence_id and item.recurrence_id.range == Range.THIS_AND_FUTURE:
+        if is_this_and_future_override(item):
             rid_val = _parse_rid(item)
             if rid_val is not None:
                 future_items.append((item, rid_val, recur is not None))
@@ -290,39 +358,13 @@ def plan_this_and_future_uid(
             slices.append(RecurringSlice(item=series, dates=recur))
             continue
 
-        series_rid = _parse_rid(series)
-        series_bound = (
-            _resolve_bound(series_rid, series.dtstart)
-            if series_rid is not None
-            else None
+        applicable, superseded_ids = _applicable_this_and_future(
+            future_items, series, series.dtstart
         )
-
-        applicable: list[tuple[_DateOrDatetime, ItemType, bool]] = []
-        for ov_item, rid_val, ov_is_recurring in future_items:
-            if ov_item is series:
-                continue
-            bound = _resolve_bound(rid_val, series.dtstart)
-            if bound is None:
-                continue
-            if series_bound is not None and (
-                bound == series_bound or not _is_at_or_after(bound, series_bound)
-            ):
-                continue
-            applicable.append((bound, ov_item, ov_is_recurring))
-
+        consumed_ids.update(superseded_ids)
         if not applicable:
             slices.append(RecurringSlice(item=series, dates=recur))
             continue
-
-        applicable.sort(key=lambda entry: (entry[0], entry[1].sequence or 0))
-        # Keep only the highest-SEQUENCE override at each bound; mark any
-        # superseded non-recurring override consumed so it does not leak.
-        by_bound: dict[_DateOrDatetime, tuple[_DateOrDatetime, ItemType, bool]] = {}
-        for entry in applicable:
-            if (prev := by_bound.get(entry[0])) is not None and not prev[2]:
-                consumed_ids.add(id(prev[1]))
-            by_bound[entry[0]] = entry
-        applicable = list(by_bound.values())
 
         # Master segment: everything strictly before the first THISANDFUTURE bound.
         slices.append(
@@ -367,7 +409,8 @@ def active_this_and_future_override(
 
     Finds the highest-bound (tie-broken by ``SEQUENCE``) non-recurring
     ``RANGE=THISANDFUTURE`` override sharing ``master.uid`` whose bound is at or
-    before ``target_slot``.
+    before ``target_slot``, stopping if a recurring ``RANGE=THISANDFUTURE``
+    segment supersedes ``master`` at or before ``target_slot``.
     """
     if (
         master.uid is None
@@ -376,33 +419,25 @@ def active_this_and_future_override(
     ):
         return None
 
-    best_bound: _DateOrDatetime | None = None
-    best_seq = -1
-    best_item: ItemType | None = None
+    future_items: list[tuple[ItemType, _DateOrDatetime, bool]] = []
     for other in items:
-        if (
-            other is master
-            or other.uid != master.uid
-            or other.recurrence_id is None
-            or other.recurrence_id.range != Range.THIS_AND_FUTURE
-            or other.recurring
-        ):
+        if other.uid != master.uid or not is_this_and_future_override(other):
             continue
-        if (
-            (rid_val := _parse_rid(other)) is None
-            or (bound := _resolve_bound(rid_val, master.dtstart)) is None
-            or not _is_at_or_after(target_bound, bound)
-        ):
-            continue
-        seq = other.sequence or 0
-        if (
-            best_bound is None
-            or (bound != best_bound and _is_at_or_after(bound, best_bound))
-            or (bound == best_bound and seq >= best_seq)
-        ):
-            best_bound = bound
-            best_seq = seq
-            best_item = other
+        if (rid_val := _parse_rid(other)) is not None:
+            future_items.append((other, rid_val, other.recurring))
+
+    applicable, _ = _applicable_this_and_future(future_items, master, master.dtstart)
+    best_bound: _DateOrDatetime | None = None
+    best_item: ItemType | None = None
+    for bound, ov_item, ov_is_recurring in applicable:
+        if not _is_at_or_after(target_bound, bound):
+            break
+        if ov_is_recurring:
+            # A recurring THISANDFUTURE segment at or before target_bound
+            # supersedes master and any earlier non-recurring override.
+            return None
+        best_bound = bound
+        best_item = ov_item
 
     if best_item is None or best_bound is None:
         return None

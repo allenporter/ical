@@ -30,7 +30,12 @@ import datetime
 import logging
 from typing import Any, Generic, TypeVar, cast
 
-from ._recur_range import active_this_and_future_override
+from ._recur_range import (
+    active_this_and_future_override,
+    is_non_recurring_override,
+    is_single_instance_override,
+    is_this_and_future_override,
+)
 from ._store_recur import (
     align_recurrence_id_value,
     aligned_recurrence_id,
@@ -87,10 +92,10 @@ class _SplitFuturePlan(Generic[_T]):
 
 def _split_norm(
     dtstart: datetime.date | datetime.datetime, recurrence_id: str
-) -> tuple[datetime.tzinfo | None, datetime.datetime]:
-    """Return (tzinfo, comparable split instant) for a recurrence_id in dtstart's series."""
-    tzinfo = tzinfo_of(dtstart)
-    return tzinfo, comparable_in_series(RecurrenceId.to_value(recurrence_id), tzinfo)
+) -> datetime.datetime:
+    """Return the comparable split instant for a recurrence_id in dtstart's series."""
+    split_dt = parse_rid_with_default_tz(recurrence_id, dtstart)
+    return comparable_in_series(split_dt, tzinfo_of(dtstart))
 
 
 def _inherit_this_and_future_override(
@@ -327,7 +332,7 @@ class GenericStore(Generic[_T]):
             and truncated_master is not None
             and truncated_master.dtstart is not None
         ):
-            _, split_norm = _split_norm(truncated_master.dtstart, recurrence_id)
+            split_norm = _split_norm(truncated_master.dtstart, recurrence_id)
             self._purge_future_overrides(
                 uid, truncated_master, truncated_master.dtstart, split_norm
             )
@@ -350,17 +355,20 @@ class GenericStore(Generic[_T]):
     def _future_overrides(
         self,
         uid: str,
-        tzinfo: datetime.tzinfo | None,
+        dtstart: datetime.date | datetime.datetime,
         split_norm: datetime.datetime,
     ) -> list[_T]:
         """Return standalone overrides for uid with RECURRENCE-ID at/after split_norm."""
+        tzinfo = tzinfo_of(dtstart)
         return [
             other
             for other in self._items
             if other.uid == uid
+            and is_non_recurring_override(other)
             and other.recurrence_id is not None
-            and not other.recurring
-            and comparable_in_series(RecurrenceId.to_value(other.recurrence_id), tzinfo)
+            and comparable_in_series(
+                parse_rid_with_default_tz(other.recurrence_id, dtstart), tzinfo
+            )
             >= split_norm
         ]
 
@@ -381,7 +389,7 @@ class GenericStore(Generic[_T]):
         split_norm: datetime.datetime,
     ) -> _T:
         """Remove standalone overrides at/after split_norm and keep master valid."""
-        for ov in self._future_overrides(uid, tzinfo_of(dtstart), split_norm):
+        for ov in self._future_overrides(uid, dtstart, split_norm):
             self._items.remove(ov)
         # Keep master recurring if a prior override still references it so the
         # timeline suppresses master's DTSTART in favor of the override.
@@ -392,14 +400,17 @@ class GenericStore(Generic[_T]):
     def _strip_discarded_override_exdates(
         self,
         uid: str,
-        tzinfo: datetime.tzinfo | None,
+        dtstart: datetime.date | datetime.datetime,
         split_norm: datetime.datetime,
         exdates: list[datetime.date | datetime.datetime],
     ) -> list[datetime.date | datetime.datetime]:
         """Drop legacy dual-EXDATEs for overrides that THIS_AND_FUTURE will discard."""
+        tzinfo = tzinfo_of(dtstart)
         discarded = {
-            comparable_in_series(RecurrenceId.to_value(ov.recurrence_id), tzinfo)
-            for ov in self._future_overrides(uid, tzinfo, split_norm)
+            comparable_in_series(
+                parse_rid_with_default_tz(ov.recurrence_id, dtstart), tzinfo
+            )
+            for ov in self._future_overrides(uid, dtstart, split_norm)
             if ov.recurrence_id is not None
         }
         return [
@@ -456,8 +467,7 @@ class GenericStore(Generic[_T]):
         if (
             recurrence_id
             and recurrence_range == Range.NONE
-            and store_item.recurrence_id is not None
-            and store_item.recurrence_id.range == Range.THIS_AND_FUTURE
+            and is_this_and_future_override(store_item)
         ):
             return None
 
@@ -567,9 +577,7 @@ class GenericStore(Generic[_T]):
                 (
                     (idx, itm)
                     for idx, itm in matched
-                    if itm.recurrence_id is not None
-                    and itm.recurrence_id.range != Range.THIS_AND_FUTURE
-                    and not itm.recurring
+                    if is_single_instance_override(itm)
                 ),
                 None,
             )
@@ -610,10 +618,10 @@ class GenericStore(Generic[_T]):
         ):
             # Strip legacy dual-EXDATEs for standalone overrides that this
             # first-instance THIS_AND_FUTURE edit is about to discard.
-            tzinfo, split_norm = _split_norm(store_item.dtstart, first_instance_rid)
+            split_norm = _split_norm(store_item.dtstart, first_instance_rid)
             update["exdate"] = self._strip_discarded_override_exdates(
                 store_item.uid,
-                tzinfo,
+                store_item.dtstart,
                 split_norm,
                 store_item.exdate,
             )
@@ -678,8 +686,8 @@ class GenericStore(Generic[_T]):
                 store_item.rrule is None
                 or item.rrule.as_rrule_str() != store_item.rrule.as_rrule_str()
             )
-            if (store_item.recurring and rrule_changed) or (
-                store_item.recurrence_id is not None and not store_item.recurring
+            if (store_item.recurring and rrule_changed) or is_non_recurring_override(
+                store_item
             ):
                 raise self._exc(
                     f"Can't update single instance with rrule (rrule={item.rrule})"
@@ -739,7 +747,7 @@ class GenericStore(Generic[_T]):
             return
 
         self._timezones.extend(new_timezones)
-        if store_item.recurrence_id is not None and not store_item.recurring:
+        if is_non_recurring_override(store_item):
             self._items[store_index] = new_item
         else:
             # Forking from a recurring master uses RFC_OVERRIDE_ONLY (no EXDATE).
@@ -814,13 +822,7 @@ class GenericStore(Generic[_T]):
         tzinfo = tzinfo_of(store_dtstart)
         split_dt = parse_rid_with_default_tz(recurrence_id, store_dtstart)
         split_norm = comparable_in_series(split_dt, tzinfo)
-        orig_slot = (
-            split_dt.astimezone(tzinfo)
-            if isinstance(split_dt, datetime.datetime)
-            and split_dt.tzinfo is not None
-            and tzinfo is not None
-            else split_dt
-        )
+        orig_slot = align_recurrence_id_value(recurrence_id, store_dtstart)
         new_base_item, duration_source, effective_slot = (
             _inherit_this_and_future_override(self._items, store_item, orig_slot)
         )
@@ -860,7 +862,7 @@ class GenericStore(Generic[_T]):
             ]
             if future_exdates and store_item.uid is not None:
                 future_exdates = self._strip_discarded_override_exdates(
-                    store_item.uid, tzinfo, split_norm, future_exdates
+                    store_item.uid, store_dtstart, split_norm, future_exdates
                 )
             future_update["exdate"] = future_exdates
         if partial_update.get("dtstart") is not None or effective_slot != orig_slot:
@@ -920,9 +922,8 @@ class GenericStore(Generic[_T]):
             **truncate_item_before(store_item, store_dtstart, plan.split_dt),
             **self._revision_update(store_item),
         }
-        tzinfo = tzinfo_of(store_dtstart)
         future_overrides = (
-            self._future_overrides(store_item.uid, tzinfo, plan.split_norm)
+            self._future_overrides(store_item.uid, store_dtstart, plan.split_norm)
             if store_item.uid is not None
             else []
         )

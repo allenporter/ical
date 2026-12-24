@@ -19,8 +19,13 @@ from .iter import (
     LazySortableItem,
     SortableItem,
 )
-from ._recur_range import find_stray_rrule_override_ids, plan_this_and_future_uid
-from .types.recur import Range, RecurrenceId
+from ._recur_range import (
+    find_stray_rrule_override_ids,
+    is_single_instance_override,
+    is_this_and_future_override,
+    plan_this_and_future_uid,
+)
+from .types.recur import RecurrenceId
 from .types.period import Period
 from .event import Event
 from .todo import Todo
@@ -225,9 +230,8 @@ def merge_and_expand_items(
         exclude_ids = [
             item.recurrence_id
             for item in uid_items
-            if item.recurrence_id
-            and item.recurrence_id.range != Range.THIS_AND_FUTURE
-            and ((not item.rrule and not item.rdate) or id(item) in stray_rrule_ids)
+            if item.recurrence_id is not None
+            and (is_single_instance_override(item) or id(item) in stray_rrule_ids)
         ]
 
         # Imported calendars may carry RECURRENCE-ID;RANGE=THISANDFUTURE overrides
@@ -235,10 +239,7 @@ def merge_and_expand_items(
         # of a recurring series. Split the series into one bounded, shifted stream
         # per slice so each stream stays chronologically sorted for MergedIterable,
         # while still excluding separate single-instance overrides.
-        if any(
-            item.recurrence_id and item.recurrence_id.range == Range.THIS_AND_FUTURE
-            for item in uid_items
-        ):
+        if any(is_this_and_future_override(item) for item in uid_items):
             slices, standalone_items = plan_this_and_future_uid(
                 uid_items, stray_rrule_ids
             )
