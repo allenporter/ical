@@ -49,6 +49,23 @@ def test_invalid_format(ics: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("PROP;", id="after-property-name"),
+        pytest.param("0;", id="single-char-name"),
+        pytest.param("PROP;P=1;", id="after-param"),
+        pytest.param("PROP;P=1,2;", id="after-multi-value-param"),
+        pytest.param('PROP;P="a:b";', id="after-quoted-param-with-colon"),
+        pytest.param("PROP;P1=1;P2=2;", id="after-multiple-params"),
+    ],
+)
+def test_trailing_semicolon_without_colon_raises_parse_error(line: str) -> None:
+    """Contentlines ending in ';' without a ':' value delimiter raise CalendarParseError."""
+    with pytest.raises(CalendarParseError, match="missing ':' value delimiter"):
+        ParsedProperty.from_ics(line)
+
+
+@pytest.mark.parametrize(
     "ics",
     [
         "X-TEST-BLANK;VALUE=URI;X-TEST-BLANK-PARAM=:VALUE",
