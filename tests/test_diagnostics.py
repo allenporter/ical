@@ -75,3 +75,81 @@ def test_redact_crlf_stream() -> None:
         "END:VEVENT",
         "END:VCALENDAR",
     ]
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("begin:vcalendar", "begin:vcalendar"),
+        ("Begin:VEvent", "Begin:VEvent"),
+        ("end:vcalendar", "end:vcalendar"),
+        ("dtstart:20250101T120000Z", "dtstart:20250101T120000Z"),
+        (
+            "DtStart;tzid=America/New_York:20250101T120000",
+            "DtStart;tzid=America/New_York:20250101T120000",
+        ),
+        ("last-modified:20250101T120000Z", "last-modified:20250101T120000Z"),
+        ("summary:Private meeting", "summary:***"),
+        (
+            'Description;altrep="https://secret.example.com":Details',
+            "Description:***",
+        ),
+    ],
+    ids=[
+        "lowercase-begin",
+        "mixed-case-begin",
+        "lowercase-end",
+        "lowercase-dtstart",
+        "mixed-case-dtstart-param",
+        "lowercase-last-modified",
+        "lowercase-summary-redacted",
+        "mixed-case-description-param-redacted",
+    ],
+)
+def test_redact_case_insensitive_property_names(line: str, expected: str) -> None:
+    """Test that allowlist matching is case-insensitive for property names."""
+    assert list(redact_ics(line)) == [expected]
+
+
+def test_redact_case_insensitive_custom_allowlist() -> None:
+    """Test that custom allowlists match property names regardless of case."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "dtstart:20250101T120000Z\n"
+        "DTEND:20250101T130000Z\n"
+        "summary:Private meeting\n"
+        "END:VCALENDAR"
+    )
+    assert list(redact_ics(ics, component_allowlist={"begin", "DtStart", "end"})) == [
+        "BEGIN:VCALENDAR",
+        "dtstart:20250101T120000Z",
+        "DTEND:***",
+        "summary:***",
+        "END:VCALENDAR",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("line", "allowlist", "expected"),
+    [
+        ("beg\u0131n:secret", None, "beg\u0131n:***"),
+        ("dt\u017ftart:secret", None, "dt\u017ftart:***"),
+        ("dt\ufb05art:secret", None, "dt\ufb05art:***"),
+        ("last-modi\ufb01ed:secret", None, "last-modi\ufb01ed:***"),
+        ("cla\u00df:secret", {"CLASS"}, "cla\u00df:***"),
+        ("CLASS:secret", {"cla\u00df"}, "CLASS:***"),
+    ],
+    ids=[
+        "turkish-dotless-i",
+        "long-s",
+        "ligature-st",
+        "ligature-fi",
+        "sharp-s-line",
+        "sharp-s-allowlist",
+    ],
+)
+def test_redact_non_ascii_names_do_not_match_allowlist(
+    line: str, allowlist: set[str] | None, expected: str
+) -> None:
+    """Test that non-ASCII characters cannot fold onto ASCII allowlist names."""
+    assert list(redact_ics(line, component_allowlist=allowlist)) == [expected]
