@@ -376,39 +376,61 @@ else:
 
 
 def test_dst_caches_transitions_per_year() -> None:
-    """TzInfo.dst() should compute year transitions at most once per year.
-
-    Direct unit-level guard on the cache: with the as_rrule() helper
-    spied on, calling dst() many times across only two distinct years
-    must trigger at most two rrule constructions per transition rule
-    (one for dst_start, one for dst_end), regardless of the number of
-    dst() calls.
-    """
+    """TzInfo.dst() should compute year transitions at most once per (rule_date, year)."""
     tz = timezoneinfo.read_tzinfo("America/Los_Angeles")
-
-    original_as_rrule = tz_rule.RuleDate.as_rrule
-    call_count = 0
-
-    def counting_as_rrule(self, dtstart=None):  # type: ignore[no-untyped-def]
-        nonlocal call_count
-        call_count += 1
-        return original_as_rrule(self, dtstart)
-
-    with patch.object(tz_rule.RuleDate, "as_rrule", counting_as_rrule):
+    timezoneinfo._get_rule_date_transition.cache_clear()
+    try:
         # Hammer dst() with many datetimes in only two distinct years.
         for _ in range(1000):
             tz.dst(datetime.datetime(2024, 3, 15, 12, 0, 0))
             tz.dst(datetime.datetime(2024, 11, 15, 12, 0, 0))
             tz.dst(datetime.datetime(2025, 3, 15, 12, 0, 0))
             tz.dst(datetime.datetime(2025, 11, 15, 12, 0, 0))
+        info = timezoneinfo._get_rule_date_transition.cache_info()
+    finally:
+        timezoneinfo._get_rule_date_transition.cache_clear()
 
-    # Two distinct years * two transition rules (dst_start + dst_end) = 4.
-    assert call_count <= 4, (
-        f"RuleDate.as_rrule called {call_count} times; expected <= 4 "
-        "(once per (year, transition)). The per-year cache in "
-        "TzInfo.dst() appears to be broken, which causes severe "
-        "performance regressions for large calendars."
-    )
+    # Two distinct years * two transition rules (dst_start + dst_end) = 4 misses;
+    # 1000 iterations * 4 dst() calls * 2 transitions = 8000 total lookups.
+    assert info.misses == 4
+    assert info.hits == 7996
+
+
+@pytest.mark.parametrize(
+    ("tz_str", "transition"),
+    [
+        pytest.param(
+            "STD0DST-1,M2.5.4/2,M10.5.0/2",
+            datetime.datetime(2024, 2, 29, 2, 0),
+            id="leap-feb-5th-thursday",
+        ),
+        pytest.param(
+            "STD0DST-1,M2.5.0/2,M10.5.0/2",
+            datetime.datetime(2024, 2, 25, 2, 0),
+            id="leap-feb-4th-sunday",
+        ),
+        pytest.param(
+            "STD0DST-1,M2.5.6/2,M10.5.0/2",
+            datetime.datetime(2025, 2, 22, 2, 0),
+            id="non-leap-feb-4th-saturday",
+        ),
+        pytest.param(
+            "STD0DST-1,M3.3.1/2,M10.5.0/2",
+            datetime.datetime(2024, 3, 18, 2, 0),
+            id="week-3-monday",
+        ),
+    ],
+)
+def test_tzinfo_rule_date_calendar_edges(
+    tz_str: str,
+    transition: datetime.datetime,
+) -> None:
+    """Verify TzInfo DST transitions for February leap/non-leap and week-3 rules."""
+    tz = timezoneinfo.TzInfo(tz_rule.parse_tz_rule(tz_str))
+    before = transition - datetime.timedelta(minutes=1)
+    after = transition + datetime.timedelta(hours=1)
+    assert tz.utcoffset(before) == datetime.timedelta(0)
+    assert tz.utcoffset(after) == datetime.timedelta(hours=1)
 
 
 @pytest.mark.benchmark(min_rounds=1, warmup=False)

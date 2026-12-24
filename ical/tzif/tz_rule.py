@@ -106,7 +106,7 @@ class _OffsetRRule(Iterable[datetime.datetime]):
             )
 
 
-@dataclass
+@dataclass(frozen=True)
 class RuleDate:
     """A date referenced in a timezone rule."""
 

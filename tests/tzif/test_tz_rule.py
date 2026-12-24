@@ -1,7 +1,8 @@
 """Tests for the tzif library."""
 
+import dataclasses
 import datetime
-from typing import Any
+from typing import Any, cast
 
 from dateutil import rrule as du_rrule
 import pytest
@@ -386,3 +387,23 @@ def test_tzinfo_boundary_years_with_extended_posix_offsets_do_not_overflow(
             datetime.timedelta(hours=-5),
             datetime.timedelta(hours=-4),
         )
+
+
+def test_rule_date_is_frozen_and_hashable() -> None:
+    """Verify RuleDate is immutable and supports value-based hashing."""
+    rule_date = tz_rule.RuleDate(
+        month=3,
+        day_of_week=0,
+        week_of_month=2,
+        time=datetime.timedelta(hours=2),
+    )
+    equal_rule_date = tz_rule.RuleDate(
+        month=3,
+        day_of_week=0,
+        week_of_month=2,
+        time=datetime.timedelta(hours=2),
+    )
+    assert hash(rule_date) == hash(equal_rule_date)
+    assert len({rule_date, equal_rule_date}) == 1
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        cast(Any, rule_date).month = 4
