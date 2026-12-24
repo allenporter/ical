@@ -90,6 +90,11 @@ def test_computed_duration_no_start_duration():
     assert todo.computed_duration == datetime.timedelta(days=1)
 
 
+def test_start_datetime_without_dtstart() -> None:
+    """A todo without dtstart has a None start_datetime."""
+    assert Todo().start_datetime is None
+
+
 @pytest.mark.parametrize(
     ("params"),
     [
