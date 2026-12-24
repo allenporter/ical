@@ -84,6 +84,54 @@ def test_timezone_observence_start_time_validation() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "rdate_value",
+    [
+        pytest.param(datetime.datetime(2026, 3, 29, 2, tzinfo=datetime.UTC), id="utc"),
+        pytest.param(
+            datetime.datetime(
+                2026,
+                3,
+                29,
+                2,
+                tzinfo=datetime.timezone(datetime.timedelta(hours=2)),
+            ),
+            id="fixed-offset",
+        ),
+    ],
+)
+def test_observance_rdate_rejects_aware_datetime(
+    rdate_value: datetime.datetime,
+) -> None:
+    """Observance RDATE must be naive local time per RFC 5545 §3.6.5."""
+    with pytest.raises(CalendarParseError, match=r"RDATE must be in local time format"):
+        Observance(
+            start=datetime.datetime(2025, 3, 30, 2, 0),
+            tz_offset_to=UtcOffset(datetime.timedelta(hours=2)),
+            tz_offset_from=UtcOffset(datetime.timedelta(hours=1)),
+            rdate=[rdate_value],
+        )
+
+
+def test_observance_rdate_rejects_aware_datetime_from_ics() -> None:
+    """Parsing a VTIMEZONE observance with a UTC RDATE raises CalendarParseError."""
+    ics_content = """BEGIN:VCALENDAR
+PRODID:-//Test//EN
+VERSION:2.0
+BEGIN:VTIMEZONE
+TZID:Custom/AwareRdate
+BEGIN:STANDARD
+DTSTART:20251026T030000
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+RDATE:20261025T030000Z
+END:STANDARD
+END:VTIMEZONE
+END:VCALENDAR"""
+    with pytest.raises(CalendarParseError, match=r"RDATE must be in local time format"):
+        IcsCalendarStream.calendar_from_ics(ics_content)
+
+
 @freeze_time("2022-08-22 12:30:00")
 def test_from_tzif_timezoneinfo_with_dst(
     mock_prodid: Generator[None, None, None],

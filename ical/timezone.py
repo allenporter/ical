@@ -138,6 +138,17 @@ class Observance(ComponentModel):
             raise ValueError(f"Start time must be in local time format: {value}")
         return value
 
+    @field_validator("rdate")
+    @classmethod
+    def verify_rdate_local_time(
+        cls, values: list[datetime.date | datetime.datetime]
+    ) -> list[datetime.date | datetime.datetime]:
+        """Validate that rdate values are specified in local time."""
+        for value in values:
+            if isinstance(value, datetime.datetime) and value.tzinfo is not None:
+                raise ValueError(f"RDATE must be in local time format: {value}")
+        return values
+
 
 class _ObservanceType(enum.StrEnum):
     """Type of a timezone observance."""
