@@ -45,7 +45,6 @@ from .calendar import Calendar
 from .component import ComponentModel
 from .parsing.component import EncodeOptions, encode_content, parse_content
 from .exceptions import CalendarFetchError, CalendarParseError
-from pydantic import ConfigDict
 
 if TYPE_CHECKING:
     import aiohttp
@@ -219,8 +218,3 @@ class IcsCalendarStream(CalendarStream):
         """
         stream = cls(vcalendar=[calendar])
         return stream.ics(options=options)
-
-    model_config = ConfigDict(
-        validate_assignment=True,
-        populate_by_name=True,
-    )
