@@ -1,0 +1,5 @@
+---
+- rfc: "RFC 9253"
+  file: rfc9253.yaml
+  local_txt_gz: tests/spec/rfcs/rfc9253.txt.gz
+  title: Support for iCalendar Relationships

@@ -1,0 +1,113 @@
+---
+rfc: "RFC 9253"
+title: Support for iCalendar Relationships
+
+non_applicable_sections:
+  - id: "1.6"
+    reason: Boilerplate BCP 14 / RFC 2119 key word and ABNF conventions.
+
+sections:
+  - id: "1.4"
+    title: Linked Relationships
+    requirements:
+      - id: REQ-9253-1.4-1
+        summary: LINK property MUST NOT be treated as an ATTACH attachment.
+        status: not_implemented
+        maturity: none
+        details: LINK is not yet modeled as a dedicated property; unknown properties are preserved as extras rather than mapped to ATTACH.
+
+  - id: "2"
+    title: LINK Property Reference Types
+    requirements:
+      - id: REQ-9253-2-1
+        summary: LINK property VALUE=UID MUST refer to another component within the same collection; also support URI and XML-REFERENCE value types.
+        status: not_implemented
+        maturity: none
+
+  - id: "4"
+    title: New Temporal RELTYPE Parameter Values
+    requirements:
+      - id: REQ-9253-4-1
+        summary: Support temporal RELTYPE values FINISHTOSTART, FINISHTOFINISH, STARTTOFINISH, and STARTTOSTART.
+        status: partial
+        maturity: basic
+        details: RelationshipType inherits ExtensibleEnum so temporal RELTYPE strings round-trip, without dedicated enum members or scheduling semantics.
+
+  - id: "5"
+    title: Additional New RELTYPE Parameter Values
+    requirements:
+      - id: REQ-9253-5-1
+        summary: Support RELTYPE=FIRST and RELTYPE=NEXT ordering relationships for split recurrence chains.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-T-010
+        cross_rfc_invariants:
+          - id: I-K-008
+            rationale: Enforces acyclic, linear RELTYPE=NEXT/FIRST split chains on iCalendar RELATED-TO properties (RFC 9253 Section 5); the invariant's primary citation is JSCalendar RFC 8984 Section 1.4.10.
+      - id: REQ-9253-5-2
+        summary: Support RELTYPE=DEPENDS-ON, RELTYPE=REFID, and RELTYPE=CONCEPT parameter values.
+        status: partial
+        maturity: basic
+        details: RelationshipType inherits ExtensibleEnum so these values round-trip as custom strings, without dedicated enum members or semantics.
+
+  - id: "6.1"
+    title: Link Relation
+    requirements:
+      - id: REQ-9253-6.1-1
+        summary: LINKREL parameter MUST be specified on all LINK properties to define the reference type.
+        status: not_implemented
+        maturity: none
+
+  - id: "6.2"
+    title: Gap
+    requirements:
+      - id: REQ-9253-6.2-1
+        summary: Support GAP duration parameter on RELATED-TO for lead/lag intervals.
+        status: not_implemented
+        maturity: none
+
+  - id: "7"
+    title: New Value Data Types
+    requirements:
+      - id: REQ-9253-7-1
+        summary: Support UID and XML-REFERENCE VALUE data types.
+        status: not_implemented
+        maturity: none
+
+  - id: "8.1"
+    title: Concept
+    requirements:
+      - id: REQ-9253-8.1-1
+        summary: Support CONCEPT property with URI value for structured categorization.
+        status: not_implemented
+        maturity: none
+
+  - id: "8.2"
+    title: Link
+    requirements:
+      - id: REQ-9253-8.2-1
+        summary: Support LINK property with VALUE, LINKREL, FMTTYPE, LABEL, and LANGUAGE parameters.
+        status: not_implemented
+        maturity: none
+
+  - id: "8.3"
+    title: Refid
+    requirements:
+      - id: REQ-9253-8.3-1
+        summary: Support REFID property for grouping associated components.
+        status: not_implemented
+        maturity: none
+
+  - id: "9.1"
+    title: RELATED-TO
+    requirements:
+      - id: REQ-9253-9.1-1
+        summary: Value type MUST be UID when PARENT, SIBLING, or CHILD relationships are specified on RELATED-TO.
+        status: implemented
+        maturity: basic
+        details: RelatedTo always parses and encodes UID text values for PARENT, CHILD, and SIBLING relationships.
+      - id: REQ-9253-9.1-2
+        summary: Support VALUE=URI and GAP parameter extensions on RELATED-TO.
+        status: not_implemented
+        maturity: none
