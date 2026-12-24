@@ -20,11 +20,11 @@ __all__: list[str] = []
 
 
 def _pick_todo(todos: list[Todo], dtstart: datetime.datetime) -> Todo | None:
-    """Pick the active todo from items sharing a single UID as of ``dtstart``.
+    """Pick the active todo from items sharing a single UID as of `dtstart`.
 
     Returns the latest item or recurrence occurrence starting at or before
-    ``dtstart``, using ``dtstart.tzinfo`` (or the local timezone if naive) to
-    anchor all-day, floating, due-only, and dateless items. Returns ``None`` if
+    `dtstart`, using `dtstart.tzinfo` (or the local timezone if naive) to
+    anchor all-day, floating, due-only, and dateless items. Returns `None` if
     no occurrences remain (for example, when all occurrences are excluded).
     """
     tzinfo = dtstart.tzinfo or local_timezone()
