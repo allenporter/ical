@@ -1,4 +1,4 @@
-"""Wire-format & ICS round-trip invariant sweeps (`I-W-001` through `I-W-010`).
+"""Wire-format & ICS round-trip invariant sweeps (`I-W-001` through `I-W-012`).
 
 Applies the first-class `WIRE` invariants across:
 1. A spec-derived RFC 5545 / RFC 6868 / RFC 7986 component x property x parameter
@@ -37,7 +37,11 @@ from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.compat import enable_compat_mode
 from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.freebusy import FreeBusy
+from ical.journal import Journal
+from ical.location import Location
 from ical.timezone import Timezone
+from ical.todo import Todo
 from ical.types import (
     Attachment,
     CalAddress,
@@ -45,6 +49,7 @@ from ical.types import (
     Conference,
     ExtraProperty,
     ExtraPropertyParameter,
+    Geo,
     Image,
     RelatedTo,
 )
@@ -66,6 +71,8 @@ _INV_VTIMEZONE_VALID = _INV_BY_ID["I-W-007"]
 _INV_VALARM_VALID = _INV_BY_ID["I-W-008"]
 _INV_VFREEBUSY_VALID = _INV_BY_ID["I-W-009"]
 _INV_VJOURNAL_VALID = _INV_BY_ID["I-W-010"]
+_INV_RFC6868_CARET = _INV_BY_ID["I-W-011"]
+_INV_VLOCATION_VALID = _INV_BY_ID["I-W-012"]
 
 
 def _wrap_component(component: str, body_lines: list[str], extra: str = "") -> str:
@@ -438,6 +445,8 @@ def _common_wire_checks(
         (_INV_VTIMEZONE_VALID, WirePair(ics_after=ics1)),
         (_INV_VFREEBUSY_VALID, WirePair(ics_after=ics1)),
         (_INV_VJOURNAL_VALID, WirePair(ics_after=ics1)),
+        (_INV_RFC6868_CARET, WirePair(ics_after=ics1)),
+        (_INV_VLOCATION_VALID, WirePair(ics_after=ics1)),
     ]
 
 
@@ -450,6 +459,8 @@ def _common_wire_checks(
     "I-W-007",
     "I-W-009",
     "I-W-010",
+    "I-W-011",
+    "I-W-012",
 )
 @pytest.mark.parametrize(
     "fixture_path",
@@ -457,7 +468,7 @@ def _common_wire_checks(
     ids=[str(p) for p in _GOLDEN_FIXTURES],
 )
 def test_wire_invariants_golden_fixtures(fixture_path: pathlib.Path) -> None:
-    """I-W-001, I-W-003..007, I-W-009, I-W-010 hold on every golden ICS fixture."""
+    """I-W-001, I-W-003..007, I-W-009..012 hold on every golden ICS fixture."""
     ics_in, cal, ics1 = _load_golden_fixture(fixture_path)
     ics_crlf = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
     cal2 = IcsCalendarStream.calendar_from_ics(ics1)
@@ -902,10 +913,152 @@ def test_wire_invariant_vfreebusy_rejects_negative_examples(example: Any) -> Non
         IcsCalendarStream.calendar_from_ics(example.ics_after)
 
 
-@pytest.mark.spec_invariant("I-W-001", "I-W-002", "I-W-003", "I-W-004", "I-W-005")
+_RFC6868_MATRIX_CASES: list[tuple[str, str]] = [
+    (
+        "vevent-unquoted-dquote-escape",
+        _wrap_vevent(
+            [
+                "SUMMARY:Game",
+                "ATTENDEE;CN=George Herman ^'Babe^' Ruth:mailto:babe@example.com",
+            ]
+        ),
+    ),
+    (
+        "vevent-quoted-all-escapes",
+        _wrap_vevent(
+            [
+                "SUMMARY:Meeting",
+                'ATTENDEE;CN="O^\'Brien^nLine2, ^^caret":mailto:ob@example.com',
+            ]
+        ),
+    ),
+    (
+        "vevent-unknown-caret-sequences-passthrough",
+        _wrap_vevent(
+            [
+                "SUMMARY:Note",
+                "ATTENDEE;CN=foo^xbar^Nbaz:mailto:a@example.com",
+                "X-TAG;X-TRAIL=end^:val",
+            ]
+        ),
+    ),
+    (
+        "vtodo-multi-value-param-caret-escapes",
+        _wrap_component(
+            "VTODO",
+            [
+                "SUMMARY:Task",
+                "X-META;X-LIST=one^" + '\'two,"three^nfour,five^^six":body',
+            ],
+        ),
+    ),
+    (
+        "vjournal-caret-in-xparam",
+        _wrap_component(
+            "VJOURNAL",
+            [
+                "SUMMARY:Journal",
+                "DESCRIPTION;X-NOTE=\"Line1^nLine2; ^'quoted^' ^^\":Body",
+            ],
+        ),
+    ),
+    (
+        "vlocation-param-caret-escapes",
+        _wrap_vevent(
+            ["SUMMARY:Venue"],
+            extra=(
+                "BEGIN:VLOCATION\r\n"
+                "UID:loc-caret-1\r\n"
+                "NAME;X-LABEL=\"Hall ^'A^'^nFloor ^^2\":Main Hall\r\n"
+                "END:VLOCATION\r\n"
+            ),
+        ),
+    ),
+]
+
+
+@pytest.mark.spec_invariant("I-W-011")
+@pytest.mark.parametrize(
+    "ics_in",
+    [pytest.param(ics, id=case_id) for case_id, ics in _RFC6868_MATRIX_CASES],
+)
+def test_wire_invariant_rfc6868_caret_roundtrip(ics_in: str) -> None:
+    """I-W-011: RFC 6868 ^n/^'/^^ escapes and unknown ^X pass-through survive round-trip."""
+    cal = IcsCalendarStream.calendar_from_ics(ics_in)
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    errors = run_wire_check(
+        _INV_RFC6868_CARET, WirePair(ics_before=ics_in, ics_after=ics_out)
+    )
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-011")
+def test_wire_invariant_rfc6868_model_encoding() -> None:
+    """I-W-011: Python model parameter values with quotes, newlines, and carets encode cleanly."""
+    event = _base_event(
+        attendees=[
+            CalAddress(
+                uri="mailto:babe@example.com",
+                common_name='George "Babe"\nRuth ^x ^',
+            )
+        ],
+        extras=[
+            ExtraProperty(
+                name="X-NOTE",
+                value="ok",
+                params=[
+                    ExtraPropertyParameter(
+                        name="X-ADDR",
+                        values=['Line1\r\nLine2, "Quoted"; ^^raw^z'],
+                    )
+                ],
+            )
+        ],
+    )
+    cal = Calendar(events=[event])
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    assert not run_wire_check(_INV_RFC6868_CARET, WirePair(ics_after=ics_out))
+
+    cal2 = IcsCalendarStream.calendar_from_ics(ics_out)
+    assert cal2.events[0].attendees[0].common_name == 'George "Babe"\nRuth ^x ^'
+    assert cal2.events[0].extras[0].params == [
+        ExtraPropertyParameter(
+            name="X-ADDR",
+            values=['Line1\nLine2, "Quoted"; ^^raw^z'],
+        )
+    ]
+
+
+@pytest.mark.spec_invariant("I-W-011")
+@pytest.mark.parametrize(
+    "bad_ics",
+    [
+        pytest.param(
+            _wrap_vevent(['ATTENDEE;CN="George "Babe" Ruth":mailto:babe@example.com']),
+            id="unescaped-dquote",
+        ),
+        pytest.param(
+            _wrap_vevent(['ATTENDEE;CN="Line1\r\nLine2":mailto:a@example.com']),
+            id="unescaped-crlf-newline",
+        ),
+        pytest.param(
+            _wrap_vevent(['ATTENDEE;CN="Line1\nLine2":mailto:a@example.com']),
+            id="unescaped-lf-newline",
+        ),
+    ],
+)
+def test_wire_invariant_rfc6868_rejects_unescaped_wire_inputs(bad_ics: str) -> None:
+    """I-W-011: Production ICS parser rejects unescaped quotes and raw newlines in params."""
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(bad_ics)
+
+
+@pytest.mark.spec_invariant(
+    "I-W-001", "I-W-002", "I-W-003", "I-W-004", "I-W-005", "I-W-011", "I-W-012"
+)
 @pytest.mark.parametrize("parent", ["VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"])
 def test_wire_invariants_vlocation_roundtrip(parent: str) -> None:
-    """I-W-001..005 hold for RFC 9073 VLOCATION inside every supported parent component."""
+    """I-W-001..005, I-W-011, and I-W-012 hold for VLOCATION inside every supported parent."""
     ics_in = _wrap_component(
         parent,
         ["DTSTART:20250501T090000Z"],
@@ -916,6 +1069,12 @@ def test_wire_invariants_vlocation_roundtrip(parent: str) -> None:
             "DESCRIPTION:Level\\; 2\r\n"
             "GEO:40.7651;-73.9799\r\n"
             "LOCATION-TYPE;LANGUAGE=en:hotel,restaurant\r\n"
+            "STRUCTURED-DATA;VALUE=URI:http://dir.example.com/venues/hall.vcf\r\n"
+            "STRUCTURED-DATA;VALUE=URI:https://maps.example.com/hall\r\n"
+            "X-FLOOR:2\r\n"
+            "END:VLOCATION\r\n"
+            "BEGIN:VLOCATION\r\n"
+            "UID:loc-2\r\n"
             "END:VLOCATION\r\n"
         ),
     )
@@ -928,9 +1087,120 @@ def test_wire_invariants_vlocation_roundtrip(parent: str) -> None:
         _INV_ROUNDTRIP_IDEMPOTENT,
         _INV_TEXT_ESCAPING,
         _INV_CALENDAR_NESTING,
+        _INV_RFC6868_CARET,
+        _INV_VLOCATION_VALID,
     ):
         errors = run_wire_check(inv, pair)
         assert not errors, f"{parent} {inv.id}: {errors}"
+
+
+@pytest.mark.spec_invariant("I-W-012")
+def test_wire_invariant_vlocation_model_encoding() -> None:
+    """I-W-012: Serializing Location models on all four parent components satisfies RFC 9073 §7.2."""
+    venue = Location(
+        uid="loc-venue",
+        name="Main, Hall",
+        description="Level; 2",
+        geo=Geo(lat=40.7651, lng=-73.9799),
+        location_type=["hotel", "restaurant"],
+        extras=[
+            ExtraProperty(
+                name="STRUCTURED-DATA",
+                value="http://dir.example.com/venues/hall.vcf",
+                params=[ExtraPropertyParameter(name="VALUE", values=["URI"])],
+            ),
+            ExtraProperty(name="X-ACCESS", value="wheelchair"),
+        ],
+    )
+    minimal = Location(uid="loc-min")
+    cal = Calendar(
+        events=[_base_event(locations=[venue, minimal])],
+        todos=[Todo(summary="Inspect venue", locations=[venue])],
+        journal=[Journal(summary="Site notes", locations=[minimal])],
+        freebusy=[FreeBusy(locations=[minimal])],
+    )
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    errors = run_wire_check(_INV_VLOCATION_VALID, WirePair(ics_after=ics_out))
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-012")
+@pytest.mark.parametrize(
+    "bad_ics",
+    [
+        pytest.param(
+            _wrap_vevent(
+                ["SUMMARY:Missing UID"],
+                extra="BEGIN:VLOCATION\r\nNAME:No UID\r\nEND:VLOCATION\r\n",
+            ),
+            id="missing-uid",
+        ),
+        pytest.param(
+            _wrap_vevent(
+                ["SUMMARY:Dup UID"],
+                extra="BEGIN:VLOCATION\r\nUID:a\r\nUID:b\r\nEND:VLOCATION\r\n",
+            ),
+            id="duplicate-uid",
+        ),
+        pytest.param(
+            _wrap_vevent(
+                ["SUMMARY:Dup NAME"],
+                extra="BEGIN:VLOCATION\r\nUID:a\r\nNAME:One\r\nNAME:Two\r\nEND:VLOCATION\r\n",
+            ),
+            id="duplicate-name",
+        ),
+        pytest.param(
+            _wrap_vevent(
+                ["SUMMARY:Dup DESCRIPTION"],
+                extra=(
+                    "BEGIN:VLOCATION\r\n"
+                    "UID:a\r\n"
+                    "DESCRIPTION:First\r\n"
+                    "DESCRIPTION:Second\r\n"
+                    "END:VLOCATION\r\n"
+                ),
+            ),
+            id="duplicate-description",
+        ),
+        pytest.param(
+            _wrap_vevent(
+                ["SUMMARY:Dup GEO"],
+                extra=(
+                    "BEGIN:VLOCATION\r\n"
+                    "UID:a\r\n"
+                    "GEO:40.7651;-73.9799\r\n"
+                    "GEO:37.7749;-122.4194\r\n"
+                    "END:VLOCATION\r\n"
+                ),
+            ),
+            id="duplicate-geo",
+        ),
+        pytest.param(
+            _wrap_vevent(
+                ["SUMMARY:Dup LOCATION-TYPE"],
+                extra=(
+                    "BEGIN:VLOCATION\r\n"
+                    "UID:a\r\n"
+                    "LOCATION-TYPE:hotel\r\n"
+                    "LOCATION-TYPE:parking\r\n"
+                    "END:VLOCATION\r\n"
+                ),
+            ),
+            id="duplicate-location-type",
+        ),
+        pytest.param(
+            _wrap_vevent(
+                ["SUMMARY:Bad GEO"],
+                extra="BEGIN:VLOCATION\r\nUID:a\r\nGEO:not-a-geo\r\nEND:VLOCATION\r\n",
+            ),
+            id="invalid-geo",
+        ),
+    ],
+)
+def test_wire_invariant_vlocation_rejects_invalid_inputs(bad_ics: str) -> None:
+    """I-W-012: Production ICS parser rejects malformed VLOCATION components."""
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(bad_ics)
 
 
 def _parse_corpus_fixture(
@@ -996,6 +1266,8 @@ def _occurrence_signature(ev: Event, tz: datetime.tzinfo) -> tuple[Any, ...]:
     "I-W-008",
     "I-W-009",
     "I-W-010",
+    "I-W-011",
+    "I-W-012",
 )
 @pytest.mark.parametrize(
     "fixture_path",
@@ -1003,7 +1275,7 @@ def _occurrence_signature(ev: Event, tz: datetime.tzinfo) -> tuple[Any, ...]:
     ids=[str(p) for p in _COMPAT_FIXTURES],
 )
 def test_wire_invariants_compat_fixtures(fixture_path: pathlib.Path) -> None:
-    """I-W-001 through I-W-010 hold after compat parse and strict ICS re-parse.
+    """I-W-001 through I-W-012 hold after compat parse and strict ICS re-parse.
 
     Allows only the exact expected `TZID` rewrites/drops on the two Office 365
     timezone fixtures for `I-W-002`.

@@ -45,6 +45,11 @@ from .checks.abnf import (
     AbnfProperty,
     parse_contentline_abnf,
 )
+from .checks.harness import ALL_INVARIANTS
+from .checks.registry import run_wire_check
+from .checks.wire import WirePair
+
+_INV_RFC6868_CARET = next(inv for inv in ALL_INVARIANTS if inv.id == "I-W-011")
 
 # ---------------------------------------------------------------------------
 # Shared strategies
@@ -479,9 +484,10 @@ def test_utf8_folding_unfolded_lines_roundtrip(value: str, crlf: bool) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.spec_invariant("I-W-011")
 @given(values=st.lists(_RFC6868_VALUE_STRATEGY, min_size=1, max_size=4))
 def test_rfc6868_parameter_escaping_roundtrip(values: list[str]) -> None:
-    """RFC 6868 parameter encode -> decode preserves arbitrary special characters."""
+    """I-W-011: RFC 6868 parameter encode -> decode preserves arbitrary special characters."""
     prop = ParsedProperty(
         name="x-test",
         value="body",
@@ -492,11 +498,19 @@ def test_rfc6868_parameter_escaping_roundtrip(values: list[str]) -> None:
     expected = [v.replace("\r\n", "\n").replace("\r", "\n") for v in values]
     assert decoded.params == [ParsedPropertyParameter(name="X-PARAM", values=expected)]
     assert decoded.ics() == encoded
+    ics_doc = (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\n"
+        f"{encoded}\r\nEND:VCALENDAR\r\n"
+    )
+    assert not run_wire_check(
+        _INV_RFC6868_CARET, WirePair(ics_before=ics_doc, ics_after=ics_doc)
+    )
 
 
+@pytest.mark.spec_invariant("I-W-011")
 @given(values=st.lists(_RFC6868_VALUE_STRATEGY, min_size=1, max_size=4))
 def test_rfc6868_encoded_parameter_matches_abnf(values: list[str]) -> None:
-    """RFC 6868 encoded property lines parse identically under clean-room ABNF."""
+    """I-W-011: RFC 6868 encoded property lines parse identically under clean-room ABNF."""
     prop = ParsedProperty(
         name="x-test",
         value="body",

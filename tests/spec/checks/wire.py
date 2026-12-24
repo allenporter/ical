@@ -11,6 +11,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 import datetime
+import math
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -20,6 +21,7 @@ from .abnf import (
     check_property_parameters_preserved,
     iter_component_nodes,
     parse_component_tree,
+    parse_ics_abnf,
     validate_ics_wire_format,
     walk_component_properties,
 )
@@ -839,6 +841,149 @@ def wire_vjournal_structural_validity(pair: WirePair) -> list[str]:
     return errors
 
 
+_RFC6868_VALID_ESCAPES = frozenset({"n", "^", "'"})
+_VLOCATION_ALLOWED_PARENTS = frozenset(
+    {"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY", "PARTICIPANT"}
+)
+_VLOCATION_SINGLE_OPTIONAL_PROPS = ("description", "geo", "location-type", "name")
+
+
+def _check_generated_caret_escapes(raw_val: str) -> list[str]:
+    """Validate that every '^' in a generated parameter value is ^n, ^^, or ^'."""
+    errors: list[str] = []
+    i = 0
+    n = len(raw_val)
+    while i < n:
+        if raw_val[i] != "^":
+            i += 1
+            continue
+        if i + 1 >= n:
+            errors.append(
+                f"dangling unescaped '^' in generated parameter value {raw_val!r}"
+            )
+            break
+        nxt = raw_val[i + 1]
+        if nxt not in _RFC6868_VALID_ESCAPES:
+            errors.append(
+                f"unrecognized escape '^{nxt}' in generated parameter value {raw_val!r} "
+                f"(literal '^' must be encoded as '^^')"
+            )
+            i += 1
+            continue
+        i += 2
+    return errors
+
+
+def wire_rfc6868_caret_parameter_escaping(pair: WirePair) -> list[str]:
+    """I-W-011: Generated parameter values use valid RFC 6868 caret escaping and preserve logical values."""
+    try:
+        raw_after_props = parse_ics_abnf(pair.ics_after, decode_caret_escapes=False)
+    except ValueError as err:
+        return [f"ABNF parse error: {err}"]
+
+    errors: list[str] = []
+    for prop in raw_after_props:
+        for param in prop.params:
+            for raw_val in param.values:
+                errors.extend(
+                    f"{prop.name}/{param.name}: {err}"
+                    for err in _check_generated_caret_escapes(raw_val)
+                )
+
+    if pair.ics_before is None:
+        return errors
+
+    try:
+        param_violations = check_property_parameters_preserved(
+            pair.ics_before, pair.ics_after
+        )
+    except ValueError as err:
+        return [*errors, f"ABNF parse error in ics_before: {err}"]
+
+    errors.extend(
+        f"{v.component_path}/{v.property_name}: decoded parameter mismatch "
+        f"expected={[(p.name, p.values) for p in v.missing_params]} "
+        f"actual={None if v.actual_params is None else [(p.name, p.values) for p in v.actual_params]}"
+        for v in param_violations
+    )
+    return errors
+
+
+def _is_valid_geo(raw: str) -> bool:
+    """Validate RFC 5545 §3.8.1.6 GEO `lat;lon` coordinates."""
+    parts = raw.split(";")
+    if len(parts) != 2:
+        return False
+    try:
+        lat = float(parts[0])
+        lon = float(parts[1])
+    except ValueError:
+        return False
+    return (
+        math.isfinite(lat)
+        and math.isfinite(lon)
+        and -90.0 <= lat <= 90.0
+        and -180.0 <= lon <= 180.0
+    )
+
+
+def wire_vlocation_structural_validity(pair: WirePair) -> list[str]:
+    """I-W-012: Every VLOCATION satisfies RFC 9073 §7.2 nesting and cardinality constraints."""
+    tree = parse_component_tree(pair.ics_after)
+    errors = list(tree.errors)
+    for node, parent in iter_component_nodes(tree.roots):
+        if node.kind != "VLOCATION":
+            continue
+        if parent is None or parent.kind not in _VLOCATION_ALLOWED_PARENTS:
+            parent_kind = parent.kind if parent is not None else "top-level"
+            errors.append(
+                f"{node.path}: VLOCATION must be nested inside "
+                f"VEVENT, VTODO, VJOURNAL, VFREEBUSY, or PARTICIPANT, got {parent_kind}"
+            )
+        errors.extend(
+            f"{node.path}: illegal sub-component {child.kind} inside VLOCATION"
+            for child in node.children
+        )
+
+        props = _props_by_name(node)
+        uids = props.get("uid", [])
+        if len(uids) != 1 or not uids[0].value.strip():
+            errors.append(
+                f"{node.path}: must have exactly one non-empty UID, got {len(uids)}"
+            )
+
+        for key in _VLOCATION_SINGLE_OPTIONAL_PROPS:
+            vals = props.get(key, [])
+            if len(vals) > 1:
+                errors.append(
+                    f"{node.path}: {key.upper()} must not occur more than once, got {len(vals)}"
+                )
+
+        for key in ("name", "description"):
+            for prop in props.get(key, []):
+                _, syn_errs = _unescape_text_value(
+                    prop.value, allow_unescaped_comma=False
+                )
+                errors.extend(f"{node.path}/{key}: {e}" for e in syn_errs)
+
+        errors.extend(
+            f"{node.path}/geo: invalid GEO coordinate {geo_prop.value!r}"
+            for geo_prop in props.get("geo", [])
+            if not _is_valid_geo(geo_prop.value)
+        )
+
+        for loctype_prop in props.get("location-type", []):
+            items, syn_errs = _unescape_text_value(
+                loctype_prop.value, allow_unescaped_comma=True
+            )
+            errors.extend(f"{node.path}/location-type: {e}" for e in syn_errs)
+            if any(not item.strip() for item in items):
+                errors.append(
+                    f"{node.path}/location-type: contains empty location type in {loctype_prop.value!r}"
+                )
+    return errors
+
+
 WIRE_CHECKS: dict[str, Callable[[WirePair], list[str]]] = {
     "wire_abnf_and_structure": wire_abnf_and_structure,
     "wire_parameters_preserved": wire_parameters_preserved,
@@ -850,4 +995,6 @@ WIRE_CHECKS: dict[str, Callable[[WirePair], list[str]]] = {
     "wire_valarm_structural_validity": wire_valarm_structural_validity,
     "wire_vfreebusy_structural_validity": wire_vfreebusy_structural_validity,
     "wire_vjournal_structural_validity": wire_vjournal_structural_validity,
+    "wire_rfc6868_caret_parameter_escaping": wire_rfc6868_caret_parameter_escaping,
+    "wire_vlocation_structural_validity": wire_vlocation_structural_validity,
 }
