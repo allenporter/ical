@@ -1747,6 +1747,8 @@ def test_plain_by_month_stays_int() -> None:
     [
         "FREQ=YEARLY;SKIP=FORWARD",
         "FREQ=YEARLY;BYMONTH=5L",
+        "RSCALE=;FREQ=YEARLY",
+        "RSCALE=HE BREW;FREQ=YEARLY",
         "RSCALE=HEBREW;FREQ=YEARLY;SKIP=SIDEWAYS",
         "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=0",
         "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=L",
@@ -1754,6 +1756,8 @@ def test_plain_by_month_stays_int() -> None:
     ids=[
         "skip-without-rscale",
         "leap-without-rscale",
+        "empty-rscale",
+        "rscale-with-space",
         "bad-skip",
         "month-zero",
         "bare-leap",
@@ -1807,3 +1811,33 @@ def test_as_rrule_rejects_rscale() -> None:
         Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY").as_rrule(
             datetime.datetime(2024, 1, 1)
         )
+
+
+def test_explicit_none_rscale() -> None:
+    """An explicit None RSCALE means the rule has no calendar system."""
+    assert Recur(freq=Frequency.YEARLY, rscale=None).rscale is None
+
+
+def test_month_value_rejects_zero() -> None:
+    """A month value must be at least 1."""
+    with pytest.raises(ValueError, match="at least 1"):
+        MonthValue(0)
+
+
+def test_skip_str() -> None:
+    """Skip serializes as its RFC 7529 token."""
+    assert str(Skip.BACKWARD) == "BACKWARD"
+
+
+def test_by_month_accepts_dumped_leap_month() -> None:
+    """A leap month dumped to a dict validates back into a MonthValue."""
+    recur = Recur.model_validate(
+        {"freq": "YEARLY", "rscale": "HEBREW", "by_month": [{"month": 5, "leap": True}]}
+    )
+    assert recur.by_month == [MonthValue(5, leap=True)]
+
+
+def test_by_month_rejects_non_list() -> None:
+    """BYMONTH must be a list of months."""
+    with pytest.raises(ValidationError):
+        Recur.model_validate({"freq": "YEARLY", "by_month": 5})

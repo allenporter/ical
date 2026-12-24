@@ -20,6 +20,7 @@ import ical._iter_rrule as iter_rrule_mod
 from ical._iter_rrule import (
     AllDayConverter,
     as_rrule,
+    build_rrule,
     has_occurrence,
     rule_is_expandable,
 )
@@ -1254,3 +1255,31 @@ def test_dateutil_errors_wrapped_as_recurrence_error(
 def test_rule_is_expandable(rrule_str: str, expandable: bool) -> None:
     """Only rules dateutil can expand are reported as expandable."""
     assert rule_is_expandable(Recur.from_rrule(rrule_str)) is expandable
+
+
+@pytest.mark.parametrize(
+    ("dtstart", "expected"),
+    [
+        (
+            datetime.datetime(2025, 3, 1, 9, 30),
+            [datetime.datetime(2025, 3, 1, 9, 30)],
+        ),
+        (datetime.date(2025, 3, 1), [datetime.datetime(2025, 3, 1)]),
+    ],
+    ids=["datetime", "date"],
+)
+def test_unknown_rscale_yields_first_occurrence(
+    dtstart: datetime.datetime | datetime.date,
+    expected: list[datetime.datetime],
+) -> None:
+    """A rule in an unsupported calendar system yields only its DTSTART."""
+    rule = build_rrule(Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY"), dtstart)
+    assert list(rule) == expected
+
+
+def test_unknown_rscale_iterable_string_is_rule() -> None:
+    """The first-occurrence iterable stringifies as its rule for cache keys."""
+    rule = build_rrule(
+        Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY"), datetime.datetime(2025, 3, 1)
+    )
+    assert str(rule) == "FREQ=YEARLY;RSCALE=HEBREW"
