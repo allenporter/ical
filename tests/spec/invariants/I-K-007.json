@@ -85,8 +85,5 @@
         }
       ]
     }
-  ],
-  "audit_notes": [
-    "Tagged STORE_POLICY because RFC 5545 Section 3.8.4.4 constrains RECURRENCE-ID directly rather than an override's rescheduled DTSTART, whereas uniform timeline ordering and JSCalendar mapping require uniform temporal class."
   ]
 }

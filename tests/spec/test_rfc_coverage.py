@@ -179,7 +179,10 @@ def test_all_state_transition_shorthand_expands_only_c_k_t() -> None:
     assert all(
         inv_id.startswith(STATE_TRANSITION_PREFIXES) for inv_id in STATE_TRANSITION_IDS
     )
-    assert not any(inv_id.startswith("I-W-") for inv_id in STATE_TRANSITION_IDS)
+    assert not any(
+        inv_id.startswith(("I-W-", "I-A-")) for inv_id in STATE_TRANSITION_IDS
+    )
+    assert "I-A-001" in ALL_INVARIANT_IDS
 
     item = _FakeItem(
         nodeid="tests/spec/test_ical_compliance.py::test_demo",
@@ -253,3 +256,19 @@ def test_find_coverage_violations_detects_unknown_invariant_id() -> None:
     assert len(violations) == 1
     assert "I-W-999" in violations[0]
     assert "Unknown invariant ID" in violations[0]
+
+
+def test_find_coverage_violations_allows_algebraic_invariants_without_rfc_link() -> (
+    None
+):
+    """ALGEBRAIC (I-A-*) markers are recognized and do not require RFC YAML links."""
+    item = _FakeItem(
+        nodeid="tests/spec/test_invariant_timespan.py::test_timespan_exhaustive_lattice_pairs",
+        markers=(_FakeMarker("spec_invariant", ("I-A-001", "I-A-004")),),
+    )
+    scope = RegisteredRfcScope(
+        in_scope_invariants=frozenset(),
+        production_grade_links=(),
+    )
+    coverage = collect_invariant_coverage([item], STATE_TRANSITION_IDS)
+    assert find_coverage_violations(scope, coverage) == []

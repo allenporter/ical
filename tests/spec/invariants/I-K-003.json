@@ -110,8 +110,5 @@
         }
       ]
     }
-  ],
-  "audit_notes": [
-    "iTIP (RFC 5546) lets an attendee hold only some instances of a series; a store that accepts such partial invitations would need a scoped exception. Not modelled by this spec."
   ]
 }

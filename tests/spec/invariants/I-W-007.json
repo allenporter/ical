@@ -94,6 +94,5 @@
       "description": "Malformed ABNF input yields a structured violation rather than raising.",
       "ics_after": "NOT A VALID CONTENT LINE\r\n"
     }
-  ],
-  "audit_notes": []
+  ]
 }

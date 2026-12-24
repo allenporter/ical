@@ -61,8 +61,5 @@
       "description": "VALARM is only allowed inside VEVENT/VTODO, not inside extension X-* components.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:X-CUSTOM\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nEND:VALARM\r\nEND:X-CUSTOM\r\nEND:VCALENDAR\r\n"
     }
-  ],
-  "audit_notes": [
-    "Empty VCALENDAR objects (zero sub-components) are intentionally permitted to match real-world CalDAV and library serialization of empty calendars, even though RFC 5545 Section 3.6 ABNF specifies 1*component."
   ]
 }

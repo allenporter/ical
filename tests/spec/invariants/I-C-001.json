@@ -68,8 +68,5 @@
         }
       ]
     }
-  ],
-  "audit_notes": [
-    "DTSTAMP is also REQUIRED by RFC 5545 but scenario vectors elide it; only UID presence is checked here."
   ]
 }

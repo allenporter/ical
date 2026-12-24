@@ -73,8 +73,5 @@
         }
       ]
     }
-  ],
-  "audit_notes": [
-    "This check overlaps I-K-001 (two mains share the key (UID, none)); it is kept separate because the legacy shared-UID allowance (R-L3-009) relaxes neither."
   ]
 }

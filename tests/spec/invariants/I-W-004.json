@@ -13,7 +13,7 @@
     }
   ],
   "statement": "Every serialized TEXT property (SUMMARY, DESCRIPTION, LOCATION, COMMENT, CONTACT, CATEGORIES, RESOURCES) uses valid RFC 5545 Section 3.3.11 escaping and preserves the exact logical unescaped text (and list items) across ICS round-trip.",
-  "rationale": "Failing to escape commas, semicolons, or backslashes — or double-escaping them on re-serialization — silently corrupts event descriptions, titles, and comma-delimited category lists across calendar syncs.",
+  "rationale": "Failing to escape commas, semicolons, or backslashes \u2014 or double-escaping them on re-serialization \u2014 silently corrupts event descriptions, titles, and comma-delimited category lists across calendar syncs.",
   "check": "wire_text_escaping_preserved",
   "applies_to_scenario_vectors": false,
   "positive_examples": [
@@ -52,6 +52,5 @@
       "description": "Raw unescaped newline inside SUMMARY breaks ABNF and returns a violation rather than crashing.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:t1\r\nSUMMARY:Line1\r\nLine2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }
-  ],
-  "audit_notes": []
+  ]
 }

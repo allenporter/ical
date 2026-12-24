@@ -39,6 +39,5 @@
       "description": "RDATE;VALUE=PERIOD starting in a spring-forward gap is caught.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:dst3\r\nDTSTART;TZID=America/New_York:20260307T090000\r\nRDATE;TZID=America/New_York;VALUE=PERIOD:20260308T023000/PT1H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }
-  ],
-  "audit_notes": []
+  ]
 }

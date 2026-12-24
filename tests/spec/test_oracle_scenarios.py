@@ -53,7 +53,7 @@ def test_scenario_count() -> None:
 def test_all_rule_scenarios(
     rule_id: str, scen_idx: int, scen_name: str, scenario: dict[str, Any]
 ) -> None:
-    """Execute each MiniScenarioVector under its effective mode policy and compatible variants."""
+    """Execute each ScenarioVector under its effective mode policy and compatible variants."""
     actual_components, actual_timeline = execute_scenario(scenario)
     if scenario.get("expected_components") is not None:
         assert actual_components == scenario["expected_components"], (

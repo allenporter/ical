@@ -39,6 +39,5 @@
       "description": "FREEBUSY period whose end precedes its start.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb4\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T100000Z/20250501T090000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
     }
-  ],
-  "audit_notes": []
+  ]
 }

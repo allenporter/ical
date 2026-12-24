@@ -36,7 +36,7 @@ Below are the six steps used in `ical`, paired with a short e-commerce storefron
 
 LLMs are good at reading long specifications and pulling out rules, as long as you keep the scope small and verify that they are not inventing requirements. Breaking a large spec into small, self-contained rule chunks avoids asking an LLM to reason over the entire document at once, which is where misquotes and subtle omissions creep in. Each extracted rule should carry verbatim quotes and exact section and line references back to the source document, checked automatically in CI.
 
-In `ical`, every rule in `tests/spec/rules/` extracts one focused requirement and cites exact line ranges from bundled copies of RFC 5545, RFC 5546, RFC 8984, RFC 9253, and `draft-ietf-calext-jscalendar-icalendar` (for example, that `EXDATE` always takes precedence over `RRULE` and `RDATE`). A schema test verifies the quoted text byte-for-byte.
+In `ical`, tracked requirements in `docs/rfcs/status/` and invariants in `tests/spec/invariants/` extract focused requirements and cite exact line ranges from bundled copies of RFC 5545, RFC 5546, RFC 6868, RFC 7986, RFC 8536, RFC 8984, RFC 9073, RFC 9253, and `draft-ietf-calext-jscalendar-icalendar` (for example, that `EXDATE` always takes precedence over `RRULE` and `RDATE`). A schema test verifies the quoted text byte-for-byte.
 
 In an e-commerce storefront, rules would similarly cite specific sections of finance policy, PRDs, or payment gateway docs (for example, that cumulative partial refunds must not exceed the captured amount).
 
@@ -196,4 +196,4 @@ All spec verification commands run through `./script/test` (see [CONTRIBUTING.md
 ./script/check-rfc-coverage --details
 ```
 
-When adding new rules, invariants, or compliance checks, see [tests/spec/AGENTS.md](../tests/spec/AGENTS.md) for the directory architecture and bridge constraints, and [ARCHITECTURE.md](../ARCHITECTURE.md) for how `ical`'s store, parser, and recurrence layers fit together. Rule JSON files live under `tests/spec/rules/`, invariant definitions under `tests/spec/invariants/`, their Python predicates under `tests/spec/checks/`, and RFC coverage status files under `docs/rfcs/status/`.
+When adding new scenarios, invariants, or compliance checks, see [tests/spec/AGENTS.md](../tests/spec/AGENTS.md) for the directory architecture and bridge constraints, and [ARCHITECTURE.md](../ARCHITECTURE.md) for how `ical`'s store, parser, and recurrence layers fit together. Declarative scenarios live under `tests/spec/scenarios/`, invariant definitions under `tests/spec/invariants/`, their Python predicates under `tests/spec/checks/`, and RFC coverage status files under `docs/rfcs/status/`.
