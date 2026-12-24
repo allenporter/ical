@@ -20,7 +20,7 @@ from .exceptions import CalendarParseError
 from .freebusy import FreeBusy
 from .journal import Journal
 from .parse_context import get_parse_context, with_timezones
-from .types import ExtraProperty, Uri, Image
+from .types import ExtraComponent, ExtraProperty, Uri, Image
 from .parsing.property import ParsedProperty
 from .timeline import Timeline, calendar_timeline
 from .timezone import Timezone, TimezoneModel, build_tzinfos
@@ -42,7 +42,7 @@ _COMPONENT_FIELD_MODELS: dict[str, tuple[type[ComponentModel], str]] = {
     "journal": (Journal, "VJOURNAL"),
     "freebusy": (FreeBusy, "VFREEBUSY"),
 }
-_COMPONENT_KEYS = ("vtimezone", "vevent", "vtodo", "vjournal", "vfreebusy")
+CALENDAR_COMPONENT_KEYS = ("vtimezone", "vevent", "vtodo", "vjournal", "vfreebusy")
 
 
 class Calendar(ComponentModel):
@@ -125,8 +125,10 @@ class Calendar(ComponentModel):
     timezones: list[Timezone] = Field(alias="vtimezone", default_factory=list)
     """Timezones associated with this calendar."""
 
-    # Unknown or unsupported properties
+    # Unknown or unsupported properties and sub-components
     extras: list[ExtraProperty] = Field(default_factory=list)
+    extra_components: list[ExtraComponent] = Field(default_factory=list)
+    """Unrecognized sub-components preserved verbatim for inspection and round-tripping."""
 
     @property
     def timeline(self) -> Timeline:
@@ -193,7 +195,7 @@ class Calendar(ComponentModel):
             return handler(values)
         skip_invalid = get_parse_context().skip_invalid_components
         if skip_invalid:
-            for key in _COMPONENT_KEYS:
+            for key in CALENDAR_COMPONENT_KEYS:
                 raw_val = values.get(key)
                 if isinstance(raw_val, list) and any(
                     isinstance(item, ParsedProperty) for item in raw_val

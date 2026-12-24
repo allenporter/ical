@@ -45,6 +45,7 @@ from .types.data_types import (
     get_field_type_info,
     serialize_field,
 )
+from .types.extra import ExtraComponent, encode_extra_component
 from .types.period import Period
 from .util import (
     disambiguate_fall_back_end,
@@ -503,6 +504,8 @@ class ComponentModel(BaseModel):
             for idx, item in enumerate(values):
                 if isinstance(item, ComponentModel):
                     parent.components.append(item.__encode_component__(key))
+                elif isinstance(item, ExtraComponent):
+                    parent.components.append(encode_extra_component(item))
                 elif prop := DATA_TYPE.encode_property(key, annotation, item):
                     if (
                         key_params

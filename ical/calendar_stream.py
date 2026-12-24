@@ -37,14 +37,20 @@ from __future__ import annotations
 
 import base64
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic import Field
 
-from .calendar import Calendar
+from .calendar import CALENDAR_COMPONENT_KEYS, Calendar
 from .component import ComponentModel
-from .parsing.component import EncodeOptions, encode_content, parse_content
+from .parsing.component import (
+    EncodeOptions,
+    ParsedComponent,
+    encode_content,
+    parse_content,
+)
 from .exceptions import CalendarFetchError, CalendarParseError
+from .types.extra import ExtraComponent, parse_extra_component
 
 if TYPE_CHECKING:
     import aiohttp
@@ -73,6 +79,43 @@ def _encode_basic_auth(username: str, password: str) -> str:
     return encode_basic_auth(username, password)
 
 
+def _validate_strict_stream(components: list[ParsedComponent]) -> None:
+    """Reject empty streams, non-VCALENDAR roots, and unknown VCALENDAR entries."""
+    if not components:
+        raise CalendarParseError("Calendar stream is empty")
+    for component in components:
+        if component.name != "vcalendar":
+            raise CalendarParseError(
+                f"Expected VCALENDAR root component, got {component.name.upper()}"
+            )
+        for prop in component.properties:
+            if prop.name in CALENDAR_COMPONENT_KEYS:
+                raise CalendarParseError(
+                    f"The calendar is not valid: {prop.name.upper()} must be a component block"
+                )
+        for subcomponent in component.components:
+            if subcomponent.name not in CALENDAR_COMPONENT_KEYS:
+                raise CalendarParseError(
+                    f"Unsupported component {subcomponent.name.upper()} inside VCALENDAR"
+                )
+
+
+def _calendar_dict_from_component(component: ParsedComponent) -> dict[str, Any]:
+    """Convert a VCALENDAR ParsedComponent to a dict, preserving unknown sub-components."""
+    result: dict[str, Any] = {}
+    for prop in component.properties:
+        result.setdefault(prop.name, []).append(prop)
+    extra_components: list[ExtraComponent] = []
+    for subcomponent in component.components:
+        if subcomponent.name in CALENDAR_COMPONENT_KEYS:
+            result.setdefault(subcomponent.name, []).append(subcomponent.as_dict())
+        else:
+            extra_components.append(parse_extra_component(subcomponent))
+    if extra_components:
+        result["extra_components"] = extra_components
+    return result
+
+
 class CalendarStream(ComponentModel):
     """A container that is a collection of calendaring information.
 
@@ -83,13 +126,24 @@ class CalendarStream(ComponentModel):
     calendars: list[Calendar] = Field(alias="vcalendar", default_factory=list)
 
     @classmethod
-    def from_ics(cls, content: str) -> CalendarStream:
-        """Factory method to create a new instance from an rfc5545 iCalendar content."""
+    def from_ics(cls, content: str, *, strict: bool = False) -> CalendarStream:
+        """Factory method to create a new instance from an rfc5545 iCalendar content.
+
+        When `strict=True`, raise `CalendarParseError` if the stream is empty,
+        contains any non-`VCALENDAR` root component, contains a component-named
+        property on `VCALENDAR`, or contains an unrecognized sub-component
+        directly inside `VCALENDAR`. This check composes with
+        `allow_partial_parse()`, which only skips malformed known components.
+        """
         components = parse_content(content)
+        if strict:
+            _validate_strict_stream(components)
         result: dict[str, list] = {"vcalendar": []}
         for component in components:
-            result.setdefault(component.name, [])
-            result[component.name].append(component.as_dict())
+            if component.name == "vcalendar":
+                result["vcalendar"].append(_calendar_dict_from_component(component))
+            else:
+                result.setdefault(component.name, []).append(component.as_dict())
         _LOGGER.debug("Parsing object %s", result)
         return cls(**result)
 
@@ -171,9 +225,12 @@ class IcsCalendarStream(CalendarStream):
     """A calendar stream that supports parsing and encoding ICS."""
 
     @classmethod
-    def calendar_from_ics(cls, content: str) -> Calendar:
-        """Load a single calendar from an ics string."""
-        stream = cls.from_ics(content)
+    def calendar_from_ics(cls, content: str, *, strict: bool = False) -> Calendar:
+        """Load a single calendar from an ics string.
+
+        See `from_ics` for details on `strict=True`.
+        """
+        stream = cls.from_ics(content, strict=strict)
         return cls._single_calendar(stream)
 
     @classmethod
