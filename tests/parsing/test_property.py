@@ -320,6 +320,38 @@ def test_parameter_value_count_boundary() -> None:
         ParsedProperty.from_ics(over_values)
 
 
+@pytest.mark.parametrize(
+    ("line", "expected_message"),
+    [
+        pytest.param(
+            "X-HUGE;X-P=" + ",".join(["1"] * _MAX_PROPERTY_PARAM_VALUES) + ",",
+            f"Property exceeds maximum of {_MAX_PROPERTY_PARAM_VALUES} parameter values",
+            id="max-values-before-eol",
+        ),
+        pytest.param(
+            "BAD.NAME;BAD.PARAM=1:VAL",
+            "Invalid property name 'BAD.NAME'",
+            id="property-name-before-param-name",
+        ),
+        pytest.param(
+            "X-TEST;bad.param=1:VAL",
+            "Invalid parameter name 'BAD.PARAM'",
+            id="lowercase-invalid-param-name-uppercased",
+        ),
+        pytest.param(
+            'X-TEST;X-P=a"b\x00c:VAL',
+            "improperly quoted",
+            id="quote-check-before-invalid-char-check",
+        ),
+    ],
+)
+def test_parse_line_error_precedence(line: str, expected_message: str) -> None:
+    """Validation and limit checks keep their existing precedence order."""
+    with pytest.raises(CalendarParseError) as exc_info:
+        ParsedProperty.from_ics(line)
+    assert expected_message in str(exc_info.value)
+
+
 def test_adversarial_property_line_fuzz() -> None:
     """Deterministic fuzzing of property lines only yields ParsedProperty or CalendarParseError."""
     rng = random.Random(927)
