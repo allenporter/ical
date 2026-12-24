@@ -7,7 +7,7 @@ import enum
 
 import pytest
 
-from .oracle.policy import PolicyConfig
+from .oracle.policy import PolicyConfig, single_axis_policies
 from .schema import (
     MiniScenarioVector,
     RULES_DIR,
@@ -41,12 +41,15 @@ def test_policy_config_matches_mode_registry() -> None:
         assert {m.value for m in enum_cls} == {opt.id for opt in mode.options}
 
 
-def test_policy_combination_count() -> None:
-    """The five recorded modes span 2 * 2 * 2 * 2 * 3 = 48 policy combinations."""
-    combos = 1
-    for mode in MODES.values():
-        combos *= len(mode.options)
-    assert (len(MODES), combos) == (5, 48)
+def test_single_axis_policies_cover_every_mode_option() -> None:
+    """Single-axis policies cover the base config plus every alternative mode option."""
+    policies = single_axis_policies()
+    expected_count = 1 + sum(len(mode.options) - 1 for mode in MODES.values())
+    assert len(MODES) == 5
+    assert len(policies) == expected_count
+    for mode_id, mode in MODES.items():
+        seen = {getattr(policy, mode_id).value for policy in policies}
+        assert seen == {opt.id for opt in mode.options}
 
 
 def test_every_mode_option_is_exercised_by_a_scenario() -> None:

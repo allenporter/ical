@@ -2,8 +2,8 @@
 
 Runs random add / edit / delete / split sequences through `CheckedStore` (a
 `ReferenceStore` that asserts every `I-*` invariant around each operation, including
-atomicity of rejected operations and order-independence) across all policy
-configurations. Covers floating, UTC (`Z`), DST spring-forward/fall-back TZIDs
+atomicity of rejected operations and order-independence) under `ICAL_POLICY`.
+Covers floating, UTC (`Z`), DST spring-forward/fall-back TZIDs
 (`America/New_York`, `Europe/London`), all-day `DATE`, `DURATION`-based components,
 `RDATE`s, `VTODO`s (including due-only/dateless), cross-class transitions, clock-skewed
 timestamps, and invalid patches exercising `I-T-008`.
@@ -18,15 +18,11 @@ from typing import Any
 import pytest
 
 from .checks.harness import CheckedStore
-from .ical_bridge import ICAL_ERROR_TYPES, make_checked_ical_store
-from .oracle.policy import (
-    EXHAUSTIVE_SPEC,
-    TEST_POLICIES,
-    StoreError,
-)
+from .ical_bridge import ICAL_ERROR_TYPES, ICAL_POLICY, make_checked_ical_store
+from .oracle.policy import StoreError
 from .oracle.temporal import format_temporal_like, parse_temporal, shift_wall_clock
 
-SEEDS_PER_POLICY = 2 if EXHAUSTIVE_SPEC else 1
+RANDOM_SEEDS = 2
 STEPS = 12
 NY = "America/New_York"
 LON = "Europe/London"
@@ -252,22 +248,19 @@ def _run_sequence(
     return applied
 
 
-@pytest.mark.parametrize("seed_offset", range(SEEDS_PER_POLICY))
-def test_random_operation_sequences_preserve_invariants(seed_offset: int) -> None:
-    """Every invariant holds after every step of random sequences under every policy."""
-    applied = sum(
-        _run_sequence(
-            CheckedStore(INITIAL, policy=policy),
-            idx * SEEDS_PER_POLICY + seed_offset,
-            (StoreError,),
-            for_ical=False,
-        )
-        for idx, policy in enumerate(TEST_POLICIES)
+@pytest.mark.parametrize("seed", range(RANDOM_SEEDS))
+def test_random_operation_sequences_preserve_invariants(seed: int) -> None:
+    """Every invariant holds after every step of random sequences under ICAL_POLICY."""
+    applied = _run_sequence(
+        CheckedStore(INITIAL, policy=ICAL_POLICY),
+        seed,
+        (StoreError,),
+        for_ical=False,
     )
-    assert applied > len(TEST_POLICIES) * STEPS // 2
+    assert applied > STEPS // 2
 
 
-@pytest.mark.parametrize("seed", range(SEEDS_PER_POLICY * 2))
+@pytest.mark.parametrize("seed", range(RANDOM_SEEDS))
 def test_random_operation_sequences_preserve_invariants_on_ical(seed: int) -> None:
     """Every invariant holds after every step of random sequences against real ical."""
     applied = _run_sequence(

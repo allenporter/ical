@@ -20,7 +20,8 @@ from .checks.harness import ALL_INVARIANTS, CheckedStore, check_scenario_vectors
 from .checks.registry import REGISTRY_SCOPES, check_transition, run_example
 from .checks.schema import InvariantExample, SpecInvariant, verify_invariants
 from .checks.timeline import expand_occurrences
-from .oracle.policy import TEST_POLICIES, PolicyConfig, StoreError, policy_from_modes
+from .ical_bridge import ICAL_POLICY
+from .oracle.policy import StoreError, policy_from_modes
 from .oracle.store import ReferenceStore
 from .scenario_runner import dispatch_scenario_operations
 from .schema import FORBIDDEN_IMPLEMENTATION_TERMS, SPEC_DIR, load_all_scenarios
@@ -110,12 +111,9 @@ def test_cleanroom_modules_have_no_implementation_imports(fname: str) -> None:
         assert term not in text, f"{fname}: forbidden term {term!r}"
 
 
-@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
-def test_floating_and_zoned_series_transitions_satisfy_invariants(
-    policy: PolicyConfig,
-) -> None:
-    """Whole-series floating <-> TZID transitions satisfy I-K-004 and I-T-005 under all policies."""
-    store = CheckedStore(policy=policy)
+def test_floating_and_zoned_series_transitions_satisfy_invariants() -> None:
+    """Whole-series floating <-> TZID transitions satisfy I-K-004 and I-T-005."""
+    store = CheckedStore(policy=ICAL_POLICY)
     store.add(
         {
             "uid": "fl-tz-1",

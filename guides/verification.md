@@ -163,9 +163,6 @@ All spec verification commands run through `./script/test` (see [CONTRIBUTING.md
 
 # Run only the BFS tests (store compliance and timeline half-open invariants)
 ./script/test tests/spec/test_ical_compliance.py tests/spec/test_invariant_timespan.py -k bfs
-
-# Sweep the full Cartesian product of policy configurations (as in weekly CI)
-ICAL_EXHAUSTIVE_SPEC=1 ./script/test tests/spec/
 ```
 
 When adding new rules, invariants, or compliance checks, see [tests/spec/AGENTS.md](../tests/spec/AGENTS.md) for the directory architecture and bridge constraints, and [ARCHITECTURE.md](../ARCHITECTURE.md) for how `ical`'s store, parser, and recurrence layers fit together. Rule JSON files live under `tests/spec/rules/`, invariant definitions under `tests/spec/invariants/`, and their Python predicates under `tests/spec/checks/`.

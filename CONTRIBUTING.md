@@ -46,12 +46,6 @@ The RFC 5545 clean-room specification, invariant, and bounded model checking sui
 ./script/test tests/spec/
 ```
 
-To run the exhaustive multi-policy sweep (matching the weekly CI job in `.github/workflows/spec-exhaustive.yaml`), set `ICAL_EXHAUSTIVE_SPEC=1`:
-
-```bash
-ICAL_EXHAUSTIVE_SPEC=1 ./script/test tests/spec/
-```
-
 ## Building Documentation
 
 API documentation, library guides, and technical articles are generated with `pdoc` via `script/build_doc.py`:

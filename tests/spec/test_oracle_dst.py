@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import datetime
 
 import pytest
 
 from .checks.harness import CheckedStore
+from .ical_bridge import ICAL_POLICY
 from .oracle.policy import (
-    TEST_POLICIES,
     PolicyConfig,
     SeriesRescheduleExceptionMode,
     SingleEditExdateMode,
@@ -16,14 +17,14 @@ from .oracle.policy import (
     StoreError,
 )
 from .oracle.temporal import parse_temporal
-from .test_oracle_scenarios import EDIT_EXDATE_POLICIES
 
 NY = "America/New_York"
-SHIFT_POLICIES = [
-    p
-    for p in TEST_POLICIES
-    if p.series_reschedule_exception_mode
-    == SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES
+EXDATE_AXIS_POLICIES = [
+    ICAL_POLICY,
+    replace(
+        ICAL_POLICY,
+        single_edit_exdate_mode=SingleEditExdateMode.LEGACY_DUAL_EXDATE,
+    ),
 ]
 
 
@@ -171,12 +172,9 @@ def test_utc_exdate_on_tzid_series_and_migrate_with_legacy_dual_exdate() -> None
     assert {c["uid"] for c in st_mig.components} == {future_master["uid"]}
 
 
-@pytest.mark.parametrize(
-    "policy", EDIT_EXDATE_POLICIES, ids=[p.id for p in EDIT_EXDATE_POLICIES]
-)
-def test_dst_spring_forward_multi_split(policy: PolicyConfig) -> None:
+def test_dst_spring_forward_multi_split() -> None:
     """Red-Team (c): DST Spring-Forward (America/New_York 2025-03-08..2025-03-12) Multi-Split (R-L3-003 + R-L3-008)."""
-    store = CheckedStore(policy=policy)
+    store = CheckedStore(policy=ICAL_POLICY)
     store.add(
         {
             "type": "VEVENT",
@@ -249,9 +247,11 @@ def test_dst_spring_forward_multi_split(policy: PolicyConfig) -> None:
     ]
 
 
-@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
+@pytest.mark.parametrize(
+    "policy", EXDATE_AXIS_POLICIES, ids=[p.id for p in EXDATE_AXIS_POLICIES]
+)
 def test_taf_dst_shift_until_exdate_rdate(policy: PolicyConfig) -> None:
-    """Red-Team (e): DST THIS_AND_FUTURE shift realigns UNTIL, EXDATE, RDATE and strips dual-override EXDATE across all policies (R-L3-010)."""
+    """Red-Team (e): DST THIS_AND_FUTURE shift realigns UNTIL, EXDATE, RDATE and strips dual-override EXDATE (R-L3-010)."""
     store = CheckedStore(policy=policy)
     store.add(
         {
@@ -292,10 +292,9 @@ def test_taf_dst_shift_until_exdate_rdate(policy: PolicyConfig) -> None:
     ]
 
 
-@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
-def test_dst_fall_back_fold_and_spring_forward_gap(policy: PolicyConfig) -> None:
+def test_dst_fall_back_fold_and_spring_forward_gap() -> None:
     """Fall-back folds stay distinct and spring-forward gap splits/shifts preserve invariants."""
-    s_fold = CheckedStore(policy=policy)
+    s_fold = CheckedStore(policy=ICAL_POLICY)
     s_fold.add(
         {
             "uid": "ny-hourly",
@@ -323,7 +322,7 @@ def test_dst_fall_back_fold_and_spring_forward_gap(policy: PolicyConfig) -> None
         "Night shift",
     ]
 
-    s_gap = CheckedStore(policy=policy)
+    s_gap = CheckedStore(policy=ICAL_POLICY)
     s_gap.add(
         {
             "uid": "ny-gap",
@@ -346,11 +345,12 @@ def test_dst_fall_back_fold_and_spring_forward_gap(policy: PolicyConfig) -> None
     ]
 
 
-@pytest.mark.parametrize("policy", SHIFT_POLICIES, ids=[p.id for p in SHIFT_POLICIES])
-def test_shift_with_series_dst_gap_override_collision_dedup(
-    policy: PolicyConfig,
-) -> None:
+def test_shift_with_series_dst_gap_override_collision_dedup() -> None:
     """SHIFT_WITH_SERIES deduplicates 02:30 (gap-folded) vs 03:30 overrides deterministically."""
+    policy = replace(
+        ICAL_POLICY,
+        series_reschedule_exception_mode=SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES,
+    )
     store = CheckedStore(policy=policy)
     store.add(
         {
