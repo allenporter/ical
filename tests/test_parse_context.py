@@ -8,6 +8,7 @@ from ical.parse_context import (
     CompatOptions,
     allow_partial_parse,
     get_parse_context,
+    retain_raw_properties,
     with_compat_options,
     with_timezones,
 )
@@ -123,3 +124,27 @@ def test_allow_partial_parse_composes_and_resets() -> None:
 
         assert not get_parse_context().skip_invalid_components
         assert get_parse_context().compat.duration
+
+
+def test_retain_raw_properties_composes_and_resets() -> None:
+    """retain_raw_properties defaults to False, composes with other options, and resets."""
+    assert not get_parse_context().retain_raw_properties
+    with with_compat_options(CompatOptions(duration=True)), allow_partial_parse():
+        with retain_raw_properties() as ctx:
+            assert ctx.retain_raw_properties
+            assert ctx.skip_invalid_components
+            assert ctx.compat.duration
+            assert get_parse_context() is ctx
+
+        assert not get_parse_context().retain_raw_properties
+        assert get_parse_context().skip_invalid_components
+        assert get_parse_context().compat.duration
+
+
+def test_retain_raw_properties_resets_on_exception() -> None:
+    """Exiting retain_raw_properties via an exception still restores the prior context."""
+    with pytest.raises(RuntimeError, match="boom"), retain_raw_properties():
+        assert get_parse_context().retain_raw_properties
+        raise RuntimeError("boom")
+
+    assert not get_parse_context().retain_raw_properties

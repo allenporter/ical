@@ -87,6 +87,7 @@ class ParseContext:
     )
     default_tzinfo: datetime.tzinfo | None = None
     skip_invalid_components: bool = False
+    retain_raw_properties: bool = False
 
 
 _DEFAULT_CONTEXT = ParseContext()
@@ -148,6 +149,24 @@ def allow_partial_parse() -> Generator[ParseContext]:
     """
     current = _PARSE_CONTEXT.get()
     updated = replace(current, skip_invalid_components=True)
+    token = _PARSE_CONTEXT.set(updated)
+    try:
+        yield updated
+    finally:
+        _PARSE_CONTEXT.reset(token)
+
+
+@contextlib.contextmanager
+def retain_raw_properties() -> Generator[ParseContext]:
+    """Retain incoming RFC 5545 properties and parameters on parsed components.
+
+    Disabled by default with no retention overhead. Within this context, each
+    parsed `ComponentModel` exposes its incoming unexpanded properties via
+    `raw_properties` (for example, to evaluate CalDAV property or parameter
+    filters alongside typed calendar fields).
+    """
+    current = _PARSE_CONTEXT.get()
+    updated = replace(current, retain_raw_properties=True)
     token = _PARSE_CONTEXT.set(updated)
     try:
         yield updated
