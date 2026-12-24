@@ -30,37 +30,38 @@ def _load_module() -> Any:
 MOD = _load_module()
 
 
-def _write_fixture(
+def _write_multi_rfc_fixture(
     tmp_path: Path,
     *,
-    rfc_text: str,
-    status_doc: dict[str, Any],
+    rfcs: list[tuple[str, str, str, dict[str, Any]]],
     invariants: dict[str, dict[str, Any]],
 ) -> tuple[Path, Path]:
-    """Create a minimal synthetic repo layout under `tmp_path`."""
-    rfc_gz = tmp_path / "rfcs" / "rfc9999.txt.gz"
-    rfc_gz.parent.mkdir(parents=True, exist_ok=True)
-    with gzip.open(rfc_gz, "wt", encoding="utf-8") as handle:
-        handle.write(rfc_text)
-
+    """Create a synthetic repo layout with one or more RFCs under `tmp_path`."""
     status_dir = tmp_path / "status"
     status_dir.mkdir(parents=True, exist_ok=True)
-    (status_dir / "rfc9999.yaml").write_text(
-        yaml.safe_dump(status_doc, sort_keys=False), encoding="utf-8"
-    )
+    rfc_dir = tmp_path / "rfcs"
+    rfc_dir.mkdir(parents=True, exist_ok=True)
+
+    index_entries: list[dict[str, str]] = []
+    for rfc_label, slug, rfc_text, status_doc in rfcs:
+        rfc_gz = rfc_dir / f"{slug}.txt.gz"
+        with gzip.open(rfc_gz, "wt", encoding="utf-8") as handle:
+            handle.write(rfc_text)
+        (status_dir / f"{slug}.yaml").write_text(
+            yaml.safe_dump(status_doc, sort_keys=False), encoding="utf-8"
+        )
+        index_entries.append(
+            {
+                "rfc": rfc_label,
+                "file": f"{slug}.yaml",
+                "local_txt_gz": f"rfcs/{slug}.txt.gz",
+                "title": str(status_doc.get("title", rfc_label)),
+            }
+        )
+
     index_path = status_dir / "index.yaml"
     index_path.write_text(
-        yaml.safe_dump(
-            [
-                {
-                    "rfc": "RFC 9999",
-                    "file": "rfc9999.yaml",
-                    "local_txt_gz": "rfcs/rfc9999.txt.gz",
-                    "title": "Synthetic Test RFC",
-                }
-            ],
-            sort_keys=False,
-        ),
+        yaml.safe_dump(index_entries, sort_keys=False),
         encoding="utf-8",
     )
 
@@ -70,6 +71,21 @@ def _write_fixture(
         (inv_dir / f"{inv_id}.json").write_text(json.dumps(payload), encoding="utf-8")
 
     return index_path, inv_dir
+
+
+def _write_fixture(
+    tmp_path: Path,
+    *,
+    rfc_text: str,
+    status_doc: dict[str, Any],
+    invariants: dict[str, dict[str, Any]],
+) -> tuple[Path, Path]:
+    """Create a minimal single-RFC synthetic repo layout under `tmp_path`."""
+    return _write_multi_rfc_fixture(
+        tmp_path,
+        rfcs=[("RFC 9999", "rfc9999", rfc_text, status_doc)],
+        invariants=invariants,
+    )
 
 
 _SAMPLE_RFC = """\
@@ -190,9 +206,136 @@ def test_check_rfc_coverage_passes_valid_fixture(tmp_path: Path) -> None:
     assert len(summaries) == 1
     row = summaries[0]
     assert row.total_reqs == 2
+    assert row.prod_reqs == 1
+    assert row.basic_reqs == 0
+    assert row.impl_reqs == 1
+    assert row.pending_reqs == 1
+    assert row.backed_reqs == 1
     assert row.prod_pct == pytest.approx(50.0)
-    assert row.cov_pct == pytest.approx(50.0)
-    assert row.spec_pct == pytest.approx(100.0)
+    assert row.impl_pct == pytest.approx(50.0)
+    assert row.spec_pct == pytest.approx(50.0)
+
+
+def test_check_rfc_coverage_zero_applicable_reqs_formats_na(tmp_path: Path) -> None:
+    """An RFC with zero applicable REQs reports None percentages and formats N/A."""
+    doc = _valid_status_doc()
+    doc["sections"][0]["requirements"] = [
+        {
+            "id": "REQ-9999-2-1",
+            "summary": "Out of scope rule.",
+            "status": "out_of_scope",
+            "maturity": "none",
+        }
+    ]
+    doc["sections"][1]["requirements"] = [
+        {
+            "id": "REQ-9999-A-1",
+            "summary": "Another out of scope rule.",
+            "status": "out_of_scope",
+            "maturity": "none",
+        }
+    ]
+    index_path, inv_dir = _write_fixture(
+        tmp_path,
+        rfc_text=_SAMPLE_RFC,
+        status_doc=doc,
+        invariants={},
+    )
+    errors, summaries = MOD.check_rfc_coverage(index_path, inv_dir, tmp_path)
+    assert errors == []
+    row = summaries[0]
+    assert row.total_reqs == 0
+    assert row.prod_pct is None
+    assert row.impl_pct is None
+    assert row.spec_pct is None
+
+    report = MOD.format_report(summaries, details=False)
+    assert "0/0" in report
+    assert "N/A" in report
+    assert "100.0%" not in report
+
+
+def test_format_report_renders_metrics_and_overall_row(tmp_path: Path) -> None:
+    """format_report computes Prod %, Impl %, Spec (N/M), Spec %, and OVERALL row."""
+    doc_a = _valid_status_doc()
+    doc_a["sections"][1]["requirements"] = [
+        {
+            "id": "REQ-9999-A-1",
+            "summary": "Partial basic feature.",
+            "status": "partial",
+            "maturity": "basic",
+        },
+        {
+            "id": "REQ-9999-A-2",
+            "summary": "Experimental feature.",
+            "status": "implemented",
+            "maturity": "experimental",
+        },
+    ]
+    doc_b = {
+        "rfc": "RFC 9998",
+        "title": "Second Synthetic RFC",
+        "non_applicable_sections": [
+            {"id": "1.1", "reason": "Boilerplate RFC 2119 definitions."}
+        ],
+        "sections": [
+            {
+                "id": "2",
+                "covers": ["2.1", "A"],
+                "title": "Pending Rules",
+                "requirements": [
+                    {
+                        "id": "REQ-9998-2-1",
+                        "summary": "Spec-first pending requirement.",
+                        "status": "not_implemented",
+                        "maturity": "none",
+                        "invariants": ["I-T-908"],
+                    },
+                    {
+                        "id": "REQ-9998-2-2",
+                        "summary": "Unbacked pending requirement.",
+                        "status": "not_implemented",
+                        "maturity": "none",
+                    },
+                ],
+            }
+        ],
+    }
+    invs = {
+        **_valid_invariants(),
+        "I-T-908": {
+            "id": "I-T-908",
+            "citations": [{"doc": "rfc9998.txt", "section": "Section 2"}],
+        },
+    }
+    index_path, inv_dir = _write_multi_rfc_fixture(
+        tmp_path,
+        rfcs=[
+            ("RFC 9999", "rfc9999", _SAMPLE_RFC, doc_a),
+            ("RFC 9998", "rfc9998", _SAMPLE_RFC, doc_b),
+        ],
+        invariants=invs,
+    )
+    errors, summaries = MOD.check_rfc_coverage(index_path, inv_dir, tmp_path)
+    assert errors == []
+
+    report = MOD.format_report(summaries, details=False)
+    # RFC 9999: 3 total, 1 prod, 2 basic, 0 pending -> 33.3% prod, 100.0% impl, 1/3 (33.3%) spec
+    assert (
+        "RFC 9999 |     3 |    1 |     2 |       0 |  33.3% | 100.0% |  1/3 |  33.3%"
+        in report
+    )
+    # RFC 9998: 2 total, 0 prod, 0 basic, 2 pending -> 0.0% prod, 0.0% impl, 1/2 (50.0%) spec
+    assert (
+        "RFC 9998 |     2 |    0 |     0 |       2 |   0.0% |   0.0% |  1/2 |  50.0%"
+        in report
+    )
+    # OVERALL: 5 total, 1 prod, 2 basic, 2 pending -> 20.0% prod, 60.0% impl, 2/5 (40.0%) spec
+    assert (
+        "OVERALL  |     5 |    1 |     2 |       2 |  20.0% |  60.0% |  2/5 |  40.0%"
+        in report
+    )
+    assert "Normative sections accounted: 8/8" in report
 
 
 def test_check_rfc_coverage_fails_on_unaccounted_normative_section(
@@ -311,6 +454,84 @@ def test_check_rfc_coverage_enforces_production_grade_implies_implemented(
     assert any("requires status 'implemented'" in err for err in errors)
 
 
+@pytest.mark.parametrize(
+    ("status", "maturity", "expected_error"),
+    [
+        ("not_implemented", "basic", "requires maturity 'none'"),
+        ("not_implemented", "experimental", "requires maturity 'none'"),
+        ("out_of_scope", "basic", "requires maturity 'none'"),
+        ("implemented", "none", "cannot have maturity 'none'"),
+        ("partial", "none", "cannot have maturity 'none'"),
+    ],
+    ids=[
+        "not_implemented-basic",
+        "not_implemented-experimental",
+        "out_of_scope-basic",
+        "implemented-none",
+        "partial-none",
+    ],
+)
+def test_check_rfc_coverage_enforces_status_maturity_combinations(
+    tmp_path: Path,
+    status: str,
+    maturity: str,
+    expected_error: str,
+) -> None:
+    """Cross-field status and maturity invariants are enforced."""
+    doc = _valid_status_doc()
+    doc["sections"][1]["requirements"][0]["status"] = status
+    doc["sections"][1]["requirements"][0]["maturity"] = maturity
+    index_path, inv_dir = _write_fixture(
+        tmp_path,
+        rfc_text=_SAMPLE_RFC,
+        status_doc=doc,
+        invariants=_valid_invariants(),
+    )
+    errors, _ = MOD.check_rfc_coverage(index_path, inv_dir, tmp_path)
+    assert any(expected_error in err for err in errors)
+
+
+def test_check_rfc_coverage_fails_on_duplicate_req_id_across_rfcs(
+    tmp_path: Path,
+) -> None:
+    """Requirement IDs must be globally unique across all registered RFCs."""
+    doc_a = _valid_status_doc()
+    doc_b = {
+        "rfc": "RFC 9998",
+        "title": "Second Synthetic RFC",
+        "non_applicable_sections": [
+            {"id": "1.1", "reason": "Boilerplate RFC 2119 definitions."}
+        ],
+        "sections": [
+            {
+                "id": "2",
+                "covers": ["2.1", "A"],
+                "title": "Duplicate ID Section",
+                "requirements": [
+                    {
+                        "id": "REQ-9999-A-1",
+                        "summary": "Collides with RFC 9999 REQ ID.",
+                        "status": "not_implemented",
+                        "maturity": "none",
+                    }
+                ],
+            }
+        ],
+    }
+    index_path, inv_dir = _write_multi_rfc_fixture(
+        tmp_path,
+        rfcs=[
+            ("RFC 9999", "rfc9999", _SAMPLE_RFC, doc_a),
+            ("RFC 9998", "rfc9998", _SAMPLE_RFC, doc_b),
+        ],
+        invariants=_valid_invariants(),
+    )
+    errors, _ = MOD.check_rfc_coverage(index_path, inv_dir, tmp_path)
+    assert any(
+        "RFC 9998: duplicate requirement id REQ-9999-A-1" in err for err in errors
+    )
+
+
 def test_check_rfc_coverage_fails_on_unlinked_primary_rfc_invariant(
     tmp_path: Path,
 ) -> None:
@@ -352,11 +573,20 @@ def test_check_rfc_coverage_ignores_unlinked_algebraic_invariant(
 
 
 def test_format_report_includes_details_when_requested(tmp_path: Path) -> None:
-    """format_report prints the summary table and lists unbacked REQs with details=True."""
+    """format_report groups unbacked implemented/partial REQs before not_implemented."""
+    doc = _valid_status_doc()
+    doc["sections"][1]["requirements"].append(
+        {
+            "id": "REQ-9999-A-2",
+            "summary": "Partially implemented baz extension.",
+            "status": "partial",
+            "maturity": "basic",
+        }
+    )
     index_path, inv_dir = _write_fixture(
         tmp_path,
         rfc_text=_SAMPLE_RFC,
-        status_doc=_valid_status_doc(),
+        status_doc=doc,
         invariants=_valid_invariants(),
     )
     errors, summaries = MOD.check_rfc_coverage(index_path, inv_dir, tmp_path)
@@ -365,7 +595,10 @@ def test_format_report_includes_details_when_requested(tmp_path: Path) -> None:
     detailed = MOD.format_report(summaries, details=True)
     assert "RFC 9999" in compact
     assert "REQ-9999-A-1" not in compact
-    assert "REQ-9999-A-1" in detailed
+    assert "REQ-9999-A-2" not in compact
+    assert "REQ-9999-A-2 (partial/basic):" in detailed
+    assert "REQ-9999-A-1 (not_implemented/none):" in detailed
+    assert detailed.index("REQ-9999-A-2") < detailed.index("REQ-9999-A-1")
 
 
 def test_cli_passes_on_repository_registered_rfcs(
@@ -387,4 +620,5 @@ def test_cli_passes_on_repository_registered_rfcs(
         "RFC 9253",
     ):
         assert rfc in captured.out
-    assert "100.0%" in captured.out
+    assert "OVERALL" in captured.out
+    assert "Normative sections accounted:" in captured.out

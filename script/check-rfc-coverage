@@ -55,37 +55,58 @@ class InvariantInfo:
 
 
 @dataclass(frozen=True)
+class UnbackedRequirement:
+    """An applicable requirement without any linked spec invariant."""
+
+    id: str
+    summary: str
+    status: str
+    maturity: str
+
+
+@dataclass(frozen=True)
+class _RequirementResult:
+    """Validation outcome for a single requirement entry."""
+
+    errors: list[str]
+    is_applicable: bool
+    is_prod: bool
+    is_basic: bool
+    is_impl: bool
+    is_pending: bool
+    is_backed: bool
+    unbacked: UnbackedRequirement | None
+
+
+@dataclass(frozen=True)
 class RfcSummary:
     """Per-RFC coverage summary row."""
 
     rfc: str
     total_reqs: int
     prod_reqs: int
+    basic_reqs: int
+    impl_reqs: int
+    pending_reqs: int
     backed_reqs: int
     covered_normative: int
     total_normative: int
-    unbacked_reqs: tuple[tuple[str, str], ...]
+    unbacked_reqs: tuple[UnbackedRequirement, ...]
 
     @property
-    def prod_pct(self) -> float:
+    def prod_pct(self) -> float | None:
         """Percentage of applicable requirements at production_grade maturity."""
-        return (self.prod_reqs / self.total_reqs * 100.0) if self.total_reqs else 100.0
+        return (self.prod_reqs / self.total_reqs * 100.0) if self.total_reqs else None
 
     @property
-    def cov_pct(self) -> float:
+    def impl_pct(self) -> float | None:
+        """Percentage of applicable requirements implemented or partial."""
+        return (self.impl_reqs / self.total_reqs * 100.0) if self.total_reqs else None
+
+    @property
+    def spec_pct(self) -> float | None:
         """Percentage of applicable requirements backed by at least one invariant."""
-        return (
-            (self.backed_reqs / self.total_reqs * 100.0) if self.total_reqs else 100.0
-        )
-
-    @property
-    def spec_pct(self) -> float:
-        """Percentage of normative RFC sections accounted for in status YAML."""
-        return (
-            (self.covered_normative / self.total_normative * 100.0)
-            if self.total_normative
-            else 100.0
-        )
+        return (self.backed_reqs / self.total_reqs * 100.0) if self.total_reqs else None
 
 
 def normalize_rfc_id(value: str) -> str:
@@ -143,8 +164,8 @@ def _validate_requirement(
     seen_req_ids: set[str],
     invariants: dict[str, InvariantInfo],
     linked_invariants: set[str],
-) -> tuple[list[str], bool, bool, bool]:
-    """Validate one requirement dict and return `(errors, is_applicable, is_prod, is_backed)`."""
+) -> _RequirementResult:
+    """Validate one requirement dict and return its validation errors and counts."""
     errors: list[str] = []
     req_id = str(req.get("id", ""))
     if not req_id.startswith("REQ-"):
@@ -169,14 +190,31 @@ def _validate_requirement(
         f"{rfc_label} {req_id}: invalid maturity",
         errors,
     )
-    if (
-        maturity == RequirementMaturity.PRODUCTION_GRADE
-        and status != RequirementStatus.IMPLEMENTED
-    ):
-        errors.append(
-            f"{rfc_label} {req_id}: maturity 'production_grade' requires status 'implemented'"
-        )
+    if status is not None and maturity is not None:
+        if (
+            maturity == RequirementMaturity.PRODUCTION_GRADE
+            and status != RequirementStatus.IMPLEMENTED
+        ):
+            errors.append(
+                f"{rfc_label} {req_id}: maturity 'production_grade' requires status 'implemented'"
+            )
+        if (
+            status
+            in (RequirementStatus.NOT_IMPLEMENTED, RequirementStatus.OUT_OF_SCOPE)
+            and maturity != RequirementMaturity.NONE
+        ):
+            errors.append(
+                f"{rfc_label} {req_id}: status {status.value!r} requires maturity 'none'"
+            )
+        if (
+            status in (RequirementStatus.IMPLEMENTED, RequirementStatus.PARTIAL)
+            and maturity == RequirementMaturity.NONE
+        ):
+            errors.append(
+                f"{rfc_label} {req_id}: status {status.value!r} cannot have maturity 'none'"
+            )
 
+    has_valid_invariant = False
     direct_invs: list[str] = req.get("invariants") or []
     for inv_id in direct_invs:
         if inv_id not in invariants:
@@ -189,6 +227,7 @@ def _validate_requirement(
                 "use cross_rfc_invariants with an explicit rationale"
             )
         linked_invariants.add(inv_id)
+        has_valid_invariant = True
 
     cross_invs: list[dict[str, Any]] = req.get("cross_rfc_invariants") or []
     for entry in cross_invs:
@@ -205,16 +244,35 @@ def _validate_requirement(
                     "list it under invariants instead"
                 )
             linked_invariants.add(inv_id)
+            has_valid_invariant = True
         if not str(entry.get("rationale", "")).strip():
             errors.append(
                 f"{rfc_label} {req_id}: cross_rfc_invariant {inv_id!r} requires a non-empty rationale"
             )
 
-    return (
-        errors,
-        status != RequirementStatus.OUT_OF_SCOPE,
-        maturity == RequirementMaturity.PRODUCTION_GRADE,
-        bool(direct_invs or cross_invs),
+    is_applicable = status != RequirementStatus.OUT_OF_SCOPE
+    unbacked = (
+        UnbackedRequirement(
+            id=req_id or "?",
+            summary=str(req.get("summary", "")),
+            status=status.value if status is not None else str(req.get("status", "?")),
+            maturity=maturity.value
+            if maturity is not None
+            else str(req.get("maturity", "?")),
+        )
+        if is_applicable and not has_valid_invariant
+        else None
+    )
+    return _RequirementResult(
+        errors=errors,
+        is_applicable=is_applicable,
+        is_prod=maturity == RequirementMaturity.PRODUCTION_GRADE,
+        is_basic=maturity
+        in (RequirementMaturity.BASIC, RequirementMaturity.EXPERIMENTAL),
+        is_impl=status in (RequirementStatus.IMPLEMENTED, RequirementStatus.PARTIAL),
+        is_pending=status == RequirementStatus.NOT_IMPLEMENTED,
+        is_backed=has_valid_invariant,
+        unbacked=unbacked,
     )
 
 
@@ -233,6 +291,7 @@ def validate_rfc_entry(
     status_dir: Path,
     repo_root: Path,
     invariants: dict[str, InvariantInfo],
+    seen_req_ids: set[str],
 ) -> tuple[list[str], RfcSummary, set[str]]:
     """Validate one RFC entry from `index.yaml` and return `(errors, summary, linked_invs)`."""
     rfc_label = str(entry["rfc"])
@@ -262,10 +321,9 @@ def validate_rfc_entry(
             )
 
     section_ids: set[str] = set()
-    seen_req_ids: set[str] = set()
     linked_invariants: set[str] = set()
-    total_reqs = prod_reqs = backed_reqs = 0
-    unbacked_reqs: list[tuple[str, str]] = []
+    total_reqs = prod_reqs = basic_reqs = impl_reqs = pending_reqs = backed_reqs = 0
+    unbacked_reqs: list[UnbackedRequirement] = []
 
     for section in doc.get("sections") or []:
         sec_id = str(section["id"]).strip()
@@ -285,18 +343,19 @@ def validate_rfc_entry(
                 section_ids.add(covered_id)
 
         for req in section.get("requirements") or []:
-            req_errors, is_applicable, is_prod, is_backed = _validate_requirement(
+            result = _validate_requirement(
                 rfc_label, rfc_key, req, seen_req_ids, invariants, linked_invariants
             )
-            errors.extend(req_errors)
-            if is_applicable:
+            errors.extend(result.errors)
+            if result.is_applicable:
                 total_reqs += 1
-                prod_reqs += int(is_prod)
-                backed_reqs += int(is_backed)
-                if not is_backed:
-                    unbacked_reqs.append(
-                        (str(req.get("id", "?")), str(req.get("summary", "")))
-                    )
+                prod_reqs += int(result.is_prod)
+                basic_reqs += int(result.is_basic)
+                impl_reqs += int(result.is_impl)
+                pending_reqs += int(result.is_pending)
+                backed_reqs += int(result.is_backed)
+                if result.unbacked is not None:
+                    unbacked_reqs.append(result.unbacked)
 
     normative = extract_normative_sections(txt_gz_path)
     accounted = section_ids | non_applicable_ids
@@ -309,6 +368,9 @@ def validate_rfc_entry(
         rfc=rfc_label,
         total_reqs=total_reqs,
         prod_reqs=prod_reqs,
+        basic_reqs=basic_reqs,
+        impl_reqs=impl_reqs,
+        pending_reqs=pending_reqs,
         backed_reqs=backed_reqs,
         covered_normative=len(normative & accounted),
         total_normative=len(normative),
@@ -329,6 +391,7 @@ def check_rfc_coverage(
     invariants = load_invariants(invariants_dir)
     errors: list[str] = []
     summaries: list[RfcSummary] = []
+    seen_req_ids: set[str] = set()
     linked_by_rfc: dict[str, set[str]] = {}
     registered_rfcs: dict[str, str] = {}
 
@@ -337,7 +400,7 @@ def check_rfc_coverage(
         rfc_key = normalize_rfc_id(rfc_label)
         registered_rfcs[rfc_key] = rfc_label
         entry_errors, summary, linked = validate_rfc_entry(
-            entry, index_path.parent, repo_root, invariants
+            entry, index_path.parent, repo_root, invariants, seen_req_ids
         )
         errors.extend(entry_errors)
         summaries.append(summary)
@@ -356,23 +419,98 @@ def check_rfc_coverage(
     return errors, summaries
 
 
+def _format_pct(pct: float | None) -> str:
+    """Format a percentage to 1 decimal place, or `N/A` when denominator is zero."""
+    return "N/A" if pct is None else f"{pct:.1f}%"
+
+
+def _overall_summary(summaries: list[RfcSummary]) -> RfcSummary:
+    """Aggregate per-RFC summaries into an `OVERALL` table row."""
+    return RfcSummary(
+        rfc="OVERALL",
+        total_reqs=sum(row.total_reqs for row in summaries),
+        prod_reqs=sum(row.prod_reqs for row in summaries),
+        basic_reqs=sum(row.basic_reqs for row in summaries),
+        impl_reqs=sum(row.impl_reqs for row in summaries),
+        pending_reqs=sum(row.pending_reqs for row in summaries),
+        backed_reqs=sum(row.backed_reqs for row in summaries),
+        covered_normative=sum(row.covered_normative for row in summaries),
+        total_normative=sum(row.total_normative for row in summaries),
+        unbacked_reqs=(),
+    )
+
+
+def _format_row(row: RfcSummary, rfc_width: int, spec_width: int) -> str:
+    """Render one aligned table row for `format_report`."""
+    spec_ratio = f"{row.backed_reqs}/{row.total_reqs}"
+    return (
+        f"{row.rfc:<{rfc_width}} | "
+        f"{row.total_reqs:>5} | "
+        f"{row.prod_reqs:>4} | "
+        f"{row.basic_reqs:>5} | "
+        f"{row.pending_reqs:>7} | "
+        f"{_format_pct(row.prod_pct):>6} | "
+        f"{_format_pct(row.impl_pct):>6} | "
+        f"{spec_ratio:>{spec_width}} | "
+        f"{_format_pct(row.spec_pct):>6}"
+    )
+
+
 def format_report(summaries: list[RfcSummary], *, details: bool) -> str:
     """Format the per-RFC coverage summary table and optional unbacked REQ details."""
-    lines = [
-        f"{'RFC':<12} {'REQs':>4} {'Prod %':>8} {'Cov %':>8} {'Spec %':>8}",
-        "-" * 44,
-    ]
-    lines.extend(
-        f"{row.rfc:<12} {row.total_reqs:>4} "
-        f"{row.prod_pct:>7.1f}% {row.cov_pct:>7.1f}% {row.spec_pct:>7.1f}%"
-        for row in summaries
+    overall = _overall_summary(summaries)
+    all_rows = [*summaries, overall]
+    rfc_width = max(len("RFC"), *(len(row.rfc) for row in all_rows))
+    spec_width = max(
+        len("Spec"),
+        *(len(f"{row.backed_reqs}/{row.total_reqs}") for row in all_rows),
+    )
+    header = (
+        f"{'RFC':<{rfc_width}} | "
+        f"{'Total':>5} | "
+        f"{'Prod':>4} | "
+        f"{'Basic':>5} | "
+        f"{'Pending':>7} | "
+        f"{'Prod %':>6} | "
+        f"{'Impl %':>6} | "
+        f"{'Spec':>{spec_width}} | "
+        f"{'Spec %':>6}"
+    )
+    divider = "-" * len(header)
+    lines = [header, divider]
+    lines.extend(_format_row(row, rfc_width, spec_width) for row in summaries)
+    lines.append(divider)
+    lines.append(_format_row(overall, rfc_width, spec_width))
+    lines.append(
+        f"\nNormative sections accounted: "
+        f"{overall.covered_normative}/{overall.total_normative}"
     )
     if details:
         for row in summaries:
-            if row.unbacked_reqs:
-                lines.append(f"\nUnbacked REQs in {row.rfc}:")
+            if not row.unbacked_reqs:
+                continue
+            lines.append(f"\nUnbacked REQs in {row.rfc}:")
+            shipped = [
+                req
+                for req in row.unbacked_reqs
+                if req.status != RequirementStatus.NOT_IMPLEMENTED
+            ]
+            pending = [
+                req
+                for req in row.unbacked_reqs
+                if req.status == RequirementStatus.NOT_IMPLEMENTED
+            ]
+            if shipped:
+                lines.append(f"  Implemented / Partial ({len(shipped)}):")
                 lines.extend(
-                    f"  - {req_id}: {summary}" for req_id, summary in row.unbacked_reqs
+                    f"    - {req.id} ({req.status}/{req.maturity}): {req.summary}"
+                    for req in shipped
+                )
+            if pending:
+                lines.append(f"  Not Implemented ({len(pending)}):")
+                lines.extend(
+                    f"    - {req.id} ({req.status}/{req.maturity}): {req.summary}"
+                    for req in pending
                 )
     return "\n".join(lines)
 
