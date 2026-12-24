@@ -5228,6 +5228,74 @@ def test_active_this_and_future_override_respects_recurring_sequence_tiebreak() 
     )
 
 
+@pytest.mark.parametrize(
+    ("master_start", "rid", "ov_start", "before", "at", "after"),
+    [
+        (
+            datetime.date(2025, 5, 1),
+            RecurrenceId("20250503", range=Range.THIS_AND_FUTURE),
+            datetime.date(2025, 5, 3),
+            datetime.date(2025, 5, 2),
+            datetime.date(2025, 5, 3),
+            datetime.date(2025, 5, 4),
+        ),
+        (
+            datetime.datetime(2025, 5, 1, 9, 0),
+            RecurrenceId("20250503T090000", range=Range.THIS_AND_FUTURE),
+            datetime.datetime(2025, 5, 3, 9, 0),
+            datetime.datetime(2025, 5, 2, 9, 0),
+            datetime.datetime(2025, 5, 3, 9, 0),
+            datetime.datetime(2025, 5, 4, 9, 0),
+        ),
+        (
+            datetime.datetime(
+                2025, 5, 1, 9, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            RecurrenceId(
+                "20250503T090000",
+                tzinfo=zoneinfo.ZoneInfo("America/New_York"),
+                range=Range.THIS_AND_FUTURE,
+            ),
+            datetime.datetime(2025, 5, 3, 13, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 5, 3, 12, 59, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 5, 3, 13, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 5, 3, 13, 1, tzinfo=datetime.UTC),
+        ),
+    ],
+    ids=["date", "floating", "zoned"],
+)
+def test_active_this_and_future_override_bound_comparison_kinds(
+    master_start: datetime.date | datetime.datetime,
+    rid: RecurrenceId,
+    ov_start: datetime.date | datetime.datetime,
+    before: datetime.date | datetime.datetime,
+    at: datetime.date | datetime.datetime,
+    after: datetime.date | datetime.datetime,
+) -> None:
+    """Active THISANDFUTURE lookup compares resolved bounds across date, floating, and zoned series."""
+    master = Event(
+        uid="taf-kinds",
+        summary="Master",
+        dtstart=master_start,
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=5"),
+    )
+    override = Event(
+        uid="taf-kinds",
+        summary="Override",
+        recurrence_id=rid,
+        dtstart=ov_start,
+    )
+    items = [master, override]
+
+    assert active_this_and_future_override(items, master, before) is None
+    at_result = active_this_and_future_override(items, master, at)
+    assert at_result is not None
+    assert at_result[0] is override
+    after_result = active_this_and_future_override(items, master, after)
+    assert after_result is not None
+    assert after_result[0] is override
+
+
 def test_this_and_future_split_preserves_patch_related_to(
     calendar: Calendar,
     store: EventStore,
