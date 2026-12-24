@@ -59,7 +59,7 @@ from pydantic_core import CoreSchema, core_schema
 from ical.exceptions import CalendarParseError
 from ical.parse_context import get_parse_context
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
-from ical.util import is_aware, parse_date_and_datetime, to_utc, try_to_utc
+from ical.util import parse_date_and_datetime, to_utc
 from ical.tzif import timezoneinfo
 
 from .const import CaseInsensitiveEnum
@@ -206,14 +206,6 @@ class RecurrenceId(str):
         normalizes to UTC so the identifier uniquely distinguishes ``fold=1``
         from ``fold=0``.
         """
-        if (
-            isinstance(value, datetime.datetime)
-            and value.fold == 1
-            and is_aware(value)
-            and value.replace(fold=0).utcoffset() != value.utcoffset()
-            and (utc := try_to_utc(value)) is not None
-        ):
-            value = utc
         return cls.__parse_property_value__(value)
 
     @classmethod
@@ -336,13 +328,14 @@ class RecurrenceId(str):
         # Convert to the canonical ICS string first; datetime must be checked before date
         # since datetime is a subclass of date.
         if isinstance(value, datetime.datetime):
-            tzinfo = value.tzinfo
             encoded = DateTimeEncoder.__encode_property_json__(value)
-            raw_str = (
-                encoded.get("VALUE", value.strftime("%Y%m%dT%H%M%S"))
-                if isinstance(encoded, dict)
-                else encoded
-            )
+            if isinstance(encoded, dict):
+                raw_str = encoded["VALUE"]
+                tzinfo = value.tzinfo
+            else:
+                raw_str = encoded
+                # DateTimeEncoder emits UTC "Z" for UTC and ambiguous fold=1 datetimes.
+                tzinfo = datetime.UTC if raw_str.endswith("Z") else value.tzinfo
         elif isinstance(value, datetime.date):
             raw_str = DateEncoder.__encode_property_json__(value)
         elif isinstance(value, ParsedProperty):
