@@ -90,28 +90,21 @@ def _structured_tzif_header(draw: st.DrawFn) -> bytes:
 
 @st.composite
 def _structured_tzif_payload(draw: st.DrawFn) -> bytes:
-    """Generate structured TZif-header-prefixed payloads with ASCII-safe text bytes.
-
-    Uses ASCII bytes (0x00..0x7F) for fuzzed bodies and footers so structural
-    parsing paths are exercised without tripping the pinned UnicodeDecodeError
-    bugs in `_decode_designation` and `_parse_v2_footer`.
-    """
+    """Generate structured TZif-header-prefixed payloads with arbitrary body/footer bytes."""
     mode = draw(st.integers(min_value=0, max_value=3))
-    ascii_bytes = st.binary(min_size=0, max_size=160).map(
-        lambda b: bytes(x & 0x7F for x in b)
-    )
+    raw_bytes = st.binary(min_size=0, max_size=160)
     if mode == 0:
         header = draw(_structured_tzif_header())
-        body = draw(ascii_bytes)
+        body = draw(raw_bytes)
         return header + body
     if mode == 1:
         v1_header = draw(_structured_tzif_header())
-        v1_body = draw(ascii_bytes)
+        v1_body = draw(raw_bytes)
         v2_header = draw(_structured_tzif_header())
-        v2_body = draw(ascii_bytes)
+        v2_body = draw(raw_bytes)
         return v1_header + v1_body + v2_header + v2_body
     if mode == 2:
-        footer = draw(ascii_bytes)
+        footer = draw(raw_bytes)
         return _build_minimal_v2(footer)
     # Truncated valid V2 payload
     full = _build_minimal_v2(b"\nEST5EDT,M3.2.0,M11.1.0\n")
@@ -314,7 +307,7 @@ def test_read_tzif_rule_structured_payload_crash_free(payload: bytes) -> None:
 
 
 def test_read_tzif_valid_ascii_designation_and_footer_control() -> None:
-    """Passing control for the minimal V1/V2 builders used in UnicodeDecodeError xfails."""
+    """Passing control for the minimal V1/V2 builders used in invalid UTF-8 tests."""
     v1_info = tzif.read_tzif(_build_minimal_v1(b"UTC\x00"))
     assert v1_info.rule is None
 
@@ -325,13 +318,6 @@ def test_read_tzif_valid_ascii_designation_and_footer_control() -> None:
     assert tzif.read_tzif_rule(v2_payload) == v2_info.rule
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "ical/tzif/tzif.py:_decode_designation lets raw UnicodeDecodeError escape "
-        "on non-UTF-8 designation bytes instead of raising a plain ValueError"
-    ),
-)
 @given(bad_byte=st.integers(min_value=0x80, max_value=0xFF))
 def test_read_tzif_invalid_utf8_designation_no_unicode_decode_error(
     bad_byte: int,
@@ -343,13 +329,6 @@ def test_read_tzif_invalid_utf8_designation_no_unicode_decode_error(
     assert not isinstance(exc_info.value, UnicodeDecodeError)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "ical/tzif/tzif.py:_parse_v2_footer lets raw UnicodeDecodeError escape "
-        "on non-UTF-8 footer bytes instead of raising a plain ValueError"
-    ),
-)
 @given(bad_byte=st.integers(min_value=0x80, max_value=0xFF))
 def test_read_tzif_rule_invalid_utf8_footer_no_unicode_decode_error(
     bad_byte: int,
