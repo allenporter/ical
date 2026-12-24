@@ -33,9 +33,8 @@ sections:
       - id: REQ-5545-3.1-2
         summary: Support list/field separators, multi-value properties, inline binary content, and UTF-8 encoding.
         status: implemented
-        maturity: production_grade
-        invariants:
-          - I-W-004
+        maturity: basic
+        details: Parsed and serialized via contentline and types unit tests; no spec invariants yet verify structured ';' list/field separators (3.1.1), multi-value language parameter rules (3.1.2), inline BINARY/BASE64 rules (3.1.3), or UTF-8/MIME charset enforcement (3.1.4).
 
   - id: "3.2"
     covers: ["3.2.1", "3.2.3", "3.2.4", "3.2.5", "3.2.6", "3.2.7", "3.2.8", "3.2.9", "3.2.11", "3.2.12", "3.2.16", "3.2.18", "3.2.20"]
@@ -43,8 +42,9 @@ sections:
     requirements:
       - id: REQ-5545-3.2-1
         summary: Preserve standard, non-default VALUE, and extension (X-*) property parameters across ICS parse/serialize round-trips.
-        status: implemented
-        maturity: production_grade
+        status: partial
+        maturity: basic
+        details: "I-W-002 verifies round-trip retention for covered parameter matrix cases, but gaps remain: unknown FBTYPE (3.2.9) is dropped to None instead of defaulting per RFC, unknown VALUE fixtures (3.2.20) are excluded from I-W-002, DELEGATED-FROM/DELEGATED-TO/MEMBER (3.2.4, 3.2.5, 3.2.11) lack matrix cases, and SENT-BY mailto:/quoted-URI rules (3.2.18) and unknown-enum fallback MUSTs (3.2.3, 3.2.12, 3.2.16) are not verified."
         invariants:
           - I-W-002
 
@@ -155,8 +155,9 @@ sections:
     requirements:
       - id: REQ-5545-3.4-1
         summary: VCALENDAR MUST include required PRODID and VERSION properties, optional METHOD, and valid component nesting.
-        status: implemented
-        maturity: production_grade
+        status: partial
+        maturity: basic
+        details: I-W-005 verifies PRODID, VERSION, and component nesting, but METHOD (3.7.2) is parsed and serialized without iTIP method-token validation or invariant verification.
         invariants:
           - I-W-005
       - id: REQ-5545-3.4-2
@@ -181,8 +182,9 @@ sections:
     requirements:
       - id: REQ-5545-3.6.1-1
         summary: VEVENT requires UID, DTSTAMP, and DTSTART (when METHOD is absent) and enforces DTEND/DURATION mutual exclusivity.
-        status: implemented
-        maturity: production_grade
+        status: partial
+        maturity: basic
+        details: I-C-003 and I-C-012 verify DTEND/DURATION mutual exclusivity and well-formed temporal/RRULE syntax, but Event.dtstart remains optional even when VCALENDAR METHOD is absent, and no spec invariant currently verifies mandatory DTSTAMP presence on VEVENT.
         invariants:
           - I-C-003
           - I-C-012
@@ -193,7 +195,8 @@ sections:
       - id: REQ-5545-3.6.2-1
         summary: VTODO requires UID and DTSTAMP and enforces DUE/DURATION mutual exclusivity.
         status: implemented
-        maturity: production_grade
+        maturity: basic
+        details: I-C-001 and I-C-003 verify UID presence and DUE/DURATION mutual exclusivity, but no spec invariant currently verifies mandatory DTSTAMP presence on VTODO.
         invariants:
           - I-C-001
           - I-C-003
@@ -248,10 +251,8 @@ sections:
       - id: REQ-5545-3.8.1.1-1
         summary: Parse and serialize ATTACH, CATEGORIES, CLASS, COMMENT, DESCRIPTION, GEO, LOCATION, RESOURCES, and SUMMARY with parameter and escaping fidelity.
         status: implemented
-        maturity: production_grade
-        invariants:
-          - I-W-002
-          - I-W-004
+        maturity: basic
+        details: Parsed and serialized via component and property unit tests; I-W-002 and I-W-004 do not cover ATTACH (3.8.1.1), CLASS (3.8.1.3), or GEO (3.8.1.6) and do not verify per-property cardinality or value constraints.
 
   - id: "3.8.1.11"
     title: Status
@@ -301,8 +302,9 @@ sections:
     requirements:
       - id: REQ-5545-3.8.2.6-1
         summary: FREEBUSY periods MUST use UTC format and valid FBTYPE parameters.
-        status: implemented
-        maturity: production_grade
+        status: partial
+        maturity: basic
+        details: I-W-009 verifies FREEBUSY UTC period format, but does not check FBTYPE parameters and ical/types/period.py silently drops unknown FBTYPE values to None.
         invariants:
           - I-W-009
 
@@ -312,10 +314,9 @@ sections:
     requirements:
       - id: REQ-5545-3.8.4.1-1
         summary: Parse and serialize ATTENDEE, CONTACT, ORGANIZER, and URL properties with standard parameters.
-        status: implemented
-        maturity: production_grade
-        invariants:
-          - I-W-002
+        status: partial
+        maturity: basic
+        details: ATTENDEE, CONTACT, ORGANIZER, and URL parse and serialize via unit tests, but ATTENDEE/ORGANIZER component-restriction MUSTs (3.8.4.1, 3.8.4.3) are neither enforced nor invariant-tested and URL (3.8.4.6) has no spec invariant coverage.
 
   - id: "3.8.4.4"
     title: Recurrence ID
