@@ -5963,3 +5963,68 @@ def test_edit_whole_series_keeps_rscale(calendar: Calendar, store: EventStore) -
     ics = IcsCalendarStream.calendar_to_ics(calendar)
     assert "RRULE:FREQ=YEARLY;BYMONTHDAY=8;BYMONTH=5L;RSCALE=HEBREW;SKIP=FORWARD" in ics
     assert "SUMMARY:Renamed" in ics
+
+
+def test_edit_first_instance_this_and_future_of_unknown_rscale(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Editing from the first instance onward edits the whole series."""
+    store.add(
+        Event(
+            uid="series",
+            summary="Yearly",
+            dtstart=datetime.date(2024, 3, 24),
+            rrule=Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"),
+        )
+    )
+    store.edit(
+        "series",
+        Event(summary="Renamed"),
+        recurrence_id="20240324",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    ics = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "SUMMARY:Renamed" in ics
+    assert "RRULE:FREQ=YEARLY;RSCALE=X-UNKNOWN" in ics
+    assert ics.count("BEGIN:VEVENT") == 1
+
+
+def test_delete_first_instance_this_and_future_of_unknown_rscale(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Deleting from the first instance onward deletes the whole series."""
+    store.add(
+        Event(
+            uid="series",
+            summary="Yearly",
+            dtstart=datetime.date(2024, 3, 24),
+            rrule=Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"),
+        )
+    )
+    store.delete(
+        "series",
+        recurrence_id="20240324",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    assert "BEGIN:VEVENT" not in IcsCalendarStream.calendar_to_ics(calendar)
+
+
+def test_edit_later_instance_this_and_future_of_unknown_rscale_raises(
+    store: EventStore,
+) -> None:
+    """A later THISANDFUTURE edit needs expansion, so it is an error."""
+    store.add(
+        Event(
+            uid="series",
+            summary="Yearly",
+            dtstart=datetime.date(2024, 3, 24),
+            rrule=Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"),
+        )
+    )
+    with pytest.raises(EventStoreError, match="X-UNKNOWN"):
+        store.edit(
+            "series",
+            Event(summary="Moved"),
+            recurrence_id="20250324",
+            recurrence_range=Range.THIS_AND_FUTURE,
+        )

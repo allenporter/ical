@@ -317,11 +317,11 @@ class GenericStore(Generic[_T]):
         When deleting individual instances, the range property may specify
         if deletion of just a specific instance, or a range of instances.
         """
-        self._check_instances_editable(uid, recurrence_id)
         if self._is_first_instance_split(uid, recurrence_id, recurrence_range):
             # Deleting from the first instance onward removes the entire series
             # (master and all standalone overrides).
             recurrence_id = None
+        self._check_instances_editable(uid, recurrence_id)
 
         is_taf_delete = (
             recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE
@@ -586,13 +586,13 @@ class GenericStore(Generic[_T]):
         `datetime.timezone` values other than UTC raise `StoreError`; convert
         them to `datetime.UTC` or an IANA `zoneinfo.ZoneInfo`.
         """
-        self._check_instances_editable(uid, recurrence_id)
         first_instance_rid: str | None = None
         if self._is_first_instance_split(uid, recurrence_id, recurrence_range):
             # Editing from the first instance onward is equivalent to editing
             # the entire series in place (no split needed).
             first_instance_rid = recurrence_id
             recurrence_id = None
+        self._check_instances_editable(uid, recurrence_id)
 
         include_exdates = (
             recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE
