@@ -3,8 +3,7 @@
 Exercises `ical` parsing and serialization (with `EncodeOptions(crlf=True)`)
 across `VEVENT`, `VTODO`, and `VJOURNAL` for RFC 9253 §4 temporal `RELTYPE`
 values, §5 additional `RELTYPE` values, and §9.1 hierarchical `VALUE=UID`
-constraints, pairing passing controls with burnable `xfail(strict=True)`
-burndowns for documented `partial` gaps in `docs/rfcs/status/rfc9253.yaml`.
+constraints.
 """
 
 from __future__ import annotations
@@ -288,10 +287,6 @@ def test_rfc9253_hierarchical_reltype_rejects_non_uid_value_type(
             id="value-uid-default-parent",
         ),
     ],
-)
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9253-9.1-1: explicit VALUE=UID on RELATED-TO bypasses RelatedTo.__parse_property_value__ and fails validation",
 )
 def test_rfc9253_hierarchical_reltype_accepts_explicit_value_uid(
     related_line: str,

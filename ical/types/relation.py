@@ -43,7 +43,10 @@ class RelationshipType(ExtensibleEnum):
         return super()._missing_(value)
 
 
-@DATA_TYPE.register("RELATED-TO")
+# Disable global VALUE dispatch so explicit VALUE=UID reaches this parser
+# instead of falling back to TEXT decoding (a bare str), while still rejecting
+# other VALUE types.
+@DATA_TYPE.register("RELATED-TO", disable_value_param=True)
 @dataclass
 class RelatedTo:
     """Used to represent a relationship or reference between one calendar component and another."""
@@ -59,10 +62,23 @@ class RelatedTo:
         """Parse a rfc5545 RELATED-TO value."""
         if isinstance(prop, ParsedProperty):
             data: dict[str, Any] = {"uid": TextEncoder.__parse_property_value__(prop)}
+            has_value_param = False
             for param in prop.params or ():
                 if len(param.values) > 1:
                     raise ValueError("Expected only one value for RELATED-TO parameter")
-                data[param.name.lower()] = param.values[0]
+                param_name = param.name.lower()
+                if param_name == "value":
+                    if has_value_param:
+                        raise ValueError(
+                            "Expected only one VALUE parameter for RELATED-TO"
+                        )
+                    has_value_param = True
+                    if param.values[0].upper() != "UID":
+                        raise ValueError(
+                            f"Unsupported VALUE type for RELATED-TO: {param.values[0]!r}"
+                        )
+                    continue
+                data[param_name] = param.values[0]
             return data
         return {"uid": prop}
 

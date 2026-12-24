@@ -243,3 +243,170 @@ def test_unknown_params_parameter_ignored() -> None:
     assert calendar.events[0].related_to == [
         RelatedTo(uid="parent-uid", reltype=RelationshipType.PARENT)
     ]
+
+
+@pytest.mark.parametrize(
+    ("related_line", "expected_uid", "expected_reltype", "expected_wire_value"),
+    [
+        pytest.param(
+            "RELATED-TO;VALUE=UID:parent-uid",
+            "parent-uid",
+            RelationshipType.PARENT,
+            "parent-uid",
+            id="default-parent",
+        ),
+        pytest.param(
+            "RELATED-TO;VALUE=UID;RELTYPE=PARENT:parent-uid",
+            "parent-uid",
+            RelationshipType.PARENT,
+            "parent-uid",
+            id="explicit-parent",
+        ),
+        pytest.param(
+            "RELATED-TO;VALUE=UID;RELTYPE=CHILD:child-uid",
+            "child-uid",
+            RelationshipType.CHILD,
+            "child-uid",
+            id="child",
+        ),
+        pytest.param(
+            'RELATED-TO;VALUE="UID";RELTYPE=SIBLING:sibling-uid',
+            "sibling-uid",
+            RelationshipType.SIBLING,
+            "sibling-uid",
+            id="quoted-uid",
+        ),
+        pytest.param(
+            "RELATED-TO;VALUE=UID;RELTYPE=FINISHTOSTART:successor-uid",
+            "successor-uid",
+            RelationshipType("FINISHTOSTART"),
+            "successor-uid",
+            id="temporal-reltype",
+        ),
+        pytest.param(
+            r"RELATED-TO;VALUE=UID:uid-1\nuid-2\;a\,b\\c",
+            "uid-1\nuid-2;a,b\\c",
+            RelationshipType.PARENT,
+            r"uid-1\nuid-2\;a\,b\\c",
+            id="escaped-text",
+        ),
+    ],
+)
+def test_explicit_value_uid_roundtrip(
+    related_line: str,
+    expected_uid: str,
+    expected_reltype: RelationshipType,
+    expected_wire_value: str,
+) -> None:
+    """Explicit VALUE=UID parses as text and serializes without redundant VALUE=UID."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:test-1\r\n"
+        "DTSTAMP:20250101T000000Z\r\n"
+        f"{related_line}\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert calendar.todos[0].related_to == [
+        RelatedTo(uid=expected_uid, reltype=expected_reltype)
+    ]
+    serialized = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "VALUE=UID" not in serialized
+    assert (
+        f"RELATED-TO;RELTYPE={expected_reltype.value}:{expected_wire_value}"
+        in serialized
+    )
+
+
+def test_lowercase_value_uid_param() -> None:
+    """Lowercase value=uid parameter parses case-insensitively."""
+    model = FakeModel.model_validate(
+        {
+            "example": [
+                ParsedProperty(
+                    name="related-to",
+                    value="parent-uid",
+                    params=[ParsedPropertyParameter(name="value", values=["uid"])],
+                )
+            ]
+        },
+    )
+    assert model.example == RelatedTo(uid="parent-uid", reltype=RelationshipType.PARENT)
+
+
+@pytest.mark.parametrize(
+    ("related_line", "error_match"),
+    [
+        pytest.param(
+            "RELATED-TO;VALUE=URI;RELTYPE=PARENT:https://example.com/parent.ics",
+            r"Unsupported VALUE type for RELATED-TO: 'URI'",
+            id="uri-parent",
+        ),
+        pytest.param(
+            "RELATED-TO;VALUE=URI;RELTYPE=STARTTOFINISH:https://example.com/task.ics",
+            r"Unsupported VALUE type for RELATED-TO: 'URI'",
+            id="uri-temporal",
+        ),
+        pytest.param(
+            "RELATED-TO;VALUE=XML-REFERENCE;RELTYPE=PARENT:https://example.com/doc.xml#p",
+            r"Unsupported VALUE type for RELATED-TO: 'XML-REFERENCE'",
+            id="xml-reference",
+        ),
+        pytest.param(
+            "RELATED-TO;VALUE=TEXT;RELTYPE=PARENT:parent-uid",
+            r"Unsupported VALUE type for RELATED-TO: 'TEXT'",
+            id="text-parent",
+        ),
+        pytest.param(
+            "RELATED-TO;VALUE=:parent-uid",
+            r"Unsupported VALUE type for RELATED-TO: ''",
+            id="empty-value",
+        ),
+        pytest.param(
+            'RELATED-TO;VALUE="":parent-uid',
+            r"Unsupported VALUE type for RELATED-TO: ''",
+            id="quoted-empty-value",
+        ),
+        pytest.param(
+            "RELATED-TO;VALUE=UID,TEXT:parent-uid",
+            # Currently rejected in Registry._parse_single_property before
+            # disable_value_param is checked.
+            r"Expected only a single parameter string value, got \['UID', 'TEXT'\]",
+            id="multi-value",
+        ),
+        pytest.param(
+            "RELATED-TO;VALUE=UID;VALUE=UID:parent-uid",
+            r"Expected only one VALUE parameter for RELATED-TO",
+            id="duplicate-uid",
+        ),
+        pytest.param(
+            "RELATED-TO;VALUE=UID;VALUE=URI:parent-uid",
+            r"Expected only one VALUE parameter for RELATED-TO",
+            id="duplicate-uid-then-uri",
+        ),
+        pytest.param(
+            "RELATED-TO;VALUE=URI;VALUE=UID:parent-uid",
+            r"Unsupported VALUE type for RELATED-TO: 'URI'",
+            id="duplicate-uri-then-uid",
+        ),
+    ],
+)
+def test_invalid_value_param_rejected(related_line: str, error_match: str) -> None:
+    """Non-UID, empty, multi-valued, or duplicate VALUE parameters on RELATED-TO fail."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:test-1\r\n"
+        "DTSTAMP:20250101T000000Z\r\n"
+        f"{related_line}\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError, match=error_match):
+        IcsCalendarStream.calendar_from_ics(ics)
