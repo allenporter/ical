@@ -31,6 +31,8 @@ sections:
         summary: Support temporal RELTYPE values FINISHTOSTART, FINISHTOFINISH, STARTTOFINISH, and STARTTOSTART.
         status: partial
         maturity: basic
+        invariants:
+          - I-W-021
         details: RelationshipType inherits ExtensibleEnum so temporal RELTYPE strings round-trip, without dedicated enum members or scheduling semantics.
 
   - id: "5"
@@ -49,6 +51,8 @@ sections:
         summary: Support RELTYPE=DEPENDS-ON, RELTYPE=REFID, and RELTYPE=CONCEPT parameter values.
         status: partial
         maturity: basic
+        invariants:
+          - I-W-021
         details: RelationshipType inherits ExtensibleEnum so these values round-trip as custom strings, without dedicated enum members or semantics.
 
   - id: "6.1"
@@ -106,7 +110,9 @@ sections:
         summary: Value type MUST be UID when PARENT, SIBLING, or CHILD relationships are specified on RELATED-TO.
         status: partial
         maturity: basic
-        details: RelatedTo encodes UID text values for PARENT, CHILD, and SIBLING relationships, but RelatedTo.__parse_property_value__ does not yet reject VALUE=URI when RELTYPE is PARENT, CHILD, or SIBLING.
+        invariants:
+          - I-W-021
+        details: RelatedTo encodes UID values for PARENT, CHILD, and SIBLING and rejects VALUE=URI/XML-REFERENCE/TEXT via VALUE-type dispatch, but explicit VALUE=UID currently fails parsing because UID is not registered in DATA_TYPE and bypasses RelatedTo.__parse_property_value__.
       - id: REQ-9253-9.1-2
         summary: Support VALUE=URI and GAP parameter extensions on RELATED-TO.
         status: not_implemented

@@ -1,0 +1,109 @@
+{
+  "id": "I-W-021",
+  "title": "RFC 9253 RELATED-TO Temporal/Additional RELTYPE Values and Hierarchical UID Value Constraint",
+  "scope": "WIRE",
+  "authority": "RFC_9253",
+  "citations": [
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 4",
+      "line_start": 267,
+      "line_end": 269,
+      "verbatim_quote": "This section defines the usual temporal relationships for use with\n   the RELTYPE parameter defined in Section 3.2.15 of [RFC5545]:\n   FINISHTOSTART, FINISHTOFINISH, STARTTOFINISH, or STARTTOSTART."
+    },
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 5",
+      "line_start": 359,
+      "line_end": 370,
+      "verbatim_quote": "RELTYPE=DEPENDS-ON:  This indicates that the current calendar\n      component depends on the referenced calendar component in some\n      manner.  For example, a task may be blocked waiting on the other,\n      referenced, task.\n\n   RELTYPE=REFID:  This establishes a reference from the current\n      component to components with a REFID property that matches the\n      value given in the associated RELATED-TO property.\n\n   RELTYPE=CONCEPT:  This establishes a reference from the current\n      component to components with a CONCEPT property that matches the\n      value given in the associated RELATED-TO property."
+    },
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 9.1",
+      "line_start": 672,
+      "line_end": 683,
+      "verbatim_quote": "By default or when VALUE=UID is specified, the property\n      value consists of the persistent, globally unique identifier of\n      another calendar component.  This value would be represented in a\n      calendar component by the UID property.\n\n      By default, the property value points to another calendar\n      component that has a PARENT relationship to the referencing\n      object.  The RELTYPE property parameter is used to either\n      explicitly state the default PARENT relationship type to the\n      referenced calendar component or to override the default PARENT\n      relationship type and specify either a CHILD or SIBLING\n      relationship or a temporal relationship."
+    },
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 9.1",
+      "line_start": 692,
+      "line_end": 693,
+      "verbatim_quote": "To preserve backwards compatibility, the value type MUST be UID\n      when the PARENT, SIBLING, or CHILD relationships are specified."
+    },
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 9.1",
+      "line_start": 729,
+      "line_end": 742,
+      "verbatim_quote": "related    = \"RELATED-TO\" relparam \":\"\n                                  ( text / ; for VALUE=UID\n                                    uri /  ; for VALUE=URI\n                                    text ) ; for VALUE=TEXT or default\n                       CRLF\n\n          relparam   = ; the elements herein may appear in any order,\n                       ; and the order is not significant.\n                       [\";\" \"VALUE\" \"=\" (\"UID\" /\n                                         \"URI\" /\n                                         \"TEXT\")]\n                       [\";\" reltypeparam]\n                       [\";\" gapparam]\n                       *(\";\" other-param)"
+    }
+  ],
+  "statement": "Every RELATED-TO property carries a non-empty value, at most one VALUE (UID, URI, or TEXT), RELTYPE (valid iana-token/x-name), and GAP parameter; when RELTYPE is PARENT, CHILD, SIBLING, or omitted (defaulting to PARENT), the value type MUST be UID (explicit VALUE=UID or omitted default, never VALUE=URI, VALUE=TEXT, or VALUE=XML-REFERENCE); and temporal (FINISHTOSTART, FINISHTOFINISH, STARTTOFINISH, STARTTOSTART) and additional (DEPENDS-ON, REFID, CONCEPT) RELTYPE values are preserved on round-trip.",
+  "rationale": "RFC 9253 extends RELATED-TO with temporal and dependency RELTYPE values and URI/TEXT value types while requiring VALUE=UID (or the backwards-compatible default) for hierarchical PARENT, CHILD, and SIBLING relationships so legacy RFC 5545 clients continue to interpret hierarchical links as component UIDs.",
+  "check": "wire_rfc9253_related_to_reltype",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "temporal_and_additional_reltypes_roundtrip",
+      "description": "VEVENT, VTODO, and VJOURNAL with FINISHTOSTART, FINISHTOFINISH, STARTTOFINISH, STARTTOSTART, DEPENDS-ON, REFID, and CONCEPT preserved across round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=FINISHTOSTART:todo-2\r\nRELATED-TO;RELTYPE=FINISHTOFINISH:todo-3\r\nRELATED-TO;RELTYPE=STARTTOFINISH:todo-4\r\nRELATED-TO;RELTYPE=STARTTOSTART:todo-5\r\nRELATED-TO;RELTYPE=DEPENDS-ON:todo-0\r\nEND:VTODO\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nRELATED-TO;RELTYPE=REFID:project-alpha\r\nRELATED-TO;RELTYPE=CONCEPT:https://example.com/concepts/meeting\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=FINISHTOSTART:todo-2\r\nRELATED-TO;RELTYPE=FINISHTOFINISH:todo-3\r\nRELATED-TO;RELTYPE=STARTTOFINISH:todo-4\r\nRELATED-TO;RELTYPE=STARTTOSTART:todo-5\r\nRELATED-TO;RELTYPE=DEPENDS-ON:todo-0\r\nEND:VTODO\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nRELATED-TO;RELTYPE=REFID:project-alpha\r\nRELATED-TO;RELTYPE=CONCEPT:https://example.com/concepts/meeting\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "hierarchical_reltypes_default_and_explicit_uid",
+      "description": "PARENT (omitted and explicit), CHILD, and SIBLING with default and explicit VALUE=UID.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-child\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO:todo-parent-default\r\nRELATED-TO;VALUE=UID;RELTYPE=PARENT:todo-parent-explicit\r\nRELATED-TO;VALUE=UID;RELTYPE=CHILD:todo-subtask\r\nRELATED-TO;VALUE=UID;RELTYPE=SIBLING:todo-peer\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-child\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=PARENT:todo-parent-default\r\nRELATED-TO;RELTYPE=PARENT:todo-parent-explicit\r\nRELATED-TO;RELTYPE=CHILD:todo-subtask\r\nRELATED-TO;RELTYPE=SIBLING:todo-peer\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "non_hierarchical_reltype_with_value_uri_and_text",
+      "description": "STARTTOFINISH with VALUE=URI and REFID with VALUE=TEXT are allowed by RFC 9253 Section 9.1.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-uri\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;VALUE=URI;RELTYPE=STARTTOFINISH:https://example.com/cal/task-1.ics\r\nRELATED-TO;VALUE=TEXT;RELTYPE=REFID:group-42\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "parent_with_value_uri",
+      "description": "RELATED-TO with RELTYPE=PARENT and VALUE=URI violates RFC 9253 Section 9.1 MUST.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;VALUE=URI;RELTYPE=PARENT:https://example.com/parent.ics\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "child_with_value_uri",
+      "description": "RELATED-TO with RELTYPE=CHILD and VALUE=URI violates RFC 9253 Section 9.1 MUST.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nRELATED-TO;VALUE=URI;RELTYPE=CHILD:https://example.com/child.ics\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "sibling_with_value_uri",
+      "description": "RELATED-TO with RELTYPE=SIBLING and VALUE=URI violates RFC 9253 Section 9.1 MUST.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nUID:jr-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;VALUE=URI;RELTYPE=SIBLING:https://example.com/sibling.ics\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "default_parent_with_value_uri",
+      "description": "RELATED-TO omitting RELTYPE defaults to PARENT, so VALUE=URI violates Section 9.1 MUST.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;VALUE=URI:https://example.com/parent.ics\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "parent_with_value_xml_reference",
+      "description": "RELATED-TO with VALUE=XML-REFERENCE and RELTYPE=PARENT violates both relparam and Section 9.1 MUST.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;VALUE=XML-REFERENCE;RELTYPE=PARENT:https://example.com/doc.xml#node\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "parent_with_value_text",
+      "description": "RELATED-TO with explicit VALUE=TEXT and RELTYPE=PARENT violates Section 9.1 MUST (value type must be UID).",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;VALUE=TEXT;RELTYPE=PARENT:parent-uid-1\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_temporal_reltype_on_roundtrip",
+      "description": "RELTYPE=FINISHTOSTART is dropped during round-trip and silently reverts to default PARENT.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=FINISHTOSTART:todo-2\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO:todo-2\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_reltype_parameter",
+      "description": "RELATED-TO specifies RELTYPE twice, violating RFC 9253 Section 9.1 relparam single-occurrence grammar.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=FINISHTOSTART;RELTYPE=DEPENDS-ON:todo-2\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
