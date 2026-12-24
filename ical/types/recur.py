@@ -629,8 +629,9 @@ class Recur(BaseModel):
         """Validate SKIP, leap months and the by* ranges against RSCALE.
 
         Without RSCALE, or with RSCALE=GREGORIAN, the numeric by* parts use their
-        RFC 5545 bounds. With any other RSCALE the upper bounds of the calendar dependent parts are lifted, so
-        only the lower bound of non-negative parts and the zero rule are kept.
+        RFC 5545 bounds. With any other RSCALE the upper bounds of the calendar
+        dependent parts are lifted, so only the lower bound of non-negative parts
+        and the zero rule are kept.
         The time-of-day parts keep their bounds.
         """
         if self.rscale is None:
