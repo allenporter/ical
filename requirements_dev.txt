@@ -22,8 +22,10 @@ syrupy==7.0.4
 emoji==2.16.0
 # tzlocal is a dev only dependency used by script/update_tzlocal.py
 tzlocal==5.4.5
-# pyparsing is a dev only dependency used by tests/spec/abnf_grammar.py for RFC 5545 ABNF verification
+# pyparsing is a dev only dependency used by tests/spec/checks/abnf.py for RFC 5545 ABNF verification
 pyparsing==3.3.4
+# hypothesis is a dev only dependency used for property-based spec tests
+hypothesis==6.177.3
 
 # aiohttp is the optional dependency backing the `ical[async]` extra, and
 # pytest-aiohttp/pytest-asyncio are used to test it.
