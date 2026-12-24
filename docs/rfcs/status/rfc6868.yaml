@@ -1,0 +1,22 @@
+---
+rfc: "RFC 6868"
+title: Parameter Value Encoding in iCalendar and vCard
+
+non_applicable_sections:
+  - id: "2"
+    reason: Boilerplate BCP 14 / RFC 2119 key words conventions.
+
+sections:
+  - id: "3"
+    title: Parameter Value Encoding Scheme
+    requirements:
+      - id: REQ-6868-3-1
+        summary: Decode ^n, ^', and ^^ parameter value escapes while leaving unrecognized ^ sequences verbatim, and encode newlines, double quotes, and carets on serialization.
+        status: implemented
+        maturity: basic
+        details: Implemented in ical/parsing/property.py and covered by unit tests and Hypothesis PBT in tests/spec/test_pbt_wire.py; no I-* spec invariant linked yet.
+      - id: REQ-6868-3-2
+        summary: Encode and decode parameter value escape sequences when converting between text iCalendar/vCard and alternate XML formats (RFC 6321 / RFC 6351).
+        status: out_of_scope
+        maturity: none
+        details: ical implements the iCalendar text format only, not xCal (RFC 6321) or vCard/xCard (RFC 6350/6351).

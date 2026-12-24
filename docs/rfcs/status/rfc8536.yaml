@@ -1,0 +1,52 @@
+---
+rfc: "RFC 8536"
+title: The Time Zone Information Format (TZif)
+
+non_applicable_sections:
+  - id: "2"
+    reason: Boilerplate BCP 14 / RFC 2119 key words conventions.
+  - id: "4"
+    reason: Interoperability rules for V1-only readers and application/tzif media-type producers; ical is a local TZif v1/v2/v3 reader only.
+  - id: "5"
+    reason: TZDIST HTTP protocol capabilities and Accept header negotiation (RFC 7808), outside the scope of a local TZif parser.
+  - id: "5.1"
+    reason: Server-side TZDIST truncation rules for generating truncated TZif payloads, outside the scope of a local TZif reader.
+  - id: "7"
+    reason: Transport-layer TLS confidentiality requirements for transmitting TZif data over public networks, outside the scope of a local TZif parser.
+
+sections:
+  - id: "3"
+    title: The Time Zone Information Format (TZif)
+    requirements:
+      - id: REQ-8536-3-1
+        summary: Decode all multi-octet integers in big-endian (network octet) order with two's complement signed integers.
+        status: implemented
+        maturity: basic
+        details: Implemented in ical/tzif/tzif.py using big-endian struct formats and covered by unit tests and Hypothesis PBT in tests/spec/test_pbt_tzif.py; no I-* spec invariant linked yet.
+
+  - id: "3.1"
+    title: TZif Header
+    requirements:
+      - id: REQ-8536-3.1-1
+        summary: Validate TZif magic, version (\x00, '2', '3'), matching V1/V2+ headers, isutcnt/isstdcnt in {0, typecnt}, and non-zero typecnt and charcnt.
+        status: implemented
+        maturity: basic
+        details: Validated in ical/tzif/tzif.py _Header.from_bytes and _read_v2_header and covered by unit tests and Hypothesis PBT in tests/spec/test_pbt_tzif.py; no I-* spec invariant linked yet.
+
+  - id: "3.2"
+    title: TZif Data Block
+    requirements:
+      - id: REQ-8536-3.2-1
+        summary: Validate transition type indices, utoff != -2**31, boolean isdst/isstd/isutc flags with isutc => isstd, NUL-terminated designation indices, and leap-second record invariants.
+        status: partial
+        maturity: basic
+        details: ical/tzif/tzif.py validates transition type bounds, NUL-terminated designation indices, and isutc => isstd, but does not reject utoff == -2**31, non-boolean (>1) flag bytes, or invalid leap-second occurrence/correction sequences.
+
+  - id: "3.3"
+    title: TZif Footer
+    requirements:
+      - id: REQ-8536-3.3-1
+        summary: Parse LF-framed V2+ POSIX TZ footer (with V3 extensions), rejecting embedded NULs and maintaining consistency with the final V2+ transition.
+        status: partial
+        maturity: basic
+        details: ical/tzif/tzif.py _parse_v2_footer enforces leading/trailing LF framing and parses POSIX/V3 TZ rules via parse_tz_rule, but does not reject embedded NUL bytes or cross-check consistency against the final V2+ transition.
