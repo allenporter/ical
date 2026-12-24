@@ -40,6 +40,7 @@ AVAILABLE_DOCS = {
     "rfc5545.txt": RFC_DIR / "rfc5545.txt.gz",
     "rfc5546.txt": RFC_DIR / "rfc5546.txt.gz",
     "rfc6868.txt": RFC_DIR / "rfc6868.txt.gz",
+    "rfc7529.txt": RFC_DIR / "rfc7529.txt.gz",
     "rfc7986.txt": RFC_DIR / "rfc7986.txt.gz",
     "rfc8536.txt": RFC_DIR / "rfc8536.txt.gz",
     "rfc8984.txt": RFC_DIR / "rfc8984.txt.gz",
@@ -78,6 +79,9 @@ class AuthorityLevel(StrEnum):
     RFC_5545 = "RFC_5545"  # Hard requirement in RFC 5545
     RFC_5546 = "RFC_5546"  # Hard requirement in RFC 5546 (iTIP)
     RFC_6868 = "RFC_6868"  # Hard requirement in RFC 6868 (parameter value encoding)
+    RFC_7529 = (
+        "RFC_7529"  # Hard requirement in RFC 7529 (non-Gregorian recurrence rules)
+    )
     RFC_7986 = "RFC_7986"  # Hard requirement in RFC 7986 (new iCalendar properties)
     RFC_8536 = "RFC_8536"  # Hard requirement in RFC 8536 (TZif format)
     RFC_8984_CALEXT = (
