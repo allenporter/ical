@@ -2,6 +2,7 @@
 
 import datetime
 from importlib import resources
+from pathlib import Path
 import subprocess
 import sys
 from typing import Any
@@ -266,7 +267,7 @@ def test_read_tzinfo_missing_rule_raises_error() -> None:
 
 
 def test_read_rule_tzdata_file_not_found_raises_error() -> None:
-    """Verify missing tzdata zone files raise TimezoneInfoError."""
+    """Verify missing tzdata zone files fall through and raise when absent on disk."""
     with (
         patch(
             "ical.tzif.timezoneinfo._read_tzdata_timezones",
@@ -274,10 +275,65 @@ def test_read_rule_tzdata_file_not_found_raises_error() -> None:
         ),
         pytest.raises(
             timezoneinfo.TimezoneInfoError,
-            match="Unable to load tzdata module: America/Nonexistent_Zone",
+            match="Unable to find timezone data for America/Nonexistent_Zone",
         ),
     ):
         timezoneinfo.read_rule("America/Nonexistent_Zone")
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        pytest.param("America/Custom_Fallback", id="existing-tzdata-subpackage"),
+        pytest.param("Custom/Fallback", id="missing-tzdata-subpackage"),
+    ],
+)
+def test_read_falls_back_to_tzpath_when_missing_from_tzdata(
+    key: str, tmp_path: Path
+) -> None:
+    """Verify zones absent from tzdata fall back to local TZPATH files."""
+    tzfile = tmp_path / key
+    tzfile.parent.mkdir(parents=True, exist_ok=True)
+    tzfile.write_bytes(
+        resources.files("tzdata.zoneinfo.America").joinpath("New_York").read_bytes()
+    )
+
+    original_tzpath = zoneinfo.TZPATH
+    zoneinfo.reset_tzpath([str(tmp_path)])
+    timezoneinfo._read_system_timezones.cache_clear()
+    timezoneinfo._find_tzfile.cache_clear()
+    timezoneinfo._read_cache.cache_clear()
+    try:
+        result = timezoneinfo.read(key)
+    finally:
+        zoneinfo.reset_tzpath(original_tzpath)
+        timezoneinfo._read_system_timezones.cache_clear()
+        timezoneinfo._find_tzfile.cache_clear()
+        timezoneinfo._read_cache.cache_clear()
+
+    assert result.rule is not None
+    assert result.rule.std.name == "EST"
+    assert result.rule.dst is not None
+    assert result.rule.dst.name == "EDT"
+
+
+def test_read_tzdata_value_error_raises_error() -> None:
+    """Verify corrupt tzdata payloads still raise a tzdata module error."""
+    timezoneinfo._read_cache.cache_clear()
+    try:
+        with (
+            patch(
+                "ical.tzif.timezoneinfo.read_tzif",
+                side_effect=ValueError("bad tzif"),
+            ),
+            pytest.raises(
+                timezoneinfo.TimezoneInfoError,
+                match="Unable to load tzdata module: America/New_York",
+            ),
+        ):
+            timezoneinfo.read("America/New_York")
+    finally:
+        timezoneinfo._read_cache.cache_clear()
 
 
 def test_import_preloads_rules_only_without_runtime_disk_io() -> None:

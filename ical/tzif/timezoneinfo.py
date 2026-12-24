@@ -1,8 +1,8 @@
 """Library for returning details about a timezone.
 
-This package follows the same approach as zoneinfo for loading timezone
-data. It first checks the system TZPATH, then falls back to the tzdata
-python package.
+This package reads TZif timezone data from the same sources as zoneinfo,
+checking the tzdata python package first and then falling back to the
+system TZPATH.
 """
 
 from __future__ import annotations
@@ -90,16 +90,18 @@ def _load_tzif(key: str, parser: Callable[[bytes], _T]) -> _T:
     if key not in _read_system_timezones() and key not in _read_tzdata_timezones():
         raise TimezoneInfoError(f"Unable to find timezone in system timezones: {key}")
 
-    # Prefer tzdata package
+    # Prefer tzdata package; fall back to local TZPATH if the zone or package is absent.
     (package, resource) = _iana_key_to_resource(key)
     try:
         with resources.files(package).joinpath(resource).open("rb") as tzdata_file:
-            return parser(tzdata_file.read())
-    except ModuleNotFoundError:
-        # Unexpected given we previously read the list of timezones
+            data = tzdata_file.read()
+    except (ImportError, FileNotFoundError):
         pass
-    except (ValueError, FileNotFoundError) as err:
-        raise TimezoneInfoError(f"Unable to load tzdata module: {key}") from err
+    else:
+        try:
+            return parser(data)
+        except ValueError as err:
+            raise TimezoneInfoError(f"Unable to load tzdata module: {key}") from err
 
     # Fallback to zoneinfo file on local disk
     tzfile = _find_tzfile(key)
