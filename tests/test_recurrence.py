@@ -747,6 +747,24 @@ def test_unknown_rscale_yields_first_occurrence() -> None:
     assert [e.dtstart for e in calendar.timeline] == [datetime.date(2024, 3, 24)]
 
 
+def test_unknown_rscale_yields_first_occurrence_with_timezone() -> None:
+    """An aware DTSTART falls back to its single instance through the DST merge."""
+    start = datetime.datetime(
+        2024, 3, 24, 9, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+    )
+    calendar = Calendar(
+        events=[
+            Event(
+                summary="Purim",
+                dtstart=start,
+                dtend=start + datetime.timedelta(hours=1),
+                rrule=Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"),
+            )
+        ]
+    )
+    assert [e.dtstart for e in calendar.timeline] == [start]
+
+
 def test_unknown_rscale_round_trips() -> None:
     """An unsupported RSCALE rule is preserved when the calendar is written."""
     ics = "\n".join(

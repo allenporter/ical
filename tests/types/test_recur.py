@@ -1715,11 +1715,20 @@ def test_recurrence_id_keeps_local_tzinfo_when_not_ambiguous_fold1(
             "FREQ=YEARLY;BYMONTH=9;RSCALE=ISLAMIC-CIVIL",
         ),
         (
+            "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5l",
+            "FREQ=YEARLY;BYMONTH=5L;RSCALE=HEBREW",
+        ),
+        (
             "RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=OMIT",
             "FREQ=YEARLY;RSCALE=GREGORIAN;SKIP=OMIT",
         ),
     ],
-    ids=["hebrew-leap-month", "lowercase-name", "gregorian-omit"],
+    ids=[
+        "hebrew-leap-month",
+        "lowercase-name",
+        "lowercase-leap-suffix",
+        "gregorian-omit",
+    ],
 )
 def test_rscale_round_trip(rrule: str, expected: str) -> None:
     """RSCALE, SKIP and leap months survive parsing and serializing."""
@@ -1747,6 +1756,8 @@ def test_plain_by_month_stays_int() -> None:
     [
         "FREQ=YEARLY;SKIP=FORWARD",
         "FREQ=YEARLY;BYMONTH=5L",
+        "FREQ=YEARLY;BYMONTH=13",
+        "RSCALE=GREGORIAN;FREQ=YEARLY;BYMONTH=13",
         "RSCALE=;FREQ=YEARLY",
         "RSCALE=HE BREW;FREQ=YEARLY",
         "RSCALE=HEBREW;FREQ=YEARLY;SKIP=SIDEWAYS",
@@ -1756,6 +1767,8 @@ def test_plain_by_month_stays_int() -> None:
     ids=[
         "skip-without-rscale",
         "leap-without-rscale",
+        "month-13-without-rscale",
+        "gregorian-month-13",
         "empty-rscale",
         "rscale-with-space",
         "bad-skip",
@@ -1772,8 +1785,6 @@ def test_invalid_rscale_parts(rrule: str) -> None:
 def test_rscale_relaxes_gregorian_month_range() -> None:
     """RSCALE lifts the Gregorian upper bound on BYMONTH."""
     assert Recur.from_rrule("RSCALE=ETHIOPIC;FREQ=YEARLY;BYMONTH=13").by_month == [13]
-    with pytest.raises(ValueError):
-        Recur.from_rrule("FREQ=YEARLY;BYMONTH=13")
 
 
 @pytest.mark.parametrize(
@@ -1841,3 +1852,14 @@ def test_by_month_rejects_non_list() -> None:
     """BYMONTH must be a list of months."""
     with pytest.raises(ValidationError):
         Recur.model_validate({"freq": "YEARLY", "by_month": 5})
+
+
+def test_non_leap_month_value_normalizes_to_int() -> None:
+    """A MonthValue in by_month always names a leap month."""
+    assert Recur(freq=Frequency.YEARLY, by_month=[MonthValue(5)]).by_month == [5]
+
+
+def test_by_month_rejects_malformed_dict() -> None:
+    """A dict that is not a month value fails validation, not with a TypeError."""
+    with pytest.raises(ValidationError):
+        Recur.model_validate({"freq": "YEARLY", "by_month": [{"bogus": 1}]})

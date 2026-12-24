@@ -458,7 +458,7 @@ RRULE_WEEKDAY = {
     Weekday.SUNDAY: rrule.SU,
 }
 WEEKDAY_REGEX = re.compile(r"([-+]?[0-9]*)([A-Za-z]+)")
-MONTHNUM_REGEX = re.compile(r"([0-9]{1,2})(L?)")
+MONTHNUM_REGEX = re.compile(r"([0-9]{1,2})([Ll]?)")
 RSCALE_REGEX = re.compile(r"[A-Za-z0-9-]+")
 
 RecurInputDict = dict[
@@ -580,7 +580,13 @@ class Recur(BaseModel):
                 month, leap = match.groups()
                 value = MonthValue(int(month), leap=True) if leap else int(month)
             elif isinstance(value, dict):
-                value = MonthValue(**value)
+                try:
+                    value = MonthValue(**value)
+                except TypeError as err:
+                    raise ValueError(f"Invalid BYMONTH value: {value}") from err
+            if isinstance(value, MonthValue) and not value.leap:
+                # A MonthValue in by_month always names a leap month.
+                value = value.month
             result.append(value)
         return result
 
@@ -620,8 +626,8 @@ class Recur(BaseModel):
     def validate_rscale_parts(self) -> Self:
         """Validate SKIP, leap months and the by* ranges against RSCALE.
 
-        Without RSCALE the numeric by* parts use their RFC 5545 bounds. With
-        RSCALE the upper bounds of the calendar dependent parts are lifted, so
+        Without RSCALE, or with RSCALE=GREGORIAN, the numeric by* parts use their
+        RFC 5545 bounds. With any other RSCALE the upper bounds of the calendar dependent parts are lifted, so
         only the lower bound of non-negative parts and the zero rule are kept.
         The time-of-day parts keep their bounds.
         """
@@ -644,7 +650,7 @@ class Recur(BaseModel):
                 val = value.month if isinstance(value, MonthValue) else value
                 suffix = " (excluding 0)" if exclude_zero else ""
                 if (
-                    self.rscale is not None
+                    self.rscale not in (None, "GREGORIAN")
                     and field not in _CALENDAR_INDEPENDENT_FIELDS
                 ):
                     if (low >= 0 and val < low) or (exclude_zero and val == 0):
@@ -704,7 +710,7 @@ class Recur(BaseModel):
         if self.by_weekday:
             byweekday = [weekday.as_rrule_weekday() for weekday in self.by_weekday]
 
-        # Leap months make the rule incompatible, so only plain months remain.
+        # `is_dateutil_compatible` rejects leap months, so this drops nothing.
         bymonth = [month for month in self.by_month if isinstance(month, int)]
 
         wkst = None
