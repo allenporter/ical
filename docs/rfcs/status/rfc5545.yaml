@@ -34,7 +34,9 @@ sections:
         summary: Support list/field separators, multi-value properties, inline binary content, and UTF-8 encoding.
         status: implemented
         maturity: basic
-        details: Parsed and serialized via contentline and types unit tests; no spec invariants yet verify structured ';' list/field separators (3.1.1), multi-value language parameter rules (3.1.2), inline BINARY/BASE64 rules (3.1.3), or UTF-8/MIME charset enforcement (3.1.4).
+        details: Verified by I-W-018 for UTF-8, list/field separators, URI parameter quoting, and inline BINARY/BASE64; maturity remains basic while shared I-W-018 has open UTC-OFFSET xfails under Section 3.3.14.
+        invariants:
+          - I-W-018
 
   - id: "3.2"
     covers: ["3.2.1", "3.2.3", "3.2.4", "3.2.5", "3.2.6", "3.2.7", "3.2.8", "3.2.9", "3.2.11", "3.2.12", "3.2.16", "3.2.18", "3.2.20"]
@@ -97,9 +99,11 @@ sections:
     requirements:
       - id: REQ-5545-3.3-1
         summary: Parse and serialize BINARY, CAL-ADDRESS, DURATION, PERIOD, URI, and UTC-OFFSET value data types.
-        status: implemented
+        status: partial
         maturity: basic
-        details: Covered by unit tests in tests/types/; awaiting property-based data-type invariants.
+        details: Verified by I-W-018; UtcOffset still accepts forbidden '-0000'/'-000000' and unsigned offsets (Section 3.3.14, xfailed in test_rfc5545_props_compliance.py).
+        invariants:
+          - I-W-018
       - id: REQ-5545-3.3-2
         summary: Support standalone TIME value data type (Section 3.3.12).
         status: not_implemented
@@ -250,9 +254,11 @@ sections:
     requirements:
       - id: REQ-5545-3.8.1.1-1
         summary: Parse and serialize ATTACH, CATEGORIES, CLASS, COMMENT, DESCRIPTION, GEO, LOCATION, RESOURCES, and SUMMARY with parameter and escaping fidelity.
-        status: implemented
+        status: partial
         maturity: basic
-        details: Parsed and serialized via component and property unit tests; I-W-002 and I-W-004 do not cover ATTACH (3.8.1.1), CLASS (3.8.1.3), or GEO (3.8.1.6) and do not verify per-property cardinality or value constraints.
+        details: Verified by I-W-019; gaps remain for multiple DESCRIPTION properties on VJOURNAL (Section 3.8.1.5) and out-of-range GEO coordinate bounds (Section 3.8.1.6), both xfailed in test_rfc5545_props_compliance.py.
+        invariants:
+          - I-W-019
 
   - id: "3.8.1.11"
     title: Status
@@ -316,7 +322,9 @@ sections:
         summary: Parse and serialize ATTENDEE, CONTACT, ORGANIZER, and URL properties with standard parameters.
         status: partial
         maturity: basic
-        details: ATTENDEE, CONTACT, ORGANIZER, and URL parse and serialize via unit tests, but ATTENDEE/ORGANIZER component-restriction MUSTs (3.8.4.1, 3.8.4.3) are neither enforced nor invariant-tested and URL (3.8.4.6) has no spec invariant coverage.
+        details: Verified by I-W-019; ATTENDEE component/method restrictions (forbidden parameters on VFREEBUSY/VALARM and ATTENDEE in METHOD:PUBLISH, Section 3.8.4.1) are unenforced and xfailed in test_rfc5545_props_compliance.py.
+        invariants:
+          - I-W-019
 
   - id: "3.8.4.4"
     title: Recurrence ID
@@ -408,6 +416,8 @@ sections:
     requirements:
       - id: REQ-5545-3.8.8.3-1
         summary: Parse and serialize REQUEST-STATUS structured status codes, descriptions, and optional exception data.
-        status: implemented
+        status: partial
         maturity: basic
-        details: Parsed and serialized via RequestStatus type; iTIP scheduling reply generation is not implemented.
+        details: Verified by I-W-020; RequestStatus.statcode is a float (so 3-level codes such as 2.0.1 fail to parse) and LANGUAGE parameters on REQUEST-STATUS are dropped on round-trip (xfailed in test_rfc5545_props_compliance.py).
+        invariants:
+          - I-W-020
