@@ -7,8 +7,6 @@ non_applicable_sections:
     reason: Boilerplate BCP 14 / RFC 2119 key words, ABNF, XML namespace, and illustrative date notation conventions.
   - id: "8"
     reason: xCal XML serialization (<rscale>, <skip>, <bymonth> in RFC 6321); ical implements the iCalendar text format only, not xCal.
-  - id: "9"
-    reason: jCal JSON serialization (rscale, skip, bymonth in RFC 7265); ical implements the iCalendar text format only, not jCal.
   - id: "10"
     reason: CalDAV client/server protocol rules (RFC 4791) for advertising CALDAV:supported-rscale-set and HTTP 403 error responses, outside the scope of a local iCalendar parser/store library.
   - id: "10.1"
@@ -66,3 +64,12 @@ sections:
         summary: Reject or fail safely on unrecognized RSCALE elements or unsupported calendar system values; when rejecting a component (recommended option 2), all overridden components sharing the same UID MUST also be rejected (and if falling back to non-recurring under option 3, overridden components SHOULD be rejected).
         status: not_implemented
         maturity: none
+
+  - id: "9"
+    title: Use with jCal
+    requirements:
+      - id: REQ-7529-9-1
+        summary: Extend the jCal (RFC 7265) "recur" JSON object with case-preserving "rscale" and "skip" string members and allow "bymonth" values to be either numeric (regular month) or string ("L" leap-month suffix).
+        status: not_implemented
+        maturity: none
+        details: jCal (RFC 7265) serialization is planned for future support in ical and is not yet implemented.
