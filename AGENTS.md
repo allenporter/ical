@@ -13,7 +13,7 @@
 
 ## 3. Prefer Minimal, Idiomatic Changes
 - Keep diffs tight: avoid reformatting unrelated docstrings or comments, and avoid adding speculative behavior or formats that neither the specification nor callers require.
-- Match the surrounding module's docstring and comment style rather than introducing new markup conventions.
+- Format Python docstrings as Markdown for `pdoc` using single backticks (`` `name` ``) for code and symbols — do not use reStructuredText double backticks (`` ``name`` ``) or Sphinx roles (`:meth:`, `:attr:`) in new or updated docstrings, and match the surrounding module's comment style.
 - Write docstrings in plain English describing the caller-facing contract rather than implementation mechanics (e.g., avoid mentioning internal helpers, cache fields, or copying strategy in public/method docstrings); put internal *why* rationale in brief inline comments instead.
 - Check existing docstrings, public contracts, and internal helpers before adding new constructor hooks, wrapper flags, or `if/else` shims (e.g., reuse `item.uid` or `as_rrule` directly rather than inventing parallel options).
 - Prefer standard-library primitives over bespoke caching, locking, or multi-mode state machines unless benchmarks justify the added complexity.
