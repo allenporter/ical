@@ -23,6 +23,5 @@
       "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w3b\r\nSUMMARY:Sync\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w3b\r\nSUMMARY:Sync (drifted)\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }
-  ],
-  "audit_notes": []
+  ]
 }

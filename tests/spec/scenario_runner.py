@@ -332,7 +332,7 @@ def _project_timeline(
 def execute_scenario(
     scenario: dict[str, Any], policy: PolicyConfig | None = None
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Execute a declarative MiniScenarioVector against ReferenceStore."""
+    """Execute a declarative ScenarioVector against ReferenceStore."""
     init_comps = scenario.get("initial_components", [])
     eff_policy = (
         policy if policy is not None else policy_from_modes(scenario.get("modes"))

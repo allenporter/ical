@@ -105,8 +105,5 @@
         }
       ]
     }
-  ],
-  "audit_notes": [
-    "Tagged STORE_POLICY (matching R-L1-004 and R-L1-007) because RFC 5545 Sections 3.8.5.1 and 3.8.5.2 do not state an explicit MUST aligning EXDATE/RDATE with DTSTART."
   ]
 }

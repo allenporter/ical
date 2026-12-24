@@ -46,6 +46,5 @@
       "description": "VJOURNAL without required UID.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nDTSTAMP:20250501T080000Z\r\nSUMMARY:Orphan note\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
     }
-  ],
-  "audit_notes": []
+  ]
 }

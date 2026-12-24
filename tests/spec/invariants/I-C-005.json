@@ -94,8 +94,5 @@
         }
       ]
     }
-  ],
-  "audit_notes": [
-    "The brief proposed DUE >= DTSTART; RFC 5545 Section 3.8.2.3 says 'later in time', so the invariant is strict for DUE as well."
   ]
 }

@@ -330,6 +330,27 @@ def test_check_rfc_coverage_fails_on_unlinked_primary_rfc_invariant(
     assert any("I-T-903" in err and "not linked" in err for err in errors)
 
 
+def test_check_rfc_coverage_ignores_unlinked_algebraic_invariant(
+    tmp_path: Path,
+) -> None:
+    """An ALGEBRAIC (I-A-*) invariant with no RFC citations does not need an RFC link."""
+    invs = _valid_invariants()
+    invs["I-A-001"] = {
+        "id": "I-A-001",
+        "scope": "ALGEBRAIC",
+        "authority": "ALGEBRAIC_API",
+        "citations": [],
+    }
+    index_path, inv_dir = _write_fixture(
+        tmp_path,
+        rfc_text=_SAMPLE_RFC,
+        status_doc=_valid_status_doc(),
+        invariants=invs,
+    )
+    errors, _ = MOD.check_rfc_coverage(index_path, inv_dir, tmp_path)
+    assert errors == []
+
+
 def test_format_report_includes_details_when_requested(tmp_path: Path) -> None:
     """format_report prints the summary table and lists unbacked REQs with details=True."""
     index_path, inv_dir = _write_fixture(

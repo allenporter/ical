@@ -1,8 +1,8 @@
 """Strict Pydantic discriminated-union schema for declarative scenario operations.
 
 Enforces canonical field names (`range` rather than `recurrence_range`, and
-`"NONE" | "THIS_AND_FUTURE"` rather than `"THISANDFUTURE"`) across both rule
-`MiniScenarioVector` scenarios and transition `InvariantExample` vectors.
+`"NONE" | "THIS_AND_FUTURE"` rather than `"THISANDFUTURE"`) across both
+`ScenarioVector` scenarios and transition `InvariantExample` vectors.
 """
 
 from __future__ import annotations

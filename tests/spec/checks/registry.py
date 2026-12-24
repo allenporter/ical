@@ -12,6 +12,7 @@ from .calendar import CALENDAR_CHECKS
 from .common import CheckContext, Component, Transition, items
 from .component import COMPONENT_CHECKS
 from .schema import InvariantExample, InvariantScope, SpecInvariant
+from .timespan import ALGEBRAIC_CHECKS, ALGEBRAIC_INVARIANTS
 from .transition import TRANSITION_CHECKS
 from .wire import WIRE_CHECKS, WirePair
 
@@ -20,7 +21,20 @@ REGISTRY_SCOPES: dict[str, InvariantScope] = {
     **dict.fromkeys(CALENDAR_CHECKS, InvariantScope.CALENDAR),
     **dict.fromkeys(TRANSITION_CHECKS, InvariantScope.TRANSITION),
     **dict.fromkeys(WIRE_CHECKS, InvariantScope.WIRE),
+    **dict.fromkeys(ALGEBRAIC_CHECKS, InvariantScope.ALGEBRAIC),
 }
+
+__all__ = [
+    "ALGEBRAIC_CHECKS",
+    "ALGEBRAIC_INVARIANTS",
+    "REGISTRY_SCOPES",
+    "check_state",
+    "check_transition",
+    "run_example",
+    "run_state_check",
+    "run_transition_check",
+    "run_wire_check",
+]
 
 
 def run_state_check(

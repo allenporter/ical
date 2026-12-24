@@ -23,8 +23,11 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
+
+from ..schema import AuthorityLevel
+from .schema import InvariantScope, SpecInvariant
 
 
 @dataclasses.dataclass(frozen=True, order=True)
@@ -381,3 +384,91 @@ def check_timeline_window_laws(
                     )
 
     return violations
+
+
+# ---------------------------------------------------------------------------
+# Unified algebraic invariant catalog entries (I-A-###)
+# ---------------------------------------------------------------------------
+
+ALGEBRAIC_CHECKS: dict[str, Callable[..., list[str]]] = {
+    "timespan_pair_algebra": check_timespan_pair,
+    "timespan_includes_transitivity": check_timespan_triple,
+    "timeline_query_oracle_parity": check_timeline_query,
+    "timeline_window_algebra": check_timeline_window_laws,
+}
+
+ALGEBRAIC_INVARIANTS: tuple[SpecInvariant, ...] = (
+    SpecInvariant(
+        id="I-A-001",
+        title="Timespan Pairwise Interval Algebra & Oracle Parity",
+        scope=InvariantScope.ALGEBRAIC,
+        authority=AuthorityLevel.ALGEBRAIC_API,
+        statement=(
+            "Pairwise half-open interval predicates (intersects, includes, "
+            "is_included_in, starts_within, ends_within) satisfy symmetry, "
+            "converse, implication, reflexivity, inverted-span emptiness, and "
+            "exact parity with the set-theoretic interval oracle."
+        ),
+        rationale=(
+            "Half-open [start, end) intervals, zero-duration singleton points, "
+            "and degenerate inverted spans form a well-defined set-theoretic "
+            "algebra whose pairwise laws must hold across all boundary cases."
+        ),
+        check="timespan_pair_algebra",
+        applies_to_scenario_vectors=False,
+    ),
+    SpecInvariant(
+        id="I-A-002",
+        title="Timespan Includes Transitivity",
+        scope=InvariantScope.ALGEBRAIC,
+        authority=AuthorityLevel.ALGEBRAIC_API,
+        statement=(
+            "Interval containment (includes) is transitive: whenever interval A "
+            "includes B and B includes C, A must also include C."
+        ),
+        rationale=(
+            "Set inclusion over half-open intervals and singleton points is a "
+            "preorder; violating transitivity breaks nested window filtering "
+            "and monotonic timeline queries."
+        ),
+        check="timespan_includes_transitivity",
+        applies_to_scenario_vectors=False,
+    ),
+    SpecInvariant(
+        id="I-A-003",
+        title="Timeline Range & Scan Query Oracle Parity",
+        scope=InvariantScope.ALGEBRAIC,
+        authority=AuthorityLevel.ALGEBRAIC_API,
+        statement=(
+            "Timeline queries (overlapping, included, on_date, at_instant, "
+            "start_after, active_after, and materialize) return the exact "
+            "ordered item set computed by the clean-room interval query oracle."
+        ),
+        rationale=(
+            "Range and forward-scan timeline queries must agree with set "
+            "intersection, subset, membership, and endpoint bounds across "
+            "normal, zero-duration, touching, and inverted boundary spans."
+        ),
+        check="timeline_query_oracle_parity",
+        applies_to_scenario_vectors=False,
+    ),
+    SpecInvariant(
+        id="I-A-004",
+        title="Timeline Cross-Query Window Algebra",
+        scope=InvariantScope.ALGEBRAIC,
+        authority=AuthorityLevel.ALGEBRAIC_API,
+        statement=(
+            "Collected timeline query results satisfy empty/inverted window "
+            "emptiness, included-in-overlapping containment, split additivity "
+            "with exclusive-end partitioning, window monotonicity, and "
+            "point-window consistency."
+        ),
+        rationale=(
+            "Cross-query algebraic laws guarantee that partitioning, widening, "
+            "or narrowing query windows never drops or duplicates items at "
+            "half-open boundaries or zero-duration instants."
+        ),
+        check="timeline_window_algebra",
+        applies_to_scenario_vectors=False,
+    ),
+)
