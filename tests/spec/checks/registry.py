@@ -15,9 +15,10 @@ from .rfc7986 import RFC7986_CHECKS
 from .schema import InvariantExample, InvariantScope, SpecInvariant
 from .timespan import ALGEBRAIC_CHECKS, ALGEBRAIC_INVARIANTS
 from .transition import TRANSITION_CHECKS
+from .tzif import TZIF_CHECKS
 from .wire import WIRE_CHECKS, WirePair
 
-ALL_WIRE_CHECKS = {**WIRE_CHECKS, **RFC7986_CHECKS}
+ALL_WIRE_CHECKS = {**WIRE_CHECKS, **RFC7986_CHECKS, **TZIF_CHECKS}
 
 REGISTRY_SCOPES: dict[str, InvariantScope] = {
     **dict.fromkeys(COMPONENT_CHECKS, InvariantScope.COMPONENT),
@@ -60,7 +61,7 @@ def run_transition_check(inv: SpecInvariant, transition: Transition) -> list[str
 
 
 def run_wire_check(inv: SpecInvariant, pair: WirePair) -> list[str]:
-    """Apply one WIRE invariant to a raw ICS wire pair."""
+    """Apply one WIRE invariant to a raw ICS or TZif wire pair."""
     if inv.scope != InvariantScope.WIRE:
         return []
     return ALL_WIRE_CHECKS[inv.check](pair)

@@ -1,0 +1,135 @@
+{
+  "id": "I-W-014",
+  "title": "TZif Data Blocks and V2+ Footers Satisfy RFC 8536 Record, Flag, Leap-Second, and Footer Invariants",
+  "scope": "WIRE",
+  "authority": "RFC_8536",
+  "citations": [
+    {
+      "doc": "rfc8536.txt",
+      "section": "Section 3.2",
+      "line_start": 467,
+      "line_end": 472,
+      "verbatim_quote": "transition types:  A series of one-octet unsigned integers specifying\n   the type of local time of the corresponding transition time.\n   These values serve as zero-based indices into the array of local\n   time type records.  The number of type indices is specified by the\n   \"timecnt\" field in the header.  Each type index MUST be in the\n   range [0, \"typecnt\" - 1]."
+    },
+    {
+      "doc": "rfc8536.txt",
+      "section": "Section 3.2",
+      "line_start": 484,
+      "line_end": 497,
+      "verbatim_quote": "utoff:  A four-octet signed integer specifying the number of\n   seconds to be added to UT in order to determine local time.\n   The value MUST NOT be -2**31 and SHOULD be in the range\n   [-89999, 93599] (i.e., its value SHOULD be more than -25 hours\n   and less than 26 hours).  Avoiding -2**31 allows 32-bit clients\n   to negate the value without overflow.  Restricting it to\n   [-89999, 93599] allows easy support by implementations that\n   already support the POSIX-required range [-24:59:59, 25:59:59].\n\n(is)dst:  A one-octet value indicating whether local time should\n   be considered Daylight Saving Time (DST).  The value MUST be 0\n   or 1.  A value of one (1) indicates that this type of time is\n   DST.  A value of zero (0) indicates that this time type is\n   standard time."
+    },
+    {
+      "doc": "rfc8536.txt",
+      "section": "Section 3.2",
+      "line_start": 501,
+      "line_end": 506,
+      "verbatim_quote": "Each index MUST be\n   in the range [0, \"charcnt\" - 1]; it designates the\n   NUL-terminated string of octets starting at position \"idx\" in\n   the time zone designations.  (This string MAY be empty.)  A NUL\n   octet MUST exist in the time zone designations at or after\n   position \"idx\"."
+    },
+    {
+      "doc": "rfc8536.txt",
+      "section": "Section 3.2",
+      "line_start": 547,
+      "line_end": 558,
+      "verbatim_quote": "occur(rence):  A four- or eight-octet UNIX leap time value\n   specifying the time at which a leap-second correction occurs.\n   The first value, if present, MUST be nonnegative, and each\n   later value MUST be at least 2419199 greater than the previous\n   value.  (This is 28 days' worth of seconds, minus a potential\n   negative leap second.)\n\ncorr(ection):  A four-octet signed integer specifying the value of\n   LEAPCORR on or after the occurrence.  The correction value in\n   the first leap-second record, if present, MUST be either one\n   (1) or minus one (-1).  The correction values in adjacent leap-\n   second records MUST differ by exactly one (1)."
+    },
+    {
+      "doc": "rfc8536.txt",
+      "section": "Section 3.2",
+      "line_start": 563,
+      "line_end": 568,
+      "verbatim_quote": "standard/wall indicators:  A series of one-octet values indicating\n   whether the transition times associated with local time types were\n   specified as standard time or wall-clock time.  Each value MUST be\n   0 or 1.  A value of one (1) indicates standard time.  The value\n   MUST be set to one (1) if the corresponding UT/local indicator is"
+    },
+    {
+      "doc": "rfc8536.txt",
+      "section": "Section 3.2",
+      "line_start": 583,
+      "line_end": 587,
+      "verbatim_quote": "UT/local indicators:  A series of one-octet values indicating whether\n   the transition times associated with local time types were\n   specified as UT or local time.  Each value MUST be 0 or 1.  A\n   value of one (1) indicates UT, and the corresponding standard/wall\n   indicator MUST also be set to one (1)."
+    },
+    {
+      "doc": "rfc8536.txt",
+      "section": "Section 3.3",
+      "line_start": 649,
+      "line_end": 662,
+      "verbatim_quote": "TZ string:  A rule for computing local time changes after the last\n   transition time stored in the version 2+ data block.  The string\n   is either empty or uses the expanded format of the \"TZ\"\n   environment variable as defined in Section 8.3 of the \"Base\n   Definitions\" volume of [POSIX] with ASCII encoding, possibly\n   utilizing extensions described below (Section 3.3.1) in version 3\n   files.  If the string is empty, the corresponding information is\n   not available.  If the string is nonempty and one or more\n   transitions appear in the version 2+ data, the string MUST be\n   consistent with the last version 2+ transition.  In other words,\n   evaluating the TZ string at the time of the last transition should\n   yield the same time type as was specified in the last transition.\n   The string MUST NOT contain NUL octets or be NUL-terminated, and\n   it SHOULD NOT begin with the ':' (colon) character."
+    }
+  ],
+  "statement": "Every TZif data block carries strictly ascending transition times with type indices in [0, typecnt - 1], local time types with utoff != -2**31, boolean (0 or 1) isdst/isstd/isutc flags satisfying isutc == 1 => isstd == 1, NUL-terminated designation indices in [0, charcnt - 1], and valid leap-second records (first occur >= 0, spacing >= 2419199, first corr in {-1, 1}, adjacent corr differing by 1); every V2+ footer is LF-framed without embedded NUL octets and, when nonempty with transitions, is consistent with the final V2+ transition.",
+  "rationale": "RFC 8536 Sections 3.2 and 3.3 constrain data block records and the V2+ POSIX TZ footer so readers avoid 32-bit negation overflow on -2**31, non-boolean indicator corruption, unterminated string reads, invalid leap-second sequences, and discontinuities between explicit transitions and the trailing TZ rule.",
+  "check": "wire_tzif_datablock_and_footer",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valid_v1_flags_and_negative_utoff",
+      "description": "Valid V1 data block with ascending signed transition times, negative utoff, and isstd=1/isutc=1.",
+      "ics_after": "545a696600000000000000000000000000000000000000010000000100000000000000020000000100000004fffffc18000003e80000ffffb9b00000455354000101"
+    },
+    {
+      "name": "valid_v2_leaps_and_consistent_footer",
+      "description": "Valid V2 data block with two valid leap-second records and a UTC0 footer consistent with the final transition.",
+      "ics_after": "545a69663200000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544300545a69663200000000000000000000000000000000000000000000000000000200000001000000010000000400000000000003e800000000000000555443000000000004b25800000000010000000005a4ec01000000020a555443300a"
+    },
+    {
+      "name": "valid_v3_dst_footer_consistent_with_last_transition",
+      "description": "Valid V3 data block with EST/EDT local time types and a DST POSIX footer matching the final transition.",
+      "ics_after": "545a69663300000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544300545a696633000000000000000000000000000000000000000000000000000000000000010000000200000008000000006553f10000ffffb9b00000ffffc7c0010445535400454454000a455354354544542c4d332e322e302c4d31312e312e300a"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "utoff_min_int32",
+      "description": "Local time type uses forbidden utoff == -2**31 (0x80000000).",
+      "ics_after": "545a69660000000000000000000000000000000000000000000000000000000000000000000000010000000480000000000055544300"
+    },
+    {
+      "name": "non_boolean_isdst",
+      "description": "Local time type has isdst == 2 instead of 0 or 1.",
+      "ics_after": "545a69660000000000000000000000000000000000000000000000000000000000000000000000010000000400000000020055544300"
+    },
+    {
+      "name": "non_boolean_isstd",
+      "description": "Standard/wall indicator byte is 2 instead of 0 or 1.",
+      "ics_after": "545a6966000000000000000000000000000000000000000000000001000000000000000000000001000000040000000000005554430002"
+    },
+    {
+      "name": "non_boolean_isutc",
+      "description": "UT/local indicator byte is 2 instead of 0 or 1.",
+      "ics_after": "545a696600000000000000000000000000000000000000010000000100000000000000000000000100000004000000000000555443000102"
+    },
+    {
+      "name": "isutc_without_isstd",
+      "description": "UT/local indicator is 1 while standard/wall indicator is 0.",
+      "ics_after": "545a696600000000000000000000000000000000000000010000000100000000000000000000000100000004000000000000555443000001"
+    },
+    {
+      "name": "transition_type_out_of_bounds",
+      "description": "Transition type index 1 is out of range for typecnt == 1.",
+      "ics_after": "545a696600000000000000000000000000000000000000000000000000000000000000010000000100000004000003e80100000000000055544300"
+    },
+    {
+      "name": "unsorted_transition_times",
+      "description": "Transition times (2000, 1000) are not strictly ascending.",
+      "ics_after": "545a696600000000000000000000000000000000000000000000000000000000000000020000000100000004000007d0000003e8000000000000000055544300"
+    },
+    {
+      "name": "unterminated_designation",
+      "description": "Designation octets 'UTCA' lack a terminating NUL octet.",
+      "ics_after": "545a69660000000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544341"
+    },
+    {
+      "name": "invalid_leap_second_record",
+      "description": "First leap-second record has negative occurrence (-10) and zero correction.",
+      "ics_after": "545a69660000000000000000000000000000000000000000000000000000000100000000000000010000000400000000000055544300fffffff600000000"
+    },
+    {
+      "name": "footer_with_embedded_nul",
+      "description": "V2+ footer TZ string contains an embedded NUL octet.",
+      "ics_after": "545a69663200000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544300545a696632000000000000000000000000000000000000000000000000000000000000000000000100000004000000000000555443000a45535435000a"
+    },
+    {
+      "name": "footer_inconsistent_with_last_transition",
+      "description": "V2+ footer 'UTC0' contradicts final transition type (utoff=3600, designation='CET').",
+      "ics_after": "545a69663200000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544300545a69663200000000000000000000000000000000000000000000000000000000000001000000010000000400000000000003e80000000e100000434554000a555443300a"
+    }
+  ]
+}
