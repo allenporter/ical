@@ -5884,3 +5884,36 @@ def test_single_edit_after_taf_override_revision_metadata(
         ("2025-05-03T10:00:00+00:00", "Day 3 Only"),
         ("2025-05-04T10:00:00+00:00", "Override"),
     ]
+
+
+def test_store_dtstamp_factory_monkeypatch(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Default dtstamp_fn resolves ical.store.dtstamp_factory at revision time."""
+    t0 = datetime.datetime(2025, 5, 1, 8, 0, tzinfo=datetime.UTC)
+    patched = datetime.datetime(2025, 5, 9, 12, 0, tzinfo=datetime.UTC)
+    store.add(
+        Event(
+            uid="rec-patch",
+            summary="Daily",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 10, 0),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            dtstamp=t0,
+        )
+    )
+
+    with patch("ical.store.dtstamp_factory", return_value=patched):
+        store.delete("rec-patch", recurrence_id="20250502T090000")
+
+    event = calendar.events[0]
+    assert event.dtstamp == patched
+    assert event.last_modified == patched
+    assert event.sequence == 1
+    assert [ev.start.isoformat() for ev in calendar.timeline] == [
+        "2025-05-01T09:00:00",
+        "2025-05-03T09:00:00",
+    ]
+    ics = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "DTSTAMP:20250509T120000Z" in ics
+    assert "LAST-MODIFIED:20250509T120000Z" in ics

@@ -20,16 +20,15 @@ dual-EXDATE overrides, and keeping DATE/floating/zoned conversions and DST
 transitions atomic.
 """
 
-# pylint: disable=unnecessary-lambda
-
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 import datetime
 from enum import Enum, auto
 import logging
-from typing import Any, Generic, TypeVar, cast
+from typing import Any, Generic, TypeVar
 
 from ._recur_range import (
     active_this_and_future_override,
@@ -151,7 +150,7 @@ def _inherit_this_and_future_override(
         for field in type(taf_override).model_fields
         if field not in _TAF_INHERIT_EXCLUDED_FIELDS
     }
-    base_item = cast(_T, store_item.model_copy(update=inherited_props))
+    base_item = store_item.model_copy(update=inherited_props)
     effective_slot = shift_fn(orig_slot) if shift_fn is not None else orig_slot
     return base_item, taf_override, effective_slot
 
@@ -207,10 +206,10 @@ class GenericStore(Generic[_T]):
         items: list[_T],
         timezones: list[Timezone],
         exc: type[StoreError],
-        dtstamp_fn: Callable[[], datetime.datetime] = lambda: dtstamp_factory(),
+        dtstamp_fn: Callable[[], datetime.datetime] | None = None,
         tzinfo: datetime.tzinfo | None = None,
     ):
-        """Initialize the EventStore."""
+        """Initialize the GenericStore."""
         self._items = items
         self._timezones = timezones
         self._exc = exc
@@ -219,7 +218,7 @@ class GenericStore(Generic[_T]):
 
     def _revision_update(self, store_item: _T) -> dict[str, Any]:
         """Return field updates advancing dtstamp, last_modified, and sequence."""
-        now = self._dtstamp_fn()
+        now = self._dtstamp_fn() if self._dtstamp_fn is not None else dtstamp_factory()
         return {
             "dtstamp": now,
             "last_modified": now,
@@ -239,7 +238,7 @@ class GenericStore(Generic[_T]):
         self, source: _T, update: dict[str, Any]
     ) -> tuple[_T, list[Timezone]]:
         """Validate updated copy, prune invalid EXDATEs, and collect VTIMEZONEs."""
-        new_item = cast(_T, source.copy_and_validate(update=update))
+        new_item = source.copy_and_validate(update=update)
         final_item = new_item
         if new_item.exdate:
             pruned = (
@@ -250,9 +249,7 @@ class GenericStore(Generic[_T]):
                 else []
             )
             if pruned != new_item.exdate:
-                final_item = cast(
-                    _T, new_item.copy_and_validate(update={"exdate": pruned})
-                )
+                final_item = new_item.copy_and_validate(update={"exdate": pruned})
         new_timezones = collect_missing_timezones(
             final_item, self._timezones, self._exc
         )
@@ -294,11 +291,11 @@ class GenericStore(Generic[_T]):
             and item.status == TodoStatus.COMPLETED
         ):
             update["completed"] = item.dtstamp
-        new_item = cast(_T, item.copy_and_validate(update=update))
+        new_item = item.copy_and_validate(update=update)
 
         _LOGGER.debug("Adding item: %s", new_item)
         new_timezones = collect_missing_timezones(new_item, self._timezones, self._exc)
-        self._timezones.extend(new_timezones)
+        self._add_timezones(new_timezones)
         self._items.append(new_item)
         return new_item
 
@@ -375,7 +372,7 @@ class GenericStore(Generic[_T]):
             ]
 
         replacements = {
-            idx: cast(_T, store_item.copy_and_validate(update=update))
+            idx: store_item.copy_and_validate(update=update)
             for idx, store_item, update in pending_updates
         }
 
@@ -484,9 +481,9 @@ class GenericStore(Generic[_T]):
 
     def _cascade_delete_children(self, parent_uid: str) -> None:
         """Remove items that reference parent_uid with reltype PARENT."""
-        queue = [parent_uid]
+        queue = deque([parent_uid])
         while queue:
-            current_uid = queue.pop(0)
+            current_uid = queue.popleft()
             children = [
                 event
                 for event in self._items
@@ -692,7 +689,7 @@ class GenericStore(Generic[_T]):
                 )
 
         new_item, new_timezones = self._validate_and_finalize(store_item, update)
-        self._timezones.extend(new_timezones)
+        self._add_timezones(new_timezones)
         self._items[store_index] = new_item
         if store_item.recurrence_id is None:
             # First-instance THIS_AND_FUTURE discards all standalone overrides
@@ -799,7 +796,7 @@ class GenericStore(Generic[_T]):
             )
             return
 
-        self._timezones.extend(new_timezones)
+        self._add_timezones(new_timezones)
         if is_non_recurring_override(store_item):
             self._items[store_index] = new_item
         else:
@@ -838,7 +835,7 @@ class GenericStore(Generic[_T]):
         )
         taf_idx = self._items.index(taf_override)
         if next_occ is None:
-            self._timezones.extend(new_timezones)
+            self._add_timezones(new_timezones)
             self._items[taf_idx] = new_item
             return
         next_base_rid = RecurrenceId.from_value(next_occ)
@@ -962,7 +959,7 @@ class GenericStore(Generic[_T]):
                     )
                 )
             new_item, new_timezones = self._validate_and_finalize(store_item, update)
-            self._timezones.extend(new_timezones)
+            self._add_timezones(new_timezones)
             self._items[store_index] = new_item
             return
 
@@ -1073,7 +1070,7 @@ class EventStore(GenericStore[Event]):
     def __init__(
         self,
         calendar: Calendar,
-        dtstamp_fn: Callable[[], datetime.datetime] = lambda: dtstamp_factory(),
+        dtstamp_fn: Callable[[], datetime.datetime] | None = None,
     ):
         """Initialize the EventStore."""
         super().__init__(
@@ -1092,7 +1089,7 @@ class TodoStore(GenericStore[Todo]):
         self,
         calendar: Calendar,
         tzinfo: datetime.tzinfo | None = None,
-        dtstamp_fn: Callable[[], datetime.datetime] = lambda: dtstamp_factory(),
+        dtstamp_fn: Callable[[], datetime.datetime] | None = None,
     ):
         """Initialize the TodoStore."""
         super().__init__(
