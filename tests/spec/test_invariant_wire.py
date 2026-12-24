@@ -12,11 +12,10 @@ Applies the first-class `WIRE` invariants across:
    round-trip occurrence/DST preservation across both `tests/compat/testdata/`
    and `tests/examples/testdata/`.
 3. `Timezone.from_tzif` generated `VTIMEZONE` blocks (`I-W-007`).
-4. All `ICAL_POLICY`-compatible spec scenarios (`I-W-002` through `I-W-008`).
-5. A synthetic `VALARM` matrix covering `DISPLAY`, `EMAIL`, `AUDIO`,
+4. A synthetic `VALARM` matrix covering `DISPLAY`, `EMAIL`, `AUDIO`,
    absolute UTC triggers, and relative `RELATED=START|END` triggers on both
    `VEVENT` and `VTODO` (`I-W-008`).
-6. A Python-model `I-W-001` wire-encoding edge-case matrix (with a strict
+5. A Python-model `I-W-001` wire-encoding edge-case matrix (with a strict
    `xfail` burndown table for encoders that currently emit unescaped control
    characters, newlines, or invalid property names).
 """
@@ -51,11 +50,7 @@ from ical.types import (
 )
 
 from .checked_timeline import CheckedTimeline
-from .ical_bridge import (
-    execute_scenario_on_ical,
-    format_ical_rid,
-    ical_compatible_scenarios,
-)
+from .ical_bridge import format_ical_rid
 from .checks.harness import ALL_INVARIANTS
 from .checks.registry import run_wire_check
 from .checks.wire import WirePair
@@ -373,12 +368,6 @@ _FIXTURE_PARAM_CASES = [
     if str(path) not in _MALFORMED_PARAM_FIXTURES
 ]
 
-_COMPATIBLE_SCENARIOS = ical_compatible_scenarios()
-_SCENARIO_PARAMS = [
-    pytest.param(rule_id, idx, name, scen, id=f"{rule_id}[{idx}]-{name}")
-    for rule_id, idx, name, scen in _COMPATIBLE_SCENARIOS
-]
-
 
 @pytest.mark.spec_invariant("I-W-002")
 @pytest.mark.parametrize("ics_in", _MATRIX_PARAMS)
@@ -477,41 +466,6 @@ def test_wire_invariants_golden_fixtures(fixture_path: pathlib.Path) -> None:
     for inv, pair in _common_wire_checks(ics_in, ics1, ics_crlf, ics2):
         errors = run_wire_check(inv, pair)
         assert not errors, f"{fixture_path} {inv.id}: {errors}"
-
-
-@pytest.mark.spec_invariant(
-    "I-W-002",
-    "I-W-003",
-    "I-W-004",
-    "I-W-005",
-    "I-W-006",
-    "I-W-007",
-    "I-W-008",
-)
-@pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), _SCENARIO_PARAMS)
-def test_wire_invariants_on_spec_scenarios(
-    rule_id: str, idx: int, name: str, scenario: dict[str, Any]
-) -> None:
-    """I-W-002 through I-W-008 hold on serialized ICS round-trips for all spec scenarios."""
-    backend, _comps, _tl = execute_scenario_on_ical(scenario)
-    ics1 = IcsCalendarStream.calendar_to_ics(backend.calendar)
-    cal2 = IcsCalendarStream.calendar_from_ics(ics1)
-    ics2 = IcsCalendarStream.calendar_to_ics(cal2)
-    pair = WirePair(ics_before=ics1, ics_after=ics2)
-    param_errors = run_wire_check(_INV_PARAMS_PRESERVED, pair)
-    assert not param_errors, f"{rule_id}[{idx}] ({name}) I-W-002: {param_errors}"
-    idemp_errors = run_wire_check(_INV_ROUNDTRIP_IDEMPOTENT, pair)
-    assert not idemp_errors, f"{rule_id}[{idx}] ({name}) I-W-003: {idemp_errors}"
-    text_errors = run_wire_check(_INV_TEXT_ESCAPING, pair)
-    assert not text_errors, f"{rule_id}[{idx}] ({name}) I-W-004: {text_errors}"
-    nesting_errors = run_wire_check(_INV_CALENDAR_NESTING, WirePair(ics_after=ics1))
-    assert not nesting_errors, f"{rule_id}[{idx}] ({name}) I-W-005: {nesting_errors}"
-    dst_errors = run_wire_check(_INV_NO_DST_GAP, WirePair(ics_after=ics1))
-    assert not dst_errors, f"{rule_id}[{idx}] ({name}) I-W-006: {dst_errors}"
-    vtz_errors = run_wire_check(_INV_VTIMEZONE_VALID, WirePair(ics_after=ics1))
-    assert not vtz_errors, f"{rule_id}[{idx}] ({name}) I-W-007: {vtz_errors}"
-    valarm_errors = run_wire_check(_INV_VALARM_VALID, WirePair(ics_after=ics1))
-    assert not valarm_errors, f"{rule_id}[{idx}] ({name}) I-W-008: {valarm_errors}"
 
 
 _TEXT_ESCAPE_CASES: list[tuple[str, str]] = [

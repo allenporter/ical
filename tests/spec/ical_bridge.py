@@ -578,15 +578,19 @@ def execute_scenario_on_ical(
 
 def execute_scenario_on_both(
     scenario: dict[str, Any],
-) -> tuple[IcalStoreBackend, ReferenceStore]:
-    """Execute a scenario on both `IcalStoreBackend` and `ReferenceStore(policy=ICAL_POLICY)`."""
+) -> tuple[CheckedStore, ReferenceStore]:
+    """Execute a scenario on checked `IcalStoreBackend` and `ReferenceStore(policy=ICAL_POLICY)`."""
     init_comps = scenario.get("initial_components", [])
-    backend = IcalStoreBackend(init_comps)
+    checked = make_checked_ical_store(
+        init_comps,
+        legacy_input=bool(scenario.get("legacy_input")),
+        strict=False,
+    )
     oracle = ReferenceStore(init_comps, policy=ICAL_POLICY)
     ops = scenario_operations(scenario)
     for step_idx, op_dict in enumerate(ops):
         dispatch_scenario_step(
-            backend,
+            checked,
             op_dict,
             error_types=ICAL_ERROR_TYPES,
             check_error_message=False,
@@ -600,7 +604,7 @@ def execute_scenario_on_both(
             label="oracle",
         )
         if step_idx < len(ops) - 1:
-            assert backend.expand_timeline() == oracle.expand_timeline(), (
+            assert checked.expand_timeline() == oracle.expand_timeline(), (
                 f"Differential timeline mismatch after step {step_idx} ({op_dict.get('op')})"
             )
-    return backend, oracle
+    return checked, oracle

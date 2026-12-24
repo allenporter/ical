@@ -1,10 +1,12 @@
 """Compliance, invariant, and differential test suite for ical's EventStore/TodoStore.
 
 Runs all spec scenarios compatible with `ICAL_POLICY` against `IcalStoreBackend`:
-1. Rule scenario vector compliance (`expected_components`, `expected_timeline`).
-2. All `I-*` state and transition invariants via `CheckedStore(store_factory=IcalStoreBackend)`.
-3. Differential timeline & `.ics` round-trip parity against `ReferenceStore(policy=ICAL_POLICY)`.
-4. Bounded BFS multi-step model checking against `ReferenceStore(policy=ICAL_POLICY)`.
+1. Unified single-pass compliance per scenario (`expected_components`/`expected_timeline`,
+   `I-C/K/T` state and transition invariants via `CheckedStore`, differential parity against
+   `ReferenceStore(policy=ICAL_POLICY)`, `.ics` round-trip and VTIMEZONE offset fidelity,
+   and `I-W-002..008` wire invariants).
+2. `VTODO` mirror pass verifying `TodoStore` parity, invariants, and `.ics` round-trip.
+3. Bounded BFS multi-step model checking against `ReferenceStore(policy=ICAL_POLICY)`.
 """
 
 from __future__ import annotations
@@ -17,16 +19,15 @@ import zoneinfo
 import pytest
 
 from ical.calendar import Calendar
+from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 from ical.recurrence import Recurrences
 from ical.timezone import IcsTimezoneInfo
 from ical.types import Period
 
 from .ical_bridge import (
-    ICAL_ERROR_TYPES,
     IcalStoreBackend,
     execute_scenario_on_both,
-    execute_scenario_on_ical,
     expand_ical_timeline,
     format_ical_dt,
     ical_compatible_scenarios,
@@ -36,11 +37,27 @@ from .ical_bridge import (
 )
 from .checks.common import CheckContext
 from .checks.harness import ALL_INVARIANTS
-from .checks.registry import check_state, run_state_check
+from .checks.registry import check_state, run_state_check, run_wire_check
+from .checks.wire import WirePair
 from .operation_schema import scenario_operations
 from .oracle.temporal import parse_temporal
-from .scenario_runner import dispatch_scenario_operations
+from .scenario_runner import _project_components, _project_timeline
 from .state_explorer import BFS_SEEDS, ExploredState, bfs_explore
+
+_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
+_INV_UNTIL_MATCHES_DTSTART = _INV_BY_ID["I-C-007"]
+_INV_EXDATE_RDATE_ALIGN = _INV_BY_ID["I-C-011"]
+_WIRE_PAIR_INVARIANTS = (
+    _INV_BY_ID["I-W-002"],
+    _INV_BY_ID["I-W-003"],
+    _INV_BY_ID["I-W-004"],
+)
+_WIRE_SINGLE_INVARIANTS = (
+    _INV_BY_ID["I-W-005"],
+    _INV_BY_ID["I-W-006"],
+    _INV_BY_ID["I-W-007"],
+    _INV_BY_ID["I-W-008"],
+)
 
 COMPATIBLE_SCENARIOS = ical_compatible_scenarios()
 SCENARIO_PARAMS = [
@@ -124,68 +141,80 @@ def test_ical_compatible_scenarios_discovered() -> None:
     assert COMPATIBLE_SCENARIOS
 
 
+def _wire_invariant_violations(ics1: str, ics2: str) -> list[str]:
+    """Return I-W-002 through I-W-008 violations for a serialized ICS round-trip."""
+    pair = WirePair(ics_before=ics1, ics_after=ics2)
+    single = WirePair(ics_after=ics1)
+    violations: list[str] = []
+    for inv in _WIRE_PAIR_INVARIANTS:
+        errors = run_wire_check(inv, pair)
+        if errors:
+            violations.append(f"{inv.id}: {errors}")
+    for inv in _WIRE_SINGLE_INVARIANTS:
+        errors = run_wire_check(inv, single)
+        if errors:
+            violations.append(f"{inv.id}: {errors}")
+    return violations
+
+
+@pytest.mark.spec_invariant(
+    "ALL_STATE_TRANSITION",
+    "I-W-002",
+    "I-W-003",
+    "I-W-004",
+    "I-W-005",
+    "I-W-006",
+    "I-W-007",
+    "I-W-008",
+)
 @pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
-def test_ical_rule_scenarios(
+def test_ical_scenario_compliance(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
 ) -> None:
-    """Execute each ICAL_POLICY-compatible scenario against IcalStoreBackend."""
-    _backend, actual_comps, actual_tl = execute_scenario_on_ical(scenario)
+    """Verify vectors, I-C/K/T invariants, oracle parity, round-trip, and I-W-002..008."""
+    label = f"{rule_id}[{idx}] ({name})"
+    checked, oracle = execute_scenario_on_both(scenario)
+    assert isinstance(checked.backend, IcalStoreBackend)
+    backend = checked.backend
+
+    # Stage 1: State and transition invariants (I-C/K/T)
+    assert not checked.violations, f"{label} [invariants]: {checked.violations}"
+
+    # Stage 2: Declarative rule vector expectations
+    ical_comps = backend.components
+    ical_tl = backend.expand_timeline()
     if scenario.get("expected_components") is not None:
-        assert actual_comps == scenario["expected_components"], (
-            f"{rule_id}[{idx}] ({name}) component mismatch"
+        projected_comps = _project_components(
+            ical_comps, scenario["expected_components"]
+        )
+        assert projected_comps == scenario["expected_components"], (
+            f"{label} [rule-vectors] component mismatch"
         )
     if scenario.get("expected_timeline") is not None:
-        assert actual_tl == scenario["expected_timeline"], (
-            f"{rule_id}[{idx}] ({name}) timeline mismatch"
+        projected_tl = _project_timeline(ical_tl, scenario["expected_timeline"])
+        assert projected_tl == scenario["expected_timeline"], (
+            f"{label} [rule-vectors] timeline mismatch"
         )
 
-
-@pytest.mark.spec_invariant("ALL_STATE_TRANSITION")
-@pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
-def test_ical_invariants_on_scenarios(
-    rule_id: str, idx: int, name: str, scenario: dict[str, Any]
-) -> None:
-    """Assert all I-* state and transition invariants on live IcalStoreBackend."""
-    store = make_checked_ical_store(
-        scenario.get("initial_components", []),
-        legacy_input=bool(scenario.get("legacy_input")),
-        strict=False,
-    )
-    dispatch_scenario_operations(
-        store,
-        scenario,
-        error_types=ICAL_ERROR_TYPES,
-        check_error_message=False,
-        label="ical store",
-    )
-    assert not store.violations, (
-        f"{rule_id}[{idx}] ({name}) invariant violations: {store.violations}"
-    )
-
-
-@pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
-def test_ical_differential_timeline_and_roundtrip(
-    rule_id: str, idx: int, name: str, scenario: dict[str, Any]
-) -> None:
-    """Compare expanded timeline and ICS round-trip parity against ReferenceStore."""
-    backend, oracle = execute_scenario_on_both(scenario)
+    # Stage 3: Differential parity against ReferenceStore(policy=ICAL_POLICY)
     oracle_tl = oracle.expand_timeline()
-    ical_tl = backend.expand_timeline()
-    assert ical_tl == oracle_tl, (
-        f"{rule_id}[{idx}] ({name}) differential timeline mismatch"
-    )
-    rt_cal = roundtrip_ical_calendar(backend.calendar)
-    assert serialize_ical_calendar(rt_cal) == backend.components, (
-        f"{rule_id}[{idx}] ({name}) ICS round-trip component mismatch"
+    assert ical_tl == oracle_tl, f"{label} [differential] timeline mismatch"
+
+    # Stage 4: ICS serialization round-trip and VTIMEZONE offset fidelity
+    ics1 = IcsCalendarStream.calendar_to_ics(backend.calendar)
+    rt_cal = IcsCalendarStream.calendar_from_ics(ics1)
+    assert serialize_ical_calendar(rt_cal) == ical_comps, (
+        f"{label} [roundtrip] ICS component mismatch"
     )
     rt_tl = expand_ical_timeline(rt_cal)
-    assert rt_tl == oracle_tl, (
-        f"{rule_id}[{idx}] ({name}) ICS round-trip timeline mismatch"
-    )
+    assert rt_tl == oracle_tl, f"{label} [roundtrip] ICS timeline mismatch"
     tz_violations = _vtimezone_offset_violations(rt_cal, rt_tl)
-    assert not tz_violations, (
-        f"{rule_id}[{idx}] ({name}) VTIMEZONE fidelity violations: {tz_violations}"
-    )
+    assert not tz_violations, f"{label} [roundtrip] VTIMEZONE fidelity: {tz_violations}"
+
+    # Stage 5: Wire invariants (I-W-002 through I-W-008)
+    ics2 = IcsCalendarStream.calendar_to_ics(rt_cal)
+    wire_violations = _wire_invariant_violations(ics1, ics2)
+    assert not wire_violations, f"{label} [wire]: {wire_violations}"
 
 
 @pytest.mark.spec_invariant("ALL_STATE_TRANSITION")
@@ -196,40 +225,26 @@ def test_ical_vtodo_mirror_differential_and_invariants(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
 ) -> None:
     """Mirror VEVENT spec scenarios to VTODO and verify TodoStore parity and invariants."""
-    store = make_checked_ical_store(
-        scenario.get("initial_components", []),
-        legacy_input=bool(scenario.get("legacy_input")),
-        strict=False,
-    )
-    dispatch_scenario_operations(
-        store,
-        scenario,
-        error_types=ICAL_ERROR_TYPES,
-        check_error_message=False,
-        label="ical store",
-    )
-    assert not store.violations, (
-        f"{rule_id}[{idx}] ({name}) VTODO invariant violations: {store.violations}"
-    )
+    label = f"{rule_id}[{idx}] ({name}) VTODO"
+    checked, oracle = execute_scenario_on_both(scenario)
+    assert isinstance(checked.backend, IcalStoreBackend)
+    backend = checked.backend
 
-    backend, oracle = execute_scenario_on_both(scenario)
+    assert not checked.violations, f"{label} [invariants]: {checked.violations}"
+
     oracle_tl = oracle.expand_timeline()
     ical_tl = backend.expand_timeline()
-    assert ical_tl == oracle_tl, (
-        f"{rule_id}[{idx}] ({name}) VTODO differential timeline mismatch"
-    )
+    assert ical_tl == oracle_tl, f"{label} [differential] timeline mismatch"
+
+    ical_comps = backend.components
     rt_cal = roundtrip_ical_calendar(backend.calendar)
-    assert serialize_ical_calendar(rt_cal) == backend.components, (
-        f"{rule_id}[{idx}] ({name}) VTODO ICS round-trip component mismatch"
+    assert serialize_ical_calendar(rt_cal) == ical_comps, (
+        f"{label} [roundtrip] ICS component mismatch"
     )
     rt_tl = expand_ical_timeline(rt_cal)
-    assert rt_tl == oracle_tl, (
-        f"{rule_id}[{idx}] ({name}) VTODO ICS round-trip timeline mismatch"
-    )
+    assert rt_tl == oracle_tl, f"{label} [roundtrip] ICS timeline mismatch"
     tz_violations = _vtimezone_offset_violations(rt_cal, rt_tl)
-    assert not tz_violations, (
-        f"{rule_id}[{idx}] ({name}) VTODO VTIMEZONE fidelity violations: {tz_violations}"
-    )
+    assert not tz_violations, f"{label} [roundtrip] VTIMEZONE fidelity: {tz_violations}"
 
 
 def _vtimezone_offset_violations(
@@ -502,11 +517,6 @@ def test_ical_store_mutations_with_range_this_and_future_override(
         for occ in expand_ical_timeline(backend.backend.calendar)
     ]
     assert actual == expected_timeline
-
-
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_UNTIL_MATCHES_DTSTART = _INV_BY_ID["I-C-007"]
-_INV_EXDATE_RDATE_ALIGN = _INV_BY_ID["I-C-011"]
 
 
 def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
