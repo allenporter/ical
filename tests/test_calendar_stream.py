@@ -20,6 +20,7 @@ from syrupy import SnapshotAssertion
 from ical.calendar import Calendar
 from ical.calendar_stream import CalendarStream, EncodeOptions, IcsCalendarStream
 from ical.compat import allow_partial_parse, enable_compat_mode
+from ical.component import ComponentModel
 from ical.event import Event
 from ical.exceptions import CalendarFetchError, CalendarParseError
 from ical.store import TodoStore
@@ -955,3 +956,10 @@ def test_allow_partial_parse_multi_calendar_stream() -> None:
         ["Cal 1 Event"],
         ["Cal 2 Event"],
     ]
+
+
+def test_ics_calendar_stream_inherits_component_model_config() -> None:
+    """IcsCalendarStream inherits ComponentModel.model_config unchanged."""
+    assert IcsCalendarStream.model_config == ComponentModel.model_config
+    stream = IcsCalendarStream(calendars=[Calendar()])
+    assert len(stream.calendars) == 1
