@@ -21,10 +21,11 @@ import copy
 import datetime
 from functools import cache
 import logging
-from typing import TYPE_CHECKING, Any, Self, TypeVar, overload
+from typing import TYPE_CHECKING, Annotated, Any, Self, TypeVar, overload
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     ModelWrapValidatorHandler,
     PrivateAttr,
@@ -47,7 +48,12 @@ from .types.data_types import (
     serialize_field,
 )
 from .types.period import Period
-from .util import disambiguate_fall_back_end
+from .util import (
+    disambiguate_fall_back_end,
+    parse_date_and_datetime,
+    parse_date_and_datetime_list,
+    parse_rdate_list,
+)
 from .exceptions import CalendarParseError
 
 if TYPE_CHECKING:
@@ -67,6 +73,19 @@ _LOGGER = logging.getLogger(__name__)
 
 ATTR_VALUE = "VALUE"
 _PROPERTY_PARAMS_KEY = "__property_params__"
+
+DateOrDateTime = Annotated[
+    datetime.date | datetime.datetime,
+    BeforeValidator(parse_date_and_datetime),
+]
+RDateList = Annotated[
+    list[datetime.date | datetime.datetime | Period],
+    BeforeValidator(parse_rdate_list),
+]
+ExDateList = Annotated[
+    list[datetime.date | datetime.datetime],
+    BeforeValidator(parse_date_and_datetime_list),
+]
 
 
 def adjust_recurrence_date(
@@ -157,11 +176,11 @@ def validate_until_dtstart(self: ModelT) -> ModelT:
     if isinstance(rrule, list):
         adjusted_rules = [adjust_rule_until(rule, dtstart) for rule in rrule]
         if any(a is not b for a, b in zip(adjusted_rules, rrule, strict=True)):
-            self.__dict__["rrule"] = adjusted_rules
+            self._set_field_unvalidated("rrule", adjusted_rules)
         return self
     adjusted_rule = adjust_rule_until(rrule, dtstart)
     if adjusted_rule is not rrule:
-        self.__dict__["rrule"] = adjusted_rule
+        self._set_field_unvalidated("rrule", adjusted_rule)
     return self
 
 
@@ -263,7 +282,7 @@ def validate_recurrence_dates(self: ModelT) -> ModelT:
     for field in ("exdate", "rdate"):
         if not (date_values := self.__dict__.get(field)):
             continue
-        self.__dict__[field] = align_recurrence_dates(date_values, dtstart)
+        self._set_field_unvalidated(field, align_recurrence_dates(date_values, dtstart))
     return self
 
 
@@ -342,6 +361,15 @@ class ComponentModel(BaseModel):
             raise CalendarParseError(
                 error_str, detailed_error=str(err), uid=uid
             ) from err
+
+    def _set_field_unvalidated(self, name: str, value: Any) -> None:
+        """Assign a field directly without triggering ``validate_assignment``.
+
+        Use this inside ``@model_validator(mode="after")`` hooks: normal
+        ``self.<field> = value`` assignment re-runs all model validators
+        recursively mid-construction under ``validate_assignment=True``.
+        """
+        object.__setattr__(self, name, value)
 
     def copy_and_validate(self, update: dict[str, Any]) -> ComponentModel:
         """Create a new object with updated values and validate it."""

@@ -17,8 +17,10 @@ from ical.calendar_stream import CalendarStream, IcsCalendarStream
 from ical.compat import enable_compat_mode
 from ical.event import Event, EventStatus
 from ical.exceptions import CalendarParseError
+from ical.parse_context import CompatOptions, with_compat_options
 from ical.types.recur import Recur
 from ical.types import Period, Uri
+from ical.util import elapsed_duration
 from pathlib import Path
 
 SUMMARY = "test summary"
@@ -1106,3 +1108,17 @@ def test_event_validate_assignment_rejects_inverted_dtend() -> None:
     )
     with pytest.raises(ValidationError, match="must not be earlier than start time"):
         event.dtend = datetime(2025, 5, 1, 8, 0, tzinfo=UTC)
+
+
+def test_event_after_validator_repair_does_not_revalidate_recursively() -> None:
+    """Repairing dtend inside mode='after' validators must not trigger recursive validation."""
+    with (
+        with_compat_options(CompatOptions(same_day_dtend=True)),
+        patch(
+            "ical.event.elapsed_duration",
+            wraps=elapsed_duration,
+        ) as mock_elapsed,
+    ):
+        event = Event(dtstart=date(2025, 5, 1), dtend=date(2025, 5, 1))
+    assert event.dtend == date(2025, 5, 2)
+    assert mock_elapsed.call_count == 1

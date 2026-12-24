@@ -7,12 +7,19 @@ from __future__ import annotations
 import datetime
 import logging
 from collections.abc import Iterable
-from typing import Annotated, Any
+from typing import Any
 
-from pydantic import BeforeValidator, Field, model_validator
+from pydantic import Field, model_validator
 
 
-from .component import ComponentModel, validate_until_dtstart, validate_recurrence_dates
+from .component import (
+    ComponentModel,
+    DateOrDateTime,
+    ExDateList,
+    RDateList,
+    validate_until_dtstart,
+    validate_recurrence_dates,
+)
 from .location import Location
 from .types import (
     Attachment,
@@ -26,15 +33,11 @@ from .types import (
     RequestStatus,
     Uri,
     RelatedTo,
-    Period,
 )
 from .util import (
     add_elapsed_duration,
     dtstamp_factory,
     normalize_datetime,
-    parse_date_and_datetime,
-    parse_date_and_datetime_list,
-    parse_rdate_list,
     uid_factory,
     local_timezone,
 )
@@ -70,10 +73,7 @@ class Journal(ComponentModel):
     mocking in unit tests.
     """
 
-    dtstamp: Annotated[
-        datetime.date | datetime.datetime,
-        BeforeValidator(parse_date_and_datetime),
-    ] = Field(default_factory=lambda: dtstamp_factory())
+    dtstamp: DateOrDateTime = Field(default_factory=lambda: dtstamp_factory())
     uid: str = Field(default_factory=lambda: uid_factory())
     attendees: list[CalAddress] = Field(alias="attendee", default_factory=list)
     categories: list[str] = Field(default_factory=list)
@@ -83,14 +83,8 @@ class Journal(ComponentModel):
     created: datetime.datetime | None = None
     description: str | None = None
     # Has an alias of 'start'
-    dtstart: Annotated[
-        datetime.date | datetime.datetime | None,
-        BeforeValidator(parse_date_and_datetime),
-    ] = Field(default=None)
-    exdate: Annotated[
-        list[datetime.date | datetime.datetime],
-        BeforeValidator(parse_date_and_datetime_list),
-    ] = Field(default_factory=list)
+    dtstart: DateOrDateTime | None = Field(default=None)
+    exdate: ExDateList = Field(default_factory=list)
     last_modified: datetime.datetime | None = Field(alias="last-modified", default=None)
 
     color: str | None = None
@@ -110,10 +104,7 @@ class Journal(ComponentModel):
 
     related: list[str] = Field(default_factory=list)
     rrule: Recur | None = None
-    rdate: Annotated[
-        list[datetime.date | datetime.datetime | Period],
-        BeforeValidator(parse_rdate_list),
-    ] = Field(default_factory=list)
+    rdate: RDateList = Field(default_factory=list)
     request_status: list[RequestStatus] = Field(
         alias="request-status",
         default_factory=list,

@@ -5,19 +5,18 @@
 from __future__ import annotations
 
 import datetime
-from typing import Annotated, Any, Self
+from typing import Any, Self
 
-from pydantic import BeforeValidator, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 
-from .component import ComponentModel
+from .component import ComponentModel, DateOrDateTime
 from .location import Location
 from .types import CalAddress, ExtraProperty, Period, RequestStatus, Uri
 from .util import (
     dtstamp_factory,
     elapsed_duration,
     normalize_datetime,
-    parse_date_and_datetime,
     uid_factory,
 )
 
@@ -32,10 +31,7 @@ def _is_utc(value: datetime.datetime) -> bool:
 class FreeBusy(ComponentModel):
     """A single free/busy entry on a calendar."""
 
-    dtstamp: Annotated[
-        datetime.date | datetime.datetime,
-        BeforeValidator(parse_date_and_datetime),
-    ] = Field(default_factory=lambda: dtstamp_factory())
+    dtstamp: DateOrDateTime = Field(default_factory=lambda: dtstamp_factory())
     """Last revision date."""
 
     uid: str = Field(default_factory=lambda: uid_factory())
@@ -51,17 +47,11 @@ class FreeBusy(ComponentModel):
     """Contact information associated with this component."""
 
     # Has an alias of 'start'
-    dtstart: Annotated[
-        datetime.date | datetime.datetime | None,
-        BeforeValidator(parse_date_and_datetime),
-    ] = Field(default=None)
+    dtstart: DateOrDateTime | None = Field(default=None)
     """Start of the time range covered by this component."""
 
     # Has an alias of 'end'
-    dtend: Annotated[
-        datetime.date | datetime.datetime | None,
-        BeforeValidator(parse_date_and_datetime),
-    ] = None
+    dtend: DateOrDateTime | None = None
     """End of the time range covered by this component."""
 
     freebusy: list[Period] = Field(default_factory=list)

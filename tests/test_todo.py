@@ -20,6 +20,7 @@ from ical.types.recur import Frequency, Recur
 from ical.calendar_stream import IcsCalendarStream
 from ical.types import Period, Uri
 from ical.recur_adapter import merge_and_expand_items
+from ical.util import elapsed_duration
 from pathlib import Path
 
 _TEST_TZ = datetime.timezone(datetime.timedelta(hours=1))
@@ -699,3 +700,34 @@ def test_recurring_todo_without_due_via_store_and_rdate() -> None:
         datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
         datetime.datetime(2025, 5, 4, 9, 0, tzinfo=datetime.UTC),
     ]
+
+
+def test_todo_dtstamp_factory_monkeypatch() -> None:
+    """Todo.dtstamp default factory looks up ical.todo.dtstamp_factory dynamically."""
+    fixed = datetime.datetime(2024, 6, 1, 12, 0, 0, tzinfo=datetime.UTC)
+    with patch("ical.todo.dtstamp_factory", return_value=fixed):
+        todo = Todo(summary="Patched timestamp")
+    assert todo.dtstamp == fixed
+
+
+def test_todo_dtstamp_parses_iso_strings() -> None:
+    """Todo.dtstamp uses parse_date_and_datetime like Event, Journal, and FreeBusy."""
+    dt_todo = Todo(dtstamp="2024-01-01T12:00:00Z")
+    assert dt_todo.dtstamp == datetime.datetime(2024, 1, 1, 12, 0, tzinfo=datetime.UTC)
+    assert isinstance(dt_todo.dtstamp, datetime.datetime)
+    assert dt_todo.dtstamp.tzinfo is datetime.UTC
+
+    date_todo = Todo(dtstamp="2024-01-01")
+    assert date_todo.dtstamp == datetime.date(2024, 1, 1)
+    assert type(date_todo.dtstamp) is datetime.date
+
+
+def test_todo_after_validator_repair_does_not_revalidate_recursively() -> None:
+    """Repairing dtstart inside mode='after' validators must not trigger recursive validation."""
+    with patch("ical.todo.elapsed_duration", wraps=elapsed_duration) as mock_elapsed:
+        todo = Todo(
+            dtstart=datetime.date(2025, 5, 1),
+            due=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+        )
+    assert todo.dtstart == datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC)
+    assert mock_elapsed.call_count == 1

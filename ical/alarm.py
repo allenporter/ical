@@ -132,7 +132,7 @@ class Alarm(ComponentModel):
                     "defaulting to empty string per compat mode",
                     action,
                 )
-                self.description = ""
+                self._set_field_unvalidated("description", "")
             else:
                 raise ValueError(f"Description value is required for action {action}")
         return self

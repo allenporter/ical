@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 import datetime
-from typing import Annotated, Any, Self
+from typing import Any, Self
 import logging
 
-from pydantic import BeforeValidator, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic.fields import FieldInfo
 
 from ical.parse_context import get_parse_context
@@ -24,6 +24,9 @@ from ical.parsing.property import ParsedProperty
 from .alarm import Alarm
 from .component import (
     ComponentModel,
+    DateOrDateTime,
+    ExDateList,
+    RDateList,
     validate_component_list,
     validate_duration_unit,
     validate_until_dtstart,
@@ -48,7 +51,6 @@ from .types import (
     RequestStatus,
     Uri,
     RelatedTo,
-    Period,
 )
 from .util import (
     add_elapsed_duration,
@@ -56,9 +58,6 @@ from .util import (
     dtstamp_factory,
     elapsed_duration,
     normalize_datetime,
-    parse_date_and_datetime,
-    parse_date_and_datetime_list,
-    parse_rdate_list,
     uid_factory,
     local_timezone,
 )
@@ -81,7 +80,7 @@ class TodoStatus(CaseInsensitiveEnum):
 class Todo(ComponentModel):
     """A calendar todo component."""
 
-    dtstamp: datetime.date | datetime.datetime = Field(default_factory=dtstamp_factory)
+    dtstamp: DateOrDateTime = Field(default_factory=lambda: dtstamp_factory())
     """Specifies the date and time the item was created."""
 
     uid: str = Field(default_factory=lambda: uid_factory())
@@ -118,16 +117,10 @@ class Todo(ComponentModel):
     """A more complete description of the item than provided by the summary."""
 
     # Has alias of 'start'
-    dtstart: Annotated[
-        datetime.date | datetime.datetime | None,
-        BeforeValidator(parse_date_and_datetime),
-    ] = None
+    dtstart: DateOrDateTime | None = None
     """The start time or start day of the item."""
 
-    due: Annotated[
-        datetime.date | datetime.datetime | None,
-        BeforeValidator(parse_date_and_datetime),
-    ] = None
+    due: DateOrDateTime | None = None
 
     duration: datetime.timedelta | None = None
     """The duration of the item as an alternative to an explicit end date/time."""
@@ -190,10 +183,7 @@ class Todo(ComponentModel):
     sure all instances have the same start time regardless of time zone changing.
     """
 
-    rdate: Annotated[
-        list[datetime.date | datetime.datetime | Period],
-        BeforeValidator(parse_rdate_list),
-    ] = Field(default_factory=list)
+    rdate: RDateList = Field(default_factory=list)
     """Defines the list of date/time values for recurring events.
 
     Can appear along with the rrule property to define a set of repeating occurrences of the
@@ -202,10 +192,7 @@ class Todo(ComponentModel):
     and rdate properties then excluding any times specified by exdate.
     """
 
-    exdate: Annotated[
-        list[datetime.date | datetime.datetime],
-        BeforeValidator(parse_date_and_datetime_list),
-    ] = Field(default_factory=list)
+    exdate: ExDateList = Field(default_factory=list)
     """Defines the list of exceptions for recurring events.
 
     The exception dates are used in computing the recurrence set. The recurrence set is
@@ -396,8 +383,11 @@ class Todo(ComponentModel):
                     dtstart,
                     due,
                 )
-                self.dtstart = datetime.datetime.combine(
-                    dtstart, datetime.time.min, tzinfo=due.tzinfo
+                self._set_field_unvalidated(
+                    "dtstart",
+                    datetime.datetime.combine(
+                        dtstart, datetime.time.min, tzinfo=due.tzinfo
+                    ),
                 )
         elif isinstance(due, datetime.date) and isinstance(dtstart, datetime.datetime):
             _LOGGER.debug(
@@ -405,7 +395,7 @@ class Todo(ComponentModel):
                 dtstart,
                 due,
             )
-            self.dtstart = dtstart.date()
+            self._set_field_unvalidated("dtstart", dtstart.date())
             _LOGGER.debug("values=%s", self)
         return self
 
@@ -432,7 +422,7 @@ class Todo(ComponentModel):
             return self
         if (fixed_due := disambiguate_fall_back_end(dtstart, due)) is not due:
             due = fixed_due
-            self.due = due
+            self._set_field_unvalidated("due", due)
         # Compare elapsed UTC duration rather than wall-clock `due < dtstart`,
         # which ignores PEP 495 fold when both datetimes share the same tzinfo.
         if elapsed_duration(dtstart, due) < datetime.timedelta(0):
@@ -441,7 +431,7 @@ class Todo(ComponentModel):
                 due,
                 dtstart,
             )
-            self.dtstart = due - datetime.timedelta(days=1)
+            self._set_field_unvalidated("dtstart", due - datetime.timedelta(days=1))
         return self
 
     _validate_until_dtstart = model_validator(mode="after")(validate_until_dtstart)
