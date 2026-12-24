@@ -22,7 +22,7 @@ from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarParseError
-from ical.todo import Todo
+from ical.todo import Todo, TodoStatus
 from ical.store import (
     EventStore,
     EventStoreError,
@@ -5322,4 +5322,400 @@ def test_this_and_future_split_inherits_override_nested_models(
         ("2025-05-02T10:00:00+00:00", "Override"),
         ("2025-05-03T10:00:00+00:00", "Split"),
         ("2025-05-04T10:00:00+00:00", "Split"),
+    ]
+
+
+@pytest.mark.parametrize(
+    (
+        "master_timing",
+        "override_timing",
+        "expected_split_dtend",
+        "expected_split_duration",
+        "expected_timeline",
+    ),
+    [
+        pytest.param(
+            {"dtend": datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC)},
+            {"duration": datetime.timedelta(hours=2)},
+            None,
+            datetime.timedelta(hours=2),
+            [
+                ("2025-05-01T09:00:00+00:00", "2025-05-01T10:00:00+00:00", "Master"),
+                ("2025-05-02T10:00:00+00:00", "2025-05-02T12:00:00+00:00", "Override"),
+                ("2025-05-03T10:00:00+00:00", "2025-05-03T12:00:00+00:00", "Split"),
+                ("2025-05-04T10:00:00+00:00", "2025-05-04T12:00:00+00:00", "Split"),
+            ],
+            id="dtend_to_duration",
+        ),
+        pytest.param(
+            {"duration": datetime.timedelta(hours=1)},
+            {"dtend": datetime.datetime(2025, 5, 2, 11, 30, tzinfo=datetime.UTC)},
+            datetime.datetime(2025, 5, 3, 11, 30, tzinfo=datetime.UTC),
+            None,
+            [
+                ("2025-05-01T09:00:00+00:00", "2025-05-01T10:00:00+00:00", "Master"),
+                ("2025-05-02T10:00:00+00:00", "2025-05-02T11:30:00+00:00", "Override"),
+                ("2025-05-03T10:00:00+00:00", "2025-05-03T11:30:00+00:00", "Split"),
+                ("2025-05-04T10:00:00+00:00", "2025-05-04T11:30:00+00:00", "Split"),
+            ],
+            id="duration_to_dtend",
+        ),
+        pytest.param(
+            {"duration": datetime.timedelta(hours=1)},
+            {"duration": datetime.timedelta(minutes=30)},
+            None,
+            datetime.timedelta(minutes=30),
+            [
+                ("2025-05-01T09:00:00+00:00", "2025-05-01T10:00:00+00:00", "Master"),
+                ("2025-05-02T10:00:00+00:00", "2025-05-02T10:30:00+00:00", "Override"),
+                ("2025-05-03T10:00:00+00:00", "2025-05-03T10:30:00+00:00", "Split"),
+                ("2025-05-04T10:00:00+00:00", "2025-05-04T10:30:00+00:00", "Split"),
+            ],
+            id="duration_to_duration",
+        ),
+        pytest.param(
+            {"dtend": datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC)},
+            {},
+            None,
+            None,
+            [
+                ("2025-05-01T09:00:00+00:00", "2025-05-01T10:00:00+00:00", "Master"),
+                ("2025-05-02T10:00:00+00:00", "2025-05-02T10:00:00+00:00", "Override"),
+                ("2025-05-03T10:00:00+00:00", "2025-05-03T10:00:00+00:00", "Split"),
+                ("2025-05-04T10:00:00+00:00", "2025-05-04T10:00:00+00:00", "Split"),
+            ],
+            id="dtend_to_implicit_instant",
+        ),
+    ],
+)
+def test_this_and_future_split_inherits_event_timing_mode(
+    calendar: Calendar,
+    store: EventStore,
+    master_timing: dict[str, Any],
+    override_timing: dict[str, Any],
+    expected_split_dtend: datetime.datetime | None,
+    expected_split_duration: datetime.timedelta | None,
+    expected_timeline: list[tuple[str, str, str]],
+) -> None:
+    """THIS_AND_FUTURE split preserves an active override's timing field without leaking master's."""
+    calendar.events.extend(
+        [
+            Event(
+                uid="taf-timing",
+                summary="Master",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+                **master_timing,
+            ),
+            Event(
+                uid="taf-timing",
+                summary="Override",
+                recurrence_id=RecurrenceId(
+                    "20250502T090000Z",
+                    tzinfo=datetime.UTC,
+                    range=Range.THIS_AND_FUTURE,
+                ),
+                dtstart=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+                **override_timing,
+            ),
+        ]
+    )
+
+    store.edit(
+        "taf-timing",
+        Event(uid="taf-timing-split", summary="Split"),
+        recurrence_id="20250503T090000Z",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    split = next(e for e in calendar.events if e.uid == "taf-timing-split")
+    assert split.dtend == expected_split_dtend
+    assert split.duration == expected_split_duration
+    assert [
+        (ev.start.isoformat(), ev.end.isoformat(), ev.summary)
+        for ev in calendar.timeline_tz(datetime.UTC)
+    ] == expected_timeline
+
+
+@pytest.mark.parametrize(
+    (
+        "master_timing",
+        "override_timing",
+        "expected_split_due",
+        "expected_split_duration",
+        "expected_end_iso",
+    ),
+    [
+        pytest.param(
+            {"due": datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC)},
+            {"duration": datetime.timedelta(hours=2)},
+            None,
+            datetime.timedelta(hours=2),
+            "2025-05-03T12:00:00+00:00",
+            id="due_to_duration",
+        ),
+        pytest.param(
+            {"duration": datetime.timedelta(hours=1)},
+            {"due": datetime.datetime(2025, 5, 2, 11, 30, tzinfo=datetime.UTC)},
+            datetime.datetime(2025, 5, 3, 11, 30, tzinfo=datetime.UTC),
+            None,
+            "2025-05-03T11:30:00+00:00",
+            id="duration_to_due",
+        ),
+    ],
+)
+def test_this_and_future_split_inherits_todo_timing_mode(
+    calendar: Calendar,
+    todo_store: TodoStore,
+    master_timing: dict[str, Any],
+    override_timing: dict[str, Any],
+    expected_split_due: datetime.datetime | None,
+    expected_split_duration: datetime.timedelta | None,
+    expected_end_iso: str,
+) -> None:
+    """THIS_AND_FUTURE split preserves an active Todo override's due/duration field."""
+    calendar.todos.extend(
+        [
+            Todo(
+                uid="taf-todo-timing",
+                summary="Master",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+                **master_timing,
+            ),
+            Todo(
+                uid="taf-todo-timing",
+                summary="Override",
+                recurrence_id=RecurrenceId(
+                    "20250502T090000Z",
+                    tzinfo=datetime.UTC,
+                    range=Range.THIS_AND_FUTURE,
+                ),
+                dtstart=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+                **override_timing,
+            ),
+        ]
+    )
+
+    todo_store.edit(
+        "taf-todo-timing",
+        Todo(uid="taf-todo-split", summary="Split"),
+        recurrence_id="20250503T090000Z",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    split = next(t for t in calendar.todos if t.uid == "taf-todo-split")
+    assert split.due == expected_split_due
+    assert split.duration == expected_split_duration
+    assert split.end is not None
+    assert split.end.isoformat() == expected_end_iso
+    visible = {
+        t.uid: (t.start, t.end)
+        for t in todo_store.todo_list(
+            datetime.datetime(2025, 5, 3, 12, 0, tzinfo=datetime.UTC)
+        )
+    }
+    start, end = visible["taf-todo-split"]
+    assert start is not None
+    assert end is not None
+    assert (start.isoformat(), end.isoformat()) == (
+        "2025-05-03T10:00:00+00:00",
+        expected_end_iso,
+    )
+
+
+@pytest.mark.parametrize(
+    (
+        "master_status",
+        "master_completed",
+        "override_status",
+        "override_completed",
+        "patch_status",
+        "expected_completed",
+    ),
+    [
+        pytest.param(
+            TodoStatus.NEEDS_ACTION,
+            None,
+            TodoStatus.COMPLETED,
+            datetime.datetime(2025, 5, 2, 12, 0, tzinfo=datetime.UTC),
+            TodoStatus.IN_PROCESS,
+            None,
+            id="completed_override_reopened_clears_completed",
+        ),
+        pytest.param(
+            TodoStatus.COMPLETED,
+            datetime.datetime(2025, 5, 1, 12, 0, tzinfo=datetime.UTC),
+            TodoStatus.NEEDS_ACTION,
+            None,
+            TodoStatus.COMPLETED,
+            datetime.datetime(2025, 5, 3, 15, 0, tzinfo=datetime.UTC),
+            id="needs_action_override_completed_sets_timestamp",
+        ),
+        pytest.param(
+            TodoStatus.NEEDS_ACTION,
+            None,
+            TodoStatus.COMPLETED,
+            datetime.datetime(2025, 5, 2, 12, 0, tzinfo=datetime.UTC),
+            TodoStatus.COMPLETED,
+            datetime.datetime(2025, 5, 2, 12, 0, tzinfo=datetime.UTC),
+            id="completed_override_keeps_existing_timestamp",
+        ),
+    ],
+)
+def test_single_edit_after_taf_override_todo_status_transitions(
+    calendar: Calendar,
+    todo_store: TodoStore,
+    master_status: TodoStatus,
+    master_completed: datetime.datetime | None,
+    override_status: TodoStatus,
+    override_completed: datetime.datetime | None,
+    patch_status: TodoStatus,
+    expected_completed: datetime.datetime | None,
+) -> None:
+    """Range.NONE Todo edit computes status/completed transitions from the active THISANDFUTURE override."""
+    calendar.todos.extend(
+        [
+            Todo(
+                uid="taf-todo-status",
+                summary="Master",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                due=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+                status=master_status,
+                completed=master_completed,
+            ),
+            Todo(
+                uid="taf-todo-status",
+                summary="Override",
+                recurrence_id=RecurrenceId(
+                    "20250502T090000Z",
+                    tzinfo=datetime.UTC,
+                    range=Range.THIS_AND_FUTURE,
+                ),
+                dtstart=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+                due=datetime.datetime(2025, 5, 2, 11, 0, tzinfo=datetime.UTC),
+                status=override_status,
+                completed=override_completed,
+            ),
+        ]
+    )
+    edit_stamp = datetime.datetime(2025, 5, 3, 15, 0, tzinfo=datetime.UTC)
+    todo_store.edit(
+        "taf-todo-status",
+        Todo(status=patch_status, dtstamp=edit_stamp),
+        recurrence_id="20250503T090000Z",
+        recurrence_range=Range.NONE,
+    )
+
+    single = next(
+        t
+        for t in calendar.todos
+        if t.recurrence_id == "20250503T090000Z"
+        and t.recurrence_id.range != Range.THIS_AND_FUTURE
+    )
+    assert single.status == patch_status
+    assert single.completed == expected_completed
+    visible = {
+        t.start: (t.status, t.completed)
+        for t in todo_store.todo_list(
+            datetime.datetime(2025, 5, 3, 12, 0, tzinfo=datetime.UTC)
+        )
+    }
+    assert visible[datetime.datetime(2025, 5, 3, 10, 0, tzinfo=datetime.UTC)] == (
+        patch_status,
+        expected_completed,
+    )
+
+
+@pytest.mark.parametrize(
+    (
+        "master_sequence",
+        "master_created",
+        "override_sequence",
+        "override_created",
+        "expected_sequence",
+        "expected_created",
+    ),
+    [
+        pytest.param(
+            2,
+            datetime.datetime(2025, 4, 1, 8, 0, tzinfo=datetime.UTC),
+            5,
+            datetime.datetime(2025, 4, 15, 8, 0, tzinfo=datetime.UTC),
+            6,
+            datetime.datetime(2025, 4, 15, 8, 0, tzinfo=datetime.UTC),
+            id="override_higher_sequence_and_created",
+        ),
+        pytest.param(
+            3,
+            datetime.datetime(2025, 4, 1, 8, 0, tzinfo=datetime.UTC),
+            None,
+            None,
+            4,
+            datetime.datetime(2025, 4, 1, 8, 0, tzinfo=datetime.UTC),
+            id="override_missing_sequence_and_created_falls_back_to_master",
+        ),
+    ],
+)
+def test_single_edit_after_taf_override_revision_metadata(
+    calendar: Calendar,
+    store: EventStore,
+    master_sequence: int,
+    master_created: datetime.datetime,
+    override_sequence: int | None,
+    override_created: datetime.datetime | None,
+    expected_sequence: int,
+    expected_created: datetime.datetime,
+) -> None:
+    """Range.NONE edit keeps CREATED fallback and monotonic SEQUENCE across master and active override."""
+    calendar.events.extend(
+        [
+            Event(
+                uid="taf-rev",
+                summary="Master",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+                sequence=master_sequence,
+                created=master_created,
+            ),
+            Event(
+                uid="taf-rev",
+                summary="Override",
+                recurrence_id=RecurrenceId(
+                    "20250502T090000Z",
+                    tzinfo=datetime.UTC,
+                    range=Range.THIS_AND_FUTURE,
+                ),
+                dtstart=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 2, 11, 0, tzinfo=datetime.UTC),
+                sequence=override_sequence,
+                created=override_created,
+            ),
+        ]
+    )
+
+    store.edit(
+        "taf-rev",
+        Event(summary="Day 3 Only"),
+        recurrence_id="20250503T090000Z",
+        recurrence_range=Range.NONE,
+    )
+
+    single = next(
+        e
+        for e in calendar.events
+        if e.recurrence_id == "20250503T090000Z"
+        and e.recurrence_id.range != Range.THIS_AND_FUTURE
+    )
+    assert single.sequence == expected_sequence
+    assert single.created == expected_created
+    assert [
+        (ev.start.isoformat(), ev.summary) for ev in calendar.timeline_tz(datetime.UTC)
+    ] == [
+        ("2025-05-01T09:00:00+00:00", "Master"),
+        ("2025-05-02T10:00:00+00:00", "Override"),
+        ("2025-05-03T10:00:00+00:00", "Day 3 Only"),
+        ("2025-05-04T10:00:00+00:00", "Override"),
     ]
