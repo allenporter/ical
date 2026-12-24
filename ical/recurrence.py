@@ -11,9 +11,9 @@ from __future__ import annotations
 import datetime
 import logging
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Annotated, Self
+from typing import TYPE_CHECKING, Self
 
-from pydantic import BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from .parsing.property import (
     ParsedProperty,
@@ -25,6 +25,9 @@ from .types.date_time import DateTimeEncoder
 from .types.recur import Frequency, Recur, RecurrenceId
 from .component import (
     ComponentModel,
+    DateOrDateTime,
+    ExDateList,
+    RDateList,
     adjust_rule_until,
     align_recurrence_dates,
     validate_recurrence_dates,
@@ -32,13 +35,7 @@ from .component import (
 )
 from .exceptions import CalendarParseError, RecurrenceError
 from ._iter_rrule import RulesetIterable, build_rrule, has_occurrence
-from .util import (
-    parse_date_and_datetime,
-    parse_date_and_datetime_list,
-    parse_rdate_list,
-    resolve_dst_gap,
-)
-from .types.period import Period
+from .util import resolve_dst_gap
 
 if TYPE_CHECKING:
     from .event import Event
@@ -52,25 +49,16 @@ __all__ = ["Recurrences"]
 class Recurrences(ComponentModel):
     """A common set of recurrence related properties for calendar components."""
 
-    dtstart: Annotated[
-        datetime.date | datetime.datetime | None,
-        BeforeValidator(parse_date_and_datetime),
-    ] = None
+    dtstart: DateOrDateTime | None = None
     """The start date for the event."""
 
     rrule: list[Recur] = Field(default_factory=list)
     """The recurrence rule for the event."""
 
-    rdate: Annotated[
-        list[datetime.date | datetime.datetime | Period],
-        BeforeValidator(parse_rdate_list),
-    ] = Field(default_factory=list)
+    rdate: RDateList = Field(default_factory=list)
     """Dates for the event."""
 
-    exdate: Annotated[
-        list[datetime.date | datetime.datetime],
-        BeforeValidator(parse_date_and_datetime_list),
-    ] = Field(default_factory=list)
+    exdate: ExDateList = Field(default_factory=list)
     """Excluded dates for the event."""
 
     @classmethod
