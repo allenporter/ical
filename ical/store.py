@@ -27,6 +27,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 import datetime
+from enum import Enum, auto
 import logging
 from typing import Any, Generic, TypeVar, cast
 
@@ -88,6 +89,13 @@ class _SplitFuturePlan(Generic[_T]):
     split_uid: str
     split_dt: datetime.date | datetime.datetime
     split_norm: datetime.datetime
+
+
+class _DeleteAction(Enum):
+    """Non-update actions when planning a store deletion."""
+
+    SKIP = auto()
+    REMOVE = auto()
 
 
 def _split_norm(
@@ -218,13 +226,6 @@ class GenericStore(Generic[_T]):
             "sequence": (store_item.sequence + 1) if store_item.sequence else 1,
         }
 
-    def _replace_item(self, store_item: _T, update: dict[str, Any]) -> _T:
-        """Replace store_item in self._items with a validated updated copy."""
-        idx = self._items.index(store_item)
-        updated = cast(_T, store_item.copy_and_validate(update=update))
-        self._items[idx] = updated
-        return updated
-
     def _add_timezones(self, *tz_lists: Iterable[Timezone]) -> None:
         """Append new VTIMEZONEs to ``self._timezones`` without duplicates."""
         seen_ids = {tz.tz_id for tz in self._timezones}
@@ -324,36 +325,65 @@ class GenericStore(Generic[_T]):
             # (master and all standalone overrides).
             recurrence_id = None
 
-        include_exdates = (
+        is_taf_delete = (
             recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE
         )
-        items_to_delete: list[_T] = [
-            item
-            for _, item in match_items(
-                self._items, uid, recurrence_id, include_exdates=include_exdates
-            )
-        ]
-        if not items_to_delete:
+        matched = list(
+            match_items(self._items, uid, recurrence_id, include_exdates=is_taf_delete)
+        )
+        if not matched:
             raise self._exc(
                 f"No existing item with uid/recurrence_id: {uid}/{recurrence_id}"
             )
 
-        truncated_master: _T | None = None
-        for store_item in items_to_delete:
-            updated = self._apply_delete(store_item, recurrence_id, recurrence_range)
-            if updated is not None and updated.recurrence_id is None:
-                truncated_master = updated
+        # Compute and validate all removals and replacements before mutating
+        # self._items so a mid-operation failure leaves state unchanged.
+        remove_indices: set[int] = set()
+        pending_updates: list[tuple[int, _T, dict[str, Any]]] = []
+        for idx, store_item in matched:
+            plan = self._plan_delete(store_item, recurrence_id, recurrence_range)
+            if plan is _DeleteAction.REMOVE:
+                remove_indices.add(idx)
+            elif isinstance(plan, dict):
+                pending_updates.append((idx, store_item, plan))
 
-        if (
-            recurrence_id is not None
-            and recurrence_range == Range.THIS_AND_FUTURE
-            and truncated_master is not None
-            and truncated_master.dtstart is not None
-        ):
-            split_norm = _split_norm(truncated_master.dtstart, recurrence_id)
-            self._purge_future_overrides(
-                uid, truncated_master, truncated_master.dtstart, split_norm
-            )
+        if is_taf_delete and recurrence_id is not None:
+            # Collect all purged future overrides before checking survivors so
+            # every truncated master sees the full post-delete override set.
+            master_indices: set[int] = set()
+            for idx, store_item, _ in pending_updates:
+                if store_item.recurrence_id is None and store_item.dtstart is not None:
+                    master_indices.add(idx)
+                    split_norm = _split_norm(store_item.dtstart, recurrence_id)
+                    remove_indices.update(
+                        ov_idx
+                        for ov_idx, _ in self._future_overrides(
+                            uid, store_item.dtstart, split_norm
+                        )
+                    )
+            pending_updates = [
+                (
+                    idx,
+                    store_item,
+                    self._keep_recurring_for_surviving_overrides(
+                        store_item, update, remove_indices
+                    )
+                    if idx in master_indices
+                    else update,
+                )
+                for idx, store_item, update in pending_updates
+            ]
+
+        replacements = {
+            idx: cast(_T, store_item.copy_and_validate(update=update))
+            for idx, store_item, update in pending_updates
+        }
+
+        self._items[:] = [
+            replacements.get(idx, item)
+            for idx, item in enumerate(self._items)
+            if idx not in remove_indices
+        ]
 
         # Cascade-delete PARENT-related children only when the entire UID is removed.
         if not any(item.uid == uid for item in self._items):
@@ -375,12 +405,12 @@ class GenericStore(Generic[_T]):
         uid: str,
         dtstart: datetime.date | datetime.datetime,
         split_norm: datetime.datetime,
-    ) -> list[_T]:
-        """Return standalone overrides for uid with RECURRENCE-ID at/after split_norm."""
+    ) -> list[tuple[int, _T]]:
+        """Return (index, override) pairs for standalone overrides at/after split_norm."""
         tzinfo = tzinfo_of(dtstart)
         return [
-            other
-            for other in self._items
+            (idx, other)
+            for idx, other in enumerate(self._items)
             if other.uid == uid
             and is_non_recurring_override(other)
             and other.recurrence_id is not None
@@ -390,30 +420,30 @@ class GenericStore(Generic[_T]):
             >= split_norm
         ]
 
-    def _has_surviving_overrides(self, uid: str | None, exclude_ids: set[int]) -> bool:
-        """Return True if any non-excluded override still references uid."""
-        return any(
-            other.uid == uid
-            and other.recurrence_id is not None
-            and id(other) not in exclude_ids
-            for other in self._items
-        )
-
-    def _purge_future_overrides(
+    def _keep_recurring_for_surviving_overrides(
         self,
-        uid: str,
-        master: _T,
-        dtstart: datetime.date | datetime.datetime,
-        split_norm: datetime.datetime,
-    ) -> _T:
-        """Remove standalone overrides at/after split_norm and keep master valid."""
-        for ov in self._future_overrides(uid, dtstart, split_norm):
-            self._items.remove(ov)
-        # Keep master recurring if a prior override still references it so the
-        # timeline suppresses master's DTSTART in favor of the override.
-        if not master.recurring and self._has_surviving_overrides(uid, set()):
-            return self._replace_item(master, {"rdate": [dtstart]})
-        return master
+        store_item: _T,
+        trunc_updates: dict[str, Any],
+        exclude_indices: set[int],
+    ) -> dict[str, Any]:
+        """Keep a truncated master recurring while a prior override still references it."""
+        eff_rrule = trunc_updates.get("rrule", store_item.rrule)
+        eff_rdate = trunc_updates.get("rdate", store_item.rdate)
+        if eff_rrule or eff_rdate or store_item.uid is None:
+            return trunc_updates
+        # Without an RRULE or RDATE, the timeline treats the master as standalone
+        # and stops suppressing its DTSTART in favor of surviving overrides.
+        has_survivor = any(
+            idx not in exclude_indices
+            and other is not store_item
+            and other.uid == store_item.uid
+            and other.recurrence_id is not None
+            for idx, other in enumerate(self._items)
+        )
+        if not has_survivor:
+            return trunc_updates
+        eff_dtstart = trunc_updates.get("dtstart", store_item.dtstart)
+        return {**trunc_updates, "rdate": [eff_dtstart]}
 
     def _strip_discarded_override_exdates(
         self,
@@ -428,7 +458,7 @@ class GenericStore(Generic[_T]):
             comparable_in_series(
                 parse_rid_with_default_tz(ov.recurrence_id, dtstart), tzinfo
             )
-            for ov in self._future_overrides(uid, dtstart, split_norm)
+            for _, ov in self._future_overrides(uid, dtstart, split_norm)
             if ov.recurrence_id is not None
         }
         return [
@@ -473,12 +503,12 @@ class GenericStore(Generic[_T]):
                 ):
                     queue.append(child.uid)
 
-    def _apply_delete(
+    def _plan_delete(
         self,
         store_item: _T,
-        recurrence_id: str | None = None,
-        recurrence_range: Range = Range.NONE,
-    ) -> _T | None:
+        recurrence_id: str | None,
+        recurrence_range: Range,
+    ) -> _DeleteAction | dict[str, Any]:
         # Deleting a single instance at a RANGE=THISANDFUTURE override's boundary
         # must leave the THISANDFUTURE override intact for subsequent instances;
         # the master's EXDATE suppresses the single boundary occurrence.
@@ -487,7 +517,7 @@ class GenericStore(Generic[_T]):
             and recurrence_range == Range.NONE
             and is_this_and_future_override(store_item)
         ):
-            return None
+            return _DeleteAction.SKIP
 
         # Deleting all instances in the series, a standalone override, or the
         # first instance of a recurring segment with Range.THIS_AND_FUTURE.
@@ -500,26 +530,20 @@ class GenericStore(Generic[_T]):
                 and is_first_instance(store_item, store_item.dtstart, recurrence_id)
             )
         ):
-            self._items.remove(store_item)
-            return None
+            return _DeleteAction.REMOVE
 
         if recurrence_range == Range.NONE:
             # A single recurrence instance is removed. Add an exclusion to
             # the event.
             exdate = align_recurrence_id_value(recurrence_id, store_item.dtstart)
-            return self._replace_item(
-                store_item,
-                {
-                    "exdate": [*store_item.exdate, exdate],
-                    **self._revision_update(store_item),
-                },
-            )
+            return {
+                "exdate": [*store_item.exdate, exdate],
+                **self._revision_update(store_item),
+            }
 
         split_dt = parse_rid_with_default_tz(recurrence_id, store_item.dtstart)
         trunc_updates = truncate_item_before(store_item, store_item.dtstart, split_dt)
-        return self._replace_item(
-            store_item, {**trunc_updates, **self._revision_update(store_item)}
-        )
+        return {**trunc_updates, **self._revision_update(store_item)}
 
     def edit(
         self,
@@ -956,16 +980,10 @@ class GenericStore(Generic[_T]):
             if store_item.uid is not None
             else []
         )
-        # Keep master recurring if a prior override still references it so the
-        # timeline suppresses master's DTSTART in favor of the override.
-        eff_dtstart = trunc_updates.get("dtstart", store_item.dtstart)
-        eff_rrule = trunc_updates.get("rrule", store_item.rrule)
-        eff_rdate = trunc_updates.get("rdate", store_item.rdate)
-        future_ids = {id(ov) for ov in future_overrides}
-        if not (eff_rrule or eff_rdate) and self._has_surviving_overrides(
-            store_item.uid, future_ids
-        ):
-            trunc_updates["rdate"] = [eff_dtstart]
+        future_indices = {ov_idx for ov_idx, _ in future_overrides}
+        trunc_updates = self._keep_recurring_for_surviving_overrides(
+            store_item, trunc_updates, future_indices
+        )
 
         orig_rels, new_rels = link_split_segments(
             store_item,
@@ -982,9 +1000,11 @@ class GenericStore(Generic[_T]):
             store_item, trunc_updates
         )
         self._items[store_index] = truncated_master
-        for ov in future_overrides:
-            self._items.remove(ov)
-        insert_index = self._items.index(truncated_master)
+        for ov_idx in sorted(future_indices, reverse=True):
+            self._items.pop(ov_idx)
+        insert_index = store_index - sum(
+            1 for ov_idx in future_indices if ov_idx < store_index
+        )
         self._add_timezones(new_timezones, trunc_timezones)
         self._items.insert(insert_index, new_item)
 
