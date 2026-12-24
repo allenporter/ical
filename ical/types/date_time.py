@@ -48,9 +48,14 @@ def parse_property_value(
             if (ctx_tz := ctx.tzinfos.get(value)) is not None:
                 timezone = ctx_tz
             else:
+                allow_invalid = (
+                    allow_invalid_timezone or ctx.compat.allow_invalid_timezones
+                )
                 try:
                     timezone = timezoneinfo.resolve_tzinfo(
-                        value, allow_invalid=allow_invalid_timezone
+                        value,
+                        allow_invalid=allow_invalid,
+                        extended=ctx.compat.extended_timezones,
                     )
                 except timezoneinfo.TimezoneInfoError as err:
                     raise ParameterValueError(

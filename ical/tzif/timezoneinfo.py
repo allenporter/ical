@@ -16,8 +16,6 @@ import zoneinfo
 from functools import cache
 from importlib import resources
 
-from ical.parse_context import get_parse_context
-
 from . import extended_timezones
 from .model import TimezoneInfo
 from .tz_rule import Rule, RuleDate, RuleOccurrence, _add_clamped
@@ -76,19 +74,22 @@ def _iana_key_to_resource(key: str) -> tuple[str, str]:
     return package, resource
 
 
-def _resolve_extended_timezone(key: str) -> str:
-    if get_parse_context().compat.extended_timezones and (
-        target_timezone := extended_timezones.EXTENDED_TIMEZONES.get(key)
-    ):
+def _resolve_extended_timezone(key: str, *, extended: bool) -> str:
+    if extended and (target_timezone := extended_timezones.EXTENDED_TIMEZONES.get(key)):
         _LOGGER.debug("Using extended timezone: %s", target_timezone)
-        key = target_timezone
+        return target_timezone
     return key
 
 
-def read(key: str) -> TimezoneInfo:
-    """Read the TZif file from the tzdata package and return timezone records."""
+def read(key: str, *, extended: bool = False) -> TimezoneInfo:
+    """Read the TZif file for a timezone key and return parsed timezone records.
+
+    When `extended` is True, Windows/extended timezone aliases (such as
+    `"Eastern Standard Time"`) are mapped to their canonical IANA name before
+    loading TZif data.
+    """
     _LOGGER.debug("Reading timezone: %s", key)
-    return _read_cache(_resolve_extended_timezone(key))
+    return _read_cache(_resolve_extended_timezone(key, extended=extended))
 
 
 @cache
@@ -278,9 +279,20 @@ class TzInfo(datetime.tzinfo):
         return f"TzInfo({self._rule.std.name})"
 
 
-def read_tzinfo(key: str, resolved_key_as_name: bool = True) -> TzInfo:
-    """Create a zoneinfo implementation from raw tzif data."""
-    resolved_key = _resolve_extended_timezone(key)
+def read_tzinfo(
+    key: str,
+    resolved_key_as_name: bool = True,
+    *,
+    extended: bool = False,
+) -> TzInfo:
+    """Create a `TzInfo` from raw TZif footer rules for the given timezone key.
+
+    When `extended` is True, Windows/extended timezone aliases are mapped to
+    their canonical IANA name before loading TZif data. When
+    `resolved_key_as_name` is True, the returned `TzInfo` uses that resolved
+    IANA name for `str(tz)`; when False, it preserves the original `key`.
+    """
+    resolved_key = _resolve_extended_timezone(key, extended=extended)
     timezoneinfo = _read_cache(resolved_key)
     try:
         return TzInfo.from_timezoneinfo(
@@ -290,21 +302,29 @@ def read_tzinfo(key: str, resolved_key_as_name: bool = True) -> TzInfo:
         raise TimezoneInfoError(f"Unable create TzInfo: {key}") from err
 
 
-def resolve_tzinfo(key: str, allow_invalid: bool = False) -> datetime.tzinfo | None:
+def resolve_tzinfo(
+    key: str,
+    allow_invalid: bool = False,
+    *,
+    extended: bool = False,
+) -> datetime.tzinfo | None:
     """Resolve a timezone string into a tzinfo object (using system ZoneInfo or local tzif).
 
-    If the timezone key is invalid or unresolvable, the behavior is controlled by configuration:
-    - If allow_invalid is True, or if the compatibility setting `is_allow_invalid_timezones_enabled()`
-      is True, this function handles it gracefully by returning None.
-    - Otherwise, a TimezoneInfoError is raised.
+    When `extended` is True, Windows/extended timezone aliases are mapped to
+    their canonical IANA key before trying `zoneinfo.ZoneInfo` so callers
+    receive a historically accurate `ZoneInfo` whenever available.
+
+    If the timezone key is invalid or unresolvable, returns `None` when
+    `allow_invalid` is True, and raises `TimezoneInfoError` otherwise.
     """
+    resolved_key = _resolve_extended_timezone(key, extended=extended)
     try:
-        return zoneinfo.ZoneInfo(key)
+        return zoneinfo.ZoneInfo(resolved_key)
     except (zoneinfo.ZoneInfoNotFoundError, ValueError):
         try:
-            return read_tzinfo(key)
+            return read_tzinfo(resolved_key)
         except TimezoneInfoError as err:
-            if allow_invalid or get_parse_context().compat.allow_invalid_timezones:
+            if allow_invalid:
                 return None
             raise TimezoneInfoError(f"Unable to resolve timezone: {key}") from err
 
@@ -322,19 +342,19 @@ def native_timezones() -> set[str]:
     return result
 
 
-def available_timezones() -> set[str]:
+def available_timezones(*, include_extended: bool = False) -> set[str]:
     """Return a set of all available timezones.
 
-    This includes system timezones, tzdata timezones, and extended timezones if
-    enabled for compatibility mode.
+    This includes system timezones, tzdata timezones, and extended timezones
+    when `include_extended` is True.
     """
     result = native_timezones()
-    if get_parse_context().compat.extended_timezones:
+    if include_extended:
         result |= _extended_timezones()
     return result
 
 
 # Avoid blocking disk reads in async function by pre-loading all timezone reads
-for key in available_timezones():
+for key in native_timezones():
     with contextlib.suppress(TimezoneInfoError):
         read_tzinfo(key)

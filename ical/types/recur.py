@@ -370,7 +370,11 @@ class RecurrenceId(str):
                         tzinfo = ctx_tz
                     else:
                         try:
-                            tzinfo = timezoneinfo.resolve_tzinfo(raw_tz)
+                            tzinfo = timezoneinfo.resolve_tzinfo(
+                                raw_tz,
+                                allow_invalid=ctx.compat.allow_invalid_timezones,
+                                extended=ctx.compat.extended_timezones,
+                            )
                         except timezoneinfo.TimezoneInfoError:
                             _LOGGER.warning(
                                 "RecurrenceId: unrecognised TZID '%s', ignoring", raw_tz
