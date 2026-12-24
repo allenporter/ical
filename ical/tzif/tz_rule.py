@@ -177,7 +177,8 @@ class RuleDate:
         or month boundaries (e.g. `M3.4.4/26`, `M10.5.4/24`, `M3.5.0/-1`),
         the shifted 7-day calendar window is expressed with `BYDAY` +
         `BYMONTHDAY` (splitting into two observances when it straddles a month
-        boundary, so their union fires on the exact transition day every year).
+        boundary), or `BYDAY` + `BYYEARDAY` for February rules extending past
+        day 28 so leap years and common years both match the exact transition day.
         """
         base_start = start.replace(
             hour=0, minute=0, second=0, microsecond=0
@@ -212,6 +213,28 @@ class RuleDate:
             month_len = _DAYS_IN_MONTH[self.month]
             lo = 7 * (self.week_of_month - 1) + 1 + day_shift
             hi = 7 * self.week_of_month + day_shift
+            if self.month == 2 and hi > 28:
+                # Feb's length varies by leap year, so a fixed BYMONTHDAY misses
+                # Feb 29 or double-fires on Mar 1. Yearday 60 tracks Feb 29 in
+                # leap years and Mar 1 in common years automatically.
+                yeardays = list(range(31 + lo, 31 + hi + 1))
+                dtstart = next(
+                    iter(
+                        rrule.rrule(
+                            freq=rrule.YEARLY,
+                            byweekday=shifted_weekday,
+                            byyearday=yeardays,
+                            dtstart=base_start,
+                        )
+                    )
+                )
+                return [
+                    (
+                        dtstart,
+                        f"FREQ=YEARLY;BYDAY={shifted_weekday};"
+                        f"BYYEARDAY={','.join(str(d) for d in yeardays)}",
+                    )
+                ]
             for day in range(lo, hi + 1):
                 if day < 1:
                     buckets.setdefault(prev_month, []).append(day - 1)
