@@ -36,6 +36,7 @@ from .iter import (
     RecurIterable,
     RulesetIterable,
 )
+from .parse_context import get_parse_context
 from .types import ExtraProperty, Recur, Uri, UtcOffset
 from .tzif import timezoneinfo, tz_rule
 from .util import parse_date_and_datetime_list
@@ -230,7 +231,9 @@ class Timezone(ComponentModel):
     @classmethod
     def from_tzif(cls, key: str, start: datetime.datetime = _TZ_START) -> Timezone:
         """Create a new Timezone from a tzif data source."""
-        info = timezoneinfo.read(key)
+        info = timezoneinfo.read(
+            key, extended=get_parse_context().compat.extended_timezones
+        )
         rule = info.rule
         if not rule:
             raise ValueError("Unsupported timezoneinfo had no rule")
@@ -516,8 +519,9 @@ class TimezoneModel(ComponentModel):
 
 def build_tzinfos(timezones: list[Timezone]) -> dict[str, datetime.tzinfo]:
     """Build a TZID-to-tzinfo lookup map from parsed VTIMEZONE components."""
+    extended = get_parse_context().compat.extended_timezones
     native_tzids = timezoneinfo.native_timezones()
-    system_tzids = timezoneinfo.available_timezones()
+    system_tzids = timezoneinfo.available_timezones(include_extended=extended)
     tzinfos: dict[str, datetime.tzinfo] = {}
     for timezone in timezones:
         if timezone.tz_id in native_tzids:
@@ -525,7 +529,9 @@ def build_tzinfos(timezones: list[Timezone]) -> dict[str, datetime.tzinfo]:
         if timezone.tz_id in system_tzids:
             try:
                 tzinfos[timezone.tz_id] = timezoneinfo.read_tzinfo(
-                    timezone.tz_id, resolved_key_as_name=False
+                    timezone.tz_id,
+                    resolved_key_as_name=False,
+                    extended=extended,
                 )
             except timezoneinfo.TimezoneInfoError:
                 tzinfos[timezone.tz_id] = IcsTimezoneInfo.from_timezone(timezone)

@@ -198,7 +198,7 @@ The three APIs in this subsystem serve different purposes, and mixing them up ca
 | --- | --- | --- |
 | `ical.tzif.timezoneinfo.read(key)` | Yes | Returns `TimezoneInfo` with `transitions`, `leap_seconds`, and the ongoing POSIX `rule` (`None` for v1 files or empty footers) |
 | `Timezone.from_tzif(key, start=...)` | No (footer rule only) | Builds an RFC 5545 `VTIMEZONE` starting at `2010-01-01` by default; raises `ValueError` if `info.rule` is `None` |
-| `ical.tzif.timezoneinfo.read_tzinfo(key)` | No (footer rule only) | Internal helper (not in `__all__`) returning a `TzInfo` backed only by `info.rule`; used as a fallback when `zoneinfo.ZoneInfo` cannot resolve a key (such as Windows names in compat mode) |
+| `ical.tzif.timezoneinfo.read_tzinfo(key)` | No (footer rule only) | Internal helper (not in `__all__`) returning a `TzInfo` backed only by `info.rule`; used as a fallback when `zoneinfo.ZoneInfo` cannot resolve a key or when preserving a `VTIMEZONE`'s original Windows `TZID` name |
 
 For example, `datetime.datetime(2026, 8, 15, 10, 0, tzinfo=timezoneinfo.read_tzinfo("Africa/Casablanca")).utcoffset()` returns `0:00:00` (today's rule), not `1:00:00`. Use `zoneinfo.ZoneInfo` whenever you need historical offset accuracy on Python `datetime` objects.
 

@@ -9,6 +9,7 @@ import zoneinfo
 import pytest
 
 
+from ical.compat import timezone_compat
 from ical.tzif import timezoneinfo, tz_rule
 
 
@@ -486,3 +487,57 @@ def test_tzinfo_local_fold_parity_with_zoneinfo(key: str) -> None:
                         (wall.isoformat(), fold, d_tz.utcoffset(), d_zi.utcoffset())
                     )
     assert mismatches == [], f"{key} local fold mismatches: {mismatches[:5]}"
+
+
+def test_resolve_tzinfo_extended_returns_zoneinfo() -> None:
+    """Extended Windows aliases resolve to historically accurate ZoneInfo."""
+    tz = timezoneinfo.resolve_tzinfo("Eastern Standard Time", extended=True)
+    assert isinstance(tz, zoneinfo.ZoneInfo)
+    assert tz.key == "America/New_York"
+    # Pre-2007 US DST ended on the last Sunday of October; a POSIX-footer-only
+    # TzInfo would wrongly report EDT (-04:00) on 2005-11-01.
+    historical = datetime.datetime(2005, 11, 1, 12, 0, tzinfo=tz)
+    assert historical.utcoffset() == datetime.timedelta(hours=-5)
+
+
+def test_resolve_tzinfo_allow_invalid() -> None:
+    """resolve_tzinfo returns None when allow_invalid=True and raises otherwise."""
+    assert timezoneinfo.resolve_tzinfo("Invalid/Zone", allow_invalid=True) is None
+    with pytest.raises(
+        timezoneinfo.TimezoneInfoError, match="Unable to resolve timezone: Invalid/Zone"
+    ):
+        timezoneinfo.resolve_tzinfo("Invalid/Zone")
+
+
+def test_tzif_ignores_parse_context() -> None:
+    """Low-level tzif functions require explicit flags rather than reading ParseContext."""
+    with (
+        timezone_compat.enable_extended_timezones(),
+        timezone_compat.enable_allow_invalid_timezones(),
+    ):
+        with pytest.raises(timezoneinfo.TimezoneInfoError):
+            timezoneinfo.read("Eastern Standard Time")
+        with pytest.raises(timezoneinfo.TimezoneInfoError):
+            timezoneinfo.read_tzinfo("Eastern Standard Time")
+        with pytest.raises(timezoneinfo.TimezoneInfoError):
+            timezoneinfo.resolve_tzinfo("Eastern Standard Time")
+        with pytest.raises(timezoneinfo.TimezoneInfoError):
+            timezoneinfo.resolve_tzinfo("Invalid/Zone")
+        assert "Eastern Standard Time" not in timezoneinfo.available_timezones()
+
+    assert timezoneinfo.read("Eastern Standard Time", extended=True).rule is not None
+    assert (
+        str(timezoneinfo.read_tzinfo("Eastern Standard Time", extended=True))
+        == "America/New_York"
+    )
+    assert (
+        str(
+            timezoneinfo.read_tzinfo(
+                "Eastern Standard Time", resolved_key_as_name=False, extended=True
+            )
+        )
+        == "Eastern Standard Time"
+    )
+    assert "Eastern Standard Time" in timezoneinfo.available_timezones(
+        include_extended=True
+    )
