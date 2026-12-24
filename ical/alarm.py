@@ -137,44 +137,27 @@ class Alarm(ComponentModel):
                 raise ValueError(f"Description value is required for action {action}")
         return self
 
-    # TODO: Simplify once ComponentModel encodes directly from Python field values
-    # instead of a 2-pass JSON round-trip (which erases datetime vs timedelta types
-    # and prevents encoders from seeing the property name).
-    @classmethod
-    def __encode_component__(
-        cls, name: str, model_data: dict[str, Any]
-    ) -> ParsedComponent:
+    def __encode_component__(self, name: str) -> ParsedComponent:
         """Encode alarm component, adding VALUE=DATE-TIME and RELATED on TRIGGER."""
-        related = model_data.get("trigger_related")
-        filtered_data = (
-            {k: v for k, v in model_data.items() if k != "trigger_related"}
-            if "trigger_related" in model_data
-            else model_data
-        )
-        component = super().__encode_component__(name, filtered_data)
+        component = super().__encode_component__(name)
+        component.properties = [
+            prop for prop in component.properties if prop.name != "trigger_related"
+        ]
         for prop in component.properties:
             if prop.name != "trigger":
                 continue
-            is_duration = prop.value.lstrip("+-").startswith("P")
-            if not is_duration and not any(
-                p.name == "VALUE" for p in prop.params or ()
-            ):
+            if isinstance(self.trigger, datetime.datetime):
                 # RFC 5545 §3.8.6.3: TRIGGER defaults to DURATION, so absolute
                 # DATE-TIME triggers must specify VALUE=DATE-TIME.
                 prop.params = [
                     ParsedPropertyParameter(name="VALUE", values=["DATE-TIME"]),
                     *(prop.params or ()),
                 ]
-            if (
-                is_duration
-                and related
-                and str(related).upper() != Related.START
-                and not any(p.name == _RELATED for p in prop.params or ())
-            ):
+            elif self.trigger_related != Related.START:
                 prop.params = [
                     *(prop.params or ()),
                     ParsedPropertyParameter(
-                        name=_RELATED, values=[str(related).upper()]
+                        name=_RELATED, values=[self.trigger_related.value]
                     ),
                 ]
         return component

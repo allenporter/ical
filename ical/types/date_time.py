@@ -119,13 +119,20 @@ class DateTimeEncoder:
         }
 
     @classmethod
-    def __encode_property__(cls, value: str | dict[str, Any]) -> ParsedProperty | None:
-        """Encode the ParsedProperty."""
-        if isinstance(value, str):
-            if "T" not in value:
-                return None
-            return ParsedProperty(name="", value=value)
-        prop = ParsedProperty(name="", value=value[ATTR_VALUE])
-        if tzid := value.get(TZID):
-            prop.params = [ParsedPropertyParameter(name=TZID, values=[str(tzid)])]
-        return prop
+    def __encode_property__(cls, value: Any) -> ParsedProperty | None:
+        """Encode a datetime.datetime into a ParsedProperty."""
+        if not isinstance(value, datetime.datetime):
+            return None
+        return encode_datetime_property(value)
+
+
+def encode_datetime_property(value: datetime.datetime) -> ParsedProperty:
+    """Encode a datetime.datetime into a ParsedProperty."""
+    encoded = DateTimeEncoder.__encode_property_json__(value)
+    if isinstance(encoded, str):
+        return ParsedProperty(name="", value=encoded)
+    return ParsedProperty(
+        name="",
+        value=encoded[ATTR_VALUE],
+        params=[ParsedPropertyParameter(name=TZID, values=[encoded[TZID]])],
+    )

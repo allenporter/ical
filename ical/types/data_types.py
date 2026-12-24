@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import copy
+import enum
 import logging
 from functools import cache, reduce
 import operator
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from types import NoneType, UnionType
 import dataclasses
 from typing import (
@@ -146,29 +147,33 @@ class Registry:
         _LOGGER.debug("Using '%s' bare property value '%s'", prop.name, prop.value)
         return prop.value
 
-    def encode_property(self, key: str, field_type: type, value: Any) -> ParsedProperty:
+    def encode_property(self, key: str, field_type: Any, value: Any) -> ParsedProperty:
         """Encode an individual property for the specified field."""
         # A property field may have multiple possible types, like for
-        # a Union. Pick the first type that is able to encode the value.
-        errors = []
-        prop = None
+        # a Union. Try registered encoders first and only fall back to raw
+        # conversion when no encoder handles the value.
+        errors: list[str] = []
+        prop: ParsedProperty | None = None
+        has_fallback_type = False
         for sub_type in self.get_ordered_field_types(field_type):
             if encoder := self._encode_property.get(sub_type):
                 try:
                     if prop := encoder(value):
                         break
-                    # Encoder returned None, meaning it couldn't encode this value.
-                    # We continue to the fallback below or the next sub_type.
                 except ValueError as err:
                     _LOGGER.debug(
                         "Encoding failed for property type %s: %s", sub_type, err
                     )
                     errors.append(str(err))
                     continue
+            elif value is not None and isinstance(value, sub_type):
+                has_fallback_type = True
 
-            if value is not None and not encoder:
-                prop = ParsedProperty(name=key, value=value)
-                break
+        if prop is None and has_fallback_type and value is not None:
+            prop = ParsedProperty(
+                name=key,
+                value=value.value if isinstance(value, enum.Enum) else str(value),
+            )
 
         if prop is None:
             raise ValueError(f"Unable to encode property: {value}, errors: {errors}")
@@ -244,22 +249,35 @@ DATA_TYPE: Registry = Registry()
 
 
 def encode_model_property_params(
-    fields: dict[str, FieldInfo], model_data: dict[str, Any]
+    model: BaseModel,
+    *,
+    exclude: Collection[str] = ("value",),
+    overrides: Mapping[str, str] | None = None,
 ) -> list[ParsedPropertyParameter] | None:
-    """Encode a pydantic model's parameters as property params."""
-    params = []
-    for name, field in fields.items():
+    """Encode a pydantic model's parameter fields as property params."""
+    params: list[ParsedPropertyParameter] = []
+    for name, field in type(model).model_fields.items():
         key = field.alias or name
-        if key == "value" or (values := model_data.get(key)) is None:
+        if key in exclude:
+            continue
+        if overrides and key in overrides:
+            value: Any = overrides[key]
+        else:
+            value = getattr(model, name)
+        if value is None:
             continue
         type_info = get_field_type_info(field.annotation)
-        if not type_info.is_repeated:
-            values = [values]
+        raw_values = value if type_info.is_repeated else [value]
         if type_info.annotation is bool:
-            values = [
-                DATA_TYPE.encode_property("", bool, value).value for value in values
+            encoded_values = [
+                DATA_TYPE.encode_property("", bool, item).value for item in raw_values
             ]
-        params.append(ParsedPropertyParameter(name=key, values=values))
+        else:
+            encoded_values = [
+                item.value if isinstance(item, enum.Enum) else str(item)
+                for item in raw_values
+            ]
+        params.append(ParsedPropertyParameter(name=key, values=encoded_values))
     return params or None
 
 

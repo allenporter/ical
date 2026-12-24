@@ -288,19 +288,18 @@ class RecurrenceId(str):
         return data
 
     @classmethod
-    def __encode_property__(cls, value: str | dict[str, Any]) -> ParsedProperty:
+    def __encode_property__(cls, value: RecurrenceId) -> ParsedProperty:
         """Encode a RecurrenceId into a ParsedProperty with VALUE/TZID/RANGE parameters."""
+        encoded = cls.__encode_property_json__(value)
         params: list[ParsedPropertyParameter] = []
-        if isinstance(value, str):
-            raw_val = value
+        if isinstance(encoded, str):
+            raw_val = encoded
         else:
-            raw_val = str(value["VALUE"])
-            if tzid := value.get("TZID"):
-                params.append(ParsedPropertyParameter(name="TZID", values=[str(tzid)]))
-            if range_val := value.get("RANGE"):
-                params.append(
-                    ParsedPropertyParameter(name="RANGE", values=[str(range_val)])
-                )
+            raw_val = encoded["VALUE"]
+            if tzid := encoded.get("TZID"):
+                params.append(ParsedPropertyParameter(name="TZID", values=[tzid]))
+            if range_val := encoded.get("RANGE"):
+                params.append(ParsedPropertyParameter(name="RANGE", values=[range_val]))
         # RFC 5545 §3.8.4.4: RECURRENCE-ID defaults to DATE-TIME, so DATE values
         # must specify VALUE=DATE.
         if DATE_REGEX.fullmatch(raw_val):
@@ -669,9 +668,9 @@ class Recur(BaseModel):
         return ";".join(result)
 
     @classmethod
-    def __encode_property__(cls, data: dict[str, Any]) -> ParsedProperty:
+    def __encode_property__(cls, value: Recur) -> ParsedProperty:
         """Encode the recurrence rule in ICS format."""
-        return ParsedProperty(name="", value=cls._as_rrule_str(data))
+        return ParsedProperty(name="", value=value.as_rrule_str())
 
     @classmethod
     def __parse_property_value__(  # pylint: disable=too-many-branches

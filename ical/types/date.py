@@ -54,12 +54,14 @@ class DateEncoder:
         return value.strftime("%Y%m%d")
 
     @classmethod
-    def __encode_property__(cls, value: str | dict[str, Any]) -> ParsedProperty | None:
-        """Encode the ParsedProperty."""
-        if isinstance(value, str) and "T" not in value:
+    def __encode_property__(cls, value: Any) -> ParsedProperty | None:
+        """Encode a datetime.date (excluding datetime subclasses) into a ParsedProperty."""
+        if isinstance(value, datetime.date) and not isinstance(
+            value, datetime.datetime
+        ):
             return ParsedProperty(
                 name="",
-                value=value,
+                value=cls.__encode_property_json__(value),
                 params=[ParsedPropertyParameter(name="VALUE", values=["DATE"])],
             )
         return None

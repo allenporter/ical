@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -97,12 +96,12 @@ class CalAddress(BaseModel):
     __parse_property_value__ = dataclasses.asdict
 
     @classmethod
-    def __encode_property__(cls, model_data: dict[str, Any]) -> ParsedProperty:
+    def __encode_property__(cls, value: CalAddress) -> ParsedProperty:
         """Encode the property."""
         return ParsedProperty(
             name="",
-            value=model_data.pop("value"),
-            params=encode_model_property_params(cls.model_fields, model_data),
+            value=str(value.uri),
+            params=encode_model_property_params(value),
         )
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)

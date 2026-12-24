@@ -2,7 +2,7 @@
 
 from ical.component import ComponentModel
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
-from ical.types import CalAddress, CalendarUserType, ParticipationStatus, Role
+from ical.types import CalAddress, CalendarUserType, ParticipationStatus, Role, Uri
 
 
 class FakeModel(ComponentModel):
@@ -63,3 +63,25 @@ def test_caladdress_enums_case_insensitive() -> None:
     assert ParticipationStatus("Accepted") == ParticipationStatus.ACCEPTED
     assert Role("req-participant") == Role.REQUIRED
     assert Role("Chair") == Role.CHAIR
+
+
+def test_encode_caladdress_rsvp_false_and_repeated_uri_params() -> None:
+    """RSVP=FALSE is preserved and repeated URI parameter lists are not aliased."""
+    addr = CalAddress(
+        uri=Uri("mailto:a@example.com"),
+        RSVP=False,
+        **{
+            "DELEGATED-FROM": [Uri("mailto:b@example.com"), Uri("mailto:c@example.com")]
+        },
+    )
+    encoded = FakeModel(example=addr).__encode_component_root__().properties[0]
+    assert encoded.value == "mailto:a@example.com"
+    assert encoded.params == [
+        ParsedPropertyParameter(
+            name="DELEGATED-FROM",
+            values=["mailto:b@example.com", "mailto:c@example.com"],
+        ),
+        ParsedPropertyParameter(name="RSVP", values=["FALSE"]),
+    ]
+    assert addr.delegator is not None
+    assert encoded.params[0].values is not addr.delegator

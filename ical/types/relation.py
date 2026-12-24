@@ -67,11 +67,10 @@ class RelatedTo:
         return {"uid": prop}
 
     @classmethod
-    def __encode_property__(cls, model_data: dict[str, Any]) -> ParsedProperty:
+    def __encode_property__(cls, value: "RelatedTo") -> ParsedProperty:
         """Encode the property."""
-        model_data = dict(model_data)
-        prop = TextEncoder.__encode_property__(model_data.pop("uid"))
-        if reltype := model_data.get("reltype"):
+        prop = TextEncoder.__encode_property__(value.uid)
+        if reltype := value.reltype:
             prop.params = [
                 ParsedPropertyParameter(
                     name="RELTYPE",

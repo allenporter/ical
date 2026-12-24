@@ -45,14 +45,24 @@ def test_image_parse_invalid_base64_error() -> None:
 
 def test_image_encode_empty() -> None:
     """Test that encoding an empty image yields an empty value."""
-    encoded = Image.__encode_property__({})
+    encoded = Image.__encode_property__(Image())
     assert encoded.value == ""
+    assert encoded.params is None
 
 
 def test_image_encode_raw_bytes() -> None:
     """Test that encoding raw bytes dynamically base64-encodes the content."""
-    encoded_bytes = Image.__encode_property__({"content": b"hello"})
+    img = Image(content=b"hello", VALUE="URI", ENCODING="8BIT")
+    encoded_bytes = Image.__encode_property__(img)
     assert encoded_bytes.value == "aGVsbG8="
+    assert encoded_bytes.params is not None
+    assert [(p.name, p.values) for p in encoded_bytes.params] == [
+        ("ENCODING", ["BASE64"]),
+        ("VALUE", ["BINARY"]),
+    ]
+    assert img.content == b"hello"
+    assert img.encoding == "8BIT"
+    assert img.value_attr == "URI"
 
 
 def test_image_serialize_content_none() -> None:

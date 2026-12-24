@@ -203,12 +203,11 @@ def test_encode_reltype() -> None:
         ],
     )
 
-    data = {"uid": "example-uid@example.com", "reltype": RelationshipType.SIBLING}
+    data = RelatedTo(uid="example-uid@example.com", reltype=RelationshipType.SIBLING)
     prop = RelatedTo.__encode_property__(data)
-    assert data == {
-        "uid": "example-uid@example.com",
-        "reltype": RelationshipType.SIBLING,
-    }
+    assert data == RelatedTo(
+        uid="example-uid@example.com", reltype=RelationshipType.SIBLING
+    )
     assert prop == ParsedProperty(
         name="",
         value="example-uid@example.com",

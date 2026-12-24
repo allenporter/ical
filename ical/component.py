@@ -30,10 +30,8 @@ from pydantic import (
     ModelWrapValidatorHandler,
     PrivateAttr,
     SerializationInfo,
-    SerializerFunctionWrapHandler,
     ValidationError,
     field_serializer,
-    model_serializer,
     model_validator,
 )
 from pydantic.fields import FieldInfo
@@ -72,7 +70,6 @@ _LOGGER = logging.getLogger(__name__)
 
 
 ATTR_VALUE = "VALUE"
-_PROPERTY_PARAMS_KEY = "__property_params__"
 
 DateOrDateTime = Annotated[
     datetime.date | datetime.datetime,
@@ -286,6 +283,25 @@ def validate_recurrence_dates(self: ModelT) -> ModelT:
     return self
 
 
+def add_rdate_period_value_param(
+    component: ParsedComponent,
+    rdate: Sequence[datetime.date | datetime.datetime | Period],
+) -> ParsedComponent:
+    """Add VALUE=PERIOD to RDATE properties encoded from Period values."""
+    if not rdate:
+        return component
+    rdate_props = (prop for prop in component.properties if prop.name == "rdate")
+    for item, prop in zip(rdate, rdate_props, strict=True):
+        if isinstance(item, Period):
+            # RFC 5545 §3.8.5.2: RDATE defaults to DATE-TIME, so PERIOD entries
+            # require an explicit VALUE=PERIOD parameter.
+            prop.params = [
+                *(prop.params or ()),
+                ParsedPropertyParameter(name=ATTR_VALUE, values=["PERIOD"]),
+            ]
+    return component
+
+
 def extract_raw_property(data: dict[str, Any], prop_name: str) -> str | None:
     """Extract a non-empty string property value from raw component data.
 
@@ -469,89 +485,36 @@ class ComponentModel(BaseModel):
 
     def __encode_component_root__(self) -> ParsedComponent:
         """Encode the calendar stream as an rfc5545 iCalendar content."""
-        # The overall data model hierarchy is created by pydantic and properties
-        # are encoded using the json-mode encoders specific for each type. There
-        # are then additional passes to get the data into the right final format
-        # for ics encoding.
-        model_data = self.model_dump(
-            mode="json",
-            by_alias=True,
-            exclude_none=True,
-            context={"ics": True},
-        )
-        # The component name is ignored as we're really only encoding children components
-        return self.__encode_component__(self.__class__.__name__, model_data)
+        # The component name is ignored as we're really only encoding children components.
+        return self.__encode_component__(self.__class__.__name__)
 
-    @classmethod
-    def __encode_component__(
-        cls, name: str, model_data: dict[str, Any]
-    ) -> ParsedComponent:
-        """Encode this object as a component to prepare for serialization.
-
-        The data passed in have already been encoded with one pass from the root json
-        encoder. This method takes additional passes to add more field specific encoding,
-        as well as overall component objects.
-        """
+    def __encode_component__(self, name: str) -> ParsedComponent:
+        """Encode this component directly from live Python field values."""
         parent = ParsedComponent(name=name)
-        property_params: dict[str, list[list[dict[str, Any]] | None]] = (
-            model_data.get(_PROPERTY_PARAMS_KEY) or {}
-        )
-        for name, field in cls.model_fields.items():
-            key = field.alias or name
-            values = model_data.get(key)
-            if values is None:
+        property_params = self._property_params
+        for field_name, field in type(self).model_fields.items():
+            value = getattr(self, field_name)
+            if value is None:
                 continue
-            if not isinstance(values, list):
-                values = [values]
+            key = field.alias or field_name
+            values = value if isinstance(value, list) else [value]
             annotation = get_field_type_info(field.annotation).annotation
             key_params = property_params.get(key)
-            for idx, value in enumerate(values):
-                for field_type in DATA_TYPE.get_ordered_field_types(annotation):
-                    if component_encoder := getattr(
-                        field_type, "__encode_component__", None
+            for idx, item in enumerate(values):
+                if isinstance(item, ComponentModel):
+                    parent.components.append(item.__encode_component__(key))
+                elif prop := DATA_TYPE.encode_property(key, annotation, item):
+                    if (
+                        key_params
+                        and idx < len(key_params)
+                        and (item_params := key_params[idx])
                     ):
-                        parent.components.append(component_encoder(key, value))
-                        break
-                else:
-                    if prop := DATA_TYPE.encode_property(key, annotation, value):
-                        if (
-                            key_params
-                            and idx < len(key_params)
-                            and (item_params := key_params[idx])
-                        ):
-                            prop.params = [
-                                ParsedPropertyParameter(
-                                    name=p["name"], values=p["values"]
-                                )
-                                for p in item_params
-                            ]
-                        if (
-                            key == "rdate"
-                            and isinstance(value, dict)
-                            and "start" in value
-                        ):
-                            if not prop.params:
-                                prop.params = []
-                            if not any(param.name == "VALUE" for param in prop.params):
-                                prop.params.append(
-                                    ParsedPropertyParameter(
-                                        name="VALUE", values=["PERIOD"]
-                                    )
-                                )
-                        parent.properties.append(prop)
+                        prop.params = [
+                            ParsedPropertyParameter(name=p.name, values=list(p.values))
+                            for p in item_params
+                        ]
+                    parent.properties.append(prop)
         return parent
-
-    @model_serializer(mode="wrap")
-    def _serialize_model(
-        self,
-        handler: SerializerFunctionWrapHandler,
-        info: SerializationInfo,
-    ) -> dict[str, Any]:
-        """Include preserved text property parameters during ICS encoding."""
-        data: dict[str, Any] = handler(self)
-        if info.context and info.context.get("ics") and self._property_params:
-            data[_PROPERTY_PARAMS_KEY] = self._property_params
-        return data
 
     @field_serializer("*")
     def _serialize_fields(self, value: Any, info: SerializationInfo) -> Any:

@@ -231,14 +231,22 @@ def test_serialize_content_none() -> None:
 
 def test_encode_property_bytes() -> None:
     """Test encoding property when content is passed as raw bytes."""
-    prop = Attachment.__encode_property__({"content": b"raw bytes"})
+    attachment = Attachment(content=b"raw bytes", VALUE="URI", ENCODING="8BIT")
+    prop = Attachment.__encode_property__(attachment)
     assert prop.value == base64.b64encode(b"raw bytes").decode("ascii")
+    assert prop.params == [
+        ParsedPropertyParameter(name="VALUE", values=["BINARY"]),
+        ParsedPropertyParameter(name="ENCODING", values=["BASE64"]),
+    ]
+    assert attachment.value_attr == "URI"
+    assert attachment.encoding == "8BIT"
 
 
 def test_encode_property_empty() -> None:
     """Test encoding property when both content and uri are None."""
-    prop = Attachment.__encode_property__({})
+    prop = Attachment.__encode_property__(Attachment())
     assert prop.value == ""
+    assert prop.params is None
 
 
 def test_copy_and_validate_binary_attachment() -> None:

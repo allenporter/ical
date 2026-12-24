@@ -7,6 +7,7 @@ import pytest
 from ical.component import ComponentModel
 from ical.exceptions import CalendarParseError
 from ical.parsing.property import ParsedProperty
+from ical.types.duration import DurationEncoder
 
 
 class FakeModel(ComponentModel):
@@ -97,3 +98,9 @@ def test_invalid_duration_values(invalid_value: str) -> None:
         FakeModel.model_validate(
             {"duration": [ParsedProperty(name="duration", value=invalid_value)]}
         )
+
+
+def test_duration_encoder_ignores_non_timedelta_values() -> None:
+    """DurationEncoder returns None for values that are not timedeltas."""
+    assert DurationEncoder.__encode_property__("PT1H") is None
+    assert DurationEncoder.__encode_property__(datetime.datetime(2025, 1, 1)) is None

@@ -66,3 +66,8 @@ class UtcOffset:
         if seconds:
             parts.append(f"{seconds:02}")
         return "".join(parts)
+
+    @classmethod
+    def __encode_property__(cls, value: UtcOffset) -> ParsedProperty:
+        """Encode a UtcOffset value as a ParsedProperty."""
+        return ParsedProperty(name="", value=cls.__encode_property_json__(value))
