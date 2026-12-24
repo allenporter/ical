@@ -353,14 +353,27 @@ class Todo(ComponentModel):
         """
         return as_rrule(self.rrule, self.rdate, self.exdate, self.dtstart)
 
-    _validate_duration_unit = model_validator(mode="after")(validate_duration_unit)
-
     @model_validator(mode="after")
     def _validate_one_due_or_duration(self) -> Self:
-        """Validate that only one of duration or end date may be set."""
+        """Validate that only one of duration or due date may be set."""
         if self.due is not None and self.duration is not None:
-            raise ValueError("Only one of due or duration may be set.")
+            if get_parse_context().compat.duration_dtend:
+                # RFC 5545 §3.6.2 forbids specifying both DUE and DURATION;
+                # prefer the more explicit DUE value and drop DURATION in compat mode.
+                _LOGGER.warning(
+                    "Todo has both DUE (%s) and DURATION (%s) set; "
+                    "dropping DURATION per compat mode",
+                    self.due,
+                    self.duration,
+                )
+                self._set_field_unvalidated("duration", None)
+            else:
+                raise ValueError("Only one of due or duration may be set.")
         return self
+
+    # Run after _validate_one_due_or_duration so conflicting DURATION is reported
+    # (or dropped in compat mode) before unit or positivity checks run.
+    _validate_duration_unit = model_validator(mode="after")(validate_duration_unit)
 
     @model_validator(mode="after")
     def _validate_duration_requires_start(self) -> Self:
@@ -372,6 +385,10 @@ class Todo(ComponentModel):
     @model_validator(mode="after")
     def _validate_date_types(self) -> Self:
         """Validate and repair due vs start values to ensure they are the same date or datetime type."""
+        # Deliberately unconditional (not gated behind compat.dtstart_dtend):
+        # unlike Event (which coerces dtend to dtstart), Todo adjusts dtstart
+        # to preserve due for persisted calendars from older stores and for
+        # TodoStore.edit calls that change due without updating dtstart.
         dtstart = self.dtstart
         due = self.due
         if not dtstart or not due:
@@ -425,6 +442,9 @@ class Todo(ComponentModel):
             self._set_field_unvalidated("due", due)
         # Compare elapsed UTC duration rather than wall-clock `due < dtstart`,
         # which ignores PEP 495 fold when both datetimes share the same tzinfo.
+        # Deliberately unconditional (not gated behind compat.inverted_dtend):
+        # unlike Event (which drops dtend), Todo shifts dtstart before due to
+        # preserve due for persisted calendars and due-only TodoStore.edit calls.
         if elapsed_duration(dtstart, due) < datetime.timedelta(0):
             _LOGGER.debug(
                 "Due date %s is earlier than start date %s, adjusting start date",
@@ -444,6 +464,9 @@ class Todo(ComponentModel):
         cls, field_type: FieldInfo, name: str, props: list[ParsedProperty]
     ) -> Any:
         """Parse an individual field value from a ParsedProperty."""
+        # Deliberately unconditional (not gated behind compat.allow_invalid_timezones):
+        # persisted calendars can carry an invalid DTSTART TZID alongside an aware
+        # DUE, where falling back to a naive dtstart would fail timezone matching.
         try:
             return super()._parse_property(field_type, name, props)
         except ParameterValueError as err:

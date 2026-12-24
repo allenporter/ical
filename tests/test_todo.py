@@ -12,7 +12,9 @@ from freezegun import freeze_time
 import pytest
 
 from ical.calendar import Calendar
+from ical.compat import enable_compat_mode
 from ical.exceptions import CalendarParseError
+from ical.parse_context import CompatOptions, with_compat_options
 from ical.store import TodoStore
 from ical.timeline import generic_timeline
 from ical.todo import Todo, TodoStatus
@@ -731,3 +733,129 @@ def test_todo_after_validator_repair_does_not_revalidate_recursively() -> None:
         )
     assert todo.dtstart == datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC)
     assert mock_elapsed.call_count == 1
+
+
+def test_todo_ics_due_and_duration_strict_vs_compat() -> None:
+    """ICS VTODO with both DUE and DURATION fails strictly and keeps DUE in compat mode."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:due-and-duration@example.com\r\n"
+        "DTSTAMP:20260920T000000Z\r\n"
+        "DTSTART:20260920T080000Z\r\n"
+        "DUE:20260920T093000Z\r\n"
+        "DURATION:PT1H\r\n"
+        "SUMMARY:Conflicting DUE and DURATION\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(
+        CalendarParseError, match=r"Only one of due or duration may be set\."
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+    with enable_compat_mode(ics) as compat_ics:
+        calendar = IcsCalendarStream.calendar_from_ics(compat_ics)
+
+    assert len(calendar.todos) == 1
+    todo = calendar.todos[0]
+    assert todo.duration is None
+    assert todo.due == datetime.datetime(2026, 9, 20, 9, 30, tzinfo=datetime.UTC)
+    assert todo.computed_duration == datetime.timedelta(hours=1, minutes=30)
+
+    output_ics = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "\nDURATION:" not in output_ics
+    reparsed = IcsCalendarStream.calendar_from_ics(output_ics)
+    assert reparsed.todos[0].due == datetime.datetime(
+        2026, 9, 20, 9, 30, tzinfo=datetime.UTC
+    )
+    assert reparsed.todos[0].duration is None
+
+
+@pytest.mark.parametrize(
+    ("body_lines", "expected_dtstart", "expected_due"),
+    [
+        pytest.param(
+            "DTSTART;VALUE=DATE:20260920\r\n"
+            "DUE;VALUE=DATE:20260922\r\n"
+            "DURATION:PT1H\r\n",
+            datetime.date(2026, 9, 20),
+            datetime.date(2026, 9, 22),
+            id="date-with-subday-duration",
+        ),
+        pytest.param(
+            "DTSTART;VALUE=DATE:20260920\r\n"
+            "DUE;VALUE=DATE:20260922\r\n"
+            "DURATION:-PT1H\r\n",
+            datetime.date(2026, 9, 20),
+            datetime.date(2026, 9, 22),
+            id="date-with-negative-duration",
+        ),
+        pytest.param(
+            "DUE:20260920T090000Z\r\nDURATION:PT1H\r\n",
+            None,
+            datetime.datetime(2026, 9, 20, 9, 0, tzinfo=datetime.UTC),
+            id="missing-dtstart",
+        ),
+        pytest.param(
+            "DTSTART:20260920T080000Z\r\nDUE:20260920T090000Z\r\nDURATION:PT0S\r\n",
+            datetime.datetime(2026, 9, 20, 8, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2026, 9, 20, 9, 0, tzinfo=datetime.UTC),
+            id="zero-duration",
+        ),
+    ],
+)
+def test_todo_ics_due_and_duration_edge_cases_compat(
+    body_lines: str,
+    expected_dtstart: datetime.date | datetime.datetime | None,
+    expected_due: datetime.date | datetime.datetime,
+) -> None:
+    """Compat mode drops conflicting DURATION before unit, sign, or dtstart checks."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:due-duration-edge@example.com\r\n"
+        "DTSTAMP:20260920T000000Z\r\n"
+        f"{body_lines}"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with with_compat_options(CompatOptions(duration_dtend=True)):
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+
+    todo = calendar.todos[0]
+    assert todo.dtstart == expected_dtstart
+    assert todo.due == expected_due
+    assert todo.duration is None
+
+    output_ics = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "\nDURATION:" not in output_ics
+    reparsed = IcsCalendarStream.calendar_from_ics(output_ics)
+    assert reparsed.todos[0].dtstart == expected_dtstart
+    assert reparsed.todos[0].due == expected_due
+    assert reparsed.todos[0].duration is None
+
+
+def test_todo_strict_date_due_and_subday_duration_reports_conflict() -> None:
+    """Strict mode reports the DUE/DURATION conflict before duration unit validation."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:due-date-subday@example.com\r\n"
+        "DTSTAMP:20260920T000000Z\r\n"
+        "DTSTART;VALUE=DATE:20260920\r\n"
+        "DUE;VALUE=DATE:20260922\r\n"
+        "DURATION:PT1H\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(
+        CalendarParseError, match=r"Only one of due or duration may be set\."
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)

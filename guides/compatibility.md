@@ -50,7 +50,7 @@ The table below summarizes every flag in `ical.parse_context.CompatOptions` and 
 | All-day `DTEND == DTSTART` (`same_day_dtend`) | Parses as zero-length `DATE` event | Shifts `DTEND` forward by 1 day (All) | Turns an explicit zero-day `DATE` span into a 1-day event |
 | `DTEND` earlier than `DTSTART` (`inverted_dtend`) | Raises `CalendarParseError` | Drops `dtend` and logs warning (All) | Event falls back to RFC 5545 no-`DTEND` default (1 day or instant) |
 | `DATE` vs `DATE-TIME` mismatch on `DTSTART`/`DTEND` (`dtstart_dtend`) | Raises `CalendarParseError` | Coerces `DTEND` to match `DTSTART`'s type (All) | Sub-day end times on `DATE` events round up to next-day boundary |
-| Both `DURATION` and `DTEND` on one event (`duration_dtend`) | Raises `CalendarParseError` | Keeps `DTEND`, drops `DURATION`, logs warning (All) | Discards `DURATION` if the two fields disagree |
+| Both `DURATION` and `DTEND`/`DUE` on one component (`duration_dtend`) | Raises `CalendarParseError` | Keeps `DTEND`/`DUE`, drops `DURATION`, logs warning (All) | Discards `DURATION` if the two fields disagree |
 | `VALUE=DATE` with time suffix (`allow_invalid_dates`) | Raises `CalendarParseError` | Strips `T...` suffix before parsing `YYYYMMDD` (All) | Drops any time-of-day portion on a `DATE` field |
 | Missing `T`, trailing `T`, or repeated `-` in `DURATION` (`duration`) | Raises `CalendarParseError` | Parses relaxed syntax and normalizes on output (All) | Accepts common typos; still rejects `-P`/`+P`/`PT`/`-PT`/`+PT` or mixed signs (bare `P` parses as zero duration) |
 | `DISPLAY` `VALARM` missing `DESCRIPTION` (`allow_missing_alarm_description`) | Raises `CalendarParseError` | Defaults `description` to `""` (All) | Produces an empty notification description on re-serialization |
@@ -116,9 +116,9 @@ RFC 5545 Section 3.8.2.2 requires `DTSTART` and `DTEND` to share the same value 
 - When `DTSTART` is a `DATE` and `DTEND` is a `DATE-TIME`, a midnight end time (`00:00:00`) becomes `dtend.date()`, while any non-zero time of day advances to `dtend.date() + 1 day` to preserve non-inclusive all-day semantics.
 - When `DTSTART` is a `DATE-TIME` and `DTEND` is a `DATE`, `ical` combines `DTEND` with midnight in `DTSTART`'s timezone (advancing by one day if `dtend == dtstart.date()`).
 
-### Conflicting `DURATION` and `DTEND` (`duration_dtend`)
+### Conflicting `DURATION` and `DTEND`/`DUE` (`duration_dtend`)
 
-RFC 5545 Section 3.6.1 forbids specifying both `DTEND` and `DURATION` on the same `VEVENT`, yet some generators emit both properties together (often redundantly). Strict mode rejects the event. With `duration_dtend` enabled, `ical` logs a warning, keeps the more explicit `DTEND`, and drops `DURATION`.
+RFC 5545 Section 3.6.1 forbids specifying both `DTEND` and `DURATION` on the same `VEVENT`, and Section 3.6.2 forbids specifying both `DUE` and `DURATION` on the same `VTODO`, yet some generators emit both properties together (often redundantly). Strict mode rejects the component. With `duration_dtend` enabled, `ical` logs a warning, keeps the more explicit `DTEND` or `DUE`, and drops `DURATION`.
 
 ### Invalid `DATE` Strings With Time Suffixes (`allow_invalid_dates`)
 
