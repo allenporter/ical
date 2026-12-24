@@ -65,6 +65,28 @@ def test_image_encode_raw_bytes() -> None:
     assert img.value_attr == "URI"
 
 
+def test_image_encode_uri_with_params() -> None:
+    """Test that encoding a URI image preserves declared parameter order."""
+    img = Image(
+        uri=Uri("http://example.com/logo.png"),
+        ENCODING="8BIT",
+        FMTTYPE="image/png",
+        ALTREP=Uri("http://example.com/logo.svg"),
+        DISPLAY=Display.THUMBNAIL,
+        VALUE="URI",
+    )
+    encoded = Image.__encode_property__(img)
+    assert encoded.value == "http://example.com/logo.png"
+    assert encoded.params is not None
+    assert [(p.name, p.values) for p in encoded.params] == [
+        ("ENCODING", ["8BIT"]),
+        ("FMTTYPE", ["image/png"]),
+        ("ALTREP", ["http://example.com/logo.svg"]),
+        ("DISPLAY", ["THUMBNAIL"]),
+        ("VALUE", ["URI"]),
+    ]
+
+
 def test_image_serialize_content_none() -> None:
     """Test that serializing None content returns None."""
     assert Image().serialize_content(None) is None
