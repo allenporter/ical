@@ -66,8 +66,12 @@ def test_image_encode_raw_bytes() -> None:
 
 
 def test_image_serialize_content_none() -> None:
-    """Test that JSON-mode serialization encodes bytes to base64 and preserves None."""
+    """Test that serializing None content returns None."""
     assert Image().serialize_content(None) is None
+
+
+def test_image_serialize_content_json_binary() -> None:
+    """Test that JSON-mode serialization encodes binary image content to base64."""
     assert Image(content=b"hello").model_dump(mode="json")["content"] == "aGVsbG8="
 
 

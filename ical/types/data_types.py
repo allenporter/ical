@@ -74,7 +74,7 @@ class Registry:
         self._disable_value_param: set[type] = set()
         self._parse_order: dict[type, int] = {}
 
-    def get_ordered_field_types(self, field_type: type) -> list[type]:
+    def get_ordered_field_types(self, field_type: type[Any] | UnionType) -> list[type]:
         """Return type to attempt for encoding/decoding based on the field type."""
         type_info = get_field_type_info(field_type)
         if get_origin(type_info.annotation) in (Union, UnionType):
@@ -147,7 +147,9 @@ class Registry:
         _LOGGER.debug("Using '%s' bare property value '%s'", prop.name, prop.value)
         return prop.value
 
-    def encode_property(self, key: str, field_type: Any, value: Any) -> ParsedProperty:
+    def encode_property(
+        self, key: str, field_type: type[Any] | UnionType, value: Any
+    ) -> ParsedProperty:
         """Encode an individual property for the specified field."""
         # A property field may have multiple possible types, like for
         # a Union. Try registered encoders first and only fall back to raw
@@ -172,7 +174,7 @@ class Registry:
         if prop is None and has_fallback_type and value is not None:
             prop = ParsedProperty(
                 name=key,
-                value=value.value if isinstance(value, enum.Enum) else str(value),
+                value=str(value.value) if isinstance(value, enum.Enum) else str(value),
             )
 
         if prop is None:
@@ -274,7 +276,7 @@ def encode_model_property_params(
             ]
         else:
             encoded_values = [
-                item.value if isinstance(item, enum.Enum) else str(item)
+                str(item.value) if isinstance(item, enum.Enum) else str(item)
                 for item in raw_values
             ]
         params.append(ParsedPropertyParameter(name=key, values=encoded_values))

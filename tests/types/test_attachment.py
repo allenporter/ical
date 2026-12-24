@@ -228,6 +228,10 @@ def test_serialize_content_none() -> None:
     data = attachment.model_dump()
     assert data["content"] is None
     assert attachment.model_dump(mode="json")["content"] is None
+
+
+def test_serialize_content_json_binary() -> None:
+    """Test JSON-mode serialization encodes binary attachment content to base64."""
     binary = Attachment(content=b"raw bytes")
     assert binary.model_dump(mode="json")["content"] == base64.b64encode(
         b"raw bytes"

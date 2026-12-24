@@ -178,7 +178,7 @@ class Period(BaseModel):
                 or (start.tzinfo == datetime.UTC) != (end.tzinfo == datetime.UTC)
             ):
                 raise ValueError(
-                    f"Period start and end have mismatched timezones: {start} vs {end}"
+                    f"Period start and end have mismatched timezones: {start!r} vs {end!r}"
                 )
             if _is_ambiguous_fold1(start) or _is_ambiguous_fold1(end):
                 start = start.astimezone(datetime.UTC)

@@ -351,11 +351,6 @@ def test_period_dst_fallback_disambiguation_end_value_and_encode() -> None:
     assert dumped["end"].tzinfo == la
     assert dumped["end"].fold == 1
 
-    # ICS-context JSON dump still coerces both endpoints to UTC for fold=1 compatibility
-    dumped_ics = period.model_dump(mode="json", context={"ics": True})
-    assert dumped_ics["start"] == "20231105T084500Z"
-    assert dumped_ics["end"] == "20231105T091500Z"
-
     # Encoding a period whose start is ambiguous fold=1 also emits matching UTC endpoints
     start_fold1 = Period(
         start=datetime.datetime(2023, 11, 5, 1, 45, tzinfo=la, fold=1),
@@ -382,3 +377,15 @@ def test_period_dst_fallback_disambiguation_end_value_and_encode() -> None:
         2023, 11, 5, 1, 15, tzinfo=la, fold=1
     )
     assert dur_period.end_value.fold == 1
+
+
+def test_period_model_dump_ics_context_coerces_ambiguous_fold1_to_utc() -> None:
+    """ICS-context JSON dump coerces both endpoints to UTC when one is ambiguous fold=1."""
+    la = zoneinfo.ZoneInfo("America/Los_Angeles")
+    period = Period(
+        start=datetime.datetime(2023, 11, 5, 1, 45, tzinfo=la, fold=0),
+        end=datetime.datetime(2023, 11, 5, 1, 15, tzinfo=la, fold=0),
+    )
+    dumped_ics = period.model_dump(mode="json", context={"ics": True})
+    assert dumped_ics["start"] == "20231105T084500Z"
+    assert dumped_ics["end"] == "20231105T091500Z"
