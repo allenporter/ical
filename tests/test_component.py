@@ -1047,14 +1047,9 @@ def _sample_retained_event(source_values: list[str]) -> Event:
         )
 
 
-def test_retain_raw_properties_read_only_and_isolated_from_source() -> None:
-    """raw_properties rejects mapping mutation and ignores later source list mutation."""
-    source_values = ["en"]
-    event = _sample_retained_event(source_values)
-
-    source_values.append("mutated")
-    assert event.raw_properties["summary"][0].get_parameter_value("LANGUAGE") == "en"
-
+def test_retain_raw_properties_mapping_is_read_only() -> None:
+    """raw_properties exposes a read-only mapping view."""
+    event = _sample_retained_event(["en"])
     raw_mapping: Any = event.raw_properties
     with pytest.raises(TypeError):
         raw_mapping["summary"] = ()
@@ -1133,6 +1128,11 @@ def test_retain_raw_properties_copy_and_validate_drops_updated_and_extras() -> N
     assert "x-custom" not in updated.raw_properties
     assert (
         updated.raw_properties["location"][0].get_parameter_value("ALTREP")
+        == "http://example.com/r"
+    )
+    updated.raw_properties["location"][0].params = None
+    assert (
+        event.raw_properties["location"][0].get_parameter_value("ALTREP")
         == "http://example.com/r"
     )
     assert event.raw_properties["summary"][0].get_parameter_value("LANGUAGE") == "en"

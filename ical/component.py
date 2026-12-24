@@ -75,19 +75,6 @@ ATTR_VALUE = "VALUE"
 _EMPTY_RAW_PROPERTIES: Mapping[str, tuple[ParsedProperty, ...]] = MappingProxyType({})
 
 
-def _clone_property(prop: ParsedProperty) -> ParsedProperty:
-    """Return a copy of a ParsedProperty so retained metadata cannot alias inputs."""
-    params = (
-        [
-            ParsedPropertyParameter(name=param.name, values=list(param.values))
-            for param in prop.params
-        ]
-        if prop.params
-        else None
-    )
-    return ParsedProperty(name=prop.name, value=prop.value, params=params)
-
-
 DateOrDateTime = Annotated[
     datetime.date | datetime.datetime,
     BeforeValidator(parse_date_and_datetime),
@@ -406,9 +393,8 @@ class ComponentModel(BaseModel):
 
     def _record_raw_property(self, key: str, props: list[ParsedProperty]) -> None:
         """Record incoming raw ParsedProperty entries under a lowercased key."""
-        cloned = tuple(_clone_property(prop) for prop in props)
         raw = {} if self._raw_properties is None else self._raw_properties
-        raw[key.lower()] = cloned
+        raw[key.lower()] = tuple(props)
         self._raw_properties = raw
 
     def __eq__(self, other: Any) -> bool:
@@ -488,7 +474,7 @@ class ComponentModel(BaseModel):
                         k for k in self._raw_properties if k not in known_keys
                     )
                 retained = {
-                    key: tuple(_clone_property(prop) for prop in props)
+                    key: copy.deepcopy(props)
                     for key, props in self._raw_properties.items()
                     if key not in drop_keys
                 }
@@ -567,7 +553,7 @@ class ComponentModel(BaseModel):
     ) -> Self:
         """Preserve TEXT field parameters for round-tripping and optionally retain raw properties."""
         property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = {}
-        raw_properties: dict[str, list[ParsedProperty]] | None = None
+        raw_properties: dict[str, tuple[ParsedProperty, ...]] | None = None
         if isinstance(values, dict):
             text_keys = cls._text_field_keys()
             if get_parse_context().retain_raw_properties:
@@ -590,16 +576,12 @@ class ComponentModel(BaseModel):
                     if any(params_list):
                         property_params[key] = params_list
                 if raw_properties is not None:
-                    raw_properties.setdefault(key.lower(), []).extend(
-                        _clone_property(prop) for prop in value
-                    )
+                    raw_properties[key.lower()] = tuple(value)
         instance = handler(values)
         if property_params:
             instance._property_params = property_params
         if raw_properties:
-            instance._raw_properties = {
-                key: tuple(props) for key, props in raw_properties.items()
-            }
+            instance._raw_properties = raw_properties
         return instance
 
     @model_validator(mode="before")
