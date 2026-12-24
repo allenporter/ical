@@ -11,7 +11,8 @@ description: >-
 # Code Review Skill
 
 Follow this workflow to review an open PR, a local branch diff, or a `pr-loop`
-Stage 4 diff in `ical`. Refer to `AGENTS.md`, `ARCHITECTURE.md`, and the
+Stage 4 diff in `ical`. Refer to `AGENTS.md`, `ARCHITECTURE.md`,
+`.agent/rules/python-architecture.md`, and the
 1,000 ft API Reference tier in `.agent/rules/documentation-style.md` rather
 than duplicating their rules here.
 
@@ -60,6 +61,12 @@ diff to check:
    `# noqa`, `# pylint: disable`), widened `Any` signatures / sentinel keys,
    mutable state in read-only contexts, competing public APIs, or speculative
    checks that diverge from how existing encoders/models behave.
+4. **Pydantic lifecycle & sibling parity (`.agent/rules/python-architecture.md`)**:
+   no `model_dump()` stripping nested types in update paths, no re-entrant
+   `self.<field> = ...` inside `mode="after"` validators, `PrivateAttr` caches
+   reset on copy/deepcopy, no identity-hashed object graphs in global LRU
+   caches, and consistent strict-vs-compat behavior across sibling components
+   (`Event`/`Todo`/`Journal`/`FreeBusy`, `Attachment`/`Image`).
 
 ## Step 3: Audit Docstrings, PR Description & Test Proportionality
 
