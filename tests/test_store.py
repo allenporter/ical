@@ -16,6 +16,7 @@ from freezegun import freeze_time
 from freezegun.api import FrozenDateTimeFactory
 from syrupy import SnapshotAssertion
 
+from ical._recur_range import active_this_and_future_override
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
@@ -5071,3 +5072,156 @@ def test_unknown_tzinfo_rejected_with_store_error(
         )
     assert not calendar.events
     assert not calendar.timezones
+
+
+def test_single_edit_after_recurring_this_and_future_segment_does_not_inherit_earlier_override(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Editing a recurring THISANDFUTURE segment does not inherit an earlier override."""
+    calendar.events.extend(
+        [
+            Event(
+                uid="taf-recurring-seg",
+                summary="Master",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            ),
+            Event(
+                uid="taf-recurring-seg",
+                summary="Override 1",
+                recurrence_id=RecurrenceId(
+                    "20250502T090000Z", tzinfo=datetime.UTC, range=Range.THIS_AND_FUTURE
+                ),
+                dtstart=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 2, 11, 0, tzinfo=datetime.UTC),
+            ),
+            Event(
+                uid="taf-recurring-seg",
+                summary="Segment 2",
+                recurrence_id=RecurrenceId(
+                    "20250504T090000Z", tzinfo=datetime.UTC, range=Range.THIS_AND_FUTURE
+                ),
+                dtstart=datetime.datetime(2025, 5, 4, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 4, 10, 0, tzinfo=datetime.UTC),
+                rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            ),
+        ]
+    )
+
+    store.edit(
+        "taf-recurring-seg",
+        Event(description="Updated day 5"),
+        recurrence_id="20250505T090000Z",
+        recurrence_range=Range.NONE,
+    )
+
+    assert [
+        (ev.start_datetime.day, ev.start_datetime.hour, ev.summary, ev.description)
+        for ev in calendar.timeline_tz(datetime.UTC)
+    ] == [
+        (1, 9, "Master", None),
+        (2, 10, "Override 1", None),
+        (3, 10, "Override 1", None),
+        (4, 9, "Segment 2", None),
+        (5, 9, "Segment 2", "Updated day 5"),
+        (6, 9, "Segment 2", None),
+    ]
+
+
+def test_active_this_and_future_override_stops_at_intervening_recurring_segment() -> (
+    None
+):
+    """A recurring THISANDFUTURE segment supersedes earlier non-recurring overrides."""
+    master = Event(
+        uid="taf-intervening",
+        summary="Master",
+        dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=6"),
+    )
+    override = Event(
+        uid="taf-intervening",
+        summary="Override 1",
+        recurrence_id=RecurrenceId(
+            "20250502T090000Z", tzinfo=datetime.UTC, range=Range.THIS_AND_FUTURE
+        ),
+        dtstart=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 2, 11, 0, tzinfo=datetime.UTC),
+    )
+    recurring_seg = Event(
+        uid="taf-intervening",
+        summary="Segment 2",
+        recurrence_id=RecurrenceId(
+            "20250504T090000Z", tzinfo=datetime.UTC, range=Range.THIS_AND_FUTURE
+        ),
+        dtstart=datetime.datetime(2025, 5, 4, 9, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 4, 10, 0, tzinfo=datetime.UTC),
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+    )
+    items = [master, override, recurring_seg]
+
+    before_seg = active_this_and_future_override(
+        items, master, datetime.datetime(2025, 5, 3, 9, 0, tzinfo=datetime.UTC)
+    )
+    assert before_seg is not None
+    assert before_seg[0] is override
+    assert (
+        active_this_and_future_override(
+            items, master, datetime.datetime(2025, 5, 4, 9, 0, tzinfo=datetime.UTC)
+        )
+        is None
+    )
+    assert (
+        active_this_and_future_override(
+            items, master, datetime.datetime(2025, 5, 5, 9, 0, tzinfo=datetime.UTC)
+        )
+        is None
+    )
+
+
+def test_active_this_and_future_override_respects_recurring_sequence_tiebreak() -> None:
+    """A higher-SEQUENCE recurring THISANDFUTURE segment wins over a same-bound override."""
+    master = Event(
+        uid="taf-seq-tie",
+        summary="Master",
+        dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=5"),
+    )
+    override = Event(
+        uid="taf-seq-tie",
+        summary="Stale Override",
+        sequence=1,
+        recurrence_id=RecurrenceId(
+            "20250503T090000Z", tzinfo=datetime.UTC, range=Range.THIS_AND_FUTURE
+        ),
+        dtstart=datetime.datetime(2025, 5, 3, 10, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 3, 11, 0, tzinfo=datetime.UTC),
+    )
+    recurring_seg = Event(
+        uid="taf-seq-tie",
+        summary="Newer Segment",
+        sequence=2,
+        recurrence_id=RecurrenceId(
+            "20250503T090000Z", tzinfo=datetime.UTC, range=Range.THIS_AND_FUTURE
+        ),
+        dtstart=datetime.datetime(2025, 5, 3, 9, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 3, 10, 0, tzinfo=datetime.UTC),
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+    )
+    items = [master, override, recurring_seg]
+
+    assert (
+        active_this_and_future_override(
+            items, master, datetime.datetime(2025, 5, 3, 9, 0, tzinfo=datetime.UTC)
+        )
+        is None
+    )
+    assert (
+        active_this_and_future_override(
+            items, master, datetime.datetime(2025, 5, 4, 9, 0, tzinfo=datetime.UTC)
+        )
+        is None
+    )
