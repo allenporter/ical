@@ -43,7 +43,12 @@ from pydantic import Field
 
 from .calendar import Calendar
 from .component import ComponentModel
-from .parsing.component import EncodeOptions, encode_content, parse_content
+from .parsing.component import (
+    EncodeOptions,
+    ParsedComponent,
+    encode_content,
+    parse_content,
+)
 from .exceptions import CalendarFetchError, CalendarParseError
 
 if TYPE_CHECKING:
@@ -83,13 +88,21 @@ class CalendarStream(ComponentModel):
     calendars: list[Calendar] = Field(alias="vcalendar", default_factory=list)
 
     @classmethod
-    def from_ics(cls, content: str) -> CalendarStream:
-        """Factory method to create a new instance from an rfc5545 iCalendar content."""
+    def from_ics(cls, content: str, *, strict: bool = False) -> CalendarStream:
+        """Factory method to create a new instance from an rfc5545 iCalendar content.
+
+        When `strict=True`, raise `CalendarParseError` if the stream is empty,
+        contains any non-`VCALENDAR` root component, contains a component-named
+        property, or contains an unrecognized sub-component anywhere in the
+        component hierarchy. This check composes with `allow_partial_parse()`,
+        which only skips malformed known components.
+        """
         components = parse_content(content)
-        result: dict[str, list] = {"vcalendar": []}
-        for component in components:
-            result.setdefault(component.name, [])
-            result[component.name].append(component.as_dict())
+        if strict and not components:
+            raise CalendarParseError("Calendar stream is empty")
+        root = ParsedComponent(name="stream", components=components)
+        result = cls._component_to_dict(root, strict=strict)
+        result.setdefault("vcalendar", [])
         _LOGGER.debug("Parsing object %s", result)
         return cls(**result)
 
@@ -171,9 +184,12 @@ class IcsCalendarStream(CalendarStream):
     """A calendar stream that supports parsing and encoding ICS."""
 
     @classmethod
-    def calendar_from_ics(cls, content: str) -> Calendar:
-        """Load a single calendar from an ics string."""
-        stream = cls.from_ics(content)
+    def calendar_from_ics(cls, content: str, *, strict: bool = False) -> Calendar:
+        """Load a single calendar from an ics string.
+
+        See `from_ics` for details on `strict=True`.
+        """
+        stream = cls.from_ics(content, strict=strict)
         return cls._single_calendar(stream)
 
     @classmethod

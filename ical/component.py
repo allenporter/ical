@@ -45,6 +45,7 @@ from .types.data_types import (
     get_field_type_info,
     serialize_field,
 )
+from .types.extra import ExtraComponent, encode_extra_component, parse_extra_component
 from .types.period import Period
 from .util import (
     disambiguate_fall_back_end,
@@ -424,6 +425,48 @@ class ComponentModel(BaseModel):
 
     @classmethod
     @cache
+    def _component_fields(cls) -> dict[str, type[ComponentModel]]:
+        """Return a mapping of ICS component keys to child ComponentModel classes."""
+        result: dict[str, type[ComponentModel]] = {}
+        for name, field in cls.model_fields.items():
+            annotation = get_field_type_info(field.annotation).annotation
+            if isinstance(annotation, type) and issubclass(annotation, ComponentModel):
+                result[field.alias or name] = annotation
+        return result
+
+    @classmethod
+    def _component_to_dict(
+        cls, component: ParsedComponent, *, strict: bool
+    ) -> dict[str, Any]:
+        """Convert a ParsedComponent tree into a Pydantic input dict for this model."""
+        child_models = cls._component_fields()
+        result: dict[str, Any] = {}
+        for prop in component.properties:
+            if strict and prop.name in child_models:
+                raise CalendarParseError(
+                    f"The calendar is not valid: {prop.name.upper()} must be a component block"
+                )
+            result.setdefault(prop.name, []).append(prop)
+
+        has_extra_components = "extra_components" in cls.model_fields
+        extra_components: list[ExtraComponent] = []
+        for subcomponent in component.components:
+            if child_cls := child_models.get(subcomponent.name):
+                result.setdefault(subcomponent.name, []).append(
+                    child_cls._component_to_dict(subcomponent, strict=strict)
+                )
+            elif strict:
+                raise CalendarParseError(
+                    f"Unsupported component {subcomponent.name.upper()} inside {component.name.upper()}"
+                )
+            elif has_extra_components:
+                extra_components.append(parse_extra_component(subcomponent))
+        if extra_components:
+            result["extra_components"] = extra_components
+        return result
+
+    @classmethod
+    @cache
     def _text_field_keys(cls) -> frozenset[str]:
         """Return property keys whose field type is TEXT (str / list[str])."""
         return frozenset(
@@ -503,6 +546,8 @@ class ComponentModel(BaseModel):
             for idx, item in enumerate(values):
                 if isinstance(item, ComponentModel):
                     parent.components.append(item.__encode_component__(key))
+                elif isinstance(item, ExtraComponent):
+                    parent.components.append(encode_extra_component(item))
                 elif prop := DATA_TYPE.encode_property(key, annotation, item):
                     if (
                         key_params
