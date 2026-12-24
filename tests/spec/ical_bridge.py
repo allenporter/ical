@@ -54,12 +54,7 @@ from .scenario_runner import (
     _project_timeline,
     dispatch_scenario_operations,
     dispatch_scenario_step,
-)
-from .schema import (
-    RULES_DIR,
-    effective_scenario_modes,
-    load_all_scenarios,
-    load_rules_from_path,
+    load_scenarios,
 )
 
 # Locked target policy for ical's EventStore / TodoStore.
@@ -543,15 +538,15 @@ def make_checked_ical_store(
 
 
 def ical_compatible_scenarios() -> list[tuple[str, int, str, dict[str, Any]]]:
-    """Return all rule scenarios compatible with `ICAL_POLICY`."""
-    rules_by_id = {r.id: r for r in load_rules_from_path(RULES_DIR)}
-    result: list[tuple[str, int, str, dict[str, Any]]] = []
-    for rule_id, idx, name, scen in load_all_scenarios():
-        rule = rules_by_id[rule_id]
-        eff_modes = effective_scenario_modes(rule, rule.scenarios[idx])
-        if is_policy_compatible(ICAL_POLICY, eff_modes):
-            result.append((rule_id, idx, name, scen))
-    return result
+    """Return all spec scenarios compatible with `ICAL_POLICY`."""
+    return [
+        (rule_id, idx, name, scen)
+        for rule_id, idx, name, scen in load_scenarios()
+        if is_policy_compatible(
+            ICAL_POLICY,
+            {m: [opt] for m, opt in scen.get("modes", {}).items()},
+        )
+    ]
 
 
 def execute_scenario_on_ical(

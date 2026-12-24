@@ -23,10 +23,10 @@ from .checks.timeline import expand_occurrences
 from .ical_bridge import ICAL_POLICY
 from .oracle.policy import StoreError, policy_from_modes
 from .oracle.store import ReferenceStore
-from .scenario_runner import dispatch_scenario_operations
-from .schema import FORBIDDEN_IMPLEMENTATION_TERMS, SPEC_DIR, load_all_scenarios
+from .scenario_runner import dispatch_scenario_operations, load_scenarios
+from .schema import FORBIDDEN_IMPLEMENTATION_TERMS, SPEC_DIR
 
-ALL_SCENARIOS = load_all_scenarios()
+ALL_SCENARIOS = load_scenarios()
 
 _NON_CLEANROOM_FILES = {
     "__init__.py",

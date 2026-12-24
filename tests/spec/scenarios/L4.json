@@ -1,0 +1,788 @@
+[
+  {
+    "rule_id": "R-L4-001",
+    "name": "delete_entire_series_with_override_removes_all_components",
+    "description": "Deleting a daily recurring series by UID (recurrence_id=None) after a single-instance override has been created removes both the master component and the override component.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "series-uid-1",
+        "summary": "Daily standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "recurrence_id": null
+      },
+      {
+        "type": "VEVENT",
+        "uid": "series-uid-1",
+        "summary": "Rescheduled standup",
+        "dtstart": "2025-05-02T10:00:00",
+        "dtend": "2025-05-02T10:30:00",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": "20250502T090000"
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "series-uid-1",
+      "recurrence_id": null,
+      "range": "NONE"
+    },
+    "expected_components": [],
+    "expected_timeline": []
+  },
+  {
+    "rule_id": "R-L4-002",
+    "name": "whole_series_edit_preserves_override_independently_of_component_order",
+    "description": "Renaming a 5-instance daily series that has a single-instance override on May 3 updates both components and preserves all 5 timeline occurrences (with input-permutation equivalence across [override, master] verified via I-T-009).",
+    "modes": {
+      "series_edit_override_mode": "PROPAGATE_PATCH"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "series-uid-2",
+        "summary": "Daily standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "exdate": [],
+        "recurrence_id": null
+      },
+      {
+        "type": "VEVENT",
+        "uid": "series-uid-2",
+        "summary": "Rescheduled standup",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T10:30:00",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": "20250503T090000"
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "series-uid-2",
+      "recurrence_id": null,
+      "range": "NONE",
+      "patch": {
+        "summary": "Renamed standup"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "series-uid-2",
+        "summary": "Renamed standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "exdate": [],
+        "recurrence_id": null
+      },
+      {
+        "type": "VEVENT",
+        "uid": "series-uid-2",
+        "summary": "Renamed standup",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T10:30:00",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": "20250503T090000"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "series-uid-2",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Renamed standup"
+      },
+      {
+        "uid": "series-uid-2",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "summary": "Renamed standup"
+      },
+      {
+        "uid": "series-uid-2",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T10:30:00",
+        "summary": "Renamed standup"
+      },
+      {
+        "uid": "series-uid-2",
+        "recurrence_id": "20250504T090000",
+        "dtstart": "2025-05-04T09:00:00",
+        "dtend": "2025-05-04T09:30:00",
+        "summary": "Renamed standup"
+      },
+      {
+        "uid": "series-uid-2",
+        "recurrence_id": "20250505T090000",
+        "dtstart": "2025-05-05T09:00:00",
+        "dtend": "2025-05-05T09:30:00",
+        "summary": "Renamed standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L4-003",
+    "name": "edit_entire_series_summary_after_override_preserves_override_component",
+    "description": "Editing the summary of a 5-day recurring series when [override, master] are present updates both components in place and preserves all 5 occurrences in the timeline.",
+    "modes": {
+      "series_edit_override_mode": "PROPAGATE_PATCH"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "series-uid-1",
+        "summary": "Rescheduled standup",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T10:30:00",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": "20250503T090000"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "series-uid-1",
+        "summary": "Daily standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "exdate": [],
+        "recurrence_id": null
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "series-uid-1",
+      "recurrence_id": null,
+      "range": "NONE",
+      "patch": {
+        "summary": "Renamed standup"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "series-uid-1",
+        "summary": "Renamed standup",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T10:30:00",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": "20250503T090000"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "series-uid-1",
+        "summary": "Renamed standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "exdate": [],
+        "recurrence_id": null
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "series-uid-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Renamed standup"
+      },
+      {
+        "uid": "series-uid-1",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "summary": "Renamed standup"
+      },
+      {
+        "uid": "series-uid-1",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T10:30:00",
+        "summary": "Renamed standup"
+      },
+      {
+        "uid": "series-uid-1",
+        "recurrence_id": "20250504T090000",
+        "dtstart": "2025-05-04T09:00:00",
+        "dtend": "2025-05-04T09:30:00",
+        "summary": "Renamed standup"
+      },
+      {
+        "uid": "series-uid-1",
+        "recurrence_id": "20250505T090000",
+        "dtstart": "2025-05-05T09:00:00",
+        "dtend": "2025-05-05T09:30:00",
+        "summary": "Renamed standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L4-004",
+    "name": "move_series_past_exdate_prunes_invalid_exdate",
+    "description": "Moving a 3-day recurring series from 2025-05-23 to 2025-06-01 prunes the stale EXDATE on 2025-05-25 because 2025-05-25 is no longer a valid occurrence of the moved series.",
+    "modes": {
+      "series_reschedule_exception_mode": "PRUNE_INVALID"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "exdate-prune-uid",
+        "summary": "Daily meeting",
+        "dtstart": "2025-05-23T09:00:00",
+        "dtend": "2025-05-23T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-25T09:00:00"
+        ],
+        "recurrence_id": null
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "exdate-prune-uid",
+      "recurrence_id": null,
+      "range": "NONE",
+      "patch": {
+        "dtstart": "2025-06-01T09:00:00",
+        "dtend": "2025-06-01T09:30:00",
+        "summary": "Daily meeting moved"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "exdate-prune-uid",
+        "summary": "Daily meeting moved",
+        "dtstart": "2025-06-01T09:00:00",
+        "dtend": "2025-06-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "recurrence_id": null
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "exdate-prune-uid",
+        "recurrence_id": "20250601T090000",
+        "dtstart": "2025-06-01T09:00:00",
+        "dtend": "2025-06-01T09:30:00",
+        "summary": "Daily meeting moved"
+      },
+      {
+        "uid": "exdate-prune-uid",
+        "recurrence_id": "20250602T090000",
+        "dtstart": "2025-06-02T09:00:00",
+        "dtend": "2025-06-02T09:30:00",
+        "summary": "Daily meeting moved"
+      },
+      {
+        "uid": "exdate-prune-uid",
+        "recurrence_id": "20250603T090000",
+        "dtstart": "2025-06-03T09:00:00",
+        "dtend": "2025-06-03T09:30:00",
+        "summary": "Daily meeting moved"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L4-005",
+    "name": "move_series_partially_prunes_orphaned_override_and_keeps_valid_override",
+    "description": "Moving a daily series from May 1 (COUNT=4) with overrides on May 1 and May 3 to start on May 2 (COUNT=3, covering May 2, 3, 4) prunes the orphaned May 1 override while preserving the still-valid May 3 override.",
+    "modes": {
+      "series_reschedule_exception_mode": "PRUNE_INVALID",
+      "series_edit_override_mode": "PROPAGATE_PATCH"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "shift-uid-1",
+        "summary": "Daily sync",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "exdate": [],
+        "recurrence_id": null
+      },
+      {
+        "type": "VEVENT",
+        "uid": "shift-uid-1",
+        "summary": "May 1 override",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": "20250501T090000"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "shift-uid-1",
+        "summary": "May 3 override",
+        "dtstart": "2025-05-03T11:00:00",
+        "dtend": "2025-05-03T11:30:00",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": "20250503T090000"
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "shift-uid-1",
+      "recurrence_id": null,
+      "range": "NONE",
+      "patch": {
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "shift-uid-1",
+        "summary": "Daily sync",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "recurrence_id": null
+      },
+      {
+        "type": "VEVENT",
+        "uid": "shift-uid-1",
+        "summary": "May 3 override",
+        "dtstart": "2025-05-03T11:00:00",
+        "dtend": "2025-05-03T11:30:00",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": "20250503T090000"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "shift-uid-1",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "summary": "Daily sync"
+      },
+      {
+        "uid": "shift-uid-1",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T11:00:00",
+        "dtend": "2025-05-03T11:30:00",
+        "summary": "May 3 override"
+      },
+      {
+        "uid": "shift-uid-1",
+        "recurrence_id": "20250504T090000",
+        "dtstart": "2025-05-04T09:00:00",
+        "dtend": "2025-05-04T09:30:00",
+        "summary": "Daily sync"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L4-006",
+    "name": "whole_series_edit_rrule_and_dtstart_realigns_dtend",
+    "description": "Editing a recurring series with recurrence_id=None to change both dtstart (without explicit dtend) and rrule updates the master series' rrule and realigns dtend to preserve the original 30-minute duration.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "resched-uid-1",
+        "summary": "Team sync",
+        "dtstart": "2025-05-23T09:00:00",
+        "dtend": "2025-05-23T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "recurrence_id": null
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "resched-uid-1",
+      "recurrence_id": null,
+      "range": "NONE",
+      "patch": {
+        "dtstart": "2025-06-02T09:00:00",
+        "rrule": "FREQ=WEEKLY;COUNT=2",
+        "summary": "Weekly team sync"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "resched-uid-1",
+        "summary": "Weekly team sync",
+        "dtstart": "2025-06-02T09:00:00",
+        "dtend": "2025-06-02T09:30:00",
+        "rrule": "FREQ=WEEKLY;COUNT=2",
+        "exdate": [],
+        "recurrence_id": null
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "resched-uid-1",
+        "recurrence_id": "20250602T090000",
+        "dtstart": "2025-06-02T09:00:00",
+        "dtend": "2025-06-02T09:30:00",
+        "summary": "Weekly team sync"
+      },
+      {
+        "uid": "resched-uid-1",
+        "recurrence_id": "20250609T090000",
+        "dtstart": "2025-06-09T09:00:00",
+        "dtend": "2025-06-09T09:30:00",
+        "summary": "Weekly team sync"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L4-007",
+    "name": "convert_single_event_to_recurring_series_in_place",
+    "description": "Editing a non-recurring event with recurrence_id=None to add RRULE=FREQ=DAILY;COUNT=3 converts the event in place into a 3-day recurring series.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "single-to-recur-1",
+        "summary": "Project Check-in",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": null,
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "single-to-recur-1",
+      "recurrence_id": null,
+      "range": "NONE",
+      "patch": {
+        "rrule": "FREQ=DAILY;COUNT=3"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "single-to-recur-1",
+        "summary": "Project Check-in",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "recurrence_id": null,
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "single-to-recur-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Project Check-in"
+      },
+      {
+        "uid": "single-to-recur-1",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "summary": "Project Check-in"
+      },
+      {
+        "uid": "single-to-recur-1",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "summary": "Project Check-in"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L4-007",
+    "name": "convert_recurring_series_to_single_event_clears_exdate_and_overrides",
+    "description": "Editing a recurring series (that has an EXDATE on May 2 and a RECURRENCE-ID override on May 3) with recurrence_id=None and rrule=None converts the master component into a single-instance event, clears exdate, and removes the orphaned May 3 override component.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "recur-to-single-1",
+        "summary": "Daily Check-in",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ],
+        "recurrence_id": null,
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "recur-to-single-1",
+        "summary": "May 3 Rescheduled Check-in",
+        "dtstart": "2025-05-03T11:00:00",
+        "dtend": "2025-05-03T11:30:00",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": "20250503T090000",
+        "sequence": 1
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "recur-to-single-1",
+      "recurrence_id": null,
+      "range": "NONE",
+      "patch": {
+        "summary": "One-off Check-in",
+        "rrule": null
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "recur-to-single-1",
+        "summary": "One-off Check-in",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": null,
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "recur-to-single-1",
+        "recurrence_id": null,
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "One-off Check-in"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L4-008",
+    "name": "whole_series_metadata_edit_master_only_leaves_override_unchanged",
+    "description": "Under series_edit_override_mode=MASTER_ONLY, editing summary and location on the series updates only the main component and leaves the standalone override component's properties and sequence untouched.",
+    "modes": {
+      "series_edit_override_mode": "MASTER_ONLY"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "master-only-1",
+        "recurrence_id": "20250502T090000",
+        "summary": "Custom Day 2",
+        "location": "Room B",
+        "dtstart": "2025-05-02T10:00:00",
+        "dtend": "2025-05-02T10:30:00",
+        "rrule": null,
+        "exdate": [],
+        "sequence": 1,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "master-only-1",
+        "recurrence_id": null,
+        "summary": "Daily standup",
+        "location": "Room A",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z"
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "master-only-1",
+      "recurrence_id": null,
+      "range": "NONE",
+      "now": "2025-05-01T12:00:00Z",
+      "patch": {
+        "summary": "Renamed standup",
+        "location": "Room C"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "master-only-1",
+        "recurrence_id": "20250502T090000",
+        "summary": "Custom Day 2",
+        "location": "Room B",
+        "dtstart": "2025-05-02T10:00:00",
+        "dtend": "2025-05-02T10:30:00",
+        "rrule": null,
+        "exdate": [],
+        "sequence": 1,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "master-only-1",
+        "recurrence_id": null,
+        "summary": "Renamed standup",
+        "location": "Room C",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "sequence": 1,
+        "dtstamp": "2025-05-01T12:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "last_modified": "2025-05-01T12:00:00Z"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "master-only-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "summary": "Renamed standup"
+      },
+      {
+        "uid": "master-only-1",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T10:00:00",
+        "summary": "Custom Day 2"
+      },
+      {
+        "uid": "master-only-1",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "summary": "Renamed standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L4-009",
+    "name": "whole_series_dtstart_shift_across_dst_shifts_exdate_and_override_wall_clock",
+    "description": "Under series_reschedule_exception_mode=SHIFT_WITH_SERIES (and MASTER_ONLY), shifting an America/New_York daily series across the 2025-03-09 spring-forward DST boundary from 2025-03-08 09:00 EST to 2025-03-09 10:00 EDT shifts both EXDATE and the standalone override by the +1d +1h wall-clock delta and increments sequence on both components.",
+    "modes": {
+      "series_reschedule_exception_mode": "SHIFT_WITH_SERIES",
+      "series_edit_override_mode": "MASTER_ONLY"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "dst-shift-1",
+        "recurrence_id": null,
+        "summary": "Morning sync",
+        "dtstart": "2025-03-08T09:00:00-05:00[America/New_York]",
+        "dtend": "2025-03-08T09:30:00-05:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "exdate": [
+          "2025-03-09T09:00:00-04:00[America/New_York]"
+        ],
+        "sequence": 0,
+        "dtstamp": "2025-03-01T08:00:00Z",
+        "created": "2025-03-01T08:00:00Z"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "dst-shift-1",
+        "recurrence_id": "TZID=America/New_York:20250310T090000",
+        "summary": "Custom Monday sync",
+        "dtstart": "2025-03-10T11:00:00-04:00[America/New_York]",
+        "dtend": "2025-03-10T11:30:00-04:00[America/New_York]",
+        "rrule": null,
+        "exdate": [],
+        "sequence": 1,
+        "dtstamp": "2025-03-01T09:00:00Z",
+        "created": "2025-03-01T08:00:00Z"
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "dst-shift-1",
+      "recurrence_id": null,
+      "range": "NONE",
+      "now": "2025-03-02T12:00:00Z",
+      "patch": {
+        "dtstart": "2025-03-09T10:00:00-04:00[America/New_York]",
+        "summary": "Shifted sync"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "dst-shift-1",
+        "recurrence_id": null,
+        "summary": "Shifted sync",
+        "dtstart": "2025-03-09T10:00:00-04:00[America/New_York]",
+        "dtend": "2025-03-09T10:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "exdate": [
+          "2025-03-10T10:00:00-04:00[America/New_York]"
+        ],
+        "sequence": 1,
+        "dtstamp": "2025-03-02T12:00:00Z",
+        "created": "2025-03-01T08:00:00Z",
+        "last_modified": "2025-03-02T12:00:00Z"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "dst-shift-1",
+        "recurrence_id": "TZID=America/New_York:20250311T100000",
+        "summary": "Custom Monday sync",
+        "dtstart": "2025-03-11T12:00:00-04:00[America/New_York]",
+        "dtend": "2025-03-11T12:30:00-04:00[America/New_York]",
+        "rrule": null,
+        "exdate": [],
+        "sequence": 2,
+        "dtstamp": "2025-03-02T12:00:00Z",
+        "created": "2025-03-01T08:00:00Z",
+        "last_modified": "2025-03-02T12:00:00Z"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "dst-shift-1",
+        "recurrence_id": "20250309T100000",
+        "dtstart": "2025-03-09T10:00:00-04:00[America/New_York]",
+        "dtend": "2025-03-09T10:30:00-04:00[America/New_York]",
+        "summary": "Shifted sync",
+        "sequence": 1
+      },
+      {
+        "uid": "dst-shift-1",
+        "recurrence_id": "20250311T100000",
+        "dtstart": "2025-03-11T12:00:00-04:00[America/New_York]",
+        "dtend": "2025-03-11T12:30:00-04:00[America/New_York]",
+        "summary": "Custom Monday sync",
+        "sequence": 2
+      },
+      {
+        "uid": "dst-shift-1",
+        "recurrence_id": "20250312T100000",
+        "dtstart": "2025-03-12T10:00:00-04:00[America/New_York]",
+        "dtend": "2025-03-12T10:30:00-04:00[America/New_York]",
+        "summary": "Shifted sync",
+        "sequence": 1
+      }
+    ]
+  }
+]

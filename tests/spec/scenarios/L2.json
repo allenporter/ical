@@ -1,0 +1,835 @@
+[
+  {
+    "rule_id": "R-L2-001",
+    "name": "delete_single_unedited_instance_adds_exdate",
+    "description": "Deleting the second occurrence of a 3-day daily series adds its timestamp to the master component's EXDATE list and removes it from timeline expansion.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "daily-1",
+        "summary": "Daily Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": []
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "daily-1",
+      "recurrence_id": "20250502T090000",
+      "range": "NONE"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "daily-1",
+        "summary": "Daily Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "daily-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Daily Standup"
+      },
+      {
+        "uid": "daily-1",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "summary": "Daily Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L2-002",
+    "name": "delete_previously_overridden_instance_with_existing_exdate",
+    "description": "Deleting an already-overridden instance where the master already has EXDATE removes the override component while keeping the slot excluded in the master's EXDATE without duplication.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "series-1",
+        "recurrence_id": "2025-05-02T09:00:00",
+        "summary": "Edited Standup",
+        "dtstart": "2025-05-02T10:00:00",
+        "dtend": "2025-05-02T10:30:00"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "series-1",
+        "summary": "Daily Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "series-1",
+      "recurrence_id": "20250502T090000",
+      "range": "NONE"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "series-1",
+        "summary": "Daily Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ],
+        "sequence": 0
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "series-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Daily Standup"
+      },
+      {
+        "uid": "series-1",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "summary": "Daily Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L2-002",
+    "name": "delete_parsed_override_without_prior_master_exdate",
+    "description": "When an iCalendar object has a master VEVENT (without EXDATE) and a RECURRENCE-ID override VEVENT, deleting that instance with Range=NONE removes the override and adds EXDATE to the master component.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "series-parsed",
+        "summary": "Daily Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "series-parsed",
+        "recurrence_id": "20250502T090000",
+        "summary": "Edited Standup",
+        "dtstart": "2025-05-02T10:00:00",
+        "dtend": "2025-05-02T10:30:00"
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "series-parsed",
+      "recurrence_id": "20250502T090000",
+      "range": "NONE"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "series-parsed",
+        "summary": "Daily Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "series-parsed",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Daily Standup"
+      },
+      {
+        "uid": "series-parsed",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "summary": "Daily Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L2-003",
+    "name": "single_instance_edit_summary_only_shifts_dtstart_and_dtend",
+    "description": "Editing only the summary of the May 3 instance of a daily event starting May 1 sets the override's dtstart to May 3 09:00 and dtend to May 3 10:00.",
+    "modes": {
+      "single_edit_exdate_mode": "RFC_OVERRIDE_ONLY"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "rec-uid",
+        "summary": "Recurring",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "rrule": "FREQ=DAILY;COUNT=3"
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "rec-uid",
+      "recurrence_id": "20250503T090000",
+      "range": "NONE",
+      "patch": {
+        "summary": "May 3 special"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "rec-uid",
+        "recurrence_id": "20250503T090000",
+        "summary": "May 3 special",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T10:00:00",
+        "rrule": null
+      },
+      {
+        "type": "VEVENT",
+        "uid": "rec-uid",
+        "summary": "Recurring",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": []
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "rec-uid",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "summary": "Recurring"
+      },
+      {
+        "uid": "rec-uid",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T10:00:00",
+        "summary": "Recurring"
+      },
+      {
+        "uid": "rec-uid",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T10:00:00",
+        "summary": "May 3 special"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L2-004",
+    "name": "single_instance_override_clears_rrule_rdate_and_exdate",
+    "description": "Creating a single-instance override on a master series that has both EXDATE and RDATE clears rrule, rdate, and exdate on the override component.",
+    "modes": {
+      "single_edit_exdate_mode": "RFC_OVERRIDE_ONLY"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "rec-uid",
+        "summary": "Daily sync",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "rdate": [
+          "2025-05-10T09:00:00"
+        ],
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ]
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "rec-uid",
+      "recurrence_id": "20250503T090000",
+      "range": "NONE",
+      "patch": {
+        "summary": "May 3 override",
+        "dtstart": "2025-05-03T11:00:00",
+        "dtend": "2025-05-03T12:00:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "rec-uid",
+        "recurrence_id": "20250503T090000",
+        "summary": "May 3 override",
+        "dtstart": "2025-05-03T11:00:00",
+        "dtend": "2025-05-03T12:00:00",
+        "rrule": null,
+        "rdate": [],
+        "exdate": []
+      },
+      {
+        "type": "VEVENT",
+        "uid": "rec-uid",
+        "summary": "Daily sync",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "rdate": [
+          "2025-05-10T09:00:00"
+        ],
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "rec-uid",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "summary": "Daily sync"
+      },
+      {
+        "uid": "rec-uid",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T11:00:00",
+        "dtend": "2025-05-03T12:00:00",
+        "summary": "May 3 override"
+      },
+      {
+        "uid": "rec-uid",
+        "recurrence_id": "20250510T090000",
+        "dtstart": "2025-05-10T09:00:00",
+        "dtend": "2025-05-10T10:00:00",
+        "summary": "Daily sync"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L2-005",
+    "name": "single_instance_edit_replaces_occurrence_on_timeline",
+    "description": "Editing one instance of a 3-occurrence series creates a RECURRENCE-ID override component that replaces the corresponding master occurrence on the timeline, yielding 3 total occurrences (2 from the main component, 1 from the override).",
+    "modes": {
+      "single_edit_exdate_mode": "RFC_OVERRIDE_ONLY"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "standup-1",
+        "summary": "Daily meeting",
+        "dtstart": "2025-05-23T09:00:00",
+        "dtend": "2025-05-23T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": []
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "standup-1",
+      "recurrence_id": "20250524T090000",
+      "range": "NONE",
+      "patch": {
+        "summary": "Daily meeting exception",
+        "dtstart": "2025-05-24T10:00:00",
+        "dtend": "2025-05-24T10:30:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "standup-1",
+        "recurrence_id": "20250524T090000",
+        "summary": "Daily meeting exception",
+        "dtstart": "2025-05-24T10:00:00",
+        "dtend": "2025-05-24T10:30:00",
+        "rrule": null
+      },
+      {
+        "type": "VEVENT",
+        "uid": "standup-1",
+        "summary": "Daily meeting",
+        "dtstart": "2025-05-23T09:00:00",
+        "dtend": "2025-05-23T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": []
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "standup-1",
+        "recurrence_id": "20250523T090000",
+        "dtstart": "2025-05-23T09:00:00",
+        "dtend": "2025-05-23T09:30:00",
+        "summary": "Daily meeting"
+      },
+      {
+        "uid": "standup-1",
+        "recurrence_id": "20250524T090000",
+        "dtstart": "2025-05-24T10:00:00",
+        "dtend": "2025-05-24T10:30:00",
+        "summary": "Daily meeting exception"
+      },
+      {
+        "uid": "standup-1",
+        "recurrence_id": "20250525T090000",
+        "dtstart": "2025-05-25T09:00:00",
+        "dtend": "2025-05-25T09:30:00",
+        "summary": "Daily meeting"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L2-005",
+    "name": "expand_override_with_coexisting_master_exdate_emits_override",
+    "description": "Expanding a recurring series that has both a standalone RECURRENCE-ID override on May 24 and a coexisting EXDATE for May 24 on the main component still emits the May 24 override on the timeline.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "standup-dual",
+        "summary": "Daily meeting",
+        "dtstart": "2025-05-23T09:00:00",
+        "dtend": "2025-05-23T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-24T09:00:00"
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "standup-dual",
+        "recurrence_id": "20250524T090000",
+        "summary": "Daily meeting exception",
+        "dtstart": "2025-05-24T10:00:00",
+        "dtend": "2025-05-24T10:30:00",
+        "rrule": null
+      }
+    ],
+    "operation": {
+      "op": "expand"
+    },
+    "expected_timeline": [
+      {
+        "uid": "standup-dual",
+        "recurrence_id": "20250523T090000",
+        "dtstart": "2025-05-23T09:00:00",
+        "dtend": "2025-05-23T09:30:00",
+        "summary": "Daily meeting"
+      },
+      {
+        "uid": "standup-dual",
+        "recurrence_id": "20250524T090000",
+        "dtstart": "2025-05-24T10:00:00",
+        "dtend": "2025-05-24T10:30:00",
+        "summary": "Daily meeting exception"
+      },
+      {
+        "uid": "standup-dual",
+        "recurrence_id": "20250525T090000",
+        "dtstart": "2025-05-25T09:00:00",
+        "dtend": "2025-05-25T09:30:00",
+        "summary": "Daily meeting"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L2-006",
+    "name": "re_edit_existing_override_updates_in_place",
+    "description": "Re-editing an already-overridden instance updates the override in place, preserves previous edits, increments sequence, and does not fork a duplicate component.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "override-target-uid",
+        "recurrence_id": "20250503T090000",
+        "summary": "May 3 override",
+        "location": "Room B",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T10:30:00",
+        "sequence": 1
+      },
+      {
+        "type": "VEVENT",
+        "uid": "override-target-uid",
+        "summary": "Daily series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "override-target-uid",
+      "recurrence_id": "20250503T090000",
+      "range": "NONE",
+      "patch": {
+        "summary": "May 3 override (updated)",
+        "dtstart": "2025-05-03T10:30:00",
+        "dtend": "2025-05-03T11:00:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "override-target-uid",
+        "recurrence_id": "20250503T090000",
+        "summary": "May 3 override (updated)",
+        "location": "Room B",
+        "dtstart": "2025-05-03T10:30:00",
+        "dtend": "2025-05-03T11:00:00",
+        "sequence": 2
+      },
+      {
+        "type": "VEVENT",
+        "uid": "override-target-uid",
+        "summary": "Daily series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "sequence": 0
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "override-target-uid",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Daily series"
+      },
+      {
+        "uid": "override-target-uid",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "summary": "Daily series"
+      },
+      {
+        "uid": "override-target-uid",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T10:30:00",
+        "dtend": "2025-05-03T11:00:00",
+        "summary": "May 3 override (updated)"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L2-006",
+    "name": "re_edit_override_dtstart_only_preserves_override_duration",
+    "description": "Re-editing an existing 90-minute override (on a 30-minute daily series) with only a new dtstart shifts dtend by the override's own 90-minute duration.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "override-dur-uid",
+        "recurrence_id": "20250503T090000",
+        "summary": "Extended review",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T11:30:00",
+        "sequence": 1
+      },
+      {
+        "type": "VEVENT",
+        "uid": "override-dur-uid",
+        "recurrence_id": null,
+        "summary": "Daily series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "override-dur-uid",
+      "recurrence_id": "20250503T090000",
+      "range": "NONE",
+      "patch": {
+        "dtstart": "2025-05-03T14:00:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "override-dur-uid",
+        "recurrence_id": "20250503T090000",
+        "summary": "Extended review",
+        "dtstart": "2025-05-03T14:00:00",
+        "dtend": "2025-05-03T15:30:00",
+        "sequence": 2
+      },
+      {
+        "type": "VEVENT",
+        "uid": "override-dur-uid",
+        "recurrence_id": null,
+        "summary": "Daily series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "sequence": 0
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "override-dur-uid",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Daily series"
+      },
+      {
+        "uid": "override-dur-uid",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "summary": "Daily series"
+      },
+      {
+        "uid": "override-dur-uid",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T14:00:00",
+        "dtend": "2025-05-03T15:30:00",
+        "summary": "Extended review"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L2-007",
+    "name": "reject_different_rrule_on_single_instance_edit",
+    "description": "Attempting to change RRULE when editing a single instance with Range.NONE is rejected with an error and leaves the calendar unchanged.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "weekly-1",
+        "summary": "Monday meeting",
+        "dtstart": "2022-08-29T09:00:00",
+        "dtend": "2022-08-29T09:30:00",
+        "rrule": "FREQ=WEEKLY;COUNT=3"
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "weekly-1",
+      "recurrence_id": "20220905T090000",
+      "range": "NONE",
+      "patch": {
+        "summary": "Tuesday meeting",
+        "dtstart": "2022-09-06T09:00:00",
+        "rrule": "FREQ=DAILY;COUNT=3"
+      },
+      "expect_error": true
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "weekly-1",
+        "summary": "Monday meeting",
+        "dtstart": "2022-08-29T09:00:00",
+        "dtend": "2022-08-29T09:30:00",
+        "rrule": "FREQ=WEEKLY;COUNT=3"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "weekly-1",
+        "recurrence_id": "20220829T090000",
+        "dtstart": "2022-08-29T09:00:00",
+        "dtend": "2022-08-29T09:30:00",
+        "summary": "Monday meeting"
+      },
+      {
+        "uid": "weekly-1",
+        "recurrence_id": "20220905T090000",
+        "dtstart": "2022-09-05T09:00:00",
+        "dtend": "2022-09-05T09:30:00",
+        "summary": "Monday meeting"
+      },
+      {
+        "uid": "weekly-1",
+        "recurrence_id": "20220912T090000",
+        "dtstart": "2022-09-12T09:00:00",
+        "dtend": "2022-09-12T09:30:00",
+        "summary": "Monday meeting"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L2-008",
+    "name": "reschedule_second_occurrence_before_first_occurrence_orders_timeline_by_dtstart_and_anchors_recurrence_id",
+    "description": "Rescheduling the May 2 occurrence of a May 1..3 daily series to April 30 (before the series DTSTART on May 1) keeps RECURRENCE-ID=20250502T090000 while placing the occurrence first on the chronological timeline at 2025-04-30T09:00:00.",
+    "modes": {
+      "single_edit_exdate_mode": "RFC_OVERRIDE_ONLY"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "cross-order-1",
+        "summary": "Daily Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": []
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "cross-order-1",
+      "recurrence_id": "20250502T090000",
+      "range": "NONE",
+      "patch": {
+        "summary": "Moved Early Standup",
+        "dtstart": "2025-04-30T09:00:00",
+        "dtend": "2025-04-30T09:30:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "cross-order-1",
+        "recurrence_id": "20250502T090000",
+        "summary": "Moved Early Standup",
+        "dtstart": "2025-04-30T09:00:00",
+        "dtend": "2025-04-30T09:30:00",
+        "rrule": null
+      },
+      {
+        "type": "VEVENT",
+        "uid": "cross-order-1",
+        "summary": "Daily Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": []
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "cross-order-1",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-04-30T09:00:00",
+        "dtend": "2025-04-30T09:30:00",
+        "summary": "Moved Early Standup"
+      },
+      {
+        "uid": "cross-order-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Daily Standup"
+      },
+      {
+        "uid": "cross-order-1",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "summary": "Daily Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L2-009",
+    "name": "single_instance_edit_under_legacy_dual_exdate_writes_override_and_master_exdate",
+    "description": "Under single_edit_exdate_mode=LEGACY_DUAL_EXDATE, editing the second occurrence of a 3-day series creates the RECURRENCE-ID override component and also appends that slot to the main component's EXDATE list while emitting all 3 occurrences on the timeline.",
+    "modes": {
+      "single_edit_exdate_mode": "LEGACY_DUAL_EXDATE"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "dual-exdate-1",
+        "summary": "Daily standup",
+        "dtstart": "2025-05-23T09:00:00",
+        "dtend": "2025-05-23T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "dual-exdate-1",
+      "recurrence_id": "20250524T090000",
+      "range": "NONE",
+      "patch": {
+        "summary": "Moved standup",
+        "dtstart": "2025-05-24T10:30:00",
+        "dtend": "2025-05-24T11:00:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "dual-exdate-1",
+        "recurrence_id": "20250524T090000",
+        "summary": "Moved standup",
+        "dtstart": "2025-05-24T10:30:00",
+        "dtend": "2025-05-24T11:00:00",
+        "rrule": null,
+        "exdate": [],
+        "sequence": 1
+      },
+      {
+        "type": "VEVENT",
+        "uid": "dual-exdate-1",
+        "recurrence_id": null,
+        "summary": "Daily standup",
+        "dtstart": "2025-05-23T09:00:00",
+        "dtend": "2025-05-23T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-24T09:00:00"
+        ],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "dual-exdate-1",
+        "recurrence_id": "20250523T090000",
+        "dtstart": "2025-05-23T09:00:00",
+        "dtend": "2025-05-23T09:30:00",
+        "summary": "Daily standup"
+      },
+      {
+        "uid": "dual-exdate-1",
+        "recurrence_id": "20250524T090000",
+        "dtstart": "2025-05-24T10:30:00",
+        "dtend": "2025-05-24T11:00:00",
+        "summary": "Moved standup"
+      },
+      {
+        "uid": "dual-exdate-1",
+        "recurrence_id": "20250525T090000",
+        "dtstart": "2025-05-25T09:00:00",
+        "dtend": "2025-05-25T09:30:00",
+        "summary": "Daily standup"
+      }
+    ]
+  }
+]
