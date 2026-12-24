@@ -614,12 +614,7 @@ class Recur(BaseModel):
     def as_rrule_str(self) -> str:
         """Return the Recur instance as an RRULE string."""
         return self._as_rrule_str(
-            self.model_dump(
-                by_alias=True,
-                exclude_none=True,
-                exclude_defaults=True,
-                context={"ics": True},
-            )
+            self.model_dump(by_alias=True, exclude_none=True, exclude_defaults=True)
         )
 
     @classmethod
@@ -665,6 +660,8 @@ class Recur(BaseModel):
                     values.append(str(weekday_value))
                 value = ",".join(values)
             elif isinstance(value, datetime.datetime):
+                if value.tzinfo is not None:
+                    value = to_utc(value)
                 value = DateTimeEncoder.__encode_property_json__(value)
             elif isinstance(value, datetime.date):
                 value = DateEncoder.__encode_property_json__(value)
