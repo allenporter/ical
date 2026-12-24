@@ -143,6 +143,7 @@ def test_ical_rule_scenarios(
         )
 
 
+@pytest.mark.spec_invariant("ALL_STATE_TRANSITION")
 @pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
 def test_ical_invariants_on_scenarios(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
@@ -190,6 +191,7 @@ def test_ical_differential_timeline_and_roundtrip(
     )
 
 
+@pytest.mark.spec_invariant("ALL_STATE_TRANSITION")
 @pytest.mark.parametrize(
     ("rule_id", "idx", "name", "scenario"), VTODO_MIRROR_SCENARIO_PARAMS
 )

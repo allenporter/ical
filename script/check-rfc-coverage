@@ -1,0 +1,398 @@
+#!/usr/bin/env python3
+"""Validate RFC requirement status YAML files against bundled RFC texts and spec invariants."""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from enum import Enum, StrEnum
+import gzip
+import json
+from pathlib import Path
+import re
+import sys
+from typing import Any
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_INDEX = REPO_ROOT / "docs" / "rfcs" / "status" / "index.yaml"
+DEFAULT_INVARIANTS_DIR = REPO_ROOT / "tests" / "spec" / "invariants"
+
+_SECTION_HEADING_RE = re.compile(
+    r"^(?:Appendix\s+)?((?:[A-Z]|\d+)(?:\.\d+)*)\.\s{2,}(\S.*)$"
+)
+_NORMATIVE_KEYWORD_RE = re.compile(
+    r"\b(?:MUST\s+NOT|SHALL\s+NOT|MUST|REQUIRED|SHALL)\b"
+)
+
+
+class RequirementStatus(StrEnum):
+    """Implementation status of a tracked RFC requirement."""
+
+    IMPLEMENTED = "implemented"
+    PARTIAL = "partial"
+    NOT_IMPLEMENTED = "not_implemented"
+    OUT_OF_SCOPE = "out_of_scope"
+
+
+class RequirementMaturity(StrEnum):
+    """Verification and maturity tier of a tracked RFC requirement."""
+
+    PRODUCTION_GRADE = "production_grade"
+    BASIC = "basic"
+    EXPERIMENTAL = "experimental"
+    NONE = "none"
+
+
+@dataclass(frozen=True)
+class InvariantInfo:
+    """Minimal metadata loaded from a `tests/spec/invariants/I-*.json` file."""
+
+    id: str
+    primary_rfc: str | None
+    cited_rfcs: frozenset[str]
+
+
+@dataclass(frozen=True)
+class RfcSummary:
+    """Per-RFC coverage summary row."""
+
+    rfc: str
+    total_reqs: int
+    prod_reqs: int
+    backed_reqs: int
+    covered_normative: int
+    total_normative: int
+    unbacked_reqs: tuple[tuple[str, str], ...]
+
+    @property
+    def prod_pct(self) -> float:
+        """Percentage of applicable requirements at production_grade maturity."""
+        return (self.prod_reqs / self.total_reqs * 100.0) if self.total_reqs else 100.0
+
+    @property
+    def cov_pct(self) -> float:
+        """Percentage of applicable requirements backed by at least one invariant."""
+        return (
+            (self.backed_reqs / self.total_reqs * 100.0) if self.total_reqs else 100.0
+        )
+
+    @property
+    def spec_pct(self) -> float:
+        """Percentage of normative RFC sections accounted for in status YAML."""
+        return (
+            (self.covered_normative / self.total_normative * 100.0)
+            if self.total_normative
+            else 100.0
+        )
+
+
+def normalize_rfc_id(value: str) -> str:
+    """Normalize RFC names and filenames (e.g., 'RFC 9253', 'rfc9253.txt') to 'rfc9253'."""
+    cleaned = value.strip().lower()
+    for suffix in (".txt.gz", ".txt"):
+        cleaned = cleaned.removesuffix(suffix)
+    return re.sub(r"[\s_-]+", "", cleaned)
+
+
+def extract_normative_sections(txt_gz_path: Path) -> set[str]:
+    """Stream a gzipped RFC text and return section IDs containing RFC 2119 keywords."""
+    sections: dict[str, list[str]] = {}
+    current_id: str | None = None
+    with gzip.open(txt_gz_path, "rt", encoding="utf-8-sig") as handle:
+        for raw_line in handle:
+            line = raw_line.rstrip("\r\n")
+            if line.startswith("\x0c"):
+                continue
+            if match := _SECTION_HEADING_RE.match(line):
+                current_id = match.group(1)
+                sections.setdefault(current_id, [])
+            elif current_id is not None:
+                sections[current_id].append(line)
+    return {
+        section_id
+        for section_id, body in sections.items()
+        if _NORMATIVE_KEYWORD_RE.search("\n".join(body))
+    }
+
+
+def load_invariants(invariants_dir: Path) -> dict[str, InvariantInfo]:
+    """Load invariant IDs and normalized RFC citations from `I-*.json` files."""
+    invariants: dict[str, InvariantInfo] = {}
+    for path in sorted(invariants_dir.glob("I-*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        inv_id = str(data["id"])
+        docs = [
+            normalize_rfc_id(str(c["doc"]))
+            for c in data.get("citations", [])
+            if c.get("doc")
+        ]
+        invariants[inv_id] = InvariantInfo(
+            id=inv_id,
+            primary_rfc=docs[0] if docs else None,
+            cited_rfcs=frozenset(docs),
+        )
+    return invariants
+
+
+def _validate_requirement(
+    rfc_label: str,
+    rfc_key: str,
+    req: dict[str, Any],
+    seen_req_ids: set[str],
+    invariants: dict[str, InvariantInfo],
+    linked_invariants: set[str],
+) -> tuple[list[str], bool, bool, bool]:
+    """Validate one requirement dict and return `(errors, is_applicable, is_prod, is_backed)`."""
+    errors: list[str] = []
+    req_id = str(req.get("id", ""))
+    if not req_id.startswith("REQ-"):
+        errors.append(f"{rfc_label}: requirement id {req_id!r} must start with 'REQ-'")
+    elif req_id in seen_req_ids:
+        errors.append(f"{rfc_label}: duplicate requirement id {req_id}")
+    else:
+        seen_req_ids.add(req_id)
+
+    if not str(req.get("summary", "")).strip():
+        errors.append(f"{rfc_label} {req_id}: summary must be non-empty")
+
+    status = _parse_enum(
+        RequirementStatus,
+        req.get("status"),
+        f"{rfc_label} {req_id}: invalid status",
+        errors,
+    )
+    maturity = _parse_enum(
+        RequirementMaturity,
+        req.get("maturity"),
+        f"{rfc_label} {req_id}: invalid maturity",
+        errors,
+    )
+    if (
+        maturity == RequirementMaturity.PRODUCTION_GRADE
+        and status != RequirementStatus.IMPLEMENTED
+    ):
+        errors.append(
+            f"{rfc_label} {req_id}: maturity 'production_grade' requires status 'implemented'"
+        )
+
+    direct_invs: list[str] = req.get("invariants") or []
+    for inv_id in direct_invs:
+        if inv_id not in invariants:
+            errors.append(f"{rfc_label} {req_id}: unknown invariant {inv_id!r}")
+            continue
+        info = invariants[inv_id]
+        if info.cited_rfcs and rfc_key not in info.cited_rfcs:
+            errors.append(
+                f"{rfc_label} {req_id}: invariant {inv_id} does not cite {rfc_label}; "
+                "use cross_rfc_invariants with an explicit rationale"
+            )
+        linked_invariants.add(inv_id)
+
+    cross_invs: list[dict[str, Any]] = req.get("cross_rfc_invariants") or []
+    for entry in cross_invs:
+        inv_id = str(entry.get("id", ""))
+        if inv_id not in invariants:
+            errors.append(
+                f"{rfc_label} {req_id}: unknown cross_rfc_invariant {inv_id!r}"
+            )
+        else:
+            linked_invariants.add(inv_id)
+        if not str(entry.get("rationale", "")).strip():
+            errors.append(
+                f"{rfc_label} {req_id}: cross_rfc_invariant {inv_id!r} requires a non-empty rationale"
+            )
+
+    return (
+        errors,
+        status != RequirementStatus.OUT_OF_SCOPE,
+        maturity == RequirementMaturity.PRODUCTION_GRADE,
+        bool(direct_invs or cross_invs),
+    )
+
+
+def _parse_enum(
+    enum_cls: type[Enum], value: Any, prefix: str, errors: list[str]
+) -> Any:
+    try:
+        return enum_cls(value)
+    except ValueError:
+        errors.append(f"{prefix} {value!r}")
+        return None
+
+
+def validate_rfc_entry(
+    entry: dict[str, Any],
+    status_dir: Path,
+    repo_root: Path,
+    invariants: dict[str, InvariantInfo],
+) -> tuple[list[str], RfcSummary, set[str]]:
+    """Validate one RFC entry from `index.yaml` and return `(errors, summary, linked_invs)`."""
+    rfc_label = str(entry["rfc"])
+    rfc_key = normalize_rfc_id(rfc_label)
+    yaml_path = status_dir / str(entry["file"])
+    txt_gz_path = repo_root / str(entry["local_txt_gz"])
+    doc: dict[str, Any] = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+
+    errors: list[str] = []
+    if str(doc.get("rfc", "")) != rfc_label:
+        errors.append(
+            f"{rfc_label}: status YAML rfc {doc.get('rfc')!r} does not match index"
+        )
+
+    non_applicable_ids: set[str] = set()
+    for item in doc.get("non_applicable_sections") or []:
+        sec_id = str(item.get("id", "")).strip()
+        if sec_id in non_applicable_ids:
+            errors.append(
+                f"{rfc_label}: duplicate non_applicable_sections id {sec_id!r}"
+            )
+        else:
+            non_applicable_ids.add(sec_id)
+        if not str(item.get("reason", "")).strip():
+            errors.append(
+                f"{rfc_label}: non_applicable section {sec_id!r} requires a reason"
+            )
+
+    section_ids: set[str] = set()
+    seen_req_ids: set[str] = set()
+    linked_invariants: set[str] = set()
+    total_reqs = prod_reqs = backed_reqs = 0
+    unbacked_reqs: list[tuple[str, str]] = []
+
+    for section in doc.get("sections") or []:
+        sec_id = str(section["id"]).strip()
+        for covered_id in [
+            sec_id,
+            *(str(c).strip() for c in section.get("covers") or []),
+        ]:
+            if covered_id in section_ids:
+                errors.append(
+                    f"{rfc_label}: duplicate section/covers id {covered_id!r}"
+                )
+            elif covered_id in non_applicable_ids:
+                errors.append(
+                    f"{rfc_label}: section {covered_id!r} overlaps with non_applicable_sections"
+                )
+            else:
+                section_ids.add(covered_id)
+
+        for req in section.get("requirements") or []:
+            req_errors, is_applicable, is_prod, is_backed = _validate_requirement(
+                rfc_label, rfc_key, req, seen_req_ids, invariants, linked_invariants
+            )
+            errors.extend(req_errors)
+            if is_applicable:
+                total_reqs += 1
+                prod_reqs += int(is_prod)
+                backed_reqs += int(is_backed)
+                if not is_backed:
+                    unbacked_reqs.append(
+                        (str(req.get("id", "?")), str(req.get("summary", "")))
+                    )
+
+    normative = extract_normative_sections(txt_gz_path)
+    accounted = section_ids | non_applicable_ids
+    if missing := sorted(normative - accounted):
+        errors.append(
+            f"{rfc_label}: unaccounted normative sections: {', '.join(missing)}"
+        )
+
+    summary = RfcSummary(
+        rfc=rfc_label,
+        total_reqs=total_reqs,
+        prod_reqs=prod_reqs,
+        backed_reqs=backed_reqs,
+        covered_normative=len(normative & accounted),
+        total_normative=len(normative),
+        unbacked_reqs=tuple(unbacked_reqs),
+    )
+    return errors, summary, linked_invariants
+
+
+def check_rfc_coverage(
+    index_path: Path,
+    invariants_dir: Path,
+    repo_root: Path,
+) -> tuple[list[str], list[RfcSummary]]:
+    """Validate all RFCs registered in `index_path` and return `(errors, summaries)`."""
+    entries: list[dict[str, Any]] = (
+        yaml.safe_load(index_path.read_text(encoding="utf-8")) or []
+    )
+    invariants = load_invariants(invariants_dir)
+    errors: list[str] = []
+    summaries: list[RfcSummary] = []
+    linked_by_rfc: dict[str, set[str]] = {}
+    registered_rfcs: dict[str, str] = {}
+
+    for entry in entries:
+        rfc_label = str(entry["rfc"])
+        rfc_key = normalize_rfc_id(rfc_label)
+        registered_rfcs[rfc_key] = rfc_label
+        entry_errors, summary, linked = validate_rfc_entry(
+            entry, index_path.parent, repo_root, invariants
+        )
+        errors.extend(entry_errors)
+        summaries.append(summary)
+        linked_by_rfc[rfc_key] = linked
+
+    for inv in invariants.values():
+        if inv.primary_rfc in registered_rfcs and inv.id not in linked_by_rfc.get(
+            inv.primary_rfc, set()
+        ):
+            rfc_label = registered_rfcs[inv.primary_rfc]
+            errors.append(
+                f"{rfc_label}: invariant {inv.id} has primary RFC {rfc_label} "
+                "but is not linked by any REQ-*"
+            )
+
+    return errors, summaries
+
+
+def format_report(summaries: list[RfcSummary], *, details: bool) -> str:
+    """Format the per-RFC coverage summary table and optional unbacked REQ details."""
+    lines = [
+        f"{'RFC':<12} {'REQs':>4} {'Prod %':>8} {'Cov %':>8} {'Spec %':>8}",
+        "-" * 44,
+    ]
+    lines.extend(
+        f"{row.rfc:<12} {row.total_reqs:>4} "
+        f"{row.prod_pct:>7.1f}% {row.cov_pct:>7.1f}% {row.spec_pct:>7.1f}%"
+        for row in summaries
+    )
+    if details:
+        for row in summaries:
+            if row.unbacked_reqs:
+                lines.append(f"\nUnbacked REQs in {row.rfc}:")
+                lines.extend(
+                    f"  - {req_id}: {summary}" for req_id, summary in row.unbacked_reqs
+                )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point for RFC coverage traceability checks."""
+    parser = argparse.ArgumentParser(
+        description="Validate RFC status YAML files against bundled RFC texts and invariants."
+    )
+    parser.add_argument("--index", type=Path, default=DEFAULT_INDEX)
+    parser.add_argument("--invariants-dir", type=Path, default=DEFAULT_INVARIANTS_DIR)
+    parser.add_argument(
+        "--details", action="store_true", help="List REQs not backed by spec invariants"
+    )
+    args = parser.parse_args(argv)
+
+    errors, summaries = check_rfc_coverage(args.index, args.invariants_dir, REPO_ROOT)
+    if summaries:
+        print(format_report(summaries, details=args.details))
+    if errors:
+        print("\nRFC coverage check failed:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

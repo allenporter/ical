@@ -9,6 +9,8 @@ echo "==> Running linters..."
 
 if command -v uv >/dev/null 2>&1; then
   uv run pre-commit run --all-files
+  uv run python script/check-rfc-coverage
 else
   pre-commit run --all-files
+  python3 script/check-rfc-coverage
 fi
