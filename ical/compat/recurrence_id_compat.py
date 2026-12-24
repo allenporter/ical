@@ -17,4 +17,4 @@ def enable_recurrence_id_compat() -> Generator[None]:
 
 def is_recurrence_id_compat_enabled() -> bool:
     """Check if the Exchange recurrence identifier fix is enabled."""
-    return get_parse_context().compat.exchange_midnight_recurrence_id
+    return bool(get_parse_context().compat.exchange_midnight_recurrence_id)

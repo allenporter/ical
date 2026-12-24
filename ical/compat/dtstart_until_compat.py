@@ -22,4 +22,4 @@ def enable_dtstart_until_compat() -> Generator[None]:
 
 def is_dtstart_until_compat_enabled() -> bool:
     """Check if DTSTART/UNTIL compatibility mode is enabled."""
-    return get_parse_context().compat.dtstart_until
+    return bool(get_parse_context().compat.dtstart_until)

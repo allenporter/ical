@@ -23,4 +23,4 @@ def enable_duration_dtend_compat() -> Generator[None]:
 
 def is_duration_dtend_compat_enabled() -> bool:
     """Check if DURATION/DTEND conflict compatibility mode is enabled."""
-    return get_parse_context().compat.duration_dtend
+    return bool(get_parse_context().compat.duration_dtend)

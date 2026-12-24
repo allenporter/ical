@@ -20,7 +20,7 @@ from ical.compat import (
     same_day_dtend_compat,
     timezone_compat,
 )
-from ical.parse_context import get_parse_context
+from ical.parse_context import CompatOptions, get_parse_context, with_compat_options
 
 TESTDATA_PATH = pathlib.Path("tests/compat/testdata/")
 
@@ -257,3 +257,19 @@ def test_prodid_does_not_match_across_newlines() -> None:
     with enable_compat_mode(ics):
         assert not timezone_compat.is_allow_invalid_timezones_enabled()
         assert not get_parse_context().compat.exchange_midnight_recurrence_id
+
+
+def test_enable_compat_mode_preserves_outer_exchange_overrides() -> None:
+    """enable_compat_mode on non-Exchange ICS inherits outer opt-in Exchange flags."""
+    ics = "BEGIN:VCALENDAR\nPRODID:-//Other//Product//EN\nVERSION:2.0\nEND:VCALENDAR"
+    with (
+        with_compat_options(
+            CompatOptions(
+                allow_invalid_timezones=True,
+                exchange_midnight_recurrence_id=True,
+            )
+        ),
+        enable_compat_mode(ics),
+    ):
+        assert timezone_compat.is_allow_invalid_timezones_enabled()
+        assert get_parse_context().compat.exchange_midnight_recurrence_id

@@ -23,4 +23,4 @@ def enable_dtstart_dtend_compat() -> Generator[None]:
 
 def is_dtstart_dtend_compat_enabled() -> bool:
     """Check if DTSTART/DTEND type mismatch compatibility mode is enabled."""
-    return get_parse_context().compat.dtstart_dtend
+    return bool(get_parse_context().compat.dtstart_dtend)

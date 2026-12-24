@@ -354,8 +354,8 @@ class RecurrenceId(str):
                         try:
                             tzinfo = timezoneinfo.resolve_tzinfo(
                                 raw_tz,
-                                allow_invalid=ctx.compat.allow_invalid_timezones,
-                                extended=ctx.compat.extended_timezones,
+                                allow_invalid=bool(ctx.compat.allow_invalid_timezones),
+                                extended=bool(ctx.compat.extended_timezones),
                             )
                         except timezoneinfo.TimezoneInfoError:
                             _LOGGER.warning(
