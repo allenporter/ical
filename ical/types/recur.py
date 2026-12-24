@@ -47,8 +47,8 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    FieldSerializationInfo,
     GetCoreSchemaHandler,
-    SerializationInfo,
     ValidationInfo,
     field_serializer,
     field_validator,
@@ -59,7 +59,7 @@ from pydantic_core import CoreSchema, core_schema
 from ical.exceptions import CalendarParseError
 from ical.parse_context import get_parse_context
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
-from ical.util import is_aware, parse_date_and_datetime, try_to_utc
+from ical.util import is_aware, parse_date_and_datetime, to_utc, try_to_utc
 from ical.tzif import timezoneinfo
 
 from .const import CaseInsensitiveEnum
@@ -614,7 +614,12 @@ class Recur(BaseModel):
     def as_rrule_str(self) -> str:
         """Return the Recur instance as an RRULE string."""
         return self._as_rrule_str(
-            self.model_dump(by_alias=True, exclude_none=True, exclude_defaults=True)
+            self.model_dump(
+                by_alias=True,
+                exclude_none=True,
+                exclude_defaults=True,
+                context={"ics": True},
+            )
         )
 
     @classmethod
@@ -627,8 +632,19 @@ class Recur(BaseModel):
     )
 
     @field_serializer("*")
-    def _serialize_fields(self, value: Any, info: SerializationInfo) -> Any:
+    def _serialize_fields(self, value: Any, info: FieldSerializationInfo) -> Any:
         """Serialize fields using registered ICS property encoders."""
+        # RFC 5545 §3.3.10 requires timezone-aware UNTIL values to be UTC ('Z').
+        # Normalize before DateTimeEncoder runs so ICS and RRULE serialization
+        # never emit a {VALUE, TZID} dict.
+        if (
+            info.context
+            and info.context.get("ics")
+            and info.field_name == "until"
+            and isinstance(value, datetime.datetime)
+            and value.tzinfo is not None
+        ):
+            value = to_utc(value)
         return serialize_field(self, value, info)
 
     @classmethod
