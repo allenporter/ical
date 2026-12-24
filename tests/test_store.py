@@ -3504,6 +3504,103 @@ def test_this_and_future_delete_rdate_only_with_prior_override(
     ]
 
 
+def test_this_and_future_delete_is_atomic_on_validation_error(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Failed master validation during THIS_AND_FUTURE delete leaves overrides intact."""
+    store.add(
+        Event(
+            uid="atomic-del",
+            summary="Ad-hoc",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rdate=[
+                datetime.datetime(2025, 5, 2, 9, 0),
+                datetime.datetime(2025, 5, 3, 9, 0),
+            ],
+        )
+    )
+    store.edit(
+        "atomic-del",
+        Event(summary="Override Day 1", dtstart=datetime.datetime(2025, 5, 1, 11, 0)),
+        recurrence_id="20250501T090000",
+        recurrence_range=Range.NONE,
+    )
+    # Inserted before master so a non-atomic delete removes it before failing.
+    store.edit(
+        "atomic-del",
+        Event(summary="Override Day 2", dtstart=datetime.datetime(2025, 5, 2, 11, 0)),
+        recurrence_id="20250502T090000",
+        recurrence_range=Range.NONE,
+    )
+    master_idx = next(
+        idx for idx, ev in enumerate(calendar.events) if ev.recurrence_id is None
+    )
+    master = calendar.events[master_idx]
+    calendar.events[master_idx] = master.model_copy(
+        update={"dtend": datetime.datetime(2025, 5, 1, 8, 0)}
+    )
+    before_events = list(calendar.events)
+    before_timezones = list(calendar.timezones)
+    before_timeline = [(e.summary, e.dtstart) for e in calendar.timeline]
+
+    with pytest.raises(CalendarParseError, match="must not be earlier than start time"):
+        store.delete(
+            "atomic-del",
+            recurrence_id="20250502T090000",
+            recurrence_range=Range.THIS_AND_FUTURE,
+        )
+
+    assert calendar.events == before_events
+    assert calendar.timezones == before_timezones
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == before_timeline
+
+
+def test_this_and_future_delete_aborts_after_prior_item_validates(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """A later validation failure aborts delete without committing earlier valid updates."""
+    valid_seg = Event(
+        uid="atomic-del-multi",
+        summary="Segment",
+        recurrence_id="20250501T090000",
+        dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+        dtend=datetime.datetime(2025, 5, 1, 9, 30),
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+    )
+    bad_master = Event(
+        uid="atomic-del-multi",
+        summary="Master",
+        dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+        dtend=datetime.datetime(2025, 5, 1, 9, 30),
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+    ).model_copy(update={"dtend": datetime.datetime(2025, 5, 1, 8, 0)})
+    day3_override = Event(
+        uid="atomic-del-multi",
+        summary="Override Day 3",
+        recurrence_id="20250503T090000",
+        dtstart=datetime.datetime(2025, 5, 3, 11, 0),
+        dtend=datetime.datetime(2025, 5, 3, 11, 30),
+    )
+    calendar.events.extend([day3_override, valid_seg, bad_master])
+    before_events = list(calendar.events)
+    before_timezones = list(calendar.timezones)
+    before_timeline = [(e.summary, e.dtstart) for e in calendar.timeline]
+
+    with pytest.raises(CalendarParseError, match="must not be earlier than start time"):
+        store.delete(
+            "atomic-del-multi",
+            recurrence_id="20250503T090000",
+            recurrence_range=Range.THIS_AND_FUTURE,
+        )
+
+    assert calendar.events == before_events
+    assert calendar.timezones == before_timezones
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == before_timeline
+
+
 def test_this_and_future_delete_fallback_dst_distinguishes_fold(
     calendar: Calendar,
     store: EventStore,
