@@ -38,10 +38,9 @@ from .ical_bridge import (
 from .checks.harness import ALL_INVARIANTS
 from .checks.registry import check_state
 from .oracle.store import ReferenceStore
-from .scenario_runner import _project_components
-from .schema import load_all_scenarios
+from .scenario_runner import _project_components, load_scenarios
 
-ALL_SCENARIOS = load_all_scenarios()
+ALL_SCENARIOS = load_scenarios()
 
 
 def _vector_params() -> list[Any]:

@@ -8,11 +8,12 @@ import pytest
 from pydantic import ValidationError
 
 from .operation_schema import scenario_operations, validate_operation_dict
-from .scenario_runner import execute_scenario
+from .scenario_runner import ScenarioVector, execute_scenario, load_scenarios
 from .schema import (
     MiniScenarioVector,
     RULES_DIR,
     SpecRule,
+    load_all_scenarios,
     load_modes,
     load_rules_from_path,
     verify_rule,
@@ -167,3 +168,60 @@ def test_multistep_scenario_executes_sequence_and_per_step_expected_error() -> N
     actual_comps, actual_tl = execute_scenario(scen_dict)
     assert actual_comps == scen_dict["expected_components"]
     assert actual_tl == scen_dict["expected_timeline"]
+
+
+def test_extracted_scenarios_match_rule_scenarios() -> None:
+    """Extracted scenarios/L1..L5.json preserve exact 81/81 parity with rules/."""
+    extracted = load_scenarios()
+    from_rules = load_all_scenarios()
+    assert len(extracted) == 81
+    assert extracted == from_rules
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        pytest.param({}, id="neither_operation_nor_operations"),
+        pytest.param(
+            {
+                "operation": {"op": "delete", "uid": "u1"},
+                "operations": [{"op": "delete", "uid": "u1"}],
+            },
+            id="both_operation_and_operations",
+        ),
+        pytest.param({"operations": []}, id="empty_operations"),
+        pytest.param(
+            {
+                "operations": [
+                    {"op": "expand"},
+                    {"op": "delete", "uid": "u1"},
+                ]
+            },
+            id="expand_inside_multistep_operations",
+        ),
+        pytest.param(
+            {"operation": {"op": "delete", "uid": "u1"}, "expected_components": None},
+            id="null_expected_components_for_non_expand",
+        ),
+        pytest.param(
+            {
+                "operation": {"op": "delete", "uid": "u1"},
+                "modes": {"unknown_mode": "X"},
+            },
+            id="unknown_policy_mode",
+        ),
+    ],
+)
+def test_scenario_vector_rejects_invalid_shapes(fields: dict[str, Any]) -> None:
+    """ScenarioVector validates operation shape, null expected_components, and modes."""
+    payload: dict[str, Any] = {
+        "rule_id": "R-TEST-001",
+        "name": "bad_shape",
+        "description": "Invalid scenario shape",
+        "initial_components": [],
+        "expected_components": [],
+        "expected_timeline": [],
+        **fields,
+    }
+    with pytest.raises(ValidationError):
+        ScenarioVector.model_validate(payload)

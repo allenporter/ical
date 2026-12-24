@@ -1,0 +1,819 @@
+[
+  {
+    "rule_id": "R-L1-001",
+    "name": "delete_rdate_and_first_instance_on_rrule_series",
+    "description": "Deleting the initial DTSTART occurrence of a series with both RRULE and RDATE preserves the master DTSTART and suppresses that occurrence from the timeline via EXDATE while deduplicating overlapping RRULE and RDATE occurrences.",
+    "initial_components": [
+      {
+        "uid": "evt-1",
+        "summary": "Sync",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=2",
+        "rdate": [
+          "2025-05-02T09:00:00",
+          "2025-05-05T09:00:00"
+        ],
+        "exdate": []
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "evt-1",
+      "recurrence_id": "20250501T090000",
+      "range": "NONE"
+    },
+    "expected_components": [
+      {
+        "uid": "evt-1",
+        "summary": "Sync",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=2",
+        "rdate": [
+          "2025-05-02T09:00:00",
+          "2025-05-05T09:00:00"
+        ],
+        "exdate": [
+          "2025-05-01T09:00:00"
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "evt-1",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "summary": "Sync"
+      },
+      {
+        "uid": "evt-1",
+        "recurrence_id": "20250505T090000",
+        "dtstart": "2025-05-05T09:00:00",
+        "summary": "Sync"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L1-001",
+    "name": "delete_single_instance_on_rdate_only_component",
+    "description": "Deleting a single occurrence of a component that recurs via RDATE without RRULE adds an EXDATE instead of deleting the entire component.",
+    "initial_components": [
+      {
+        "uid": "evt-rdate-only",
+        "summary": "Ad-hoc series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "rrule": null,
+        "rdate": [
+          "2025-05-01T09:00:00",
+          "2025-05-03T09:00:00"
+        ],
+        "exdate": []
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "evt-rdate-only",
+      "recurrence_id": "20250503T090000",
+      "range": "NONE"
+    },
+    "expected_components": [
+      {
+        "uid": "evt-rdate-only",
+        "summary": "Ad-hoc series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "rrule": null,
+        "rdate": [
+          "2025-05-01T09:00:00",
+          "2025-05-03T09:00:00"
+        ],
+        "exdate": [
+          "2025-05-03T09:00:00"
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "evt-rdate-only",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "summary": "Ad-hoc series"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L1-002",
+    "name": "count_bounded_before_exdate_on_single_delete",
+    "description": "Deleting the second instance of a COUNT=3 weekly series adds an EXDATE without incrementing COUNT, leaving 2 instances on the timeline.",
+    "initial_components": [
+      {
+        "uid": "weekly-count-3",
+        "summary": "Monday meeting",
+        "dtstart": "2022-08-29",
+        "dtend": "2022-08-30",
+        "rrule": "FREQ=WEEKLY;COUNT=3",
+        "exdate": []
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "weekly-count-3",
+      "recurrence_id": "20220905",
+      "range": "NONE"
+    },
+    "expected_components": [
+      {
+        "uid": "weekly-count-3",
+        "summary": "Monday meeting",
+        "dtstart": "2022-08-29",
+        "dtend": "2022-08-30",
+        "rrule": "FREQ=WEEKLY;COUNT=3",
+        "exdate": [
+          "2022-09-05"
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "weekly-count-3",
+        "recurrence_id": "20220829",
+        "dtstart": "2022-08-29",
+        "summary": "Monday meeting"
+      },
+      {
+        "uid": "weekly-count-3",
+        "recurrence_id": "20220912",
+        "dtstart": "2022-09-12",
+        "summary": "Monday meeting"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L1-003",
+    "name": "this_and_future_delete_tzid_series_sets_utc_until",
+    "description": "Deleting THISANDFUTURE on a TZID-aware daily series aligns the target recurrence_id to DTSTART's timezone, converts to UTC, and sets an inclusive UTC UNTIL bound that retains prior occurrences across DST transitions.",
+    "initial_components": [
+      {
+        "uid": "tz-daily-1",
+        "summary": "Morning standup",
+        "dtstart": "2025-03-08T09:00:00-05:00[America/New_York]",
+        "dtend": "2025-03-08T09:30:00-05:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": []
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "tz-daily-1",
+      "recurrence_id": "20250309T090000",
+      "range": "THIS_AND_FUTURE"
+    },
+    "expected_components": [
+      {
+        "uid": "tz-daily-1",
+        "summary": "Morning standup",
+        "dtstart": "2025-03-08T09:00:00-05:00[America/New_York]",
+        "dtend": "2025-03-08T09:30:00-05:00[America/New_York]",
+        "rrule": "FREQ=DAILY;UNTIL=20250309T125959Z",
+        "exdate": []
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "tz-daily-1",
+        "recurrence_id": "20250308T090000",
+        "dtstart": "2025-03-08T09:00:00-05:00[America/New_York]",
+        "summary": "Morning standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L1-004",
+    "name": "delete_single_instance_aligns_exdate_to_dtstart_tzinfo",
+    "description": "Deleting a single occurrence of an America/New_York series using a wall-clock recurrence_id string appends an EXDATE aligned with the America/New_York timezone.",
+    "initial_components": [
+      {
+        "uid": "tz-naive-rid-uid",
+        "summary": "Weekly meeting",
+        "dtstart": "2025-05-05T10:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T11:00:00-04:00[America/New_York]",
+        "rrule": "FREQ=WEEKLY;COUNT=3",
+        "exdate": []
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "tz-naive-rid-uid",
+      "recurrence_id": "20250505T100000",
+      "range": "NONE"
+    },
+    "expected_components": [
+      {
+        "uid": "tz-naive-rid-uid",
+        "summary": "Weekly meeting",
+        "dtstart": "2025-05-05T10:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T11:00:00-04:00[America/New_York]",
+        "rrule": "FREQ=WEEKLY;COUNT=3",
+        "exdate": [
+          "2025-05-05T10:00:00-04:00[America/New_York]"
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "tz-naive-rid-uid",
+        "recurrence_id": "20250512T100000",
+        "dtstart": "2025-05-12T10:00:00-04:00[America/New_York]",
+        "summary": "Weekly meeting"
+      },
+      {
+        "uid": "tz-naive-rid-uid",
+        "recurrence_id": "20250519T100000",
+        "dtstart": "2025-05-19T10:00:00-04:00[America/New_York]",
+        "summary": "Weekly meeting"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L1-005",
+    "name": "utc_series_override_replaces_master_instance_on_timeline",
+    "description": "Editing the second occurrence of a UTC recurring series sets RECURRENCE-ID to the original instance start time while rescheduling DTSTART, yielding 3 instances on the timeline.",
+    "modes": {
+      "single_edit_exdate_mode": "RFC_OVERRIDE_ONLY"
+    },
+    "initial_components": [
+      {
+        "uid": "utc-series-1",
+        "summary": "Master UTC",
+        "dtstart": "2025-05-05T14:00:00Z",
+        "dtend": "2025-05-05T15:00:00Z",
+        "rrule": "FREQ=WEEKLY;COUNT=3",
+        "exdate": []
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "utc-series-1",
+      "recurrence_id": "20250512T140000Z",
+      "range": "NONE",
+      "patch": {
+        "summary": "Override UTC",
+        "dtstart": "2025-05-12T16:00:00Z",
+        "dtend": "2025-05-12T17:00:00Z"
+      }
+    },
+    "expected_components": [
+      {
+        "uid": "utc-series-1",
+        "recurrence_id": "20250512T140000Z",
+        "summary": "Override UTC",
+        "dtstart": "2025-05-12T16:00:00Z",
+        "dtend": "2025-05-12T17:00:00Z",
+        "rrule": null,
+        "exdate": []
+      },
+      {
+        "uid": "utc-series-1",
+        "recurrence_id": null,
+        "summary": "Master UTC",
+        "dtstart": "2025-05-05T14:00:00Z",
+        "dtend": "2025-05-05T15:00:00Z",
+        "rrule": "FREQ=WEEKLY;COUNT=3",
+        "exdate": []
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "utc-series-1",
+        "recurrence_id": "20250505T140000Z",
+        "dtstart": "2025-05-05T14:00:00Z",
+        "summary": "Master UTC"
+      },
+      {
+        "uid": "utc-series-1",
+        "recurrence_id": "20250512T140000Z",
+        "dtstart": "2025-05-12T16:00:00Z",
+        "summary": "Override UTC"
+      },
+      {
+        "uid": "utc-series-1",
+        "recurrence_id": "20250519T140000Z",
+        "dtstart": "2025-05-19T14:00:00Z",
+        "summary": "Master UTC"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L1-006",
+    "name": "re_edit_existing_tzid_override_with_naive_or_tzid_recurrence_id",
+    "description": "Editing an already-overridden instance of a TZID-aware series using either a TZID-prefixed recurrence_id or a wall-clock recurrence_id updates the existing override in place without duplicating it.",
+    "initial_components": [
+      {
+        "uid": "tz-meeting-uid",
+        "recurrence_id": "TZID=America/New_York:20250512T100000",
+        "summary": "Weekly meeting (rescheduled)",
+        "dtstart": "2025-05-12T11:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-12T12:00:00-04:00[America/New_York]",
+        "rrule": null,
+        "exdate": []
+      },
+      {
+        "uid": "tz-meeting-uid",
+        "recurrence_id": null,
+        "summary": "Weekly meeting",
+        "dtstart": "2025-05-05T10:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T11:00:00-04:00[America/New_York]",
+        "rrule": "FREQ=WEEKLY;COUNT=2",
+        "exdate": []
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "tz-meeting-uid",
+      "recurrence_id": "TZID=America/New_York:20250512T100000",
+      "range": "NONE",
+      "patch": {
+        "summary": "Weekly meeting (updated again)"
+      }
+    },
+    "expected_components": [
+      {
+        "uid": "tz-meeting-uid",
+        "recurrence_id": "TZID=America/New_York:20250512T100000",
+        "summary": "Weekly meeting (updated again)",
+        "dtstart": "2025-05-12T11:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-12T12:00:00-04:00[America/New_York]",
+        "rrule": null,
+        "exdate": []
+      },
+      {
+        "uid": "tz-meeting-uid",
+        "recurrence_id": null,
+        "summary": "Weekly meeting",
+        "dtstart": "2025-05-05T10:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T11:00:00-04:00[America/New_York]",
+        "rrule": "FREQ=WEEKLY;COUNT=2",
+        "exdate": []
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "tz-meeting-uid",
+        "recurrence_id": "20250505T100000",
+        "dtstart": "2025-05-05T10:00:00-04:00[America/New_York]",
+        "summary": "Weekly meeting"
+      },
+      {
+        "uid": "tz-meeting-uid",
+        "recurrence_id": "20250512T100000",
+        "dtstart": "2025-05-12T11:00:00-04:00[America/New_York]",
+        "summary": "Weekly meeting (updated again)"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L1-007",
+    "name": "all_day_single_instance_edit_and_delete_preserve_date_value_type",
+    "description": "On an all-day (VALUE=DATE) daily series, deleting May 2 (Range=NONE) records a DATE EXDATE (2025-05-02) and editing May 3 (Range=NONE) creates a RECURRENCE-ID override with a DATE recurrence_id (20250503) and DATE dtstart/dtend.",
+    "modes": {
+      "single_edit_exdate_mode": "RFC_OVERRIDE_ONLY"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "allday-series-1",
+        "summary": "All-Day Conference",
+        "dtstart": "2025-05-01",
+        "dtend": "2025-05-02",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "recurrence_id": null
+      }
+    ],
+    "operations": [
+      {
+        "op": "delete",
+        "uid": "allday-series-1",
+        "recurrence_id": "20250502",
+        "range": "NONE"
+      },
+      {
+        "op": "edit",
+        "uid": "allday-series-1",
+        "recurrence_id": "20250503",
+        "range": "NONE",
+        "patch": {
+          "summary": "Closing Day Conference"
+        }
+      }
+    ],
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "allday-series-1",
+        "summary": "All-Day Conference",
+        "dtstart": "2025-05-01",
+        "dtend": "2025-05-02",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-02"
+        ],
+        "recurrence_id": null
+      },
+      {
+        "type": "VEVENT",
+        "uid": "allday-series-1",
+        "summary": "Closing Day Conference",
+        "dtstart": "2025-05-03",
+        "dtend": "2025-05-04",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": "20250503"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "allday-series-1",
+        "recurrence_id": "20250501",
+        "dtstart": "2025-05-01",
+        "dtend": "2025-05-02",
+        "summary": "All-Day Conference"
+      },
+      {
+        "uid": "allday-series-1",
+        "recurrence_id": "20250503",
+        "dtstart": "2025-05-03",
+        "dtend": "2025-05-04",
+        "summary": "Closing Day Conference"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L1-007",
+    "name": "whole_series_transition_from_date_to_datetime_prunes_date_exdate_and_override",
+    "description": "Converting an all-day recurring series (with a DATE EXDATE and a DATE RECURRENCE-ID override) to a timed DATE-TIME series via a whole-series edit updates DTSTART/DTEND to DATE-TIME and prunes the incompatible DATE EXDATE and DATE override.",
+    "modes": {
+      "series_reschedule_exception_mode": "PRUNE_INVALID"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "transition-series-1",
+        "summary": "Team Sync",
+        "dtstart": "2025-05-01",
+        "dtend": "2025-05-02",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-02"
+        ],
+        "recurrence_id": null
+      },
+      {
+        "type": "VEVENT",
+        "uid": "transition-series-1",
+        "summary": "Team Sync Override",
+        "dtstart": "2025-05-03",
+        "dtend": "2025-05-04",
+        "rrule": null,
+        "exdate": [],
+        "recurrence_id": "20250503"
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "transition-series-1",
+      "recurrence_id": null,
+      "range": "NONE",
+      "patch": {
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "transition-series-1",
+        "summary": "Team Sync",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "recurrence_id": null
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "transition-series-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Team Sync"
+      },
+      {
+        "uid": "transition-series-1",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "summary": "Team Sync"
+      },
+      {
+        "uid": "transition-series-1",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "summary": "Team Sync"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L1-007",
+    "name": "whole_series_transition_from_floating_to_utc_prunes_floating_exdate_and_override",
+    "description": "Converting a floating recurring series (with a floating EXDATE and a floating RECURRENCE-ID override) to UTC via a whole-series edit updates DTSTART/DTEND and UNTIL to UTC and prunes the incompatible floating EXDATE and floating override (satisfying I-K-004).",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "float-to-utc-1",
+        "recurrence_id": null,
+        "summary": "Floating Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T090000",
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ],
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "float-to-utc-1",
+        "recurrence_id": "20250503T090000",
+        "summary": "Floating Override",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T10:30:00",
+        "rrule": null,
+        "exdate": [],
+        "sequence": 1
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "float-to-utc-1",
+      "recurrence_id": null,
+      "range": "NONE",
+      "patch": {
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T09:30:00Z"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "float-to-utc-1",
+        "recurrence_id": null,
+        "summary": "Floating Standup",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T09:30:00Z",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T090000Z",
+        "exdate": [],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "float-to-utc-1",
+        "recurrence_id": "20250501T090000Z",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T09:30:00Z",
+        "summary": "Floating Standup"
+      },
+      {
+        "uid": "float-to-utc-1",
+        "recurrence_id": "20250502T090000Z",
+        "dtstart": "2025-05-02T09:00:00Z",
+        "dtend": "2025-05-02T09:30:00Z",
+        "summary": "Floating Standup"
+      },
+      {
+        "uid": "float-to-utc-1",
+        "recurrence_id": "20250503T090000Z",
+        "dtstart": "2025-05-03T09:00:00Z",
+        "dtend": "2025-05-03T09:30:00Z",
+        "summary": "Floating Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L1-007",
+    "name": "whole_series_transition_from_tzid_to_floating_prunes_tzid_exdate_and_override",
+    "description": "Converting an America/New_York recurring series (with a zoned EXDATE and a TZID RECURRENCE-ID override) to floating local time via a whole-series edit updates DTSTART/DTEND and UNTIL to floating and prunes the incompatible zoned EXDATE and override without crashing.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "tzid-to-float-1",
+        "recurrence_id": null,
+        "summary": "NY Standup",
+        "dtstart": "2025-05-01T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-01T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T130000Z",
+        "exdate": [
+          "2025-05-02T09:00:00-04:00[America/New_York]"
+        ],
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "tzid-to-float-1",
+        "recurrence_id": "TZID=America/New_York:20250503T090000",
+        "summary": "NY Override",
+        "dtstart": "2025-05-03T10:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-03T10:30:00-04:00[America/New_York]",
+        "rrule": null,
+        "exdate": [],
+        "sequence": 1
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "tzid-to-float-1",
+      "recurrence_id": null,
+      "range": "NONE",
+      "patch": {
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "tzid-to-float-1",
+        "recurrence_id": null,
+        "summary": "NY Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T090000",
+        "exdate": [],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "tzid-to-float-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "NY Standup"
+      },
+      {
+        "uid": "tzid-to-float-1",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "summary": "NY Standup"
+      },
+      {
+        "uid": "tzid-to-float-1",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "summary": "NY Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L1-008",
+    "name": "edit_spring_forward_dst_gap_occurrence",
+    "description": "On a daily 02:30 America/New_York series crossing spring-forward DST (2026-03-08), the non-existent 02:30 occurrence resolves per RFC 5545 Section 3.3.5 to 03:30-04:00 and can be edited via recurrence_id='20260308T033000'.",
+    "modes": {
+      "single_edit_exdate_mode": "RFC_OVERRIDE_ONLY"
+    },
+    "initial_components": [
+      {
+        "uid": "dst-gap-uid",
+        "recurrence_id": null,
+        "summary": "Daily 02:30",
+        "dtstart": "2026-03-07T02:30:00-05:00[America/New_York]",
+        "dtend": "2026-03-07T03:30:00-05:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": []
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "dst-gap-uid",
+      "recurrence_id": "20260308T033000",
+      "range": "NONE",
+      "patch": {
+        "summary": "Gap Override"
+      }
+    },
+    "expected_components": [
+      {
+        "uid": "dst-gap-uid",
+        "recurrence_id": null,
+        "summary": "Daily 02:30",
+        "dtstart": "2026-03-07T02:30:00-05:00[America/New_York]",
+        "dtend": "2026-03-07T03:30:00-05:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": []
+      },
+      {
+        "uid": "dst-gap-uid",
+        "recurrence_id": "TZID=America/New_York:20260308T033000",
+        "summary": "Gap Override",
+        "dtstart": "2026-03-08T03:30:00-04:00[America/New_York]",
+        "dtend": "2026-03-08T04:30:00-04:00[America/New_York]",
+        "rrule": null,
+        "exdate": []
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "dst-gap-uid",
+        "recurrence_id": "20260307T023000",
+        "dtstart": "2026-03-07T02:30:00-05:00[America/New_York]",
+        "dtend": "2026-03-07T03:30:00-05:00[America/New_York]",
+        "summary": "Daily 02:30"
+      },
+      {
+        "uid": "dst-gap-uid",
+        "recurrence_id": "20260308T033000",
+        "dtstart": "2026-03-08T03:30:00-04:00[America/New_York]",
+        "dtend": "2026-03-08T04:30:00-04:00[America/New_York]",
+        "summary": "Gap Override"
+      },
+      {
+        "uid": "dst-gap-uid",
+        "recurrence_id": "20260309T023000",
+        "dtstart": "2026-03-09T02:30:00-04:00[America/New_York]",
+        "dtend": "2026-03-09T03:30:00-04:00[America/New_York]",
+        "summary": "Daily 02:30"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L1-008",
+    "name": "shift_exdate_into_spring_forward_dst_gap_via_first_instance_this_and_future",
+    "description": "Shifting a daily 01:30 America/New_York series +1h via first-instance THIS_AND_FUTURE resolves an inherited EXDATE on 2026-03-08 from the non-existent 02:30 gap time to 03:30-04:00 so March 8 stays excluded.",
+    "initial_components": [
+      {
+        "uid": "dst-exdate-uid",
+        "recurrence_id": null,
+        "summary": "Daily 01:30",
+        "dtstart": "2026-03-07T01:30:00-05:00[America/New_York]",
+        "dtend": "2026-03-07T02:30:00-05:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "exdate": [
+          "2026-03-08T01:30:00-05:00[America/New_York]"
+        ]
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "dst-exdate-uid",
+      "recurrence_id": "20260307T013000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "dtstart": "2026-03-07T02:30:00-05:00[America/New_York]",
+        "summary": "Shifted 02:30"
+      }
+    },
+    "expected_components": [
+      {
+        "uid": "dst-exdate-uid",
+        "recurrence_id": null,
+        "summary": "Shifted 02:30",
+        "dtstart": "2026-03-07T02:30:00-05:00[America/New_York]",
+        "dtend": "2026-03-07T03:30:00-05:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "exdate": [
+          "2026-03-08T03:30:00-04:00[America/New_York]"
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "dst-exdate-uid",
+        "recurrence_id": "20260307T023000",
+        "dtstart": "2026-03-07T02:30:00-05:00[America/New_York]",
+        "dtend": "2026-03-07T03:30:00-05:00[America/New_York]",
+        "summary": "Shifted 02:30"
+      },
+      {
+        "uid": "dst-exdate-uid",
+        "recurrence_id": "20260309T023000",
+        "dtstart": "2026-03-09T02:30:00-04:00[America/New_York]",
+        "dtend": "2026-03-09T03:30:00-04:00[America/New_York]",
+        "summary": "Shifted 02:30"
+      },
+      {
+        "uid": "dst-exdate-uid",
+        "recurrence_id": "20260310T023000",
+        "dtstart": "2026-03-10T02:30:00-04:00[America/New_York]",
+        "dtend": "2026-03-10T03:30:00-04:00[America/New_York]",
+        "summary": "Shifted 02:30"
+      }
+    ]
+  }
+]

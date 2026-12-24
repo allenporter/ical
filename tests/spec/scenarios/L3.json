@@ -1,0 +1,2393 @@
+[
+  {
+    "rule_id": "R-L3-001",
+    "name": "split_weekly_series_this_and_future_summary_change",
+    "description": "Editing the second occurrence of a 3-instance weekly series with THIS_AND_FUTURE range truncates the original component (sequence=1, RELTYPE=NEXT -> mock-uid-2) and creates a new-UID recurring component (mock-uid-2, recurrence_id=None, sequence=0, RELTYPE=FIRST -> mock-uid-1) starting at the second occurrence.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "mock-uid-1",
+        "summary": "Monday meeting",
+        "dtstart": "2022-08-29T09:00:00",
+        "dtend": "2022-08-29T09:30:00",
+        "rrule": "FREQ=WEEKLY;COUNT=3",
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "mock-uid-1",
+      "new_uid": "mock-uid-2",
+      "recurrence_id": "20220905T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "summary": "Team meeting"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "mock-uid-2",
+        "recurrence_id": null,
+        "summary": "Team meeting",
+        "dtstart": "2022-09-05T09:00:00",
+        "dtend": "2022-09-05T09:30:00",
+        "rrule": "FREQ=WEEKLY;COUNT=2",
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "mock-uid-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "mock-uid-1",
+        "recurrence_id": null,
+        "summary": "Monday meeting",
+        "dtstart": "2022-08-29T09:00:00",
+        "dtend": "2022-08-29T09:30:00",
+        "rrule": "FREQ=WEEKLY;UNTIL=20220905T085959",
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "mock-uid-2",
+            "reltype": "NEXT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "mock-uid-1",
+        "recurrence_id": "20220829T090000",
+        "dtstart": "2022-08-29T09:00:00",
+        "dtend": "2022-08-29T09:30:00",
+        "summary": "Monday meeting"
+      },
+      {
+        "uid": "mock-uid-2",
+        "recurrence_id": "20220905T090000",
+        "dtstart": "2022-09-05T09:00:00",
+        "dtend": "2022-09-05T09:30:00",
+        "summary": "Team meeting"
+      },
+      {
+        "uid": "mock-uid-2",
+        "recurrence_id": "20220912T090000",
+        "dtstart": "2022-09-12T09:00:00",
+        "dtend": "2022-09-12T09:30:00",
+        "summary": "Team meeting"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-002",
+    "name": "edit_first_instance_this_and_future_tz_aware",
+    "description": "Editing the first instance of a timezone-aware recurring event with THIS_AND_FUTURE range and a local recurrence_id replaces the master component in place (recurrence_id=None) without leaving a truncated VEVENT.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "tz-first-uid",
+        "summary": "Original series",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "tz-first-uid",
+      "recurrence_id": "20250505T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "summary": "Edited from first instance",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "tz-first-uid",
+        "recurrence_id": null,
+        "summary": "Edited from first instance",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "tz-first-uid",
+        "recurrence_id": "20250505T090000",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "summary": "Edited from first instance"
+      },
+      {
+        "uid": "tz-first-uid",
+        "recurrence_id": "20250506T090000",
+        "dtstart": "2025-05-06T09:00:00-04:00[America/New_York]",
+        "summary": "Edited from first instance"
+      },
+      {
+        "uid": "tz-first-uid",
+        "recurrence_id": "20250507T090000",
+        "dtstart": "2025-05-07T09:00:00-04:00[America/New_York]",
+        "summary": "Edited from first instance"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-002",
+    "name": "delete_first_instance_this_and_future_tz_aware",
+    "description": "Deleting the first instance of a timezone-aware recurring event with THIS_AND_FUTURE range removes the component completely from the store instead of leaving a truncated VEVENT with UNTIL < DTSTART.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "tz-first-delete-uid",
+        "summary": "To be deleted from first instance",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "tz-first-delete-uid",
+      "recurrence_id": "20250505T090000",
+      "range": "THIS_AND_FUTURE"
+    },
+    "expected_components": [],
+    "expected_timeline": []
+  },
+  {
+    "rule_id": "R-L3-003",
+    "name": "delete_this_and_future_across_spring_forward_dst",
+    "description": "Deleting from the second instance (2025-03-09, EDT spring-forward day) of a daily 09:00 America/New_York series preserves the first instance on 2025-03-08 (EST) by setting UNTIL to 2025-03-09T12:59:59Z.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "dst-daily-uid",
+        "summary": "Morning standup",
+        "dtstart": "2025-03-08T09:00:00-05:00[America/New_York]",
+        "dtend": "2025-03-08T09:30:00-05:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "dst-daily-uid",
+      "recurrence_id": "TZID=America/New_York:20250309T090000",
+      "range": "THIS_AND_FUTURE"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "dst-daily-uid",
+        "recurrence_id": null,
+        "summary": "Morning standup",
+        "dtstart": "2025-03-08T09:00:00-05:00[America/New_York]",
+        "dtend": "2025-03-08T09:30:00-05:00[America/New_York]",
+        "rrule": "FREQ=DAILY;UNTIL=20250309T125959Z",
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "dst-daily-uid",
+        "recurrence_id": "20250308T090000",
+        "dtstart": "2025-03-08T09:00:00-05:00[America/New_York]",
+        "summary": "Morning standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-003",
+    "name": "delete_this_and_future_subdaily_hourly",
+    "description": "Deleting from 11:00 onward on a FREQ=HOURLY series starting at 09:00 sets UNTIL to 10:59:59 and preserves the 09:00 and 10:00 occurrences.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "hourly-uid",
+        "summary": "Hourly check-in",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:15:00",
+        "rrule": "FREQ=HOURLY;COUNT=4",
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "hourly-uid",
+      "recurrence_id": "20250501T110000",
+      "range": "THIS_AND_FUTURE"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "hourly-uid",
+        "recurrence_id": null,
+        "summary": "Hourly check-in",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:15:00",
+        "rrule": "FREQ=HOURLY;UNTIL=20250501T105959",
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "hourly-uid",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "summary": "Hourly check-in"
+      },
+      {
+        "uid": "hourly-uid",
+        "recurrence_id": "20250501T100000",
+        "dtstart": "2025-05-01T10:00:00",
+        "summary": "Hourly check-in"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-004",
+    "name": "edit_this_and_future_reschedule_later_time_preserves_count",
+    "description": "Rescheduling the second occurrence (May 6 09:00) of a 3-day timezone-aware series to 11:00 with THIS_AND_FUTURE range creates a new-UID segment with COUNT=2 (3 - 1), preserving May 5 (09:00), May 6 (11:00), and May 7 (11:00).",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "tz-count-uid",
+        "summary": "Morning sync",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "tz-count-uid",
+      "new_uid": "tz-count-uid-2",
+      "recurrence_id": "20250506T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "summary": "Later sync",
+        "dtstart": "2025-05-06T11:00:00-04:00[America/New_York]"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "tz-count-uid-2",
+        "recurrence_id": null,
+        "summary": "Later sync",
+        "dtstart": "2025-05-06T11:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-06T11:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=2",
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "tz-count-uid",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "tz-count-uid",
+        "recurrence_id": null,
+        "summary": "Morning sync",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;UNTIL=20250506T125959Z",
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "tz-count-uid-2",
+            "reltype": "NEXT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "tz-count-uid",
+        "recurrence_id": "20250505T090000",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T09:30:00-04:00[America/New_York]",
+        "summary": "Morning sync"
+      },
+      {
+        "uid": "tz-count-uid-2",
+        "recurrence_id": "20250506T110000",
+        "dtstart": "2025-05-06T11:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-06T11:30:00-04:00[America/New_York]",
+        "summary": "Later sync"
+      },
+      {
+        "uid": "tz-count-uid-2",
+        "recurrence_id": "20250507T110000",
+        "dtstart": "2025-05-07T11:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-07T11:30:00-04:00[America/New_York]",
+        "summary": "Later sync"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-004",
+    "name": "edit_this_and_future_with_prior_exdate_and_rdate_counts_rrule_candidates_only",
+    "description": "Splitting a COUNT=4 daily series at May 3 (3rd RRULE occurrence) when May 2 is excluded via EXDATE and an extra RDATE exists on May 1 15:00 decrements COUNT by k=2 (the 2 prior RRULE candidates on May 1 and May 2, ignoring the RDATE-only occurrence and counting the EXDATE-excluded RRULE slot) to COUNT=2 on the new-UID segment.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "count-exdate-rdate-1",
+        "summary": "Daily check-in",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "rdate": [
+          "2025-05-01T15:00:00"
+        ],
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "count-exdate-rdate-1",
+      "new_uid": "count-exdate-rdate-2",
+      "recurrence_id": "20250503T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "summary": "Shifted check-in",
+        "dtstart": "2025-05-03T10:00:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "count-exdate-rdate-2",
+        "recurrence_id": null,
+        "summary": "Shifted check-in",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T10:30:00",
+        "rrule": "FREQ=DAILY;COUNT=2",
+        "rdate": [],
+        "exdate": [],
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "count-exdate-rdate-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "count-exdate-rdate-1",
+        "recurrence_id": null,
+        "summary": "Daily check-in",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T085959",
+        "rdate": [
+          "2025-05-01T15:00:00"
+        ],
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ],
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "count-exdate-rdate-2",
+            "reltype": "NEXT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "count-exdate-rdate-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Daily check-in"
+      },
+      {
+        "uid": "count-exdate-rdate-1",
+        "recurrence_id": "20250501T150000",
+        "dtstart": "2025-05-01T15:00:00",
+        "dtend": "2025-05-01T15:30:00",
+        "summary": "Daily check-in"
+      },
+      {
+        "uid": "count-exdate-rdate-2",
+        "recurrence_id": "20250503T100000",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T10:30:00",
+        "summary": "Shifted check-in"
+      },
+      {
+        "uid": "count-exdate-rdate-2",
+        "recurrence_id": "20250504T100000",
+        "dtstart": "2025-05-04T10:00:00",
+        "dtend": "2025-05-04T10:30:00",
+        "summary": "Shifted check-in"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-004",
+    "name": "edit_this_and_future_with_explicit_rrule_count_preserves_new_count",
+    "description": "Splitting a COUNT=4 daily series at May 3 (after 2 prior occurrences) while explicitly specifying rrule='FREQ=WEEKLY;COUNT=3' in the patch preserves COUNT=3 on the new-UID future series without subtracting the 2 prior occurrences.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "explicit-count-1",
+        "summary": "Daily sync",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "explicit-count-1",
+      "new_uid": "explicit-count-2",
+      "recurrence_id": "20250503T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "summary": "Weekly sync",
+        "rrule": "FREQ=WEEKLY;COUNT=3"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "explicit-count-2",
+        "recurrence_id": null,
+        "summary": "Weekly sync",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "rrule": "FREQ=WEEKLY;COUNT=3",
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "explicit-count-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "explicit-count-1",
+        "recurrence_id": null,
+        "summary": "Daily sync",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T085959",
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "explicit-count-2",
+            "reltype": "NEXT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "explicit-count-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Daily sync"
+      },
+      {
+        "uid": "explicit-count-1",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "summary": "Daily sync"
+      },
+      {
+        "uid": "explicit-count-2",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "summary": "Weekly sync"
+      },
+      {
+        "uid": "explicit-count-2",
+        "recurrence_id": "20250510T090000",
+        "dtstart": "2025-05-10T09:00:00",
+        "dtend": "2025-05-10T09:30:00",
+        "summary": "Weekly sync"
+      },
+      {
+        "uid": "explicit-count-2",
+        "recurrence_id": "20250517T090000",
+        "dtstart": "2025-05-17T09:00:00",
+        "dtend": "2025-05-17T09:30:00",
+        "summary": "Weekly sync"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-005",
+    "name": "edit_todo_this_and_future_without_explicit_due_shifts_due",
+    "description": "Editing a daily VTODO from the 3rd instance (2025-05-03) onward with THIS_AND_FUTURE range without specifying due creates a new-UID segment with dtstart=2025-05-03 and due=2025-05-04 (preserving the 1-day duration).",
+    "initial_components": [
+      {
+        "type": "VTODO",
+        "uid": "todo-rec-uid",
+        "summary": "Daily chore",
+        "dtstart": "2025-05-01",
+        "due": "2025-05-02",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "todo-rec-uid",
+      "new_uid": "todo-rec-uid-2",
+      "recurrence_id": "20250503",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "summary": "Updated daily chore"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VTODO",
+        "uid": "todo-rec-uid-2",
+        "recurrence_id": null,
+        "summary": "Updated daily chore",
+        "dtstart": "2025-05-03",
+        "due": "2025-05-04",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "todo-rec-uid",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VTODO",
+        "uid": "todo-rec-uid",
+        "recurrence_id": null,
+        "summary": "Daily chore",
+        "dtstart": "2025-05-01",
+        "due": "2025-05-02",
+        "rrule": "FREQ=DAILY;UNTIL=20250502",
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "todo-rec-uid-2",
+            "reltype": "NEXT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "todo-rec-uid",
+        "recurrence_id": "20250501",
+        "dtstart": "2025-05-01",
+        "due": "2025-05-02",
+        "summary": "Daily chore"
+      },
+      {
+        "uid": "todo-rec-uid",
+        "recurrence_id": "20250502",
+        "dtstart": "2025-05-02",
+        "due": "2025-05-03",
+        "summary": "Daily chore"
+      },
+      {
+        "uid": "todo-rec-uid-2",
+        "recurrence_id": "20250503",
+        "dtstart": "2025-05-03",
+        "due": "2025-05-04",
+        "summary": "Updated daily chore"
+      },
+      {
+        "uid": "todo-rec-uid-2",
+        "recurrence_id": "20250504",
+        "dtstart": "2025-05-04",
+        "due": "2025-05-05",
+        "summary": "Updated daily chore"
+      },
+      {
+        "uid": "todo-rec-uid-2",
+        "recurrence_id": "20250505",
+        "dtstart": "2025-05-05",
+        "due": "2025-05-06",
+        "summary": "Updated daily chore"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-005",
+    "name": "edit_tz_aware_event_this_and_future_without_explicit_start",
+    "description": "Editing the 2nd instance of a timezone-aware VEVENT series (with UNTIL) using THIS_AND_FUTURE range and only a summary patch preserves the series timezone on the new-UID segment's dtstart and dtend.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "tz-no-start-until",
+        "summary": "Morning sync (UNTIL)",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;UNTIL=20250507T130000Z",
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "tz-no-start-until",
+      "new_uid": "tz-no-start-until-2",
+      "recurrence_id": "20250506T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "summary": "Renamed sync"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "tz-no-start-until-2",
+        "recurrence_id": null,
+        "summary": "Renamed sync",
+        "dtstart": "2025-05-06T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-06T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;UNTIL=20250507T130000Z",
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "tz-no-start-until",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "tz-no-start-until",
+        "recurrence_id": null,
+        "summary": "Morning sync (UNTIL)",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;UNTIL=20250506T125959Z",
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "tz-no-start-until-2",
+            "reltype": "NEXT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "tz-no-start-until",
+        "recurrence_id": "20250505T090000",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T09:30:00-04:00[America/New_York]",
+        "summary": "Morning sync (UNTIL)"
+      },
+      {
+        "uid": "tz-no-start-until-2",
+        "recurrence_id": "20250506T090000",
+        "dtstart": "2025-05-06T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-06T09:30:00-04:00[America/New_York]",
+        "summary": "Renamed sync"
+      },
+      {
+        "uid": "tz-no-start-until-2",
+        "recurrence_id": "20250507T090000",
+        "dtstart": "2025-05-07T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-07T09:30:00-04:00[America/New_York]",
+        "summary": "Renamed sync"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-006",
+    "name": "delete_this_and_future_at_previously_overridden_instance",
+    "description": "Deleting with THIS_AND_FUTURE range at an occurrence (May 3) that was previously edited as a single-instance override (with RECURRENCE-ID=20250503T090000 and exdate=[] on the master per R-L2-005) removes the May 3 override and truncates the master series so May 4 and May 5 are also removed.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "override-target-uid",
+        "recurrence_id": "20250503T090000",
+        "summary": "May 3 override",
+        "dtstart": "2025-05-03T10:30:00",
+        "dtend": "2025-05-03T11:00:00",
+        "rrule": null,
+        "sequence": 2
+      },
+      {
+        "type": "VEVENT",
+        "uid": "override-target-uid",
+        "recurrence_id": null,
+        "summary": "Daily series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "exdate": [],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "override-target-uid",
+      "recurrence_id": "20250503T090000",
+      "range": "THIS_AND_FUTURE"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "override-target-uid",
+        "recurrence_id": null,
+        "summary": "Daily series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T085959",
+        "exdate": [],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "override-target-uid",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "summary": "Daily series"
+      },
+      {
+        "uid": "override-target-uid",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "summary": "Daily series"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-006",
+    "name": "delete_this_and_future_purges_subsequent_standalone_override",
+    "description": "Deleting with THIS_AND_FUTURE range at May 2 when a standalone single-instance override exists at May 4 truncates the master series before May 2 and removes the orphaned May 4 override component.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "future-override-uid",
+        "recurrence_id": "20250504T090000",
+        "summary": "May 4 override",
+        "dtstart": "2025-05-04T11:00:00",
+        "dtend": "2025-05-04T11:30:00",
+        "rrule": null,
+        "sequence": 1
+      },
+      {
+        "type": "VEVENT",
+        "uid": "future-override-uid",
+        "recurrence_id": null,
+        "summary": "Daily series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "exdate": [],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "future-override-uid",
+      "recurrence_id": "20250502T090000",
+      "range": "THIS_AND_FUTURE"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "future-override-uid",
+        "recurrence_id": null,
+        "summary": "Daily series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250502T085959",
+        "exdate": [],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "future-override-uid",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "summary": "Daily series"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-006",
+    "name": "delete_this_and_future_at_overridden_instance_with_legacy_master_exdate",
+    "description": "When a calendar stream contains both a RECURRENCE-ID override at May 3 and a legacy EXDATE for May 3 on the master component, deleting May 3 with THIS_AND_FUTURE range still matches the master component's unexcluded recurrence rule, truncates the master series before May 3, prunes the out-of-range EXDATE, and removes the May 3 override.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "legacy-override-uid",
+        "recurrence_id": "20250503T090000",
+        "summary": "May 3 override",
+        "dtstart": "2025-05-03T10:30:00",
+        "dtend": "2025-05-03T11:00:00",
+        "rrule": null,
+        "sequence": 2
+      },
+      {
+        "type": "VEVENT",
+        "uid": "legacy-override-uid",
+        "recurrence_id": null,
+        "summary": "Daily series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "exdate": [
+          "2025-05-03T09:00:00"
+        ],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "legacy-override-uid",
+      "recurrence_id": "20250503T090000",
+      "range": "THIS_AND_FUTURE"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "legacy-override-uid",
+        "recurrence_id": null,
+        "summary": "Daily series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T085959",
+        "exdate": [],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "legacy-override-uid",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "summary": "Daily series"
+      },
+      {
+        "uid": "legacy-override-uid",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "summary": "Daily series"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-006",
+    "name": "edit_this_and_future_migrates_candidate_override_to_new_uid",
+    "description": "Under split_future_override_mode=MIGRATE_TO_FUTURE_SERIES and single_edit_exdate_mode=RFC_OVERRIDE_ONLY, splitting a 4-day series at May 2 (summary change only) re-keys the standalone May 4 override to the new segment's UID (mig-uid-2) while keeping RECURRENCE-ID=20250504T090000.",
+    "modes": {
+      "split_future_override_mode": "MIGRATE_TO_FUTURE_SERIES",
+      "single_edit_exdate_mode": "RFC_OVERRIDE_ONLY"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "mig-uid-1",
+        "recurrence_id": null,
+        "summary": "Daily standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "exdate": [],
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "mig-uid-1",
+        "recurrence_id": "20250504T090000",
+        "summary": "Custom Day 4",
+        "dtstart": "2025-05-04T14:00:00",
+        "dtend": "2025-05-04T14:30:00",
+        "rrule": null,
+        "exdate": [],
+        "sequence": 1
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "mig-uid-1",
+      "new_uid": "mig-uid-2",
+      "recurrence_id": "20250502T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "summary": "Future standup"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "mig-uid-2",
+        "recurrence_id": null,
+        "summary": "Future standup",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "mig-uid-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "mig-uid-1",
+        "recurrence_id": null,
+        "summary": "Daily standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250502T085959",
+        "exdate": [],
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "mig-uid-2",
+            "reltype": "NEXT"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "mig-uid-2",
+        "recurrence_id": "20250504T090000",
+        "summary": "Custom Day 4",
+        "dtstart": "2025-05-04T14:00:00",
+        "dtend": "2025-05-04T14:30:00",
+        "rrule": null,
+        "exdate": [],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "mig-uid-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "summary": "Daily standup"
+      },
+      {
+        "uid": "mig-uid-2",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "summary": "Future standup"
+      },
+      {
+        "uid": "mig-uid-2",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "summary": "Future standup"
+      },
+      {
+        "uid": "mig-uid-2",
+        "recurrence_id": "20250504T090000",
+        "dtstart": "2025-05-04T14:00:00",
+        "summary": "Custom Day 4"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-006",
+    "name": "edit_this_and_future_discards_future_override_under_discard_mode",
+    "description": "Under split_future_override_mode=DISCARD, splitting a 4-day series at May 2 preserves an override before the split (May 1) under the original UID while discarding an override after the split (May 4) so the new segment starts with no overrides.",
+    "modes": {
+      "split_future_override_mode": "DISCARD",
+      "single_edit_exdate_mode": "RFC_OVERRIDE_ONLY"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "disc-uid-1",
+        "recurrence_id": null,
+        "summary": "Daily standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "exdate": [],
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "disc-uid-1",
+        "recurrence_id": "20250501T090000",
+        "summary": "Custom Day 1",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "rrule": null,
+        "exdate": [],
+        "sequence": 1
+      },
+      {
+        "type": "VEVENT",
+        "uid": "disc-uid-1",
+        "recurrence_id": "20250504T090000",
+        "summary": "Custom Day 4",
+        "dtstart": "2025-05-04T14:00:00",
+        "dtend": "2025-05-04T14:30:00",
+        "rrule": null,
+        "exdate": [],
+        "sequence": 1
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "disc-uid-1",
+      "new_uid": "disc-uid-2",
+      "recurrence_id": "20250502T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "summary": "Future standup"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "disc-uid-2",
+        "recurrence_id": null,
+        "summary": "Future standup",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [],
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "disc-uid-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "disc-uid-1",
+        "recurrence_id": null,
+        "summary": "Daily standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250502T085959",
+        "exdate": [],
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "disc-uid-2",
+            "reltype": "NEXT"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "disc-uid-1",
+        "recurrence_id": "20250501T090000",
+        "summary": "Custom Day 1",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "rrule": null,
+        "exdate": [],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "disc-uid-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T10:00:00",
+        "summary": "Custom Day 1"
+      },
+      {
+        "uid": "disc-uid-2",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "summary": "Future standup"
+      },
+      {
+        "uid": "disc-uid-2",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "summary": "Future standup"
+      },
+      {
+        "uid": "disc-uid-2",
+        "recurrence_id": "20250504T090000",
+        "dtstart": "2025-05-04T09:00:00",
+        "summary": "Future standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-007",
+    "name": "delete_this_and_future_prunes_rdate_occurrences_at_or_after_split",
+    "description": "Deleting from May 2 with THIS_AND_FUTURE range on a daily series (May 1..3) that also has a future RDATE on May 10 truncates the RRULE UNTIL bound before May 2 AND removes the May 10 RDATE so only May 1 remains on the timeline.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "rdate-series-1",
+        "summary": "Review Meeting",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "rdate": [
+          "2025-05-10T09:00:00"
+        ],
+        "exdate": []
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "rdate-series-1",
+      "recurrence_id": "20250502T090000",
+      "range": "THIS_AND_FUTURE"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "rdate-series-1",
+        "summary": "Review Meeting",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250502T085959",
+        "rdate": [],
+        "exdate": []
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "rdate-series-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Review Meeting"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-008",
+    "name": "second_this_and_future_split_creates_three_segment_chain",
+    "description": "Applying a second THIS_AND_FUTURE edit on May 5 to Segment 2 (chain-uid-2, May 3..6) of an already-split series leaves Segment 1 (chain-uid-1, May 1..2, sequence=1) untouched, truncates Segment 2 (sequence=1, NEXT -> chain-uid-3, FIRST -> chain-uid-1), and creates Segment 3 (chain-uid-3, sequence=0, FIRST -> chain-uid-1).",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "chain-uid-2",
+        "recurrence_id": null,
+        "summary": "Phase 2 Standup",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "chain-uid-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "chain-uid-1",
+        "recurrence_id": null,
+        "summary": "Phase 1 Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T085959",
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "chain-uid-2",
+            "reltype": "NEXT"
+          }
+        ]
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "chain-uid-2",
+      "new_uid": "chain-uid-3",
+      "recurrence_id": "20250505T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "summary": "Phase 3 Standup"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "chain-uid-3",
+        "recurrence_id": null,
+        "summary": "Phase 3 Standup",
+        "dtstart": "2025-05-05T09:00:00",
+        "dtend": "2025-05-05T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=2",
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "chain-uid-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "chain-uid-2",
+        "recurrence_id": null,
+        "summary": "Phase 2 Standup",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250505T085959",
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "chain-uid-1",
+            "reltype": "FIRST"
+          },
+          {
+            "uid": "chain-uid-3",
+            "reltype": "NEXT"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "chain-uid-1",
+        "recurrence_id": null,
+        "summary": "Phase 1 Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T085959",
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "chain-uid-2",
+            "reltype": "NEXT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "chain-uid-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Phase 1 Standup"
+      },
+      {
+        "uid": "chain-uid-1",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "summary": "Phase 1 Standup"
+      },
+      {
+        "uid": "chain-uid-2",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "summary": "Phase 2 Standup"
+      },
+      {
+        "uid": "chain-uid-2",
+        "recurrence_id": "20250504T090000",
+        "dtstart": "2025-05-04T09:00:00",
+        "dtend": "2025-05-04T09:30:00",
+        "summary": "Phase 2 Standup"
+      },
+      {
+        "uid": "chain-uid-3",
+        "recurrence_id": "20250505T090000",
+        "dtstart": "2025-05-05T09:00:00",
+        "dtend": "2025-05-05T09:30:00",
+        "summary": "Phase 3 Standup"
+      },
+      {
+        "uid": "chain-uid-3",
+        "recurrence_id": "20250506T090000",
+        "dtstart": "2025-05-06T09:00:00",
+        "dtend": "2025-05-06T09:30:00",
+        "summary": "Phase 3 Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-008",
+    "name": "resplit_earlier_segment_inserts_into_next_chain_without_losing_later_segment",
+    "description": "Splitting Segment 1 (chain-uid-1, May 1..2, UNTIL=20250503T085959, NEXT -> chain-uid-2) at May 2 inserts chain-uid-mid into the NEXT chain (chain-uid-1 -> chain-uid-mid -> chain-uid-2, FIRST -> chain-uid-1) while leaving Segment 2 (chain-uid-2, May 3..4) completely intact.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "chain-uid-2",
+        "recurrence_id": null,
+        "summary": "Phase 2 Standup",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=2",
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "chain-uid-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "chain-uid-1",
+        "recurrence_id": null,
+        "summary": "Phase 1 Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T085959",
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "chain-uid-2",
+            "reltype": "NEXT"
+          }
+        ]
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "chain-uid-1",
+      "new_uid": "chain-uid-mid",
+      "recurrence_id": "20250502T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "summary": "Phase 1b Standup"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "chain-uid-2",
+        "recurrence_id": null,
+        "summary": "Phase 2 Standup",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=2",
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "chain-uid-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "chain-uid-mid",
+        "recurrence_id": null,
+        "summary": "Phase 1b Standup",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T085959",
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "chain-uid-2",
+            "reltype": "NEXT"
+          },
+          {
+            "uid": "chain-uid-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "chain-uid-1",
+        "recurrence_id": null,
+        "summary": "Phase 1 Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250502T085959",
+        "sequence": 2,
+        "related_to": [
+          {
+            "uid": "chain-uid-mid",
+            "reltype": "NEXT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "chain-uid-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Phase 1 Standup"
+      },
+      {
+        "uid": "chain-uid-mid",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "summary": "Phase 1b Standup"
+      },
+      {
+        "uid": "chain-uid-2",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00",
+        "dtend": "2025-05-03T09:30:00",
+        "summary": "Phase 2 Standup"
+      },
+      {
+        "uid": "chain-uid-2",
+        "recurrence_id": "20250504T090000",
+        "dtstart": "2025-05-04T09:00:00",
+        "dtend": "2025-05-04T09:30:00",
+        "summary": "Phase 2 Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-009",
+    "name": "expand_legacy_shared_uid_split_calendar_reads_all_segments",
+    "description": "Read-only timeline expansion of a pre-existing calendar containing a legacy shared-UID split segment (RECURRENCE-ID plus RRULE) alongside a truncated master emits occurrences from both segments.",
+    "legacy_input": true,
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "legacy-split-1",
+        "recurrence_id": "20250503T090000",
+        "summary": "Legacy Future Segment",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T10:30:00",
+        "rrule": "FREQ=DAILY;COUNT=2",
+        "sequence": 1
+      },
+      {
+        "type": "VEVENT",
+        "uid": "legacy-split-1",
+        "recurrence_id": null,
+        "summary": "Legacy Prior Master",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T085959",
+        "sequence": 1
+      }
+    ],
+    "operation": {
+      "op": "expand"
+    },
+    "expected_timeline": [
+      {
+        "uid": "legacy-split-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "summary": "Legacy Prior Master"
+      },
+      {
+        "uid": "legacy-split-1",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00",
+        "dtend": "2025-05-02T09:30:00",
+        "summary": "Legacy Prior Master"
+      },
+      {
+        "uid": "legacy-split-1",
+        "recurrence_id": "20250503T100000",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T10:30:00",
+        "summary": "Legacy Future Segment"
+      },
+      {
+        "uid": "legacy-split-1",
+        "recurrence_id": "20250504T100000",
+        "dtstart": "2025-05-04T10:00:00",
+        "dtend": "2025-05-04T10:30:00",
+        "summary": "Legacy Future Segment"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-009",
+    "name": "stray_rrule_on_single_instance_override_suppresses_master_and_emits_once",
+    "description": "Read-only timeline expansion of an imported calendar where a single-instance override carries a stray RRULE while the master continues at/after RECURRENCE-ID suppresses the master slot and emits the override once without expanding the stray RRULE.",
+    "legacy_input": true,
+    "initial_components": [
+      {
+        "type": "VTIMEZONE",
+        "tz_id": "Europe/Amsterdam"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "stray-rrule-1",
+        "recurrence_id": null,
+        "summary": "Weekly Dinner",
+        "dtstart": "2025-10-14T18:00:00+02:00[Europe/Amsterdam]",
+        "dtend": "2025-10-15T00:00:00+02:00[Europe/Amsterdam]",
+        "rrule": "FREQ=WEEKLY;UNTIL=20251028T220000Z",
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "stray-rrule-1",
+        "recurrence_id": "TZID=Europe/Amsterdam:20251021T180000",
+        "summary": "Weekly Dinner (Moved)",
+        "dtstart": "2025-10-20T18:00:00+02:00[Europe/Amsterdam]",
+        "dtend": "2025-10-21T00:00:00+02:00[Europe/Amsterdam]",
+        "rrule": "FREQ=WEEKLY;COUNT=5",
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "expand"
+    },
+    "expected_timeline": [
+      {
+        "uid": "stray-rrule-1",
+        "recurrence_id": "20251014T180000",
+        "dtstart": "2025-10-14T18:00:00+02:00[Europe/Amsterdam]",
+        "dtend": "2025-10-15T00:00:00+02:00[Europe/Amsterdam]",
+        "summary": "Weekly Dinner"
+      },
+      {
+        "uid": "stray-rrule-1",
+        "recurrence_id": "20251021T180000",
+        "dtstart": "2025-10-20T18:00:00+02:00[Europe/Amsterdam]",
+        "dtend": "2025-10-21T00:00:00+02:00[Europe/Amsterdam]",
+        "summary": "Weekly Dinner (Moved)"
+      },
+      {
+        "uid": "stray-rrule-1",
+        "recurrence_id": "20251028T180000",
+        "dtstart": "2025-10-28T18:00:00+01:00[Europe/Amsterdam]",
+        "dtend": "2025-10-29T00:00:00+01:00[Europe/Amsterdam]",
+        "summary": "Weekly Dinner"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-010",
+    "name": "edit_this_and_future_start_shift_realigns_until_exdate_and_rdate",
+    "description": "Splitting an America/New_York series at May 6 with THIS_AND_FUTURE and moving dtstart from 09:00 to 11:00 shifts inherited UNTIL (+2h in wall-clock time so May 8 is not clipped), future EXDATE (keeping May 7 excluded), and future RDATE (moving May 10 to 11:00).",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-shift-1",
+        "recurrence_id": null,
+        "summary": "Morning sync",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;UNTIL=20250508T130000Z",
+        "rdate": [
+          "2025-05-10T09:00:00-04:00[America/New_York]"
+        ],
+        "exdate": [
+          "2025-05-07T09:00:00-04:00[America/New_York]"
+        ],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "taf-shift-1",
+      "new_uid": "taf-shift-2",
+      "recurrence_id": "20250506T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "summary": "Late sync",
+        "dtstart": "2025-05-06T11:00:00-04:00[America/New_York]"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-shift-2",
+        "recurrence_id": null,
+        "summary": "Late sync",
+        "dtstart": "2025-05-06T11:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-06T11:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;UNTIL=20250508T150000Z",
+        "rdate": [
+          "2025-05-10T11:00:00-04:00[America/New_York]"
+        ],
+        "exdate": [
+          "2025-05-07T11:00:00-04:00[America/New_York]"
+        ],
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "taf-shift-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-shift-1",
+        "recurrence_id": null,
+        "summary": "Morning sync",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;UNTIL=20250506T125959Z",
+        "rdate": [],
+        "exdate": [],
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "taf-shift-2",
+            "reltype": "NEXT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "taf-shift-1",
+        "recurrence_id": "20250505T090000",
+        "dtstart": "2025-05-05T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-05T09:30:00-04:00[America/New_York]",
+        "summary": "Morning sync"
+      },
+      {
+        "uid": "taf-shift-2",
+        "recurrence_id": "20250506T110000",
+        "dtstart": "2025-05-06T11:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-06T11:30:00-04:00[America/New_York]",
+        "summary": "Late sync"
+      },
+      {
+        "uid": "taf-shift-2",
+        "recurrence_id": "20250508T110000",
+        "dtstart": "2025-05-08T11:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-08T11:30:00-04:00[America/New_York]",
+        "summary": "Late sync"
+      },
+      {
+        "uid": "taf-shift-2",
+        "recurrence_id": "20250510T110000",
+        "dtstart": "2025-05-10T11:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-10T11:30:00-04:00[America/New_York]",
+        "summary": "Late sync"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-010",
+    "name": "edit_first_instance_this_and_future_start_shift_realigns_until_and_exdate",
+    "description": "Editing the first instance of an UNTIL-bounded series with THIS_AND_FUTURE range and shifting dtstart by +2 hours updates the series in place and shifts both UNTIL and EXDATE by +2 hours.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-first-shift-1",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T090000",
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "taf-first-shift-1",
+      "recurrence_id": "20250501T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "dtstart": "2025-05-01T11:00:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-first-shift-1",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-01T11:00:00",
+        "dtend": "2025-05-01T11:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T110000",
+        "exdate": [
+          "2025-05-02T11:00:00"
+        ],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "taf-first-shift-1",
+        "recurrence_id": "20250501T110000",
+        "dtstart": "2025-05-01T11:00:00",
+        "dtend": "2025-05-01T11:30:00",
+        "summary": "Standup"
+      },
+      {
+        "uid": "taf-first-shift-1",
+        "recurrence_id": "20250503T110000",
+        "dtstart": "2025-05-03T11:00:00",
+        "dtend": "2025-05-03T11:30:00",
+        "summary": "Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-011",
+    "name": "this_and_future_shifts_subsequent_occurrences_preserving_recurrence_id",
+    "description": "A RANGE=THISANDFUTURE override shifts start time by +2h and changes duration from 1h to 1.5h for the named instance and all subsequent instances while preserving each instance's original RECURRENCE-ID.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-shift-1",
+        "recurrence_id": null,
+        "summary": "Original",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T10:00:00Z",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-shift-1",
+        "recurrence_id": "20250503T090000Z",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "Updated",
+        "dtstart": "2025-05-03T11:00:00Z",
+        "dtend": "2025-05-03T12:30:00Z",
+        "sequence": 1
+      }
+    ],
+    "operation": {
+      "op": "expand"
+    },
+    "expected_timeline": [
+      {
+        "uid": "taf-shift-1",
+        "recurrence_id": "20250501T090000Z",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T10:00:00Z",
+        "summary": "Original"
+      },
+      {
+        "uid": "taf-shift-1",
+        "recurrence_id": "20250502T090000Z",
+        "dtstart": "2025-05-02T09:00:00Z",
+        "dtend": "2025-05-02T10:00:00Z",
+        "summary": "Original"
+      },
+      {
+        "uid": "taf-shift-1",
+        "recurrence_id": "20250503T090000Z",
+        "dtstart": "2025-05-03T11:00:00Z",
+        "dtend": "2025-05-03T12:30:00Z",
+        "summary": "Updated"
+      },
+      {
+        "uid": "taf-shift-1",
+        "recurrence_id": "20250504T090000Z",
+        "dtstart": "2025-05-04T11:00:00Z",
+        "dtend": "2025-05-04T12:30:00Z",
+        "summary": "Updated"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-011",
+    "name": "this_and_future_does_not_impact_separate_single_override",
+    "description": "A separate single-instance override after the THISANDFUTURE boundary is not modified or shifted by the RANGE=THISANDFUTURE component.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-single-1",
+        "recurrence_id": null,
+        "summary": "Master",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T10:00:00Z",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-single-1",
+        "recurrence_id": "20250503T090000Z",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "Future",
+        "dtstart": "2025-05-03T11:00:00Z",
+        "dtend": "2025-05-03T12:00:00Z",
+        "sequence": 1
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-single-1",
+        "recurrence_id": "20250504T090000Z",
+        "summary": "Special May 4",
+        "dtstart": "2025-05-04T15:00:00Z",
+        "dtend": "2025-05-04T16:00:00Z",
+        "sequence": 1
+      }
+    ],
+    "operation": {
+      "op": "expand"
+    },
+    "expected_timeline": [
+      {
+        "uid": "taf-single-1",
+        "recurrence_id": "20250501T090000Z",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T10:00:00Z",
+        "summary": "Master"
+      },
+      {
+        "uid": "taf-single-1",
+        "recurrence_id": "20250502T090000Z",
+        "dtstart": "2025-05-02T09:00:00Z",
+        "dtend": "2025-05-02T10:00:00Z",
+        "summary": "Master"
+      },
+      {
+        "uid": "taf-single-1",
+        "recurrence_id": "20250503T090000Z",
+        "dtstart": "2025-05-03T11:00:00Z",
+        "dtend": "2025-05-03T12:00:00Z",
+        "summary": "Future"
+      },
+      {
+        "uid": "taf-single-1",
+        "recurrence_id": "20250504T090000Z",
+        "dtstart": "2025-05-04T15:00:00Z",
+        "dtend": "2025-05-04T16:00:00Z",
+        "summary": "Special May 4"
+      },
+      {
+        "uid": "taf-single-1",
+        "recurrence_id": "20250505T090000Z",
+        "dtstart": "2025-05-05T11:00:00Z",
+        "dtend": "2025-05-05T12:00:00Z",
+        "summary": "Future"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-011",
+    "name": "this_and_future_chained_overrides_slice_sequentially",
+    "description": "Two RANGE=THISANDFUTURE overrides slice the series sequentially into three ranges.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-chain-1",
+        "recurrence_id": null,
+        "summary": "Master",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T10:00:00Z",
+        "rrule": "FREQ=DAILY;COUNT=6",
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-chain-1",
+        "recurrence_id": "20250503T090000Z",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "Phase 1",
+        "dtstart": "2025-05-03T11:00:00Z",
+        "dtend": "2025-05-03T12:00:00Z",
+        "sequence": 1
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-chain-1",
+        "recurrence_id": "20250505T090000Z",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "Phase 2",
+        "dtstart": "2025-05-05T14:00:00Z",
+        "dtend": "2025-05-05T15:00:00Z",
+        "sequence": 2
+      }
+    ],
+    "operation": {
+      "op": "expand"
+    },
+    "expected_timeline": [
+      {
+        "uid": "taf-chain-1",
+        "recurrence_id": "20250501T090000Z",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T10:00:00Z",
+        "summary": "Master"
+      },
+      {
+        "uid": "taf-chain-1",
+        "recurrence_id": "20250502T090000Z",
+        "dtstart": "2025-05-02T09:00:00Z",
+        "dtend": "2025-05-02T10:00:00Z",
+        "summary": "Master"
+      },
+      {
+        "uid": "taf-chain-1",
+        "recurrence_id": "20250503T090000Z",
+        "dtstart": "2025-05-03T11:00:00Z",
+        "dtend": "2025-05-03T12:00:00Z",
+        "summary": "Phase 1"
+      },
+      {
+        "uid": "taf-chain-1",
+        "recurrence_id": "20250504T090000Z",
+        "dtstart": "2025-05-04T11:00:00Z",
+        "dtend": "2025-05-04T12:00:00Z",
+        "summary": "Phase 1"
+      },
+      {
+        "uid": "taf-chain-1",
+        "recurrence_id": "20250505T090000Z",
+        "dtstart": "2025-05-05T14:00:00Z",
+        "dtend": "2025-05-05T15:00:00Z",
+        "summary": "Phase 2"
+      },
+      {
+        "uid": "taf-chain-1",
+        "recurrence_id": "20250506T090000Z",
+        "dtstart": "2025-05-06T14:00:00Z",
+        "dtend": "2025-05-06T15:00:00Z",
+        "summary": "Phase 2"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-011",
+    "name": "this_and_future_shifted_earlier_orders_chronologically",
+    "description": "Shifting a RANGE=THISANDFUTURE override earlier interleaves with prior master occurrences and yields a chronologically ordered timeline.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-earlier-1",
+        "recurrence_id": null,
+        "summary": "Master",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T09:30:00Z",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-earlier-1",
+        "recurrence_id": "20250504T090000Z",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "Earlier",
+        "dtstart": "2025-05-02T08:00:00Z",
+        "dtend": "2025-05-02T08:30:00Z",
+        "sequence": 1
+      }
+    ],
+    "operation": {
+      "op": "expand"
+    },
+    "expected_timeline": [
+      {
+        "uid": "taf-earlier-1",
+        "recurrence_id": "20250501T090000Z",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T09:30:00Z",
+        "summary": "Master"
+      },
+      {
+        "uid": "taf-earlier-1",
+        "recurrence_id": "20250504T090000Z",
+        "dtstart": "2025-05-02T08:00:00Z",
+        "dtend": "2025-05-02T08:30:00Z",
+        "summary": "Earlier"
+      },
+      {
+        "uid": "taf-earlier-1",
+        "recurrence_id": "20250502T090000Z",
+        "dtstart": "2025-05-02T09:00:00Z",
+        "dtend": "2025-05-02T09:30:00Z",
+        "summary": "Master"
+      },
+      {
+        "uid": "taf-earlier-1",
+        "recurrence_id": "20250505T090000Z",
+        "dtstart": "2025-05-03T08:00:00Z",
+        "dtend": "2025-05-03T08:30:00Z",
+        "summary": "Earlier"
+      },
+      {
+        "uid": "taf-earlier-1",
+        "recurrence_id": "20250503T090000Z",
+        "dtstart": "2025-05-03T09:00:00Z",
+        "dtend": "2025-05-03T09:30:00Z",
+        "summary": "Master"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-011",
+    "name": "this_and_future_with_own_rrule_truncates_master",
+    "description": "A legacy recurring RANGE=THISANDFUTURE component truncates the prior master before its boundary and expands its own RRULE.",
+    "legacy_input": true,
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-rrule-1",
+        "recurrence_id": null,
+        "summary": "Master",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T10:00:00Z",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-rrule-1",
+        "recurrence_id": "20250503T090000Z",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "New Rule",
+        "dtstart": "2025-05-03T11:00:00Z",
+        "dtend": "2025-05-03T12:00:00Z",
+        "rrule": "FREQ=DAILY;COUNT=2;INTERVAL=2",
+        "sequence": 1
+      }
+    ],
+    "operation": {
+      "op": "expand"
+    },
+    "expected_timeline": [
+      {
+        "uid": "taf-rrule-1",
+        "recurrence_id": "20250501T090000Z",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T10:00:00Z",
+        "summary": "Master"
+      },
+      {
+        "uid": "taf-rrule-1",
+        "recurrence_id": "20250502T090000Z",
+        "dtstart": "2025-05-02T09:00:00Z",
+        "dtend": "2025-05-02T10:00:00Z",
+        "summary": "Master"
+      },
+      {
+        "uid": "taf-rrule-1",
+        "recurrence_id": "20250503T110000Z",
+        "dtstart": "2025-05-03T11:00:00Z",
+        "dtend": "2025-05-03T12:00:00Z",
+        "summary": "New Rule"
+      },
+      {
+        "uid": "taf-rrule-1",
+        "recurrence_id": "20250505T110000Z",
+        "dtstart": "2025-05-05T11:00:00Z",
+        "dtend": "2025-05-05T12:00:00Z",
+        "summary": "New Rule"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-011",
+    "name": "this_and_future_tzid_preserves_wall_time_across_dst",
+    "description": "A TZID-aware RANGE=THISANDFUTURE override in America/New_York (negative UTC offset) matches its own slot and preserves local wall-clock time across spring-forward DST.",
+    "initial_components": [
+      {
+        "type": "VTIMEZONE",
+        "tz_id": "America/New_York"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-ny-dst",
+        "recurrence_id": null,
+        "summary": "Daily",
+        "dtstart": "2026-03-06T09:00:00-05:00[America/New_York]",
+        "dtend": "2026-03-06T10:00:00-05:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-ny-dst",
+        "recurrence_id": "TZID=America/New_York:20260307T090000",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "Shifted",
+        "dtstart": "2026-03-07T11:00:00-05:00[America/New_York]",
+        "dtend": "2026-03-07T12:00:00-05:00[America/New_York]",
+        "sequence": 1
+      }
+    ],
+    "operation": {
+      "op": "expand"
+    },
+    "expected_timeline": [
+      {
+        "uid": "taf-ny-dst",
+        "recurrence_id": "20260306T090000",
+        "dtstart": "2026-03-06T09:00:00-05:00[America/New_York]",
+        "dtend": "2026-03-06T10:00:00-05:00[America/New_York]",
+        "summary": "Daily"
+      },
+      {
+        "uid": "taf-ny-dst",
+        "recurrence_id": "20260307T090000",
+        "dtstart": "2026-03-07T11:00:00-05:00[America/New_York]",
+        "dtend": "2026-03-07T12:00:00-05:00[America/New_York]",
+        "summary": "Shifted"
+      },
+      {
+        "uid": "taf-ny-dst",
+        "recurrence_id": "20260308T090000",
+        "dtstart": "2026-03-08T11:00:00-04:00[America/New_York]",
+        "dtend": "2026-03-08T12:00:00-04:00[America/New_York]",
+        "summary": "Shifted"
+      },
+      {
+        "uid": "taf-ny-dst",
+        "recurrence_id": "20260309T090000",
+        "dtstart": "2026-03-09T11:00:00-04:00[America/New_York]",
+        "dtend": "2026-03-09T12:00:00-04:00[America/New_York]",
+        "summary": "Shifted"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-011",
+    "name": "this_and_future_all_day_date_shift",
+    "description": "An all-day DATE RANGE=THISANDFUTURE override shifts subsequent DATE occurrences by +1 day while preserving original DATE RECURRENCE-IDs.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-date-1",
+        "recurrence_id": null,
+        "summary": "All Day",
+        "dtstart": "2025-05-01",
+        "dtend": "2025-05-02",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-date-1",
+        "recurrence_id": "20250503",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "Shifted Day",
+        "dtstart": "2025-05-04",
+        "dtend": "2025-05-05",
+        "sequence": 1
+      }
+    ],
+    "operation": {
+      "op": "expand"
+    },
+    "expected_timeline": [
+      {
+        "uid": "taf-date-1",
+        "recurrence_id": "20250501",
+        "dtstart": "2025-05-01",
+        "dtend": "2025-05-02",
+        "summary": "All Day"
+      },
+      {
+        "uid": "taf-date-1",
+        "recurrence_id": "20250502",
+        "dtstart": "2025-05-02",
+        "dtend": "2025-05-03",
+        "summary": "All Day"
+      },
+      {
+        "uid": "taf-date-1",
+        "recurrence_id": "20250503",
+        "dtstart": "2025-05-04",
+        "dtend": "2025-05-05",
+        "summary": "Shifted Day"
+      },
+      {
+        "uid": "taf-date-1",
+        "recurrence_id": "20250504",
+        "dtstart": "2025-05-05",
+        "dtend": "2025-05-06",
+        "summary": "Shifted Day"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-011",
+    "name": "this_and_future_floating_chained_overrides",
+    "description": "Floating DATE-TIME RANGE=THISANDFUTURE overrides compare and slice bounds in naive wall-clock space.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-float-1",
+        "recurrence_id": null,
+        "summary": "Master",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-float-1",
+        "recurrence_id": "20250502T090000",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "Phase 1",
+        "dtstart": "2025-05-02T10:00:00",
+        "dtend": "2025-05-02T11:00:00",
+        "sequence": 1
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-float-1",
+        "recurrence_id": "20250504T090000",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "Phase 2",
+        "dtstart": "2025-05-04T11:00:00",
+        "dtend": "2025-05-04T12:00:00",
+        "sequence": 2
+      }
+    ],
+    "operation": {
+      "op": "expand"
+    },
+    "expected_timeline": [
+      {
+        "uid": "taf-float-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "summary": "Master"
+      },
+      {
+        "uid": "taf-float-1",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T10:00:00",
+        "dtend": "2025-05-02T11:00:00",
+        "summary": "Phase 1"
+      },
+      {
+        "uid": "taf-float-1",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T10:00:00",
+        "dtend": "2025-05-03T11:00:00",
+        "summary": "Phase 1"
+      },
+      {
+        "uid": "taf-float-1",
+        "recurrence_id": "20250504T090000",
+        "dtstart": "2025-05-04T11:00:00",
+        "dtend": "2025-05-04T12:00:00",
+        "summary": "Phase 2"
+      },
+      {
+        "uid": "taf-float-1",
+        "recurrence_id": "20250505T090000",
+        "dtstart": "2025-05-05T11:00:00",
+        "dtend": "2025-05-05T12:00:00",
+        "summary": "Phase 2"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-011",
+    "name": "this_and_future_recurring_segment_followed_by_non_recurring_override",
+    "description": "A legacy recurring RANGE=THISANDFUTURE segment truncates the master and is itself sliced by a strictly later non-recurring RANGE=THISANDFUTURE override.",
+    "legacy_input": true,
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-seg-ov-1",
+        "recurrence_id": null,
+        "summary": "Master",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T10:00:00Z",
+        "rrule": "FREQ=DAILY;COUNT=6",
+        "sequence": 0
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-seg-ov-1",
+        "recurrence_id": "20250503T090000Z",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "Segment 2",
+        "dtstart": "2025-05-03T11:00:00Z",
+        "dtend": "2025-05-03T12:00:00Z",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "sequence": 1
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-seg-ov-1",
+        "recurrence_id": "20250505T110000Z",
+        "recurrence_id_range": "THISANDFUTURE",
+        "summary": "Override 3",
+        "dtstart": "2025-05-05T14:00:00Z",
+        "dtend": "2025-05-05T15:00:00Z",
+        "sequence": 2
+      }
+    ],
+    "operation": {
+      "op": "expand"
+    },
+    "expected_timeline": [
+      {
+        "uid": "taf-seg-ov-1",
+        "recurrence_id": "20250501T090000Z",
+        "dtstart": "2025-05-01T09:00:00Z",
+        "dtend": "2025-05-01T10:00:00Z",
+        "summary": "Master"
+      },
+      {
+        "uid": "taf-seg-ov-1",
+        "recurrence_id": "20250502T090000Z",
+        "dtstart": "2025-05-02T09:00:00Z",
+        "dtend": "2025-05-02T10:00:00Z",
+        "summary": "Master"
+      },
+      {
+        "uid": "taf-seg-ov-1",
+        "recurrence_id": "20250503T110000Z",
+        "dtstart": "2025-05-03T11:00:00Z",
+        "dtend": "2025-05-03T12:00:00Z",
+        "summary": "Segment 2"
+      },
+      {
+        "uid": "taf-seg-ov-1",
+        "recurrence_id": "20250504T110000Z",
+        "dtstart": "2025-05-04T11:00:00Z",
+        "dtend": "2025-05-04T12:00:00Z",
+        "summary": "Segment 2"
+      },
+      {
+        "uid": "taf-seg-ov-1",
+        "recurrence_id": "20250505T110000Z",
+        "dtstart": "2025-05-05T14:00:00Z",
+        "dtend": "2025-05-05T15:00:00Z",
+        "summary": "Override 3"
+      },
+      {
+        "uid": "taf-seg-ov-1",
+        "recurrence_id": "20250506T110000Z",
+        "dtstart": "2025-05-06T14:00:00Z",
+        "dtend": "2025-05-06T15:00:00Z",
+        "summary": "Override 3"
+      }
+    ]
+  }
+]

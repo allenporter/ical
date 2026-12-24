@@ -20,17 +20,9 @@ from .oracle.policy import (
     policy_from_modes,
     single_axis_policies,
 )
-from .scenario_runner import execute_scenario
-from .schema import (
-    RULES_DIR,
-    effective_scenario_modes,
-    load_all_scenarios,
-    load_rules_from_path,
-)
+from .scenario_runner import SCENARIOS_DIR, execute_scenario, load_scenarios
 
-ALL_RULES = load_rules_from_path(RULES_DIR)
-ALL_SCENARIOS = load_all_scenarios()
-RULES_BY_ID = {r.id: r for r in ALL_RULES}
+ALL_SCENARIOS = load_scenarios()
 
 SINGLE_AXIS_ICAL_POLICIES = single_axis_policies(ICAL_POLICY)
 EDIT_AND_EXDATE_AXIS_POLICIES = [
@@ -46,11 +38,11 @@ EDIT_AND_EXDATE_AXIS_POLICIES = [
 ]
 
 
-def test_scenario_count_and_rule_count() -> None:
-    """Ensure spec rules and scenarios are discovered."""
-    rule_files = list(RULES_DIR.rglob("*.json"))
-    assert rule_files
-    assert ALL_SCENARIOS
+def test_scenario_count() -> None:
+    """Ensure all layer scenario files and scenarios are discovered."""
+    scenario_files = sorted(SCENARIOS_DIR.glob("*.json"))
+    assert len(scenario_files) == 5
+    assert len(ALL_SCENARIOS) == 81
 
 
 @pytest.mark.parametrize(
@@ -71,8 +63,7 @@ def test_all_rule_scenarios(
         f"[{rule_id} #{scen_idx} {scen_name}] actual_timeline != expected_timeline"
     )
 
-    rule = RULES_BY_ID[rule_id]
-    eff_modes = effective_scenario_modes(rule, rule.scenarios[scen_idx])
+    eff_modes = {m: [opt] for m, opt in scenario.get("modes", {}).items()}
     default_policy = policy_from_modes(scenario.get("modes"))
     compatible = [
         p for p in SINGLE_AXIS_ICAL_POLICIES if is_policy_compatible(p, eff_modes)
