@@ -25,9 +25,11 @@ from ical.timezone import Observance, Timezone
 from ical.todo import Todo
 from ical.types.recur import (
     Frequency,
+    MonthValue,
     Range,
     Recur,
     RecurrenceId,
+    Skip,
     Weekday,
     WeekdayValue,
 )
@@ -1699,3 +1701,72 @@ def test_recurrence_id_keeps_local_tzinfo_when_not_ambiguous_fold1(
     assert parsed_rid == expected_str
     assert parsed_rid is not None
     assert parsed_rid.tzinfo == ny
+
+
+@pytest.mark.parametrize(
+    ("rrule", "expected"),
+    [
+        (
+            "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;BYMONTHDAY=8;SKIP=FORWARD",
+            "FREQ=YEARLY;BYMONTHDAY=8;BYMONTH=5L;RSCALE=HEBREW;SKIP=FORWARD",
+        ),
+        (
+            "rscale=islamic-civil;FREQ=YEARLY;BYMONTH=9",
+            "FREQ=YEARLY;BYMONTH=9;RSCALE=ISLAMIC-CIVIL",
+        ),
+        (
+            "RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=OMIT",
+            "FREQ=YEARLY;RSCALE=GREGORIAN;SKIP=OMIT",
+        ),
+    ],
+    ids=["hebrew-leap-month", "lowercase-name", "gregorian-omit"],
+)
+def test_rscale_round_trip(rrule: str, expected: str) -> None:
+    """RSCALE, SKIP and leap months survive parsing and serializing."""
+    assert Recur.from_rrule(rrule).as_rrule_str() == expected
+
+
+def test_rscale_fields_are_typed() -> None:
+    """RSCALE and SKIP are typed fields rather than extra values."""
+    recur = Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;SKIP=BACKWARD")
+    assert recur.rscale == "HEBREW"
+    assert recur.skip is Skip.BACKWARD
+    assert recur.by_month == [MonthValue(5, leap=True)]
+    assert recur.model_extra == {}
+
+
+def test_plain_by_month_stays_int() -> None:
+    """A BYMONTH value without a leap marker is a plain int."""
+    recur = Recur.from_rrule("FREQ=YEARLY;BYMONTH=4")
+    assert recur.by_month == [4]
+    assert type(recur.by_month[0]) is int
+
+
+@pytest.mark.parametrize(
+    "rrule",
+    [
+        "FREQ=YEARLY;SKIP=FORWARD",
+        "FREQ=YEARLY;BYMONTH=5L",
+        "RSCALE=HEBREW;FREQ=YEARLY;SKIP=SIDEWAYS",
+        "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=0",
+        "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=L",
+    ],
+    ids=[
+        "skip-without-rscale",
+        "leap-without-rscale",
+        "bad-skip",
+        "month-zero",
+        "bare-leap",
+    ],
+)
+def test_invalid_rscale_parts(rrule: str) -> None:
+    """Invalid RSCALE related rule parts are rejected."""
+    with pytest.raises(ValueError):
+        Recur.from_rrule(rrule)
+
+
+def test_rscale_relaxes_gregorian_month_range() -> None:
+    """RSCALE lifts the Gregorian upper bound on BYMONTH."""
+    assert Recur.from_rrule("RSCALE=ETHIOPIC;FREQ=YEARLY;BYMONTH=13").by_month == [13]
+    with pytest.raises(ValueError):
+        Recur.from_rrule("FREQ=YEARLY;BYMONTH=13")
