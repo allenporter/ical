@@ -42,7 +42,7 @@ _COMPONENT_FIELD_MODELS: dict[str, tuple[type[ComponentModel], str]] = {
     "journal": (Journal, "VJOURNAL"),
     "freebusy": (FreeBusy, "VFREEBUSY"),
 }
-CALENDAR_COMPONENT_KEYS = ("vtimezone", "vevent", "vtodo", "vjournal", "vfreebusy")
+_COMPONENT_KEYS = ("vtimezone", "vevent", "vtodo", "vjournal", "vfreebusy")
 
 
 class Calendar(ComponentModel):
@@ -195,7 +195,7 @@ class Calendar(ComponentModel):
             return handler(values)
         skip_invalid = get_parse_context().skip_invalid_components
         if skip_invalid:
-            for key in CALENDAR_COMPONENT_KEYS:
+            for key in _COMPONENT_KEYS:
                 raw_val = values.get(key)
                 if isinstance(raw_val, list) and any(
                     isinstance(item, ParsedProperty) for item in raw_val

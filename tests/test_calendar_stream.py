@@ -1127,13 +1127,13 @@ def test_default_from_ics_ignores_stray_root_component() -> None:
         pytest.param("\r\n\r\n", "Calendar stream is empty", id="blank-lines"),
         pytest.param(
             "BEGIN:VEVENT\nUID:root-event\nEND:VEVENT\n",
-            "Expected VCALENDAR root component, got VEVENT",
+            "Unsupported component VEVENT inside STREAM",
             id="non-vcalendar-root-only",
         ),
         pytest.param(
             "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\nEND:VCALENDAR\n"
             "BEGIN:VEVENT\nUID:stray\nEND:VEVENT\n",
-            "Expected VCALENDAR root component, got VEVENT",
+            "Unsupported component VEVENT inside STREAM",
             id="vcalendar-plus-stray-root-vevent",
         ),
         pytest.param(
@@ -1163,6 +1163,20 @@ def test_default_from_ics_ignores_stray_root_component() -> None:
             "END:VCALENDAR\n",
             "VEVENT must be a component block",
             id="component-named-property",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:VEVENT\nUID:ev-1\nDTSTART:20260101T100000Z\n"
+            "BEGIN:X-SUB\nEND:X-SUB\nEND:VEVENT\nEND:VCALENDAR\n",
+            "Unsupported component X-SUB inside VEVENT",
+            id="nested-unknown-subcomponent-in-vevent",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:VEVENT\nUID:ev-1\nDTSTART:20260101T100000Z\n"
+            "VALARM:bogus\nEND:VEVENT\nEND:VCALENDAR\n",
+            "VALARM must be a component block",
+            id="nested-component-named-property-in-vevent",
         ),
         pytest.param(
             "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\nEND:VCALENDAR\n"

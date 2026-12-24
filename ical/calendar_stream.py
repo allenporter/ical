@@ -37,11 +37,11 @@ from __future__ import annotations
 
 import base64
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from pydantic import Field
 
-from .calendar import CALENDAR_COMPONENT_KEYS, Calendar
+from .calendar import Calendar
 from .component import ComponentModel
 from .parsing.component import (
     EncodeOptions,
@@ -50,7 +50,6 @@ from .parsing.component import (
     parse_content,
 )
 from .exceptions import CalendarFetchError, CalendarParseError
-from .types.extra import ExtraComponent, parse_extra_component
 
 if TYPE_CHECKING:
     import aiohttp
@@ -79,43 +78,6 @@ def _encode_basic_auth(username: str, password: str) -> str:
     return encode_basic_auth(username, password)
 
 
-def _validate_strict_stream(components: list[ParsedComponent]) -> None:
-    """Reject empty streams, non-VCALENDAR roots, and unknown VCALENDAR entries."""
-    if not components:
-        raise CalendarParseError("Calendar stream is empty")
-    for component in components:
-        if component.name != "vcalendar":
-            raise CalendarParseError(
-                f"Expected VCALENDAR root component, got {component.name.upper()}"
-            )
-        for prop in component.properties:
-            if prop.name in CALENDAR_COMPONENT_KEYS:
-                raise CalendarParseError(
-                    f"The calendar is not valid: {prop.name.upper()} must be a component block"
-                )
-        for subcomponent in component.components:
-            if subcomponent.name not in CALENDAR_COMPONENT_KEYS:
-                raise CalendarParseError(
-                    f"Unsupported component {subcomponent.name.upper()} inside VCALENDAR"
-                )
-
-
-def _calendar_dict_from_component(component: ParsedComponent) -> dict[str, Any]:
-    """Convert a VCALENDAR ParsedComponent to a dict, preserving unknown sub-components."""
-    result: dict[str, Any] = {}
-    for prop in component.properties:
-        result.setdefault(prop.name, []).append(prop)
-    extra_components: list[ExtraComponent] = []
-    for subcomponent in component.components:
-        if subcomponent.name in CALENDAR_COMPONENT_KEYS:
-            result.setdefault(subcomponent.name, []).append(subcomponent.as_dict())
-        else:
-            extra_components.append(parse_extra_component(subcomponent))
-    if extra_components:
-        result["extra_components"] = extra_components
-    return result
-
-
 class CalendarStream(ComponentModel):
     """A container that is a collection of calendaring information.
 
@@ -131,19 +93,16 @@ class CalendarStream(ComponentModel):
 
         When `strict=True`, raise `CalendarParseError` if the stream is empty,
         contains any non-`VCALENDAR` root component, contains a component-named
-        property on `VCALENDAR`, or contains an unrecognized sub-component
-        directly inside `VCALENDAR`. This check composes with
-        `allow_partial_parse()`, which only skips malformed known components.
+        property, or contains an unrecognized sub-component anywhere in the
+        component hierarchy. This check composes with `allow_partial_parse()`,
+        which only skips malformed known components.
         """
         components = parse_content(content)
-        if strict:
-            _validate_strict_stream(components)
-        result: dict[str, list] = {"vcalendar": []}
-        for component in components:
-            if component.name == "vcalendar":
-                result["vcalendar"].append(_calendar_dict_from_component(component))
-            else:
-                result.setdefault(component.name, []).append(component.as_dict())
+        if strict and not components:
+            raise CalendarParseError("Calendar stream is empty")
+        root = ParsedComponent(name="stream", components=components)
+        result = cls._component_to_dict(root, strict=strict)
+        result.setdefault("vcalendar", [])
         _LOGGER.debug("Parsing object %s", result)
         return cls(**result)
 
