@@ -237,10 +237,6 @@ class Timezone(ComponentModel):
         if not rule:
             raise ValueError("Unsupported timezoneinfo had no rule")
 
-        dst_offset = rule.std.offset
-        if rule.dst:
-            dst_offset = rule.dst.offset
-
         if (
             rule.dst
             and isinstance(rule.dst_start, tz_rule.RuleDate)
@@ -250,7 +246,7 @@ class Timezone(ComponentModel):
                 Observance(
                     tz_name=[rule.std.name],
                     tz_offset_to=UtcOffset(offset=rule.std.offset),
-                    tz_offset_from=UtcOffset(offset=dst_offset),
+                    tz_offset_from=UtcOffset(offset=rule.dst.offset),
                     rrule=Recur.from_rrule(rrule_str),
                     dtstart=obs_start,
                 )
@@ -271,7 +267,7 @@ class Timezone(ComponentModel):
                 Observance(
                     tz_name=[rule.std.name],
                     tz_offset_to=UtcOffset(offset=rule.std.offset),
-                    tz_offset_from=UtcOffset(offset=dst_offset),
+                    tz_offset_from=UtcOffset(offset=rule.std.offset),
                     dtstart=start,
                 )
             ]

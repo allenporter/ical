@@ -6,6 +6,7 @@ from collections.abc import Generator
 import copy
 import datetime
 import inspect
+from unittest.mock import patch
 import zoneinfo
 from typing import Any, cast
 
@@ -181,6 +182,36 @@ def test_invalid_tzif_key() -> None:
 
     with pytest.raises(TimezoneInfoError, match=r"Unable to find timezone"):
         Timezone.from_tzif("invalid")
+
+
+@pytest.mark.parametrize(
+    ("tz_str", "expected_offset"),
+    [
+        pytest.param("EST5EDT", datetime.timedelta(hours=-5), id="dst-without-dates"),
+        pytest.param(
+            "<+0330>-3:30<+0430>,J79/24,J263/24",
+            datetime.timedelta(hours=3, minutes=30),
+            id="dst-with-julian-days",
+        ),
+    ],
+)
+def test_from_tzif_dst_without_rule_dates_uses_std_offset_for_tz_offset_from(
+    tz_str: str,
+    expected_offset: datetime.timedelta,
+) -> None:
+    """Rules with DST but no RuleDate transitions emit standard-only offsets."""
+    with patch(
+        "ical.tzif.timezoneinfo.read_rule",
+        return_value=tz_rule.parse_tz_rule(tz_str),
+    ):
+        vtz = Timezone.from_tzif("Custom/NoRuleDate")
+
+    assert vtz.daylight == []
+    assert len(vtz.standard) == 1
+    assert vtz.standard[0].tz_offset_to.offset == expected_offset
+    assert vtz.standard[0].tz_offset_from.offset == expected_offset
+    ics_tz = IcsTimezoneInfo.from_timezone(vtz)
+    assert ics_tz.utcoffset(datetime.datetime(2005, 6, 15, 12, 0)) == expected_offset
 
 
 @freeze_time("2022-08-22 12:30:00")
