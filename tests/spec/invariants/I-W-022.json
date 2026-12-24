@@ -1,0 +1,94 @@
+{
+  "id": "I-W-022",
+  "title": "RFC 7529 RSCALE, SKIP, Leap-Month Suffix, and Extended Numeric Ranges",
+  "scope": "WIRE",
+  "authority": "RFC_7529",
+  "citations": [
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 4",
+      "line_start": 298,
+      "line_end": 310,
+      "verbatim_quote": "When \"RSCALE\" is present, the other changes to \"RRULE\" are:\n\n   1.  Elements that include numeric values (e.g., \"BYYEARDAY\") have\n       numeric ranges defined by the \"RSCALE\" value (i.e., in some\n       calendar systems there might be more than 366 days in a year).\n\n   2.  Month numbers can include an \"L\" suffix to indicate that the\n       specified month is a leap month in the corresponding calendar\n       system (see Section 4.2).\n\n   3.  A \"SKIP\" element is added to define how \"missing\" instances are\n       handled (see Section 4.1)."
+    },
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 4",
+      "line_start": 314,
+      "line_end": 331,
+      "verbatim_quote": "; recur-rule-part is extended from RFC 5545\n   recur-rule-part =/   (\"RSCALE\" \"=\" rscale)\n                      / (\"SKIP\" \"=\" skip)\n\n   rscale          = (iana-token  ; A CLDR-registered calendar system\n                                  ; name.\n                    / x-name)     ; A non-standard, experimental\n                                  ; calendar system name.\n                                  ; Names are case insensitive,\n                                  ; but uppercase values are preferred.\n\n   skip            = (\"OMIT\" / \"BACKWARD\" / \"FORWARD\")\n                    ; Optional, with default value \"OMIT\", and\n                    ; MUST NOT be present unless \"RSCALE\" is present.\n\n   monthnum        = 1*2DIGIT  [\"L\"]\n                    ; Existing element modified to include a leap\n                    ; month indicator suffix."
+    },
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 4.2",
+      "line_start": 483,
+      "line_end": 493,
+      "verbatim_quote": "Leap months can occur in different calendar systems.  For such\n   calendar systems, the following rules are applied for \"identifying\"\n   months:\n\n   1.  Numeric values 1 through N are used to identify regular, non-\n       leap, months (where N is the number of months in a regular, non-\n       leap, year).\n\n   2.  The suffix \"L\" is added to the regular month number to indicate a\n       leap month that follows the regular month, e.g., \"5L\" is a leap\n       month that follows the 5th regular month in the year."
+    }
+  ],
+  "statement": "Every RRULE RSCALE value conforms to case-insensitive iana-token or x-name syntax (including RSCALE=GREGORIAN); SKIP accepts only OMIT, BACKWARD, or FORWARD (case-insensitive, default OMIT) and MUST NOT appear unless RSCALE is present; BYMONTH leap-month 'L' suffixes (e.g., 5L) and extended numeric ranges (BYMONTH > 12, |BYYEARDAY| > 366) are valid only when RSCALE is present; and round-trip serialization preserves RSCALE, non-default SKIP, and leap-month BYMONTH suffixes.",
+  "rationale": "RFC 7529 gates SKIP, leap-month 'L' notation, and extended calendar-system numeric ranges behind the presence of RSCALE so legacy RFC 5545 Gregorian RRULE semantics remain unchanged when RSCALE is omitted.",
+  "check": "wire_rfc7529_rscale_skip_and_leap_month",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "rscale_chinese_ethiopic_and_hebrew_extended_ranges",
+      "description": "RSCALE=CHINESE, RSCALE=ETHIOPIC with BYMONTH=13, and RSCALE=HEBREW with BYYEARDAY=385 and BYMONTH=5L.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:cny-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:RSCALE=CHINESE;FREQ=YEARLY\r\nSUMMARY:Chinese New Year\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:eth-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130906\r\nRRULE:RSCALE=ETHIOPIC;FREQ=MONTHLY;BYMONTH=13\r\nSUMMARY:Ethiopic 13th month\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:heb-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140208\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;BYMONTHDAY=8;BYYEARDAY=385;SKIP=FORWARD\r\nSUMMARY:Hebrew leap month\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "rscale_gregorian_skip_and_case_insensitive_vtodo",
+      "description": "RSCALE=GREGORIAN with SKIP=FORWARD on VEVENT and lowercase rscale/skip/leap-month suffix on VTODO.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:greg-skip-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nRRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD\r\nSUMMARY:Leap Day\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:heb-lower-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140208\r\nRRULE:rscale=hebrew;freq=yearly;bymonth=5l;bymonthday=8;skip=backward\r\nSUMMARY:Lowercase RSCALE\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "plain_gregorian_without_rscale_and_vtimezone_skip_omit",
+      "description": "Plain RFC 5545 RRULE without RSCALE/SKIP alongside VTIMEZONE STANDARD with RSCALE=GREGORIAN;SKIP=OMIT.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Example/Zone\r\nBEGIN:STANDARD\r\nDTSTART:20201101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nRRULE:RSCALE=GREGORIAN;FREQ=YEARLY;BYMONTH=11;BYDAY=1SU;SKIP=OMIT\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:plain-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nRRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29\r\nSUMMARY:Plain Gregorian\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "roundtrip_preserves_rscale_skip_and_leap_month",
+      "description": "Round-trip preserves RSCALE, non-default SKIP=FORWARD, and BYMONTH=5L while allowing default SKIP=OMIT to be omitted.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rt-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140208\r\nRRULE:rscale=hebrew;FREQ=YEARLY;BYMONTH=5l;BYMONTHDAY=8;SKIP=FORWARD\r\nSUMMARY:Hebrew Anniversary\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:rt-2\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:RSCALE=CHINESE;FREQ=YEARLY;SKIP=OMIT\r\nSUMMARY:CNY default skip\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rt-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140208\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;BYMONTHDAY=8;SKIP=FORWARD\r\nSUMMARY:Hebrew Anniversary\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:rt-2\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:RSCALE=CHINESE;FREQ=YEARLY\r\nSUMMARY:CNY default skip\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "skip_without_rscale",
+      "description": "SKIP=FORWARD appears without RSCALE, violating RFC 7529 Section 4 MUST NOT.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-skip-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nRRULE:FREQ=YEARLY;SKIP=FORWARD\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_skip_value",
+      "description": "SKIP specifies an unrecognized value NEAREST outside OMIT/BACKWARD/FORWARD.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-skip-2\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nRRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=NEAREST\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "leap_month_suffix_without_rscale",
+      "description": "BYMONTH=5L uses the leap-month 'L' suffix without RSCALE present.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-leap-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140208\r\nRRULE:FREQ=YEARLY;BYMONTH=5L\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "extended_bymonth_13_without_rscale",
+      "description": "BYMONTH=13 exceeds RFC 5545 range 1..12 without RSCALE present.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-m13-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130906\r\nRRULE:FREQ=MONTHLY;BYMONTH=13\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "extended_byyearday_385_without_rscale",
+      "description": "BYYEARDAY=385 exceeds RFC 5545 range +/-366 without RSCALE present.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-yd-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140101\r\nRRULE:FREQ=YEARLY;BYYEARDAY=385\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_rscale_token_with_underscore",
+      "description": "RSCALE contains an underscore, violating iana-token/x-name syntax.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-tok-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140101\r\nRRULE:RSCALE=islamic_civil;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "roundtrip_drops_rscale_and_skip",
+      "description": "Serialization drops RSCALE=GREGORIAN and SKIP=FORWARD from the RRULE.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-rt-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nRRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-rt-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nRRULE:FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
