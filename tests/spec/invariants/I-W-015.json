@@ -1,0 +1,104 @@
+{
+  "id": "I-W-015",
+  "title": "RFC 7986 Calendar Metadata, Localized NAME/DESCRIPTION, Opaque UID, and REFRESH-INTERVAL",
+  "scope": "WIRE",
+  "authority": "RFC_7986",
+  "citations": [
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 4",
+      "line_start": 187,
+      "line_end": 201,
+      "verbatim_quote": "calprops =/ *(\n             ;\n             ; The following are OPTIONAL,\n             ; but MUST NOT occur more than once.\n             ;\n             uid / last-mod / url /\n             refresh / source / color\n             ;\n             ; The following are OPTIONAL,\n             ; and MAY occur more than once.\n             ;\n             name / description / categories /\n             image\n             ;\n             )"
+    },
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 5.1",
+      "line_start": 268,
+      "line_end": 270,
+      "verbatim_quote": "Conformance:  This property can be specified multiple times in an\n   iCalendar object.  However, each property MUST represent the name\n   of the calendar in a different language."
+    },
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 5.2",
+      "line_start": 324,
+      "line_end": 326,
+      "verbatim_quote": "Conformance:  This property can be specified multiple times in an\n   iCalendar object.  However, each property MUST represent the\n   description of the calendar in a different language."
+    },
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 5.3",
+      "line_start": 372,
+      "line_end": 387,
+      "verbatim_quote": "This specification updates\n[RFC5545] by stating that \"UID\" values MUST NOT include any data that\nmight identify a user, host, domain, or any other security- or\nprivacy-sensitive information."
+    },
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 5.3",
+      "line_start": 384,
+      "line_end": 387,
+      "verbatim_quote": "Additionally, if calendar user agents choose to use other forms of\nopaque identifiers for the \"UID\" value, they MUST have a length less\nthan 255 octets and MUST conform to the \"iana-token\" ABNF syntax\ndefined in Section 3.1 of [RFC5545]."
+    },
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 5.7",
+      "line_start": 488,
+      "line_end": 504,
+      "verbatim_quote": "refresh      = \"REFRESH-INTERVAL\" refreshparam\n                 \":\" dur-value CRLF\n                 ;consisting of a positive duration of time.\n\nrefreshparam = *(\n                ;\n                ; The following is REQUIRED,\n                ; but MUST NOT occur more than once.\n                ;\n                (\";\" \"VALUE\" \"=\" \"DURATION\") /\n                ;\n                ; The following is OPTIONAL,\n                ; and MAY occur more than once.\n                ;\n                (\";\" other-param)\n                ;\n                )"
+    }
+  ],
+  "statement": "VCALENDAR single-valued RFC 7986 properties (UID, LAST-MODIFIED, URL, REFRESH-INTERVAL, SOURCE, COLOR) and component COLOR occur at most once; multiple VCALENDAR NAME or DESCRIPTION properties each carry a distinct LANGUAGE parameter with at most one ALTREP and LANGUAGE parameter; UID values are opaque iana-token/UUID identifiers under 255 octets with no user/host/domain data; and REFRESH-INTERVAL appears only on VCALENDAR with VALUE=DURATION and a positive DURATION value.",
+  "rationale": "RFC 7986 extends VCALENDAR with metadata properties, restricts UID syntax to prevent leaking privacy-sensitive host/user identifiers, requires distinct languages when multiple calendar NAME or DESCRIPTION properties appear, and requires an explicit VALUE=DURATION parameter on REFRESH-INTERVAL because non-RFC 5545 properties have no implicit non-TEXT default.",
+  "check": "wire_rfc7986_calendar_metadata_and_refresh",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "full_calendar_metadata_and_refresh",
+      "description": "VCALENDAR with UUID UID, REFRESH-INTERVAL;VALUE=DURATION, SOURCE, COLOR, URL, LAST-MODIFIED, and multi-language NAME/DESCRIPTION.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nLAST-MODIFIED:20250501T080000Z\r\nURL:https://example.com/holidays\r\nREFRESH-INTERVAL;VALUE=DURATION:P1W\r\nSOURCE;VALUE=URI:https://example.com/holidays.ics\r\nCOLOR:turquoise\r\nNAME;LANGUAGE=en;ALTREP=\"https://example.com/en\":Company Vacation Days\r\nNAME;LANGUAGE=fr:Jours de Vacances\r\nDESCRIPTION;LANGUAGE=en:Observed company holidays\r\nDESCRIPTION;LANGUAGE=fr:Jours feries de la societe\r\nCATEGORIES:WORK,HOLIDAYS\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "single_unlocalized_name_and_opaque_iana_uid",
+      "description": "Single NAME without LANGUAGE and opaque iana-token UID on VEVENT/VTODO/VJOURNAL with single COLOR each.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nUID:cal-opaque-token-01\r\nNAME:Team Schedule\r\nBEGIN:VEVENT\r\nUID:evt-opaque-01\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCOLOR:crimson\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-opaque-01\r\nDTSTAMP:20250501T080000Z\r\nCOLOR:navy\r\nEND:VTODO\r\nBEGIN:VJOURNAL\r\nUID:jour-opaque-01\r\nDTSTAMP:20250501T080000Z\r\nCOLOR:olive\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "refresh_interval_missing_value_duration",
+      "description": "REFRESH-INTERVAL omits the REQUIRED VALUE=DURATION parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nREFRESH-INTERVAL:P1W\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "refresh_interval_negative_duration",
+      "description": "REFRESH-INTERVAL carries a negative duration instead of a positive duration.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nREFRESH-INTERVAL;VALUE=DURATION:-PT15M\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_name_same_language",
+      "description": "Two VCALENDAR NAME properties share the same LANGUAGE value (case-insensitively).",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nNAME;LANGUAGE=en:First Name\r\nNAME;LANGUAGE=EN:Second Name\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_description_missing_language",
+      "description": "Two VCALENDAR DESCRIPTION properties both omit LANGUAGE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nDESCRIPTION:First description\r\nDESCRIPTION:Second description\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "uid_leaks_user_and_domain",
+      "description": "UID includes user@host.example.com instead of an opaque UUID or iana-token.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nUID:alice@mail.example.com\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_single_valued_color",
+      "description": "VCALENDAR specifies COLOR twice, violating Section 4 single-occurrence cardinality.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nCOLOR:red\r\nCOLOR:blue\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_name_altrep_on_roundtrip",
+      "description": "ALTREP parameter on VCALENDAR NAME is dropped between input and output ICS.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nNAME;ALTREP=\"https://example.com/cal\";LANGUAGE=en:Holidays\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nNAME:Holidays\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

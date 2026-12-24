@@ -1,0 +1,79 @@
+{
+  "id": "I-W-016",
+  "title": "RFC 7986 IMAGE Value Type, Image Media Type, and DISPLAY Parameter Rules",
+  "scope": "WIRE",
+  "authority": "RFC_7986",
+  "citations": [
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 5.10",
+      "line_start": 602,
+      "line_end": 603,
+      "verbatim_quote": "Value Type:  URI or BINARY -- no default.  The value MUST be data\n   with a media type of \"image\" or refer to such data."
+    },
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 5.10",
+      "line_start": 641,
+      "line_end": 673,
+      "verbatim_quote": "image      = \"IMAGE\" imageparam\n             (\n               (\n                 \";\" \"VALUE\" \"=\" \"URI\"\n                 \":\" uri\n               ) /\n               (\n                 \";\" \"ENCODING\" \"=\" \"BASE64\"\n                 \";\" \"VALUE\" \"=\" \"BINARY\"\n                 \":\" binary\n               )\n             )\n             CRLF\n\nimageparam = *(\n              ;\n              ; The following is OPTIONAL for a URI value,\n              ; RECOMMENDED for a BINARY value,\n              ; and MUST NOT occur more than once.\n              ;\n              (\";\" fmttypeparam) /\n              ;\n              ; The following are OPTIONAL,\n              ; and MUST NOT occur more than once.\n              ;\n              (\";\" altrepparam) / (\";\" displayparam) /\n              ;\n              ; The following is OPTIONAL,\n              ; and MAY occur more than once.\n              ;\n              (\";\" other-param)\n              ;\n              )"
+    },
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 6.1",
+      "line_start": 824,
+      "line_end": 834,
+      "verbatim_quote": "Description:  This property parameter MAY be specified on \"IMAGE\"\n   properties.  In the absence of this parameter, the default value\n   \"BADGE\" MUST be used."
+    },
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 6.1",
+      "line_start": 833,
+      "line_end": 834,
+      "verbatim_quote": "Servers and clients MUST handle x-name and iana-token values they\ndon't recognize by not displaying any image at all."
+    }
+  ],
+  "statement": "Every IMAGE property appears only on VCALENDAR, VEVENT, VTODO, or VJOURNAL, explicitly carries VALUE=URI (with a valid URI and no ENCODING) or VALUE=BINARY with ENCODING=BASE64 (and valid base64 data), restricts any FMTTYPE parameter to an image/* media type, and specifies FMTTYPE, ALTREP, and DISPLAY at most once with valid iana-token/x-name DISPLAY values (comma-separated list allowed, defaulting semantically to BADGE when omitted).",
+  "rationale": "RFC 7986 Section 5.10 defines IMAGE with no default value type so parsers that do not recognize IMAGE will not corrupt URIs or inline binary payloads as TEXT, requires image/* media types, and Section 6.1 defines extensible comma-separated DISPLAY tokens defaulting to BADGE.",
+  "check": "wire_rfc7986_image_and_display",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "uri_and_binary_images_across_components",
+      "description": "Valid URI IMAGE with multi-value DISPLAY and ALTREP on VCALENDAR, plus inline BASE64 BINARY IMAGE on VEVENT and X-name DISPLAY on VJOURNAL.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nIMAGE;VALUE=URI;DISPLAY=BADGE,THUMBNAIL;FMTTYPE=image/png;ALTREP=\"https://example.com/info\":https://example.com/badge.png\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nIMAGE;ENCODING=BASE64;VALUE=BINARY;FMTTYPE=image/png:iVBORw0KGgo=\r\nEND:VEVENT\r\nBEGIN:VJOURNAL\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C9A\r\nDTSTAMP:20250501T080000Z\r\nIMAGE;VALUE=URI;DISPLAY=X-BANNER;FMTTYPE=image/svg+xml:https://example.com/banner.svg\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "uri_image_omitting_optional_display_and_fmttype",
+      "description": "Valid URI IMAGE on VTODO omitting optional DISPLAY (semantically BADGE) and FMTTYPE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C9B\r\nDTSTAMP:20250501T080000Z\r\nIMAGE;VALUE=URI:https://example.com/task.png\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "image_uri_missing_value_param",
+      "description": "IMAGE omits the REQUIRED VALUE=URI parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nIMAGE;FMTTYPE=image/png:https://example.com/badge.png\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "image_binary_missing_encoding_base64",
+      "description": "IMAGE with VALUE=BINARY omits REQUIRED ENCODING=BASE64.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nIMAGE;VALUE=BINARY;FMTTYPE=image/png:iVBORw0KGgo=\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "image_non_image_fmttype",
+      "description": "IMAGE specifies a non-image FMTTYPE (text/plain).",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nIMAGE;VALUE=URI;FMTTYPE=text/plain:https://example.com/readme.txt\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "image_duplicate_display_param",
+      "description": "IMAGE specifies the DISPLAY parameter twice instead of using a comma-separated list.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nIMAGE;VALUE=URI;DISPLAY=BADGE;DISPLAY=THUMBNAIL:https://example.com/badge.png\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "image_on_disallowed_valarm",
+      "description": "IMAGE appears inside VALARM, which is not permitted by RFC 7986 Section 4/5.10.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Ping\r\nTRIGGER:-PT15M\r\nIMAGE;VALUE=URI:https://example.com/alarm.png\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
