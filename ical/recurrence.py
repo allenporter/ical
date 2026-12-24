@@ -15,13 +15,9 @@ from typing import TYPE_CHECKING, Self
 
 from pydantic import ConfigDict, Field, model_validator
 
-from .parsing.property import (
-    ParsedProperty,
-    parse_contentlines,
-)
+from .parsing.property import parse_contentlines
 from .parsing.component import ParsedComponent
 
-from .types.date_time import DateTimeEncoder
 from .types.recur import Frequency, Recur, RecurrenceId
 from .component import (
     ComponentModel,
@@ -160,21 +156,11 @@ def _is_eligible_master(event: Event) -> bool:
     )
 
 
-def _has_occurrence(
-    dtstart: datetime.datetime,
-    rrule: Recur,
-    exdate: list[datetime.datetime | datetime.date],
-    candidate: datetime.datetime,
-) -> bool:
+def _has_occurrence(master: Event, candidate: datetime.datetime) -> bool:
     """Return True if candidate matches an occurrence of the master series."""
     try:
-        ruleset = RulesetIterable(
-            dtstart,
-            [build_rrule(rrule, dtstart)],
-            [],
-            exdate,
-        )
-        return has_occurrence(ruleset, candidate)
+        ruleset = master.as_rrule()
+        return ruleset is not None and has_occurrence(ruleset, candidate)
     except RecurrenceError:
         return False
 
@@ -201,7 +187,8 @@ def normalize_recurrence_ids(events: list[Event]) -> None:
         elif (
             event.recurrence_id is not None
             and not event.rrule
-            and str(event.recurrence_id).endswith(("T000000", "T000000Z"))
+            and ":" not in event.recurrence_id
+            and event.recurrence_id.endswith(("T000000", "T000000Z"))
         ):
             exceptions.append((event, event.recurrence_id))
 
@@ -218,16 +205,13 @@ def normalize_recurrence_ids(events: list[Event]) -> None:
             or master.rrule is None
         ):
             continue
-        raw_id = str(recurrence_id)
         try:
-            original = DateTimeEncoder.__parse_property_value__(
-                ParsedProperty(name="recurrence-id", value=raw_id)
-            )
+            original = RecurrenceId.to_value(recurrence_id)
         except ValueError:
             continue
-        if original.tzinfo is None and recurrence_id.tzinfo is not None:
-            original = original.replace(tzinfo=recurrence_id.tzinfo)
-        if not _same_timezone(original.tzinfo, master.dtstart.tzinfo):
+        if not isinstance(original, datetime.datetime) or not _same_timezone(
+            original.tzinfo, master.dtstart.tzinfo
+        ):
             continue
         candidate = resolve_dst_gap(
             original.replace(
@@ -237,9 +221,9 @@ def normalize_recurrence_ids(events: list[Event]) -> None:
             )
         )
         # Verify this day is actually part of the series, including its bounds.
-        if not _has_occurrence(master.dtstart, master.rrule, master.exdate, candidate):
+        if not _has_occurrence(master, candidate):
             continue
-        suffix = "Z" if raw_id.endswith("Z") else ""
+        suffix = "Z" if recurrence_id.endswith("Z") else ""
         event.recurrence_id = RecurrenceId(
             f"{candidate.strftime('%Y%m%dT%H%M%S')}{suffix}",
             tzinfo=recurrence_id.tzinfo,

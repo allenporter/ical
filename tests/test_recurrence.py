@@ -13,6 +13,7 @@ from ical.exceptions import CalendarParseError
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.compat.recurrence_id_compat import enable_recurrence_id_compat
 from ical.event import Event
 from ical.parsing.component import parse_content
 from ical.types.recur import Frequency, Recur, RecurrenceId
@@ -668,3 +669,64 @@ def test_normalize_recurrence_ids_handles_unconstructible_rrule() -> None:
     )
     normalize_recurrence_ids([master, override])
     assert override.recurrence_id == "20250502T000000Z"
+
+
+def test_normalize_recurrence_ids_unknown_tzid_ignores_default_tzinfo() -> None:
+    """An exception with an unrecognized TZID is not promoted via X-WR-TIMEZONE."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "VERSION:2.0\n"
+        "PRODID:-//Test//EN\n"
+        "X-WR-TIMEZONE:America/New_York\n"
+        "BEGIN:VEVENT\n"
+        "UID:unknown-tz@example.com\n"
+        "DTSTART;TZID=America/New_York:20261029T080000\n"
+        "DURATION:PT30M\n"
+        "RRULE:FREQ=DAILY;COUNT=3\n"
+        "SUMMARY:Original\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:unknown-tz@example.com\n"
+        "RECURRENCE-ID;TZID=Invalid/NonExistent:20261030T000000\n"
+        "DTSTART;TZID=America/New_York:20261030T100000\n"
+        "DURATION:PT30M\n"
+        "SUMMARY:Exception\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR"
+    )
+    with enable_recurrence_id_compat():
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+    rid = calendar.events[1].recurrence_id
+    assert rid == "20261030T000000"
+    assert rid is not None
+    assert rid.tzinfo is None
+    assert len(list(calendar.timeline)) == 4
+
+
+def test_normalize_recurrence_ids_leaves_inline_param_instance_intact() -> None:
+    """Directly constructed RecurrenceId instances with inline params are not stripped."""
+    chicago = zoneinfo.ZoneInfo("America/Chicago")
+    raw_rid = "TZID=America/Chicago;RANGE=THISANDFUTURE:20261030T000000"
+    master = Event(
+        uid="inline-rid@example.com",
+        summary="Original",
+        dtstart=datetime.datetime(2026, 10, 29, 8, 0, tzinfo=chicago),
+        duration=datetime.timedelta(minutes=30),
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+    )
+    override = Event(
+        uid="inline-rid@example.com",
+        summary="Exception",
+        dtstart=datetime.datetime(2026, 10, 30, 10, 0, tzinfo=chicago),
+        duration=datetime.timedelta(minutes=30),
+        recurrence_id=RecurrenceId(raw_rid),
+    )
+    normalize_recurrence_ids([master, override])
+    assert override.recurrence_id == raw_rid
+    calendar = Calendar(events=[master, override])
+    assert [(str(e.start), e.summary) for e in calendar.timeline] == [
+        ("2026-10-29 08:00:00-05:00", "Original"),
+        ("2026-10-30 08:00:00-05:00", "Original"),
+        ("2026-10-30 10:00:00-05:00", "Exception"),
+        ("2026-10-31 08:00:00-05:00", "Original"),
+    ]
