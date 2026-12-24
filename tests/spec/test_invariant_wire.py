@@ -380,6 +380,7 @@ _SCENARIO_PARAMS = [
 ]
 
 
+@pytest.mark.spec_invariant("I-W-002")
 @pytest.mark.parametrize("ics_in", _MATRIX_PARAMS)
 def test_wire_invariant_param_matrix_conservation(ics_in: str) -> None:
     """I-W-002: RFC 5545 / 7986 property parameters survive ICS round-trip."""
@@ -392,6 +393,7 @@ def test_wire_invariant_param_matrix_conservation(ics_in: str) -> None:
     assert not errors, errors
 
 
+@pytest.mark.spec_invariant("I-W-003")
 @pytest.mark.parametrize(
     "ics_in",
     [pytest.param(ics, id=case_id) for case_id, ics in _PARAM_MATRIX_CASES],
@@ -420,6 +422,7 @@ def _load_golden_fixture(
     return ics_in, cal, ics_out
 
 
+@pytest.mark.spec_invariant("I-W-002")
 @pytest.mark.parametrize("fixture_path", _FIXTURE_PARAM_CASES)
 def test_wire_invariant_golden_fixtures_preserve_parameters(
     fixture_path: pathlib.Path,
@@ -449,6 +452,16 @@ def _common_wire_checks(
     ]
 
 
+@pytest.mark.spec_invariant(
+    "I-W-001",
+    "I-W-003",
+    "I-W-004",
+    "I-W-005",
+    "I-W-006",
+    "I-W-007",
+    "I-W-009",
+    "I-W-010",
+)
 @pytest.mark.parametrize(
     "fixture_path",
     _GOLDEN_FIXTURES,
@@ -466,6 +479,15 @@ def test_wire_invariants_golden_fixtures(fixture_path: pathlib.Path) -> None:
         assert not errors, f"{fixture_path} {inv.id}: {errors}"
 
 
+@pytest.mark.spec_invariant(
+    "I-W-002",
+    "I-W-003",
+    "I-W-004",
+    "I-W-005",
+    "I-W-006",
+    "I-W-007",
+    "I-W-008",
+)
 @pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), _SCENARIO_PARAMS)
 def test_wire_invariants_on_spec_scenarios(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
@@ -559,6 +581,7 @@ _TEXT_ESCAPE_CASES: list[tuple[str, str]] = [
 ]
 
 
+@pytest.mark.spec_invariant("I-W-004")
 @pytest.mark.parametrize(
     "ics_in",
     [pytest.param(ics, id=case_id) for case_id, ics in _TEXT_ESCAPE_CASES],
@@ -574,6 +597,7 @@ def test_wire_invariant_text_escaping_matrix(ics_in: str) -> None:
     assert not errors, errors
 
 
+@pytest.mark.spec_invariant("I-W-007")
 def test_wire_invariant_from_tzif_all_iana_zones_vtimezone_valid() -> None:
     """I-W-007: Every loadable IANA zone generated via Timezone.from_tzif satisfies RFC 5545 §3.6.5."""
     failures: list[tuple[str, list[str]]] = []
@@ -703,6 +727,7 @@ _VALARM_MATRIX_CASES: list[tuple[str, str]] = [
 ]
 
 
+@pytest.mark.spec_invariant("I-W-008")
 @pytest.mark.parametrize(
     "ics_in",
     [pytest.param(ics, id=case_id) for case_id, ics in _VALARM_MATRIX_CASES],
@@ -732,6 +757,7 @@ _FIXTURE_VALARM_CASES = _xfail_params(
 )
 
 
+@pytest.mark.spec_invariant("I-W-008")
 @pytest.mark.parametrize("fixture_path", _FIXTURE_VALARM_CASES)
 def test_wire_invariant_golden_fixtures_valarm_valid(
     fixture_path: pathlib.Path,
@@ -823,6 +849,7 @@ _WIRE_ENCODE_REJECT_CASES: list[tuple[str, Callable[[], Event]]] = [
 ]
 
 
+@pytest.mark.spec_invariant("I-W-001")
 @pytest.mark.parametrize(
     "event_factory",
     [pytest.param(fn, id=case_id) for case_id, fn in _WIRE_ENCODE_EDGE_CASES],
@@ -837,6 +864,7 @@ def test_wire_invariant_model_encoding_edge_cases(
     assert not errors, errors
 
 
+@pytest.mark.spec_invariant("I-W-001")
 @pytest.mark.parametrize(
     "event_factory",
     [pytest.param(fn, id=case_id) for case_id, fn in _WIRE_ENCODE_REJECT_CASES],
@@ -893,6 +921,7 @@ _VALARM_MODEL_EDGE_CASES: list[tuple[str, Callable[[], Event]]] = [
 ]
 
 
+@pytest.mark.spec_invariant("I-W-008")
 @pytest.mark.parametrize(
     "event_factory",
     [pytest.param(fn, id=case_id) for case_id, fn in _VALARM_MODEL_EDGE_CASES],
@@ -907,6 +936,7 @@ def test_wire_invariant_valarm_model_encoding_edge_cases(
     assert not errors, errors
 
 
+@pytest.mark.spec_invariant("I-W-009")
 @pytest.mark.parametrize(
     "example",
     [pytest.param(ex, id=ex.name) for ex in _INV_VFREEBUSY_VALID.negative_examples],
@@ -918,6 +948,7 @@ def test_wire_invariant_vfreebusy_rejects_negative_examples(example: Any) -> Non
         IcsCalendarStream.calendar_from_ics(example.ics_after)
 
 
+@pytest.mark.spec_invariant("I-W-001", "I-W-002", "I-W-003", "I-W-004", "I-W-005")
 @pytest.mark.parametrize("parent", ["VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"])
 def test_wire_invariants_vlocation_roundtrip(parent: str) -> None:
     """I-W-001..005 hold for RFC 9073 VLOCATION inside every supported parent component."""
@@ -1000,6 +1031,18 @@ def _occurrence_signature(ev: Event, tz: datetime.tzinfo) -> tuple[Any, ...]:
     )
 
 
+@pytest.mark.spec_invariant(
+    "I-W-001",
+    "I-W-002",
+    "I-W-003",
+    "I-W-004",
+    "I-W-005",
+    "I-W-006",
+    "I-W-007",
+    "I-W-008",
+    "I-W-009",
+    "I-W-010",
+)
 @pytest.mark.parametrize(
     "fixture_path",
     _COMPAT_FIXTURES,

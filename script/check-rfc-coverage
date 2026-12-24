@@ -198,6 +198,12 @@ def _validate_requirement(
                 f"{rfc_label} {req_id}: unknown cross_rfc_invariant {inv_id!r}"
             )
         else:
+            info = invariants[inv_id]
+            if rfc_key in info.cited_rfcs:
+                errors.append(
+                    f"{rfc_label} {req_id}: cross_rfc_invariant {inv_id} already cites {rfc_label}; "
+                    "list it under invariants instead"
+                )
             linked_invariants.add(inv_id)
         if not str(entry.get("rationale", "")).strip():
             errors.append(

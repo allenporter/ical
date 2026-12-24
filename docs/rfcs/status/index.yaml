@@ -1,4 +1,19 @@
 ---
+- rfc: "RFC 5545"
+  file: rfc5545.yaml
+  local_txt_gz: tests/spec/rfcs/rfc5545.txt.gz
+  title: Internet Calendaring and Scheduling Core Object Specification (iCalendar)
+
+- rfc: "RFC 5546"
+  file: rfc5546.yaml
+  local_txt_gz: tests/spec/rfcs/rfc5546.txt.gz
+  title: iCalendar Transport-Independent Interoperability Protocol (iTIP)
+
+- rfc: "RFC 8984"
+  file: rfc8984.yaml
+  local_txt_gz: tests/spec/rfcs/rfc8984.txt.gz
+  title: "JSCalendar: A JSON Representation of Calendar Data"
+
 - rfc: "RFC 9253"
   file: rfc9253.yaml
   local_txt_gz: tests/spec/rfcs/rfc9253.txt.gz

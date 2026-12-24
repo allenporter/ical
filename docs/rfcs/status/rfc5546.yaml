@@ -1,0 +1,146 @@
+---
+rfc: "RFC 5546"
+title: iCalendar Transport-Independent Interoperability Protocol (iTIP)
+
+non_applicable_sections:
+  - id: "1.1"
+    reason: Boilerplate BCP 14 / RFC 2119 formatting conventions.
+  - id: "4.1.2"
+    reason: Informative iTIP example (changing a published event).
+  - id: "4.1.4"
+    reason: Informative iTIP example (a rich published event).
+  - id: "4.2.5"
+    reason: Informative iTIP example (delegating an event).
+  - id: "4.2.9"
+    reason: Informative iTIP example (canceling a group event).
+  - id: "4.2.11"
+    reason: Informative iTIP example (replacing the organizer).
+  - id: "4.7.2"
+    reason: Informative iTIP example (bad RECURRENCE-ID reply).
+  - id: "6.2.1"
+    reason: Transport-layer security considerations for iTIP messaging, outside the scope of a local calendar parser/store.
+  - id: "A.1"
+    reason: Informative summary of restrictions changed since RFC 2446.
+
+sections:
+  - id: "2.1.4"
+    title: Component Revisions
+    requirements:
+      - id: REQ-5546-2.1.4-1
+        summary: Increment SEQUENCE on significant component revisions while keeping CREATED immutable.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-T-005
+      - id: REQ-5546-2.1.4-2
+        summary: Rejected store revision operations MUST leave calendar state atomically unchanged.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-T-008
+
+  - id: "2.1.5"
+    title: Message Sequencing
+    requirements:
+      - id: REQ-5546-2.1.5-1
+        summary: Every VEVENT/VTODO MUST have a UID and (UID, RECURRENCE-ID) MUST uniquely identify each component instance.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-001
+          - I-K-001
+      - id: REQ-5546-2.1.5-2
+        summary: Store operations MUST be independent of input component order and leave unrelated UIDs untouched.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-T-009
+          - I-T-010
+
+  - id: "3"
+    covers: ["3.1.1", "3.1.2", "3.1.3"]
+    title: Application Protocol Elements
+    requirements:
+      - id: REQ-5546-3-1
+        summary: Enforce iTIP method-specific component property presence tables for VCALENDAR, VTIMEZONE, and VALARM.
+        status: not_implemented
+        maturity: none
+
+  - id: "3.2.1"
+    covers: ["3.2.2", "3.2.2.3", "3.2.2.6", "3.2.3", "3.2.4", "3.2.5", "3.2.6", "3.2.7", "3.2.8"]
+    title: Methods for VEVENT Components
+    requirements:
+      - id: REQ-5546-3.2.1-1
+        summary: Implement iTIP VEVENT scheduling methods (PUBLISH, REQUEST, REPLY, ADD, CANCEL, REFRESH, COUNTER, DECLINECOUNTER, delegation, and forwarding).
+        status: not_implemented
+        maturity: none
+
+  - id: "3.3"
+    covers: ["3.3.1", "3.3.2", "3.3.3"]
+    title: Methods for VFREEBUSY Components
+    requirements:
+      - id: REQ-5546-3.3-1
+        summary: Implement iTIP VFREEBUSY scheduling methods (PUBLISH, REQUEST, REPLY).
+        status: not_implemented
+        maturity: none
+
+  - id: "3.4.1"
+    covers: ["3.4.2", "3.4.2.3", "3.4.2.4", "3.4.3", "3.4.4", "3.4.5", "3.4.6", "3.4.7", "3.4.8"]
+    title: Methods for VTODO Components
+    requirements:
+      - id: REQ-5546-3.4.1-1
+        summary: Implement iTIP VTODO scheduling methods (PUBLISH, REQUEST, REPLY, ADD, CANCEL, REFRESH, COUNTER, DECLINECOUNTER, delegation, and forwarding).
+        status: not_implemented
+        maturity: none
+
+  - id: "3.5.1"
+    covers: ["3.5.2", "3.5.3"]
+    title: Methods for VJOURNAL Components
+    requirements:
+      - id: REQ-5546-3.5.1-1
+        summary: Implement iTIP VJOURNAL scheduling methods (PUBLISH, ADD, CANCEL).
+        status: not_implemented
+        maturity: none
+
+  - id: "3.6"
+    title: Status Replies
+    requirements:
+      - id: REQ-5546-3.6-1
+        summary: Generate and process iTIP REQUEST-STATUS reply codes.
+        status: partial
+        maturity: basic
+        details: RequestStatus parsing and serialization are implemented; iTIP scheduling reply generation is not implemented.
+
+  - id: "3.7.1"
+    covers: ["4.4.2", "4.4.4", "4.4.7"]
+    title: Working With Recurrence Instances
+    requirements:
+      - id: REQ-5546-3.7.1-1
+        summary: Modify, cancel, and split recurring component instances via RECURRENCE-ID overrides and THISANDFUTURE edits in local stores.
+        status: implemented
+        maturity: production_grade
+        cross_rfc_invariants:
+          - id: I-T-001
+            rationale: Verifies single-instance RECURRENCE-ID edits affect only the targeted occurrence (primary citation is RFC 5545 Sections 3.2.13 and 3.8.4.4).
+          - id: I-T-002
+            rationale: Verifies single-instance RECURRENCE-ID cancellations remove only the targeted occurrence (primary citation is RFC 5545 Sections 3.2.13 and 3.8.4.4).
+          - id: I-T-003
+            rationale: Verifies THISANDFUTURE splits leave prior occurrences unchanged (primary citation is RFC 5545 Section 3.2.13 and RFC 8984 Section 4.1.3).
+
+  - id: "3.7.2"
+    title: Attendee Property Considerations
+    requirements:
+      - id: REQ-5546-3.7.2-1
+        summary: Enforce iTIP organizer/attendee PARTSTAT and ATTENDEE scheduling semantics.
+        status: not_implemented
+        maturity: none
+
+  - id: "5.1.1"
+    covers: ["5.1.3", "5.1.4", "5.2.2"]
+    title: Interoperability Fallbacks
+    requirements:
+      - id: REQ-5546-5.1.1-1
+        summary: Handle iTIP interoperability fallbacks for unsupported methods and unknown delegates.
+        status: out_of_scope
+        maturity: none
+        details: iTIP transport and calendar user agent fallback negotiation are out of scope for the local calendar library.
