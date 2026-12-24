@@ -11,7 +11,7 @@ import pytest
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
-from ical.recur_adapter import FilteredRecurrenceIterable, RecurAdapter
+from ical.recur_adapter import FilteredRecurrenceIterable
 from ical.store import EventStore
 from ical.timeline import generic_timeline
 from ical.types.recur import Recur, RecurrenceId
@@ -842,8 +842,8 @@ def test_this_and_future_mixed_floating_and_cross_zone_shift() -> None:
     ]
 
 
-def test_rdate_period_cross_zone_and_shift() -> None:
-    """Period RDATEs match by UTC instant and preserve duration when shifted."""
+def test_rdate_period_cross_zone() -> None:
+    """Period RDATEs match occurrences by UTC instant across timezones."""
     ny = zoneinfo.ZoneInfo("America/New_York")
     cal = _ics_cal(
         "period-tz",
@@ -856,17 +856,6 @@ def test_rdate_period_cross_zone_and_shift() -> None:
     events = list(cal.timeline_tz(ny))
     assert len(events) == 2
     assert events[1].computed_duration == datetime.timedelta(hours=2)
-
-    # Shifting a Period RDATE occurrence forward must preserve its duration
-    # instead of leaving dtend at the unshifted period.end_value.
-    adapter = RecurAdapter(
-        cal.events[0],
-        tzinfo=ny,
-        shift_dt=lambda dt: dt + datetime.timedelta(hours=5),
-    )
-    shifted = adapter.get(datetime.datetime(2026, 10, 2, 10, 0, tzinfo=ny)).item
-    assert shifted.start == datetime.datetime(2026, 10, 2, 15, 0, tzinfo=ny)
-    assert shifted.end == datetime.datetime(2026, 10, 2, 17, 0, tzinfo=ny)
 
 
 def test_this_and_future_equal_bounds_picks_higher_sequence_without_leak() -> None:

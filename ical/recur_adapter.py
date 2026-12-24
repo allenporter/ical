@@ -31,7 +31,7 @@ from .event import Event
 from .todo import Todo
 from .journal import Journal
 from .timespan import Timespan
-from .util import add_elapsed_duration, elapsed_duration, try_to_utc
+from .util import add_elapsed_duration, try_to_utc
 
 
 ItemType = TypeVar("ItemType", bound="Event | Todo | Journal")
@@ -160,11 +160,7 @@ class RecurAdapter(Generic[ItemType]):
                 period = self._period_starts.get(dt_key)
 
         dtend: _DateOrDatetime
-        if period and self._shift_dt is not None:
-            dtend = add_elapsed_duration(
-                dtstart, elapsed_duration(period.start, period.end_value)
-            )
-        elif period:
+        if period:
             dtend = period.end_value
         elif self._duration:
             dtend = add_elapsed_duration(dtstart, self._duration)
