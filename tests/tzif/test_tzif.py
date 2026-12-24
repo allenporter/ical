@@ -125,6 +125,35 @@ def test_isstdcnt_isutccnt_indexed_by_transition_type() -> None:
     assert info.transitions[2].isutccnt is False
 
 
+def test_isstd_isutc_flags_mixed_presence() -> None:
+    """Verify isutccnt defaults to False when only isstdcnt is present."""
+    header = struct.pack(">4sc15x6I", b"TZif", b"\x00", 0, 2, 0, 2, 2, 8)
+    body = (
+        struct.pack(">2l", 100, 200)
+        + struct.pack(">2B", 0, 1)
+        + struct.pack(">l?B", -18000, False, 0)
+        + struct.pack(">l?B", -14400, True, 4)
+        + b"STD\x00DST\x00"
+        + struct.pack(">2?", True, False)
+    )
+    info = tzif.read_tzif(header + body)
+    assert [(t.isstdcnt, t.isutccnt) for t in info.transitions] == [
+        (True, False),
+        (False, False),
+    ]
+
+
+def test_isstd_isutc_flags_omitted_default_false() -> None:
+    """Verify omitted isstdcnt and isutccnt both default to False."""
+    header = struct.pack(">4sc15x6I", b"TZif", b"\x00", 0, 0, 0, 1, 1, 4)
+    body = struct.pack(">lB", 100, 0) + struct.pack(">l?B", 0, False, 0) + b"UTC\x00"
+    info = tzif.read_tzif(header + body)
+    assert (info.transitions[0].isstdcnt, info.transitions[0].isutccnt) == (
+        False,
+        False,
+    )
+
+
 def _build_v1_tzif(
     *,
     version: bytes = b"\x00",
@@ -188,6 +217,33 @@ def _build_v1_tzif(
             _build_v1_tzif(designations=b"STD\x00", idx=10),
             "out of bounds",
             id="designation-index-oob",
+        ),
+        pytest.param(
+            struct.pack(">4sc15x6I", b"TZif", b"\x00", 0, 0, 0, 1, 1, 4)
+            + struct.pack(">lB", 100, 1)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00",
+            "transition_type out of bounds",
+            id="transition-type-oob",
+        ),
+        pytest.param(
+            struct.pack(">4sc15x6I", b"TZif", b"\x00", 1, 1, 0, 1, 1, 4)
+            + struct.pack(">lB", 100, 0)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00"
+            + struct.pack(">?", False)
+            + struct.pack(">?", True),
+            "isutccnt was True but isstdcnt was False",
+            id="isutc-without-isstd-referenced",
+        ),
+        pytest.param(
+            struct.pack(">4sc15x6I", b"TZif", b"\x00", 1, 1, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00"
+            + struct.pack(">?", False)
+            + struct.pack(">?", True),
+            "isutccnt was True but isstdcnt was False",
+            id="isutc-without-isstd-unreferenced",
         ),
     ],
 )
