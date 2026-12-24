@@ -39,6 +39,7 @@ _NON_CLEANROOM_FILES = {
     "test_invariant_timespan.py",
     "test_invariant_wire.py",
     "test_invariants.py",
+    "test_pbt_tzif.py",
     "test_pbt_wire.py",
 }
 CLEANROOM_FILES = sorted(
