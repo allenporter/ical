@@ -470,9 +470,11 @@ class IcsTimezoneInfo(datetime.tzinfo):
         """Create a new instance of an IcsTimezoneInfo."""
         return cls(timezone)
 
-    def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta:
+    def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
         """Return offset of local time from UTC, as a timedelta object."""
-        if not dt or not (obs := self._get_observance(dt)):
+        if dt is None:
+            return None
+        if not (obs := self._get_observance(dt)):
             return _ZERO
         return obs.observance.tz_offset_to.offset
 
@@ -488,9 +490,10 @@ class IcsTimezoneInfo(datetime.tzinfo):
 
     def dst(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
         """Return the daylight saving time (DST) adjustment, if applicable."""
+        if dt is None:
+            return None
         if (
-            not dt
-            or not (obs := self._get_observance(dt))
+            not (obs := self._get_observance(dt))
             or obs.observance_type != _ObservanceType.DAYLIGHT
         ):
             return _ZERO

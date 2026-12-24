@@ -445,6 +445,14 @@ def test_ics_timezone_info_pre_onset_fallback() -> None:
     assert (pre.utcoffset(), pre.tzname()) == (datetime.timedelta(hours=-5), "EST")
 
 
+def test_ics_timezone_info_none_datetime_returns_none() -> None:
+    """IcsTimezoneInfo honors datetime.tzinfo contract for dt=None."""
+    ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
+    assert ics_tz.utcoffset(None) is None
+    assert ics_tz.dst(None) is None
+    assert ics_tz.tzname(None) is None
+
+
 def test_ics_timezone_info_first_transition_spring_gap() -> None:
     """Verify fold=0/fold=1 disambiguation inside the first VTIMEZONE spring-forward gap."""
     ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
