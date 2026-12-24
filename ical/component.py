@@ -387,7 +387,7 @@ class ComponentModel(BaseModel):
         """
         object.__setattr__(self, name, value)
 
-    def copy_and_validate(self, update: dict[str, Any]) -> ComponentModel:
+    def copy_and_validate(self, update: dict[str, Any]) -> Self:
         """Create a new object with updated values and validate it."""
         # Make a deep copy since deletion may update this objects recurrence rules
         new_item_copy = self.model_copy(update=update, deep=True)
