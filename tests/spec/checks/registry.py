@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from .calendar import CALENDAR_CHECKS
 from .common import CheckContext, Component, Transition, items
 from .component import COMPONENT_CHECKS
+from .rfc5545_props import RFC5545_PROPS_CHECKS
 from .rfc7986 import RFC7986_CHECKS
 from .schema import InvariantExample, InvariantScope, SpecInvariant
 from .timespan import ALGEBRAIC_CHECKS, ALGEBRAIC_INVARIANTS
@@ -18,7 +19,12 @@ from .transition import TRANSITION_CHECKS
 from .tzif import TZIF_CHECKS
 from .wire import WIRE_CHECKS, WirePair
 
-ALL_WIRE_CHECKS = {**WIRE_CHECKS, **RFC7986_CHECKS, **TZIF_CHECKS}
+ALL_WIRE_CHECKS = {
+    **WIRE_CHECKS,
+    **RFC5545_PROPS_CHECKS,
+    **RFC7986_CHECKS,
+    **TZIF_CHECKS,
+}
 
 REGISTRY_SCOPES: dict[str, InvariantScope] = {
     **dict.fromkeys(COMPONENT_CHECKS, InvariantScope.COMPONENT),

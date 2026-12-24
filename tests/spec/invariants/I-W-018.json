@@ -1,0 +1,155 @@
+{
+  "id": "I-W-018",
+  "title": "RFC 5545 Separators, Multi-Value, Inline Binary, UTF-8, and Value Data Types",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.1.1",
+      "line_start": 608,
+      "line_end": 621,
+      "verbatim_quote": "Values in a\n   list of values MUST be separated by a COMMA character."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.1.1",
+      "line_start": 634,
+      "line_end": 636,
+      "verbatim_quote": "Property parameters with values containing a COLON character, a\n   SEMICOLON character or a COMMA character MUST be placed in quoted\n   text."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.1.2",
+      "line_start": 656,
+      "line_end": 658,
+      "verbatim_quote": "Multi-valued\n   properties MUST NOT be used to specify multiple language variants of\n   the same value."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.1.3",
+      "line_start": 671,
+      "line_end": 674,
+      "verbatim_quote": "A property containing inline binary\n   content information MUST specify the \"ENCODING\" property parameter.\n   Binary content information placed external to the iCalendar object\n   MUST be referenced by a uniform resource identifier (URI)."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.1.4",
+      "line_start": 699,
+      "line_end": 701,
+      "verbatim_quote": "There is not a property parameter to declare the charset used in a\n   property value.  The default charset for an iCalendar stream is UTF-8\n   as defined in [RFC3629]."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.1",
+      "line_start": 1690,
+      "line_end": 1693,
+      "verbatim_quote": "Property values with this value type MUST also include\n      the inline encoding parameter sequence of \";ENCODING=BASE64\".\n      That is, all inline binary data MUST first be character encoded\n      using the \"BASE64\" encoding method defined in [RFC2045]."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.3",
+      "line_start": 1774,
+      "line_end": 1775,
+      "verbatim_quote": "email transport address for a calendar user, the value MUST be a\n      mailto URI, as defined by [RFC2368]."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.6",
+      "line_start": 1973,
+      "line_end": 1981,
+      "verbatim_quote": "dur-value  = ([\"+\"] / \"-\") \"P\" (dur-date / dur-time / dur-week)"
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.9",
+      "line_start": 2122,
+      "line_end": 2125,
+      "verbatim_quote": "The start\n      of the period MUST be before the end of the period.  Second, a\n      period of time can also be defined by a start and a positive\n      duration of time."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.13",
+      "line_start": 2760,
+      "line_end": 2764,
+      "verbatim_quote": "Property values with this value type MUST follow the generic URI\n      syntax defined in [RFC3986].\n\n      When a property parameter value is a URI value type, the URI MUST\n      be specified as a quoted-string value."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.14",
+      "line_start": 2787,
+      "line_end": 2789,
+      "verbatim_quote": "The PLUS SIGN character MUST be specified for positive\n      UTC offsets (i.e., ahead of UTC).  The HYPHEN-MINUS character MUST\n      be specified for negative UTC offsets (i.e., behind of UTC)."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.14",
+      "line_start": 2800,
+      "line_end": 2801,
+      "verbatim_quote": "value of \"-0000\" and \"-000000\" are not allowed.  The time-second,\n      if present, MUST NOT be 60; if absent, it defaults to zero."
+    }
+  ],
+  "statement": "iCalendar streams are valid UTF-8; URI-typed property parameters are quoted-strings with valid RFC 3986 URIs; inline binary content specifies both VALUE=BINARY and ENCODING=BASE64 with valid RFC 4648 BASE64 payload while external binary content uses a URI; multi-valued properties (CATEGORIES, RESOURCES) do not encode multiple language variants; and CAL-ADDRESS, URI, DURATION, PERIOD (start < end or positive duration), and UTC-OFFSET (signed +/-HHMM[SS], forbidding -0000/-000000 and second=60) values conform to RFC 5545 Section 3.3.",
+  "rationale": "RFC 5545 Sections 3.1.1-3.1.4 and 3.3 define the foundational wire encoding and lexical value-type rules shared across all iCalendar components; malformed inline binary parameters, unquoted URI parameters, reversed periods, or forbidden -0000 UTC offsets break interoperability across parsers.",
+  "check": "wire_rfc5545_value_types_and_separators",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "all_value_types_and_separators_valid",
+      "description": "Valid UTF-8, inline BASE64 BINARY and external URI ATTACH, quoted URI params, CAL-ADDRESS, DURATION, PERIOD (start/end and start/duration), and UTC-OFFSET.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/New_York\r\nBEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:19700308T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:val-types-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDURATION:PT1H30M\r\nSUMMARY:Bistro \u00fcber \u4f1a\u8b70\r\nCATEGORIES:MEETING,ENGINEERING\r\nURL:https://example.com/events/1\r\nORGANIZER;CN=\"Alice\";SENT-BY=\"mailto:boss@example.com\":mailto:alice@example.com\r\nATTENDEE;MEMBER=\"mailto:team-a@example.com\",\"mailto:team-b@example.com\":mailto:bob@example.com\r\nATTACH;FMTTYPE=text/plain;ENCODING=BASE64;VALUE=BINARY:SGVsbG8gd29ybGQ=\r\nATTACH;FMTTYPE=application/pdf:https://example.com/agenda.pdf\r\nRDATE;VALUE=PERIOD:20250502T090000Z/20250502T103000Z,20250503T090000Z/PT1H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vfreebusy_periods_and_positive_zero_offset_with_seconds",
+      "description": "VFREEBUSY with comma-separated start/end and start/duration periods, plus UTC+000000 and +053030 offsets.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Custom\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+000000\r\nTZOFFSETTO:+053030\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VFREEBUSY\r\nUID:fb-1\r\nDTSTAMP:20250501T080000Z\r\nORGANIZER:mailto:alice@example.com\r\nFREEBUSY;FBTYPE=BUSY:20250501T090000Z/20250501T100000Z,20250501T110000Z/PT45M\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "binary_missing_encoding_base64",
+      "description": "ATTACH;VALUE=BINARY omits REQUIRED ENCODING=BASE64 parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bin-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTACH;VALUE=BINARY:SGVsbG8=\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "binary_invalid_base64_payload",
+      "description": "ATTACH with VALUE=BINARY;ENCODING=BASE64 carries non-BASE64 characters.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bin-2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTACH;ENCODING=BASE64;VALUE=BINARY:not@valid!base64\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "utc_offset_forbidden_negative_zero",
+      "description": "TZOFFSETTO uses -0000 which is explicitly forbidden by RFC 5545 Section 3.3.14.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Bad\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:-0000\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "utc_offset_missing_sign",
+      "description": "TZOFFSETFROM omits mandatory '+' or '-' sign.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/NoSign\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:0500\r\nTZOFFSETTO:+0500\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "period_end_before_start",
+      "description": "FREEBUSY PERIOD has end earlier than start, violating Section 3.3.9.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-rev\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T120000Z/20250501T100000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "period_negative_duration",
+      "description": "FREEBUSY PERIOD specifies a negative duration instead of a positive duration.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-negdur\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T100000Z/-PT30M\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "cal_address_missing_uri_scheme",
+      "description": "ORGANIZER specifies a bare email address without a mailto: URI scheme.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:caladdr-bad\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nORGANIZER:alice@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duration_invalid_years_designator",
+      "description": "DURATION uses ISO 8601 years designator P1Y which is forbidden by RFC 5545 Section 3.3.6.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:dur-bad\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDURATION:P1Y\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "multivalue_categories_multiple_language_variants",
+      "description": "CATEGORIES specifies multiple language variants on the same VEVENT, violating Section 3.1.2.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:lang-bad\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nCATEGORIES;LANGUAGE=en:WORK\r\nCATEGORIES;LANGUAGE=fr:TRAVAIL\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

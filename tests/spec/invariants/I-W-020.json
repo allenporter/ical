@@ -1,0 +1,84 @@
+{
+  "id": "I-W-020",
+  "title": "RFC 5545 REQUEST-STATUS Structured Status Codes, Description, and Optional Exception Data",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.8.3",
+      "line_start": 8025,
+      "line_end": 8026,
+      "verbatim_quote": "Conformance:  The property can be specified in the \"VEVENT\", \"VTODO\",\n      \"VJOURNAL\", or \"VFREEBUSY\" calendar component."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.8.3",
+      "line_start": 8044,
+      "line_end": 8052,
+      "verbatim_quote": "The value consists of a short return status component, a longer\n      return status description component, and optionally a status-\n      specific data component.  The components of the value are\n      separated by the SEMICOLON character.\n\n      The short return status is a PERIOD character separated pair or\n      3-tuple of integers.  For example, \"3.1\" or \"3.1.1\"."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.8.3",
+      "line_start": 8104,
+      "line_end": 8129,
+      "verbatim_quote": "rstatus    = \"REQUEST-STATUS\" rstatparam \":\"\n                    statcode \";\" statdesc [\";\" extdata]\n\n       rstatparam = *(\n                  ;\n                  ; The following is OPTIONAL,\n                  ; but MUST NOT occur more than once.\n                  ;\n                  (\";\" languageparam) /\n                  ;\n                  ; The following is OPTIONAL,\n                  ; and MAY occur more than once.\n                  ;\n                  (\";\" other-param)\n                  ;\n                  )\n\n       statcode   = 1*DIGIT 1*2(\".\" 1*DIGIT)"
+    }
+  ],
+  "statement": "REQUEST-STATUS appears only in VEVENT, VTODO, VJOURNAL, or VFREEBUSY with at most one LANGUAGE parameter; its value consists of 2 or 3 unescaped semicolon-separated fields where statcode is a 2- or 3-level PERIOD-separated numeric code (e.g. 2.0 or 2.0.1), statdesc is non-empty escaped TEXT, optional extdata is non-empty escaped TEXT, and statcode and LANGUAGE survive round-trip without truncation or loss.",
+  "rationale": "RFC 5545 Section 3.8.8.3 (and iTIP RFC 5546 Section 3.6) defines hierarchical 2- and 3-level scheduling reply status codes; parsing statcode as a floating-point number rejects valid 3-level codes such as 2.0.1 or 3.1.1.",
+  "check": "wire_rfc5545_request_status",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "two_and_three_level_statcodes_with_escaped_extdata",
+      "description": "VEVENT, VTODO, VJOURNAL, and VFREEBUSY carrying 2-level and 3-level statcodes, escaped commas/semicolons, extdata, and LANGUAGE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS:2.0;Success\r\nREQUEST-STATUS;LANGUAGE=en:2.0.1;Success\\, fallback taken on one or more property values.;DTSTART:20250501T090000Z\r\nREQUEST-STATUS:2.8;Success\\, repeating event ignored.;RRULE:FREQ=WEEKLY\\;INTERVAL=2\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:rs-todo-1\r\nDTSTAMP:20250501T080000Z\r\nREQUEST-STATUS:3.1.1;Invalid property value;DUE:bad-date\r\nEND:VTODO\r\nBEGIN:VJOURNAL\r\nUID:rs-jour-1\r\nDTSTAMP:20250501T080000Z\r\nREQUEST-STATUS:4.1;Event conflict.\r\nEND:VJOURNAL\r\nBEGIN:VFREEBUSY\r\nUID:rs-fb-1\r\nDTSTAMP:20250501T080000Z\r\nREQUEST-STATUS:3.7;Invalid calendar user;ATTENDEE:mailto:bad@example.com\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "roundtrip_preserves_three_level_statcode_and_language",
+      "description": "Round-trip preserves 3-level statcode 2.0.1 and LANGUAGE=en.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-rt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS;LANGUAGE=en:2.0.1;Fallback applied;X-PROP:1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-rt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS;LANGUAGE=en:2.0.1;Fallback applied;X-PROP:1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "single_level_statcode",
+      "description": "statcode '2' has only 1 level instead of required 2 or 3 levels.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-bad-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS:2;Success\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "four_level_statcode",
+      "description": "statcode '2.0.1.4' exceeds the 3-level maximum in Section 3.8.8.3.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-bad-2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS:2.0.1.4;Too deep\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "missing_statdesc",
+      "description": "REQUEST-STATUS omits the required semicolon-separated statdesc field.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-bad-3\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS:2.0\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unescaped_extra_semicolon_four_parts",
+      "description": "Unescaped semicolon in extdata splits REQUEST-STATUS into 4 parts.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-bad-4\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS:2.8;Success;RRULE:FREQ=WEEKLY;INTERVAL=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "request_status_in_valarm",
+      "description": "REQUEST-STATUS appears in VALARM, which is not permitted by Section 3.8.8.3.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-bad-5\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nDESCRIPTION:Ping\r\nREQUEST-STATUS:2.0;Success\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_language_param",
+      "description": "REQUEST-STATUS specifies LANGUAGE twice, violating rstatparam cardinality.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-bad-6\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS;LANGUAGE=en;LANGUAGE=fr:2.0;Success\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_language_on_roundtrip",
+      "description": "LANGUAGE parameter on REQUEST-STATUS is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-bad-7\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS;LANGUAGE=en:2.0;Success\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-bad-7\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS:2.0;Success\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

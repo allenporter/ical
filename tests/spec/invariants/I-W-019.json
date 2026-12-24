@@ -1,0 +1,116 @@
+{
+  "id": "I-W-019",
+  "title": "RFC 5545 Descriptive (§3.8.1) and Relationship (§3.8.4) Component Properties",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.1.1",
+      "line_start": 4540,
+      "line_end": 4543,
+      "verbatim_quote": "Conformance:  This property can be specified multiple times in a\n      \"VEVENT\", \"VTODO\", \"VJOURNAL\", or \"VALARM\" calendar component with\n      the exception of AUDIO alarm that only allows this property to\n      occur once."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.1.3",
+      "line_start": 4695,
+      "line_end": 4698,
+      "verbatim_quote": "If not specified\n      in a component that allows this property, the default value is\n      PUBLIC.  Applications MUST treat x-name and iana-token values they\n      don't recognize the same way as they would the PRIVATE value."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.1.6",
+      "line_start": 4852,
+      "line_end": 4853,
+      "verbatim_quote": "Value Type:  FLOAT.  The value MUST be two SEMICOLON-separated FLOAT\n      values."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.4.1",
+      "line_start": 6064,
+      "line_end": 6069,
+      "verbatim_quote": "This property\n      MUST NOT be specified in an iCalendar object when publishing the\n      calendar information (e.g., NOT in an iCalendar object that\n      specifies the publication of a calendar user's busy time, event,\n      to-do, or journal)."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.4.1",
+      "line_start": 6093,
+      "line_end": 6096,
+      "verbatim_quote": "These property parameters can be specified on an \"ATTENDEE\"\n      property in either a \"VEVENT\", \"VTODO\", or \"VJOURNAL\" calendar\n      component.  They MUST NOT be specified in an \"ATTENDEE\" property\n      in a \"VFREEBUSY\" or \"VALARM\" calendar component."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.4.3",
+      "line_start": 6300,
+      "line_end": 6304,
+      "verbatim_quote": "This property MUST\n      NOT be specified in an iCalendar object that specifies only a time\n      zone definition or that defines calendar components that are not\n      group-scheduled components, but are components only on a single\n      user's calendar."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.4.6",
+      "line_start": 6599,
+      "line_end": 6600,
+      "verbatim_quote": "Conformance:  This property can be specified once in the \"VEVENT\",\n      \"VTODO\", \"VJOURNAL\", or \"VFREEBUSY\" calendar components."
+    }
+  ],
+  "statement": "Descriptive properties (ATTACH, CATEGORIES, CLASS, COMMENT, DESCRIPTION, GEO, LOCATION, RESOURCES, SUMMARY) and relationship properties (ATTENDEE, CONTACT, ORGANIZER, URL) obey RFC 5545 component placement, per-component cardinality, single-occurrence parameter rules, GEO latitude/longitude float pair bounds, CLASS token syntax, URI/CAL-ADDRESS syntax, ATTENDEE METHOD:PUBLISH and VFREEBUSY/VALARM parameter prohibitions, and round-trip retention.",
+  "rationale": "RFC 5545 Sections 3.8.1 and 3.8.4 constrain which components may carry each descriptive or relationship property, how many times each may appear, which parameters are permitted per component, and how structured values like GEO are formatted.",
+  "check": "wire_rfc5545_descriptive_and_relationship_props",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "full_descriptive_and_relationship_props_across_components",
+      "description": "VEVENT, VTODO, VJOURNAL (multiple DESCRIPTION), VFREEBUSY (bare ATTENDEE, single CONTACT), and EMAIL/AUDIO VALARM satisfying all Section 3.8.1 and 3.8.4 rules.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:evt-props-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSUMMARY;LANGUAGE=en:Architecture Review\r\nDESCRIPTION;ALTREP=\"https://example.com/desc\":Discuss RFC 5545 compliance\r\nLOCATION:Room 4B\r\nGEO:37.386013;-122.082932\r\nCLASS:CONFIDENTIAL\r\nCATEGORIES:ENGINEERING,SPEC\r\nRESOURCES:PROJECTOR,WHITEBOARD\r\nCOMMENT:Bring laptops\r\nCONTACT:Jim Dolittle\\, ABC Industries\\, +1-919-555-1234\r\nURL:https://example.com/events/arch\r\nORGANIZER;CN=\"Alice\":mailto:alice@example.com\r\nATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=TRUE;CN=\"Bob\":mailto:bob@example.com\r\nATTACH;FMTTYPE=application/pdf:https://example.com/slides.pdf\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nTRIGGER:-PT15M\r\nSUMMARY:Reminder\r\nDESCRIPTION:Meeting starts in 15m\r\nATTENDEE:mailto:bob@example.com\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-props-1\r\nDTSTAMP:20250501T080000Z\r\nSUMMARY:Ship Wave 2A\r\nCLASS:X-INTERNAL\r\nGEO:0.0;0.0\r\nURL:https://example.com/todos/1\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT5M\r\nATTACH;FMTTYPE=audio/basic:https://example.com/chime.wav\r\nEND:VALARM\r\nEND:VTODO\r\nBEGIN:VJOURNAL\r\nUID:jour-props-1\r\nDTSTAMP:20250501T080000Z\r\nSUMMARY:Notes\r\nDESCRIPTION:First paragraph\r\nDESCRIPTION:Second paragraph\r\nCLASS:PRIVATE\r\nEND:VJOURNAL\r\nBEGIN:VFREEBUSY\r\nUID:fb-props-1\r\nDTSTAMP:20250501T080000Z\r\nORGANIZER:mailto:alice@example.com\r\nATTENDEE:mailto:bob@example.com\r\nCONTACT:Scheduling Desk\r\nURL:https://example.com/fb/alice\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "publish_event_without_attendee_and_tz_comment",
+      "description": "METHOD:PUBLISH VEVENT without ATTENDEE, plus VTIMEZONE observance COMMENT.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:PUBLISH\r\nBEGIN:VTIMEZONE\r\nTZID:America/New_York\r\nBEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nCOMMENT:Eastern Standard Time\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:pub-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSUMMARY:Public Talk\r\nCLASS:PUBLIC\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "attendee_forbidden_params_on_vfreebusy",
+      "description": "ATTENDEE inside VFREEBUSY specifies ROLE and CN parameters, forbidden by Section 3.8.4.1.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-bad-att\r\nDTSTAMP:20250501T080000Z\r\nATTENDEE;ROLE=REQ-PARTICIPANT;CN=\"Bob\":mailto:bob@example.com\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "attendee_forbidden_params_on_valarm",
+      "description": "ATTENDEE inside EMAIL VALARM specifies PARTSTAT and RSVP, forbidden by Section 3.8.4.1.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-bad-alarm-att\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nTRIGGER:-PT10M\r\nSUMMARY:Alert\r\nDESCRIPTION:Body\r\nATTENDEE;PARTSTAT=ACCEPTED;RSVP=TRUE:mailto:bob@example.com\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "attendee_in_method_publish",
+      "description": "VEVENT carries ATTENDEE when VCALENDAR specifies METHOD:PUBLISH, violating Section 3.8.4.1.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:PUBLISH\r\nBEGIN:VEVENT\r\nUID:pub-bad-att\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE:mailto:bob@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "organizer_inside_vtimezone",
+      "description": "ORGANIZER appears inside VTIMEZONE, violating Section 3.8.4.3.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/UTC\r\nORGANIZER:mailto:alice@example.com\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0000\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_out_of_bounds_latitude",
+      "description": "GEO specifies latitude 95.5 outside [-90, 90].",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-bad\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:95.5;-122.0\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "audio_valarm_multiple_attach",
+      "description": "AUDIO VALARM specifies two ATTACH properties, violating Section 3.8.1.1 single-occurrence rule.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:aud-bad\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT5M\r\nATTACH:https://example.com/a.wav\r\nATTACH:https://example.com/b.wav\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vfreebusy_multiple_contact",
+      "description": "VFREEBUSY specifies two CONTACT properties, violating Section 3.8.4.2.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-bad-contact\r\nDTSTAMP:20250501T080000Z\r\nCONTACT:Desk A\r\nCONTACT:Desk B\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_geo_on_roundtrip",
+      "description": "GEO property present in input ICS is dropped during round-trip serialization.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rt-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.386;-122.082\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rt-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

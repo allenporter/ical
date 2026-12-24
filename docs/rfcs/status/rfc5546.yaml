@@ -110,7 +110,10 @@ sections:
         summary: Generate and process iTIP REQUEST-STATUS reply codes.
         status: partial
         maturity: basic
-        details: RequestStatus parsing and serialization are implemented for 2-level codes, but RequestStatus.statcode is a float (so 3-level codes such as 2.0.1 fail to parse) and iTIP scheduling reply generation is not implemented.
+        details: RequestStatus parsing and serialization are implemented for 2-level codes, but RequestStatus.statcode is a float (so 3-level codes such as 2.0.1 fail to parse), LANGUAGE parameters are dropped on round-trip, and iTIP scheduling reply generation is not implemented.
+        cross_rfc_invariants:
+          - id: I-W-020
+            rationale: Verifies REQUEST-STATUS 2- and 3-level structured status code syntax, statdesc/extdata escaping, and component placement used by iTIP status replies (RFC 5546 Section 3.6); the invariant's primary citation is RFC 5545 Section 3.8.8.3.
 
   - id: "3.7.1"
     covers: ["4.4.2", "4.4.4", "4.4.7"]
