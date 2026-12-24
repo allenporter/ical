@@ -72,6 +72,7 @@ class AuthorityLevel(StrEnum):
         "RFC_8984_CALEXT"  # Formal model in RFC 8984 / jscalendar-icalendar
     )
     RFC_9073 = "RFC_9073"  # Hard requirement in RFC 9073 (event publishing extensions)
+    RFC_9253 = "RFC_9253"  # Hard requirement in RFC 9253 (iCalendar relationships)
     STORE_POLICY = (
         "STORE_POLICY"  # Abstract store design contract (where RFCs are silent)
     )

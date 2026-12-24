@@ -45,6 +45,7 @@ _NON_CLEANROOM_FILES = {
     "test_rfc5545_props_compliance.py",
     "test_rfc7529_compliance.py",
     "test_rfc7986_compliance.py",
+    "test_rfc9253_compliance.py",
 }
 CLEANROOM_FILES = sorted(
     p.relative_to(SPEC_DIR).as_posix()
@@ -71,7 +72,7 @@ def _examples(positive: bool) -> list[Any]:
 
 def test_invariant_definitions_verify() -> None:
     """All invariants validate, cite correctly, are clean-room and cover the registry."""
-    assert len(ALL_INVARIANTS) == 60
+    assert len(ALL_INVARIANTS) == 61
     assert not verify_invariants(ALL_INVARIANTS, REGISTRY_SCOPES)
 
 
