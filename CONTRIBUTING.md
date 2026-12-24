@@ -72,7 +72,7 @@ The script temporarily wraps every markdown file in `guides/*.md` under `ical/gu
 
 `ical` parses strictly according to RFC 5545 by default and isolates real-world provider workarounds behind `CompatOptions`. When adding a new compatibility fixup:
 
-1. Add a boolean flag (defaulting to `False`) to `CompatOptions` and update `CompatOptions.merge()` in `ical/parse_context.py`.
+1. Add a boolean flag (defaulting to `False`) to `CompatOptions` in `ical/parse_context.py` (`CompatOptions.merge()` merges all fields automatically).
 2. Add a small helper module in `ical/compat/` (or extend an existing one) that wraps `with_compat_options(...)` and checks `get_parse_context().compat.<flag>`.
 3. Enable the flag in `enable_compat_mode()` in `ical/compat/make_compat.py` (either unconditionally for broadly safe fixups or scoped to a specific `PRODID` when the workaround is provider-specific).
 4. Check `get_parse_context().compat.<flag>` at the relevant parsing or validation boundary so strict parsing remains unchanged when the flag is off.

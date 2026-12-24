@@ -1,5 +1,6 @@
 """Tests for scoped ParseContext and CompatOptions."""
 
+import dataclasses
 import datetime
 import pytest
 
@@ -19,6 +20,29 @@ def test_default_parse_context_disables_all_compat_options() -> None:
     assert not ctx.compat.allow_invalid_dates
     assert not ctx.compat.extended_timezones
     assert not ctx.compat.exchange_midnight_recurrence_id
+
+
+@pytest.mark.parametrize(
+    "flag_name",
+    [field.name for field in dataclasses.fields(CompatOptions)],
+)
+def test_compat_options_merge_enables_each_flag(flag_name: str) -> None:
+    """merge() preserves each compatibility flag whether set on left or right."""
+    enabled = CompatOptions(**{flag_name: True})
+    default = CompatOptions()
+    assert enabled.merge(default) == enabled
+    assert default.merge(enabled) == enabled
+    assert enabled.merge(enabled) == enabled
+
+
+def test_compat_options_merge_combines_disjoint_flags() -> None:
+    """merge() unions flags enabled across both operands."""
+    field_names = [field.name for field in dataclasses.fields(CompatOptions)]
+    first = CompatOptions(**dict.fromkeys(field_names[::2], True))
+    second = CompatOptions(**dict.fromkeys(field_names[1::2], True))
+    all_enabled = CompatOptions(**dict.fromkeys(field_names, True))
+    assert first.merge(second) == all_enabled
+    assert second.merge(first) == all_enabled
 
 
 def test_with_compat_options_composes_and_resets() -> None:

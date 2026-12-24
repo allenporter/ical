@@ -18,7 +18,6 @@ _LOGGER = logging.getLogger(__name__)
 _PRODID_RE = re.compile(r"PRODID:(?P<prodid>[^\r\n]+)")
 
 _EXCHANGE_PRODID = "Microsoft Exchange Server"
-_GOOGLE_PRODID = "Google Inc//Google Calendar"
 
 
 def _get_prodid(ics: str) -> str | None:
@@ -35,14 +34,10 @@ def enable_compat_mode(ics: str) -> Generator[str]:
     """Enable compatibility mode to fix known broken calendar content."""
     prodid = _get_prodid(ics)
     is_exchange = bool(prodid and _EXCHANGE_PRODID in prodid)
-    is_google = bool(prodid and not is_exchange and _GOOGLE_PRODID in prodid)
     if is_exchange:
         _LOGGER.debug("Enabling compatibility mode for Microsoft Exchange Server")
-    elif is_google:
-        _LOGGER.debug("Enabling compatibility mode for Google Calendar")
 
-    # Always enable same-day DTEND, invalid dates, and duration compatibility
-    # for all calendars, plus provider-specific flags for Exchange and Google.
+    # Always enable broadly safe fixups for all calendars, plus Exchange-only flags.
     options = CompatOptions(
         same_day_dtend=True,
         inverted_dtend=True,
@@ -55,7 +50,6 @@ def enable_compat_mode(ics: str) -> Generator[str]:
         extended_timezones=True,
         allow_invalid_timezones=is_exchange,
         exchange_midnight_recurrence_id=is_exchange,
-        dtstart_until=is_google,
     )
     with with_compat_options(options):
         yield ics
