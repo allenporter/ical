@@ -28,30 +28,26 @@ from .schema import FORBIDDEN_IMPLEMENTATION_TERMS, SPEC_DIR
 
 ALL_SCENARIOS = load_scenarios()
 
-_NON_CLEANROOM_FILES = {
-    "__init__.py",
-    "checked_timeline.py",
-    "ical_bridge.py",
-    "schema.py",
-    "test_abnf_grammar.py",
-    "test_ical_bridge.py",
-    "test_ical_compliance.py",
-    "test_invariant_timespan.py",
-    "test_invariant_wire.py",
-    "test_invariants.py",
-    "test_pbt_iter.py",
-    "test_pbt_tzif.py",
-    "test_pbt_wire.py",
-    "test_rfc5545_props_compliance.py",
-    "test_rfc7529_compliance.py",
-    "test_rfc7986_compliance.py",
-    "test_rfc9253_compliance.py",
-}
+# Explicit clean-room scope: checks/, oracle/, and clean-room top-level modules.
+# (schema.py defines FORBIDDEN_IMPLEMENTATION_TERMS; ical_bridge.py and
+# checked_timeline.py wrap `ical`; test_*.py files are outside this list so
+# adding new compliance/PBT tests never modifies test_invariants.py.)
+_CLEANROOM_DIRS = ("checks", "oracle")
+_CLEANROOM_TOP_LEVEL_MODULES = (
+    "operation_schema.py",
+    "scenario_runner.py",
+    "state_explorer.py",
+)
 CLEANROOM_FILES = sorted(
-    p.relative_to(SPEC_DIR).as_posix()
-    for p in SPEC_DIR.rglob("*.py")
-    if p.name != "__init__.py"
-    and p.relative_to(SPEC_DIR).as_posix() not in _NON_CLEANROOM_FILES
+    [
+        *(
+            p.relative_to(SPEC_DIR).as_posix()
+            for dirname in _CLEANROOM_DIRS
+            for p in (SPEC_DIR / dirname).rglob("*.py")
+            if p.name != "__init__.py"
+        ),
+        *_CLEANROOM_TOP_LEVEL_MODULES,
+    ]
 )
 
 
@@ -72,7 +68,8 @@ def _examples(positive: bool) -> list[Any]:
 
 def test_invariant_definitions_verify() -> None:
     """All invariants validate, cite correctly, are clean-room and cover the registry."""
-    assert len(ALL_INVARIANTS) == 61
+    assert ALL_INVARIANTS
+    assert {inv.check for inv in ALL_INVARIANTS} == set(REGISTRY_SCOPES)
     assert not verify_invariants(ALL_INVARIANTS, REGISTRY_SCOPES)
 
 
@@ -106,6 +103,18 @@ def test_oracle_states_satisfy_invariants(scenario: dict[str, Any]) -> None:
     )
     dispatch_scenario_operations(store, scenario, label="oracle")
     assert not store.violations, store.violations
+
+
+def test_cleanroom_scope_targets_exist() -> None:
+    """Explicit clean-room directories and top-level modules all exist on disk."""
+    for dirname in _CLEANROOM_DIRS:
+        dir_path = SPEC_DIR / dirname
+        assert dir_path.is_dir(), f"Missing clean-room directory: {dirname}"
+        assert any(p.name != "__init__.py" for p in dir_path.rglob("*.py")), (
+            f"Empty clean-room directory: {dirname}"
+        )
+    for fname in _CLEANROOM_TOP_LEVEL_MODULES:
+        assert (SPEC_DIR / fname).is_file(), f"Missing clean-room module: {fname}"
 
 
 @pytest.mark.parametrize("fname", CLEANROOM_FILES)
