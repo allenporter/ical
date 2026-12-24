@@ -7,12 +7,20 @@ import datetime
 import operator
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import Any, TypeVar
+from typing import Any, Protocol, Self, TypeVar
+
+
+class _SupportsLt(Protocol):
+    """Structural protocol for values ordered with `<`."""
+
+    def __lt__(self, other: Self, /) -> bool: ...
+
 
 T = TypeVar("T")
+_ComparableT = TypeVar("_ComparableT", bound=_SupportsLt)
 
 
-class LazyCachedIterable(Iterable[T]):
+class LazyCachedIterable(Iterable[_ComparableT]):
     """A lazily materialized, append-only cached stream over an underlying iterable.
 
     Iterating over this object yields previously cached values first, and
@@ -31,15 +39,15 @@ class LazyCachedIterable(Iterable[T]):
       paused or abandoned iterators do not block other threads or deadlock.
     """
 
-    def __init__(self, source: Iterable[T]) -> None:
+    def __init__(self, source: Iterable[_ComparableT]) -> None:
         """Initialize LazyCachedIterable.
 
         Args:
             source: The underlying iterable to consume and cache lazily.
         """
         self._source = source
-        self._cache: list[T] = []
-        self._iter: Iterator[T] | None = None
+        self._cache: list[_ComparableT] = []
+        self._iter: Iterator[_ComparableT] | None = None
         self._exhausted = False
         self._error: Exception | None = None
         self._lock = threading.Lock()
@@ -62,7 +70,9 @@ class LazyCachedIterable(Iterable[T]):
         self._cache.append(val)
         return True
 
-    def extend_through(self, predicate: Callable[[T], bool]) -> Sequence[T]:
+    def extend_through(
+        self, predicate: Callable[[_ComparableT], bool]
+    ) -> Sequence[_ComparableT]:
         """Advance the iterator until predicate(last_item) is false or exhausted.
 
         Returns the materialized prefix as a read-only sequence.
@@ -78,11 +88,11 @@ class LazyCachedIterable(Iterable[T]):
             raise self._error
         return self._cache
 
-    def __iter__(self) -> Iterator[T]:
+    def __iter__(self) -> Iterator[_ComparableT]:
         """Return an iterator over the cached values, advancing as needed."""
         return self._iter_from_index(0)
 
-    def _iter_from_index(self, idx: int) -> Iterator[T]:
+    def _iter_from_index(self, idx: int) -> Iterator[_ComparableT]:
         """Yield cached and newly generated items starting at `idx`."""
         while True:
             if idx < len(self._cache):
@@ -101,15 +111,19 @@ class LazyCachedIterable(Iterable[T]):
             yield val
             idx += 1
 
-    def iter_from(self, cutoff: T) -> Iterator[T]:
+    def iter_from(self, cutoff: _ComparableT) -> Iterator[_ComparableT]:
         """Return an iterator over values starting from the first item >= cutoff."""
-        self.extend_through(lambda item: bool(item < cutoff))  # ty: ignore[unsupported-operator]
-        idx = bisect.bisect_left(self._cache, cutoff)  # ty: ignore[invalid-argument-type]
+        items = self.extend_through(lambda item: item < cutoff)
+        idx = bisect.bisect_left(items, cutoff, hi=len(items))
         return self._iter_from_index(idx)
 
-    def __deepcopy__(self, memo: dict[int, Any]) -> LazyCachedIterable[T]:
+    def copy_empty(self) -> Self:
         """Return an independent copy with an empty cache."""
-        return LazyCachedIterable(self._source)
+        return type(self)(self._source)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> Self:
+        """Return an independent copy with an empty cache."""
+        return self.copy_empty()
 
 
 _TRANSITION_ONSET_KEY = operator.itemgetter(0)
@@ -182,4 +196,6 @@ class CachedTransitionTimeline(Iterable[T]):
         source is not deep-copied. It is re-iterable and shared, and the copy
         takes its own fresh iterator and rebuilds its cache lazily.
         """
-        return CachedTransitionTimeline(self._cached._source)
+        clone = type(self).__new__(type(self))
+        clone._cached = self._cached.copy_empty()
+        return clone
