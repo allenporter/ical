@@ -506,6 +506,169 @@
           "summary": "Shifted Day"
         }
       ]
+    },
+    {
+      "name": "this_and_future_floating_chained_overrides",
+      "description": "Floating DATE-TIME RANGE=THISANDFUTURE overrides compare and slice bounds in naive wall-clock space.",
+      "initial_components": [
+        {
+          "type": "VEVENT",
+          "uid": "taf-float-1",
+          "recurrence_id": null,
+          "summary": "Master",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "rrule": "FREQ=DAILY;COUNT=5",
+          "sequence": 0
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-float-1",
+          "recurrence_id": "20250502T090000",
+          "recurrence_id_range": "THISANDFUTURE",
+          "summary": "Phase 1",
+          "dtstart": "2025-05-02T10:00:00",
+          "dtend": "2025-05-02T11:00:00",
+          "sequence": 1
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-float-1",
+          "recurrence_id": "20250504T090000",
+          "recurrence_id_range": "THISANDFUTURE",
+          "summary": "Phase 2",
+          "dtstart": "2025-05-04T11:00:00",
+          "dtend": "2025-05-04T12:00:00",
+          "sequence": 2
+        }
+      ],
+      "operation": {
+        "op": "expand"
+      },
+      "expected_components": null,
+      "expected_timeline": [
+        {
+          "uid": "taf-float-1",
+          "recurrence_id": "20250501T090000",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "summary": "Master"
+        },
+        {
+          "uid": "taf-float-1",
+          "recurrence_id": "20250502T090000",
+          "dtstart": "2025-05-02T10:00:00",
+          "dtend": "2025-05-02T11:00:00",
+          "summary": "Phase 1"
+        },
+        {
+          "uid": "taf-float-1",
+          "recurrence_id": "20250503T090000",
+          "dtstart": "2025-05-03T10:00:00",
+          "dtend": "2025-05-03T11:00:00",
+          "summary": "Phase 1"
+        },
+        {
+          "uid": "taf-float-1",
+          "recurrence_id": "20250504T090000",
+          "dtstart": "2025-05-04T11:00:00",
+          "dtend": "2025-05-04T12:00:00",
+          "summary": "Phase 2"
+        },
+        {
+          "uid": "taf-float-1",
+          "recurrence_id": "20250505T090000",
+          "dtstart": "2025-05-05T11:00:00",
+          "dtend": "2025-05-05T12:00:00",
+          "summary": "Phase 2"
+        }
+      ]
+    },
+    {
+      "name": "this_and_future_recurring_segment_followed_by_non_recurring_override",
+      "description": "A legacy recurring RANGE=THISANDFUTURE segment truncates the master and is itself sliced by a strictly later non-recurring RANGE=THISANDFUTURE override.",
+      "legacy_input": true,
+      "initial_components": [
+        {
+          "type": "VEVENT",
+          "uid": "taf-seg-ov-1",
+          "recurrence_id": null,
+          "summary": "Master",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=6",
+          "sequence": 0
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-seg-ov-1",
+          "recurrence_id": "20250503T090000Z",
+          "recurrence_id_range": "THISANDFUTURE",
+          "summary": "Segment 2",
+          "dtstart": "2025-05-03T11:00:00Z",
+          "dtend": "2025-05-03T12:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=4",
+          "sequence": 1
+        },
+        {
+          "type": "VEVENT",
+          "uid": "taf-seg-ov-1",
+          "recurrence_id": "20250505T110000Z",
+          "recurrence_id_range": "THISANDFUTURE",
+          "summary": "Override 3",
+          "dtstart": "2025-05-05T14:00:00Z",
+          "dtend": "2025-05-05T15:00:00Z",
+          "sequence": 2
+        }
+      ],
+      "operation": {
+        "op": "expand"
+      },
+      "expected_components": null,
+      "expected_timeline": [
+        {
+          "uid": "taf-seg-ov-1",
+          "recurrence_id": "20250501T090000Z",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "summary": "Master"
+        },
+        {
+          "uid": "taf-seg-ov-1",
+          "recurrence_id": "20250502T090000Z",
+          "dtstart": "2025-05-02T09:00:00Z",
+          "dtend": "2025-05-02T10:00:00Z",
+          "summary": "Master"
+        },
+        {
+          "uid": "taf-seg-ov-1",
+          "recurrence_id": "20250503T110000Z",
+          "dtstart": "2025-05-03T11:00:00Z",
+          "dtend": "2025-05-03T12:00:00Z",
+          "summary": "Segment 2"
+        },
+        {
+          "uid": "taf-seg-ov-1",
+          "recurrence_id": "20250504T110000Z",
+          "dtstart": "2025-05-04T11:00:00Z",
+          "dtend": "2025-05-04T12:00:00Z",
+          "summary": "Segment 2"
+        },
+        {
+          "uid": "taf-seg-ov-1",
+          "recurrence_id": "20250505T110000Z",
+          "dtstart": "2025-05-05T14:00:00Z",
+          "dtend": "2025-05-05T15:00:00Z",
+          "summary": "Override 3"
+        },
+        {
+          "uid": "taf-seg-ov-1",
+          "recurrence_id": "20250506T110000Z",
+          "dtstart": "2025-05-06T14:00:00Z",
+          "dtend": "2025-05-06T15:00:00Z",
+          "summary": "Override 3"
+        }
+      ]
     }
   ],
   "audit_status": "ADVERSARIALLY_VETTED",
