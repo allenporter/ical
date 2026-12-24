@@ -167,12 +167,44 @@ def test_dst_implement_time_rules() -> None:
         "EST+5EDT,3.2.0/2,M11.1.0/2",
         "EST+5EDT,M3.2/2,M11.1.0/2",
         "EST+5EDT,M3.2.0.4/2,M11.1.0/2",
+        "EST5,M3.2.0,M11.1.0",
+        "EST5,M3.2.0",
+        "<>0",
+        "<bad name>0",
     ],
 )
 def test_invalid(tz_string: str) -> None:
     """Test an invalid rule occurrence"""
     with pytest.raises(ValueError, match="Unable to parse TZ string"):
         tz_rule.parse_tz_rule(tz_string)
+
+
+@pytest.mark.parametrize(
+    ("tz_str", "expected_std", "expected_dst"),
+    [
+        pytest.param(
+            "<GMT+3>-3",
+            tz_rule.RuleOccurrence("GMT+3", datetime.timedelta(hours=3)),
+            None,
+            id="quoted-alphanumeric-std-only",
+        ),
+        pytest.param(
+            "<UTC+1>-1<UTC+2>,M3.2.0,M11.1.0",
+            tz_rule.RuleOccurrence("UTC+1", datetime.timedelta(hours=1)),
+            tz_rule.RuleOccurrence("UTC+2", datetime.timedelta(hours=2)),
+            id="quoted-alphanumeric-with-dst",
+        ),
+    ],
+)
+def test_quoted_alphanumeric_designations(
+    tz_str: str,
+    expected_std: tz_rule.RuleOccurrence,
+    expected_dst: tz_rule.RuleOccurrence | None,
+) -> None:
+    """RFC 8536 §3.3.1 quoted designations allow alphanumeric characters and signs."""
+    rule = tz_rule.parse_tz_rule(tz_str)
+    assert rule.std == expected_std
+    assert rule.dst == expected_dst
 
 
 def test_tz_offset() -> None:
