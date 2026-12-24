@@ -1102,6 +1102,10 @@ def test_recur_model_dump_preserves_until_tzinfo_without_ics_context() -> None:
     dumped_until = recur.model_dump()["until"]
     assert dumped_until == until
     assert dumped_until.tzinfo == ny
+    assert (
+        recur.model_dump(mode="json", context={"ics": True})["until"]
+        == "20250510T130000Z"
+    )
 
 
 @pytest.mark.parametrize(

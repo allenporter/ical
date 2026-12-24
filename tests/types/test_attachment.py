@@ -227,6 +227,11 @@ def test_serialize_content_none() -> None:
     attachment = Attachment(uri=Uri("http://example.com"))
     data = attachment.model_dump()
     assert data["content"] is None
+    assert attachment.model_dump(mode="json")["content"] is None
+    binary = Attachment(content=b"raw bytes")
+    assert binary.model_dump(mode="json")["content"] == base64.b64encode(
+        b"raw bytes"
+    ).decode("ascii")
 
 
 def test_encode_property_bytes() -> None:
