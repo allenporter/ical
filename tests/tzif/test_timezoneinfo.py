@@ -376,39 +376,120 @@ else:
 
 
 def test_dst_caches_transitions_per_year() -> None:
-    """TzInfo.dst() should compute year transitions at most once per year.
-
-    Direct unit-level guard on the cache: with the as_rrule() helper
-    spied on, calling dst() many times across only two distinct years
-    must trigger at most two rrule constructions per transition rule
-    (one for dst_start, one for dst_end), regardless of the number of
-    dst() calls.
-    """
+    """TzInfo.dst() should compute year transitions at most once per (rule_date, year)."""
     tz = timezoneinfo.read_tzinfo("America/Los_Angeles")
-
-    original_as_rrule = tz_rule.RuleDate.as_rrule
-    call_count = 0
-
-    def counting_as_rrule(self, dtstart=None):  # type: ignore[no-untyped-def]
-        nonlocal call_count
-        call_count += 1
-        return original_as_rrule(self, dtstart)
-
-    with patch.object(tz_rule.RuleDate, "as_rrule", counting_as_rrule):
+    timezoneinfo._get_rule_date_transition.cache_clear()
+    try:
         # Hammer dst() with many datetimes in only two distinct years.
         for _ in range(1000):
             tz.dst(datetime.datetime(2024, 3, 15, 12, 0, 0))
             tz.dst(datetime.datetime(2024, 11, 15, 12, 0, 0))
             tz.dst(datetime.datetime(2025, 3, 15, 12, 0, 0))
             tz.dst(datetime.datetime(2025, 11, 15, 12, 0, 0))
+        info = timezoneinfo._get_rule_date_transition.cache_info()
+    finally:
+        timezoneinfo._get_rule_date_transition.cache_clear()
 
-    # Two distinct years * two transition rules (dst_start + dst_end) = 4.
-    assert call_count <= 4, (
-        f"RuleDate.as_rrule called {call_count} times; expected <= 4 "
-        "(once per (year, transition)). The per-year cache in "
-        "TzInfo.dst() appears to be broken, which causes severe "
-        "performance regressions for large calendars."
+    # Two distinct years * two transition rules (dst_start + dst_end) = 4 misses;
+    # 1000 iterations * 4 dst() calls * 2 transitions = 8000 total lookups.
+    assert info.misses == 4
+    assert info.hits == 7996
+
+
+@pytest.mark.parametrize(
+    ("month", "day_of_week", "week_of_month", "hours", "year", "expected"),
+    [
+        pytest.param(
+            3, 0, 1, 2, 2024, datetime.datetime(2024, 3, 3, 2, 0), id="w1-sun"
+        ),
+        pytest.param(
+            3, 0, 2, 2, 2024, datetime.datetime(2024, 3, 10, 2, 0), id="w2-sun"
+        ),
+        pytest.param(
+            3, 0, 3, 2, 2024, datetime.datetime(2024, 3, 17, 2, 0), id="w3-sun"
+        ),
+        pytest.param(
+            3, 0, 4, 2, 2024, datetime.datetime(2024, 3, 24, 2, 0), id="w4-sun"
+        ),
+        pytest.param(
+            3, 0, 5, 2, 2024, datetime.datetime(2024, 3, 31, 2, 0), id="w5-5occ-sun"
+        ),
+        pytest.param(
+            4, 0, 5, 2, 2024, datetime.datetime(2024, 4, 28, 2, 0), id="w5-4occ-30d"
+        ),
+        pytest.param(
+            11, 1, 5, 0, 2024, datetime.datetime(2024, 11, 25, 0, 0), id="w5-4occ-mon"
+        ),
+        pytest.param(
+            10, 4, 5, 0, 2024, datetime.datetime(2024, 10, 31, 0, 0), id="w5-5occ-thu"
+        ),
+        pytest.param(
+            2,
+            4,
+            5,
+            2,
+            2024,
+            datetime.datetime(2024, 2, 29, 2, 0),
+            id="w5-leap-feb-5thu",
+        ),
+        pytest.param(
+            2,
+            0,
+            5,
+            2,
+            2024,
+            datetime.datetime(2024, 2, 25, 2, 0),
+            id="w5-leap-feb-4sun",
+        ),
+        pytest.param(
+            2,
+            6,
+            5,
+            2,
+            2025,
+            datetime.datetime(2025, 2, 22, 2, 0),
+            id="w5-non-leap-feb-4sat",
+        ),
+        pytest.param(
+            3,
+            0,
+            5,
+            -1,
+            2026,
+            datetime.datetime(2026, 3, 28, 23, 0),
+            id="neg-offset-prev-day",
+        ),
+        pytest.param(
+            3,
+            4,
+            4,
+            26,
+            2026,
+            datetime.datetime(2026, 3, 27, 2, 0),
+            id="overflow-offset-next-day",
+        ),
+        pytest.param(1, 0, 1, -167, 1, datetime.datetime.min, id="year-1-clamped-min"),
+        pytest.param(
+            12, 5, 5, 167, 9999, datetime.datetime.max, id="year-9999-clamped-max"
+        ),
+    ],
+)
+def test_get_rule_date_transition(
+    month: int,
+    day_of_week: int,
+    week_of_month: int,
+    hours: int,
+    year: int,
+    expected: datetime.datetime,
+) -> None:
+    """Verify calendar transition dates for weeks 1..5, leap years, and offset clamping."""
+    rule_date = tz_rule.RuleDate(
+        month=month,
+        day_of_week=day_of_week,
+        week_of_month=week_of_month,
+        time=datetime.timedelta(hours=hours),
     )
+    assert timezoneinfo._get_rule_date_transition(rule_date, year) == expected
 
 
 @pytest.mark.benchmark(min_rounds=1, warmup=False)

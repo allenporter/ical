@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any, TypeVar
+import calendar
 import contextlib
 import datetime
 import logging
@@ -153,22 +154,16 @@ _ZERO = datetime.timedelta(0)
 
 
 @cache
-def _get_rule_date_transition(
-    month: int,
-    day_of_week: int,
-    week_of_month: int,
-    time: datetime.timedelta,
-    year: int,
-) -> datetime.datetime:
+def _get_rule_date_transition(rule_date: RuleDate, year: int) -> datetime.datetime:
     """Compute and cache the transition date for a RuleDate in a given year."""
-    dt_year = datetime.datetime(year, 1, 1)
-    rule_date = RuleDate(
-        month=month,
-        day_of_week=day_of_week,
-        week_of_month=week_of_month,
-        time=time,
-    )
-    return next(iter(rule_date.as_rrule(dt_year)))
+    first_weekday, days_in_month = calendar.monthrange(year, rule_date.month)
+    # POSIX day_of_week is 0=Sunday..6=Saturday; calendar uses 0=Monday..6=Sunday.
+    target_weekday = (rule_date.day_of_week - 1) % 7
+    day = 1 + (target_weekday - first_weekday) % 7 + 7 * (rule_date.week_of_month - 1)
+    # Week 5 means the last occurrence of the weekday, which falls back to week 4 in 4-occurrence months.
+    if day > days_in_month:
+        day -= 7
+    return _add_clamped(datetime.datetime(year, rule_date.month, day), rule_date.time)
 
 
 class TzInfo(datetime.tzinfo):
@@ -235,20 +230,8 @@ class TzInfo(datetime.tzinfo):
             return _ZERO
         dst_rule, dst_start_rule, dst_end_rule = dst_parts
 
-        dst_start = _get_rule_date_transition(
-            dst_start_rule.month,
-            dst_start_rule.day_of_week,
-            dst_start_rule.week_of_month,
-            dst_start_rule.time,
-            dt.year,
-        )
-        dst_end = _get_rule_date_transition(
-            dst_end_rule.month,
-            dst_end_rule.day_of_week,
-            dst_end_rule.week_of_month,
-            dst_end_rule.time,
-            dt.year,
-        )
+        dst_start = _get_rule_date_transition(dst_start_rule, dt.year)
+        dst_end = _get_rule_date_transition(dst_end_rule, dt.year)
         dt_naive = dt.replace(tzinfo=None)
         dst_offset = dst_rule.offset - self._rule.std.offset
 
