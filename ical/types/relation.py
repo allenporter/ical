@@ -4,13 +4,10 @@ import enum
 from dataclasses import dataclass
 from typing import Any, Self
 
-from pydantic import model_validator
-
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
 from .const import ExtensibleEnum
 from .data_types import DATA_TYPE
-from .parsing import parse_parameter_values
 from .text import TextEncoder
 
 
@@ -68,8 +65,6 @@ class RelatedTo:
                 data[param.name.lower()] = param.values[0]
             return data
         return {"uid": prop}
-
-    _parse_parameter_values = model_validator(mode="before")(parse_parameter_values)
 
     @classmethod
     def __encode_property__(cls, model_data: dict[str, Any]) -> ParsedProperty:
