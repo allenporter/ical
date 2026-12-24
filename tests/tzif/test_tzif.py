@@ -406,7 +406,7 @@ def test_read_tzif_rule_matches_read_tzif() -> None:
     )
     v2_header = struct.pack(">4sc15x6I", b"TZif", b"2", 2, 2, 1, 1, 2, 8)
     v2_body = (
-        struct.pack(">q", 1000)
+        struct.pack(">q", 1_720_000_000)  # 2024-07-03 (EDT), consistent with footer
         + struct.pack(">B", 1)
         + struct.pack(">l?B", -18000, False, 0)
         + struct.pack(">l?B", -14400, True, 4)
@@ -479,3 +479,171 @@ def test_read_tzif_rule_malformed_raises_value_error(
     with pytest.raises(ValueError, match=match) as exc_info:
         tzif.read_tzif_rule(payload)
     assert not isinstance(exc_info.value, UnicodeDecodeError)
+
+
+def _build_v2_with_transition(
+    *,
+    version: bytes = b"2",
+    transition_time: int,
+    utoff: int,
+    isdst: int,
+    designation: bytes,
+    footer: bytes,
+    leaps: bytes = b"",
+) -> bytes:
+    """Build a minimal V2/V3 TZif payload with one V2+ transition and optional leap records."""
+    v1_block = _build_v1_tzif(version=version, timecnt=0)
+    v2_header = struct.pack(
+        ">4sc15x6I",
+        b"TZif",
+        version,
+        0,
+        0,
+        len(leaps) // 12,
+        1,
+        1,
+        len(designation),
+    )
+    v2_body = (
+        struct.pack(">qB", transition_time, 0)
+        + struct.pack(">lBB", utoff, isdst, 0)
+        + designation
+        + leaps
+    )
+    return v1_block + v2_header + v2_body + footer
+
+
+def test_read_tzif_rule_rejects_v1_trailing_bytes() -> None:
+    """Verify read_tzif_rule rejects version 1 files with trailing bytes."""
+    payload = _build_v1_tzif(version=b"\x00", timecnt=0) + b"\x00"
+    with pytest.raises(ValueError, match="trailing bytes"):
+        tzif.read_tzif_rule(payload)
+
+
+def test_leap_second_valid_negative_correction_and_min_spacing() -> None:
+    """Verify exact 2,419,199s spacing and -1 -> 0 correction step are accepted."""
+    header = struct.pack(">4sc15x6I", b"TZif", b"\x00", 0, 0, 2, 0, 1, 4)
+    body = (
+        struct.pack(">lBB", 0, 0, 0)
+        + b"UTC\x00"
+        + struct.pack(">ll", 0, -1)
+        + struct.pack(">ll", 2_419_199, 0)
+    )
+    info = tzif.read_tzif(header + body)
+    assert [(ls.occurrence, ls.correction) for ls in info.leap_seconds] == [
+        (0, -1),
+        (2_419_199, 0),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("transition_time", "utoff", "isdst", "designation", "footer", "leaps"),
+    [
+        pytest.param(
+            1_710_054_000,  # 2024-03-10 07:00:00Z (exact EST->EDT boundary)
+            -18000,
+            0,
+            b"EST\x00",
+            b"\nEST5EDT,M3.2.0,M11.1.0\n",
+            struct.pack(">ql", 1_700_000_000, 1),  # leapcorr=1 => 06:59:59Z (EST)
+            id="leapcorr_applied_when_occur_before_transition",
+        ),
+        pytest.param(
+            1_710_054_000,  # 2024-03-10 07:00:00Z (exact EST->EDT boundary)
+            -14400,
+            1,
+            b"EDT\x00",
+            b"\nEST5EDT,M3.2.0,M11.1.0\n",
+            struct.pack(">ql", 1_720_000_000, 1),  # leap after transition => leapcorr=0
+            id="leapcorr_ignored_when_occur_after_transition",
+        ),
+        pytest.param(
+            1_719_792_000,  # 2024-07-01 00:00:00Z (leap year, after Jn >= 60 shift)
+            -14400,
+            1,
+            b"EDT\x00",
+            b"\nEST5EDT,J60/0,J300/0\n",
+            b"",
+            id="julian_day_dst_leap_year",
+        ),
+        pytest.param(
+            1_705_276_800,  # 2024-01-15 00:00:00Z (Southern Hemisphere summer DST)
+            39600,
+            1,
+            b"AEDT\x00",
+            b"\nAEST-10AEDT,M10.1.0,M4.1.0\n",
+            b"",
+            id="southern_hemisphere_dst",
+        ),
+        pytest.param(
+            1_718_409_600,  # 2024-06-15 00:00:00Z (overlapping extended-hour DST)
+            -14400,
+            1,
+            b"EDT\x00",
+            b"\nEST5EDT,J1/0,J365/26\n",
+            b"",
+            id="overlapping_extended_hour_dst",
+        ),
+        pytest.param(
+            1_704_067_200,  # 2024-01-01 00:00:00Z (no start/end dates skips cross-check)
+            3600,
+            0,
+            b"CET\x00",
+            b"\nEST5EDT\n",
+            b"",
+            id="dst_without_dates_skipped",
+        ),
+        pytest.param(
+            int(datetime.datetime(1, 1, 15, tzinfo=datetime.UTC).timestamp()),
+            3600,
+            0,
+            b"CET\x00",
+            b"\nEST5EDT,M3.2.0,M11.1.0\n",
+            b"",
+            id="year_1_skipped",
+        ),
+        pytest.param(
+            2**63 - 1,
+            3600,
+            0,
+            b"CET\x00",
+            b"\nEST5EDT,M3.2.0,M11.1.0\n",
+            b"",
+            id="out_of_range_timestamp_skipped",
+        ),
+    ],
+)
+def test_v2_footer_consistency_edge_cases(
+    transition_time: int,
+    utoff: int,
+    isdst: int,
+    designation: bytes,
+    footer: bytes,
+    leaps: bytes,
+) -> None:
+    """Verify RFC 8536 §3.3 footer consistency edge cases are accepted."""
+    payload = _build_v2_with_transition(
+        version=b"3",
+        transition_time=transition_time,
+        utoff=utoff,
+        isdst=isdst,
+        designation=designation,
+        footer=footer,
+        leaps=leaps,
+    )
+    info = tzif.read_tzif(payload)
+    assert len(info.transitions) == 1
+    assert info.rule is not None
+
+
+def test_v2_footer_julian_day_leap_year_boundary_mismatch_rejected() -> None:
+    """Verify Jn=60 shifts to March 1 (not Feb 29) in leap year 2024."""
+    payload = _build_v2_with_transition(
+        transition_time=1_709_208_000,  # 2024-02-29 12:00:00Z (still EST before Mar 1)
+        utoff=-14400,
+        isdst=1,
+        designation=b"EDT\x00",
+        footer=b"\nEST5EDT,J60/0,J300/0\n",
+    )
+    with pytest.raises(ValueError, match="inconsistent with last transition"):
+        tzif.read_tzif(payload)

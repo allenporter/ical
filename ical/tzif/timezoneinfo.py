@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any, TypeVar
-import calendar
 import contextlib
 import datetime
 import logging
@@ -20,7 +19,7 @@ from importlib import resources
 
 from . import extended_timezones
 from .model import TimezoneInfo
-from .tz_rule import Rule, RuleDate, RuleOccurrence, _add_clamped
+from .tz_rule import Rule, RuleDate, RuleOccurrence, _add_clamped, _rule_date_for_year
 from .tzif import read_tzif, read_tzif_rule
 
 __all__ = [
@@ -156,14 +155,10 @@ _ZERO = datetime.timedelta(0)
 @cache
 def _get_rule_date_transition(rule_date: RuleDate, year: int) -> datetime.datetime:
     """Compute and cache the transition date for a RuleDate in a given year."""
-    first_weekday, days_in_month = calendar.monthrange(year, rule_date.month)
-    # POSIX day_of_week is 0=Sunday..6=Saturday; calendar uses 0=Monday..6=Sunday.
-    target_weekday = (rule_date.day_of_week - 1) % 7
-    day = 1 + (target_weekday - first_weekday) % 7 + 7 * (rule_date.week_of_month - 1)
-    # Week 5 means the last occurrence of the weekday, which falls back to week 4 in 4-occurrence months.
-    if day > days_in_month:
-        day -= 7
-    return _add_clamped(datetime.datetime(year, rule_date.month, day), rule_date.time)
+    date = _rule_date_for_year(rule_date, year)
+    return _add_clamped(
+        datetime.datetime(date.year, date.month, date.day), rule_date.time
+    )
 
 
 class TzInfo(datetime.tzinfo):

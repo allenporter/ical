@@ -24,6 +24,7 @@ DST: std offset dst [offset],start[/time],end[/time]
 from __future__ import annotations
 
 
+import calendar
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 import datetime
@@ -39,6 +40,18 @@ _LOGGER = logging.getLogger(__name__)
 _ZERO = datetime.timedelta(seconds=0)
 _DEFAULT_TIME_DELTA = datetime.timedelta(hours=2)
 _DAYS_IN_MONTH = (0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+
+
+def _rule_date_for_year(rule_date: RuleDate, year: int) -> datetime.date:
+    """Return the calendar date when `rule_date` occurs in `year`."""
+    first_weekday, days_in_month = calendar.monthrange(year, rule_date.month)
+    # POSIX day_of_week is 0=Sunday..6=Saturday; calendar uses 0=Monday..6=Sunday.
+    target_weekday = (rule_date.day_of_week - 1) % 7
+    day = 1 + (target_weekday - first_weekday) % 7 + 7 * (rule_date.week_of_month - 1)
+    # Week 5 means the last occurrence of the weekday, which falls back to week 4 in 4-occurrence months.
+    if day > days_in_month:
+        day -= 7
+    return datetime.date(year, rule_date.month, day)
 
 
 def _add_clamped(dt: datetime.datetime, delta: datetime.timedelta) -> datetime.datetime:
