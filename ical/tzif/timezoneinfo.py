@@ -7,7 +7,8 @@ python package.
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable
+from typing import Any, TypeVar
 import contextlib
 import datetime
 import logging
@@ -19,13 +20,16 @@ from importlib import resources
 from . import extended_timezones
 from .model import TimezoneInfo
 from .tz_rule import Rule, RuleDate, RuleOccurrence, _add_clamped
-from .tzif import read_tzif
+from .tzif import read_tzif, read_tzif_rule
 
 __all__ = [
     "TimezoneInfoError",
     "read",
+    "read_rule",
     "native_timezones",
 ]
+
+_T = TypeVar("_T")
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -81,19 +85,8 @@ def _resolve_extended_timezone(key: str, *, extended: bool) -> str:
     return key
 
 
-def read(key: str, *, extended: bool = False) -> TimezoneInfo:
-    """Read the TZif file for a timezone key and return parsed timezone records.
-
-    When `extended` is True, Windows/extended timezone aliases (such as
-    `"Eastern Standard Time"`) are mapped to their canonical IANA name before
-    loading TZif data.
-    """
-    _LOGGER.debug("Reading timezone: %s", key)
-    return _read_cache(_resolve_extended_timezone(key, extended=extended))
-
-
-@cache
-def _read_cache(key: str) -> TimezoneInfo:
+def _load_tzif(key: str, parser: Callable[[bytes], _T]) -> _T:
+    """Load raw TZif bytes for a resolved key and parse them with parser."""
     if key not in _read_system_timezones() and key not in _read_tzdata_timezones():
         raise TimezoneInfoError(f"Unable to find timezone in system timezones: {key}")
 
@@ -101,13 +94,11 @@ def _read_cache(key: str) -> TimezoneInfo:
     (package, resource) = _iana_key_to_resource(key)
     try:
         with resources.files(package).joinpath(resource).open("rb") as tzdata_file:
-            return read_tzif(tzdata_file.read())
+            return parser(tzdata_file.read())
     except ModuleNotFoundError:
         # Unexpected given we previously read the list of timezones
         pass
-    except ValueError as err:
-        raise TimezoneInfoError(f"Unable to load tzdata module: {key}") from err
-    except FileNotFoundError as err:
+    except (ValueError, FileNotFoundError) as err:
         raise TimezoneInfoError(f"Unable to load tzdata module: {key}") from err
 
     # Fallback to zoneinfo file on local disk
@@ -115,11 +106,45 @@ def _read_cache(key: str) -> TimezoneInfo:
     if tzfile is not None:
         with open(tzfile, "rb") as tzfile_file:
             try:
-                return read_tzif(tzfile_file.read())
+                return parser(tzfile_file.read())
             except ValueError as err:
                 raise TimezoneInfoError(f"Unable to load tzdata file: {key}") from err
 
     raise TimezoneInfoError(f"Unable to find timezone data for {key}")
+
+
+def read(key: str, *, extended: bool = False) -> TimezoneInfo:
+    """Read the full TZif file (transitions, leap seconds, and rule) on demand.
+
+    When `extended` is True, Windows/extended timezone aliases (such as
+    `"Eastern Standard Time"`) are mapped to their canonical IANA name before
+    loading TZif data. Unlike `read_rule` and `read_tzinfo`, full
+    `TimezoneInfo` records are not preloaded at import time so the first call
+    for a key may perform disk I/O.
+    """
+    _LOGGER.debug("Reading timezone: %s", key)
+    return _read_cache(_resolve_extended_timezone(key, extended=extended))
+
+
+@cache
+def _read_cache(key: str) -> TimezoneInfo:
+    return _load_tzif(key, read_tzif)
+
+
+def read_rule(key: str, *, extended: bool = False) -> Rule | None:
+    """Read the POSIX TZ footer rule for a timezone (preloaded on import).
+
+    When `extended` is True, Windows/extended timezone aliases (such as
+    `"Eastern Standard Time"`) are mapped to their canonical IANA name before
+    looking up the rule.
+    """
+    _LOGGER.debug("Reading timezone rule: %s", key)
+    return _read_rule_cache(_resolve_extended_timezone(key, extended=extended))
+
+
+@cache
+def _read_rule_cache(key: str) -> Rule | None:
+    return _load_tzif(key, read_tzif_rule)
 
 
 _ZERO = datetime.timedelta(0)
@@ -285,7 +310,7 @@ def read_tzinfo(
     *,
     extended: bool = False,
 ) -> TzInfo:
-    """Create a `TzInfo` from raw TZif footer rules for the given timezone key.
+    """Create a `TzInfo` from preloaded TZif footer rules for the given timezone key.
 
     When `extended` is True, Windows/extended timezone aliases are mapped to
     their canonical IANA name before loading TZif data. When
@@ -293,13 +318,9 @@ def read_tzinfo(
     IANA name for `str(tz)`; when False, it preserves the original `key`.
     """
     resolved_key = _resolve_extended_timezone(key, extended=extended)
-    timezoneinfo = _read_cache(resolved_key)
-    try:
-        return TzInfo.from_timezoneinfo(
-            timezoneinfo, key=resolved_key if resolved_key_as_name else key
-        )
-    except ValueError as err:
-        raise TimezoneInfoError(f"Unable create TzInfo: {key}") from err
+    if (rule := _read_rule_cache(resolved_key)) is None:
+        raise TimezoneInfoError(f"Unable create TzInfo: {key}")
+    return TzInfo(rule, key=resolved_key if resolved_key_as_name else key)
 
 
 def resolve_tzinfo(
@@ -354,7 +375,10 @@ def available_timezones(*, include_extended: bool = False) -> set[str]:
     return result
 
 
-# Avoid blocking disk reads in async function by pre-loading all timezone reads
+# Preload all timezone POSIX rules on import so async callers running calendar
+# operations on an event loop never hit blocking disk I/O at runtime. Only the
+# footer Rule is cached here rather than full TimezoneInfo records to avoid
+# retaining ~28k unused historical Transition objects in memory.
 for key in native_timezones():
     with contextlib.suppress(TimezoneInfoError):
-        read_tzinfo(key)
+        read_rule(key)

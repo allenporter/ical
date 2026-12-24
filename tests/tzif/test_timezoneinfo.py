@@ -2,12 +2,13 @@
 
 import datetime
 from importlib import resources
+import subprocess
+import sys
 from typing import Any
 from unittest.mock import patch
 import zoneinfo
 
 import pytest
-
 
 from ical.compat import timezone_compat
 from ical.tzif import timezoneinfo, tz_rule
@@ -241,7 +242,7 @@ def test_read_tzinfo_value_error() -> None:
         patch("ical.tzif.timezoneinfo._read_tzdata_timezones", return_value=["X/Y"]),
         patch("ical.tzif.timezoneinfo._find_tzfile"),
         patch(
-            "ical.tzif.timezoneinfo.read_tzif",
+            "ical.tzif.timezoneinfo.read_tzif_rule",
             side_effect=ValueError("zoneinfo file did not contain magic header"),
         ),
         pytest.raises(
@@ -249,6 +250,73 @@ def test_read_tzinfo_value_error() -> None:
         ),
     ):
         timezoneinfo.read_tzinfo("X/Y")
+
+
+def test_read_tzinfo_missing_rule_raises_error() -> None:
+    """Verify read_tzinfo raises TimezoneInfoError when a zone has no POSIX rule."""
+    with (
+        patch("ical.tzif.timezoneinfo._read_tzdata_timezones", return_value=["X/V1"]),
+        patch("ical.tzif.timezoneinfo._find_tzfile"),
+        patch("ical.tzif.timezoneinfo.read_tzif_rule", return_value=None),
+        pytest.raises(
+            timezoneinfo.TimezoneInfoError, match="Unable create TzInfo: X/V1"
+        ),
+    ):
+        timezoneinfo.read_tzinfo("X/V1")
+
+
+def test_read_rule_tzdata_file_not_found_raises_error() -> None:
+    """Verify missing tzdata zone files raise TimezoneInfoError."""
+    with (
+        patch(
+            "ical.tzif.timezoneinfo._read_tzdata_timezones",
+            return_value={"America/Nonexistent_Zone"},
+        ),
+        pytest.raises(
+            timezoneinfo.TimezoneInfoError,
+            match="Unable to load tzdata module: America/Nonexistent_Zone",
+        ),
+    ):
+        timezoneinfo.read_rule("America/Nonexistent_Zone")
+
+
+def test_import_preloads_rules_only_without_runtime_disk_io() -> None:
+    """Importing timezoneinfo preloads footer rules for zero-I/O runtime lookups.
+
+    Verifies in a fresh interpreter (independent of test order) that after
+    import, ``read_rule``, ``read_tzinfo``, and ``Timezone.from_tzif`` perform
+    no filesystem or package-resource reads, while full ``read`` still loads
+    transitions on demand.
+    """
+    script = """
+import builtins
+from importlib import resources
+from ical.timezone import Timezone
+from ical.tzif import timezoneinfo
+
+def _block_io(*args, **kwargs):
+    raise RuntimeError("unexpected runtime disk I/O")
+
+builtins.open = _block_io
+resources.files = _block_io
+
+rule = timezoneinfo.read_rule("America/Los_Angeles")
+assert rule is not None and rule.std.name == "PST"
+
+tz_info = timezoneinfo.read_tzinfo("America/Los_Angeles")
+assert str(tz_info) == "America/Los_Angeles"
+
+vtimezone = Timezone.from_tzif("America/Los_Angeles")
+assert vtimezone.tz_id == "America/Los_Angeles"
+
+try:
+    timezoneinfo.read("America/Los_Angeles")
+except RuntimeError as err:
+    assert "unexpected runtime disk I/O" in str(err)
+else:
+    raise AssertionError("expected full read() to load transitions on demand")
+"""
+    subprocess.run([sys.executable, "-c", script], check=True)
 
 
 def test_dst_caches_transitions_per_year() -> None:

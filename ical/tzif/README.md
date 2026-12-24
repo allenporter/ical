@@ -24,6 +24,8 @@ iCalendar files are self-contained so there is no ambiguity in how local times a
 
 This subpackage follows the same data source model as `zoneinfo`, reading Time Zone Information Format (TZif) files as defined in [RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536) from either the `tzdata` package or system `TZPATH` directories.
 
+To avoid blocking disk I/O on asyncio event loops at runtime, `timezoneinfo.py` preloads all available timezones at import time using the rule-only parser (`read_tzif_rule`), which skips the V1 and V2+ transition datablocks in O(1) and caches only the POSIX TZ footer `Rule`. Runtime APIs (`read_rule`, `read_tzinfo`, and `Timezone.from_tzif`) use this preloaded cache with zero runtime disk I/O. Calling `read()` parses and caches the full `TimezoneInfo` (including historical `transitions` and `leap_seconds`) on demand, so its first call for a key may perform disk I/O.
+
 TZif v2/v3 files include a footer containing a POSIX TZ string that describes ongoing DST transition rules after the last explicit transition. RFC 8536 §3.3.1 specifies the footer format and references POSIX TZ strings, and these two resources supplement it with concrete POSIX TZ syntax examples (not referenced directly in the RFC):
 
 - https://developer.ibm.com/articles/au-aix-posix/

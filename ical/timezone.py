@@ -231,10 +231,9 @@ class Timezone(ComponentModel):
     @classmethod
     def from_tzif(cls, key: str, start: datetime.datetime = _TZ_START) -> Timezone:
         """Create a new Timezone from a tzif data source."""
-        info = timezoneinfo.read(
+        rule = timezoneinfo.read_rule(
             key, extended=get_parse_context().compat.extended_timezones
         )
-        rule = info.rule
         if not rule:
             raise ValueError("Unsupported timezoneinfo had no rule")
 
