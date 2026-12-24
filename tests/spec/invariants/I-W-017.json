@@ -1,0 +1,62 @@
+{
+  "id": "I-W-017",
+  "title": "RFC 7986 CONFERENCE Property Structure and Cross-Property LABEL Parameter",
+  "scope": "WIRE",
+  "authority": "RFC_7986",
+  "citations": [
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 5.11",
+      "line_start": 751,
+      "line_end": 771,
+      "verbatim_quote": "conference = \"CONFERENCE\" confparam  \":\" uri CRLF\n\nconfparam  = *(\n              ;\n              ; The following is REQUIRED,\n              ; but MUST NOT occur more than once.\n              ;\n              (\";\" \"VALUE\" \"=\" \"URI\") /\n              ;\n              ; The following are OPTIONAL,\n              ; and MUST NOT occur more than once.\n              ;\n              (\";\" featureparam) / (\";\" labelparam) /\n              (\";\" languageparam ) /\n              ;\n              ; The following is OPTIONAL,\n              ; and MAY occur more than once.\n              ;\n              (\";\" other-param)\n              ;\n              )"
+    },
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 6.4",
+      "line_start": 945,
+      "line_end": 950,
+      "verbatim_quote": "Description:  This property parameter MAY be specified on the\n   \"CONFERENCE\" property.  It is anticipated that other extensions to\n   iCalendar will reuse this property parameter on new properties\n   that they define.  As a result, clients MUST expect to find this\n   property parameter present on many different properties."
+    }
+  ],
+  "statement": "Every CONFERENCE property appears only on VEVENT or VTODO, specifies VALUE=URI exactly once with a valid URI value, and specifies FEATURE (comma-separated iana-token/x-name list), LABEL, and LANGUAGE at most once; and LABEL parameters on any property occur at most once per property and survive round-trip serialization.",
+  "rationale": "RFC 7986 Section 5.11 defines CONFERENCE with no default value type so VALUE=URI is mandatory, restricts FEATURE/LABEL/LANGUAGE to single parameter occurrences, and Section 6.4 requires clients to expect and preserve LABEL across many different properties.",
+  "check": "wire_rfc7986_conference_and_label",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "multiple_conferences_on_vevent_and_vtodo",
+      "description": "Valid CONFERENCE properties on VEVENT and VTODO with VALUE=URI, multi-value FEATURE, LABEL, and LANGUAGE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCONFERENCE;VALUE=URI;FEATURE=AUDIO,VIDEO;LABEL=\"Web video chat\";LANGUAGE=en:https://chat.example.com/room\r\nCONFERENCE;VALUE=URI;FEATURE=PHONE,MODERATOR;LABEL=Moderator dial-in:tel:+1-412-555-0123\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C9A\r\nDTSTAMP:20250501T080000Z\r\nCONFERENCE;VALUE=URI;FEATURE=CHAT,X-BREAKOUT:xmpp:room@conference.example.com\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "label_preserved_on_non_conference_property",
+      "description": "LABEL parameter on URL and X-LINK survives round-trip serialization.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nURL;LABEL=Agenda:https://example.com/agenda\r\nX-LINK;LABEL=Notes:https://example.com/notes\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nURL;LABEL=Agenda:https://example.com/agenda\r\nX-LINK;LABEL=Notes:https://example.com/notes\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "conference_missing_value_uri",
+      "description": "CONFERENCE omits the REQUIRED VALUE=URI parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCONFERENCE;FEATURE=AUDIO:https://chat.example.com/room\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "conference_on_disallowed_vjournal",
+      "description": "CONFERENCE appears on VJOURNAL, which is not permitted by RFC 7986 Section 4/5.11.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nCONFERENCE;VALUE=URI:https://chat.example.com/room\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "conference_duplicate_feature_param",
+      "description": "CONFERENCE specifies FEATURE twice instead of a comma-separated list.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCONFERENCE;VALUE=URI;FEATURE=AUDIO;FEATURE=VIDEO:https://chat.example.com/room\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "label_dropped_on_non_conference_property",
+      "description": "LABEL parameter on URL is dropped during round-trip serialization.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nURL;LABEL=Agenda:https://example.com/agenda\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nURL:https://example.com/agenda\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
