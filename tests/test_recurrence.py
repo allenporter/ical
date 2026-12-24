@@ -730,3 +730,79 @@ def test_normalize_recurrence_ids_leaves_inline_param_instance_intact() -> None:
         ("2026-10-30 10:00:00-05:00", "Exception"),
         ("2026-10-31 08:00:00-05:00", "Original"),
     ]
+
+
+def test_unknown_rscale_yields_first_occurrence() -> None:
+    """An unsupported calendar system yields only DTSTART, not a Gregorian guess."""
+    calendar = Calendar(
+        events=[
+            Event(
+                summary="Purim",
+                dtstart=datetime.date(2024, 3, 24),
+                dtend=datetime.date(2024, 3, 25),
+                rrule=Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"),
+            )
+        ]
+    )
+    assert [e.dtstart for e in calendar.timeline] == [datetime.date(2024, 3, 24)]
+
+
+def test_unknown_rscale_round_trips() -> None:
+    """An unsupported RSCALE rule is preserved when the calendar is written."""
+    ics = "\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "PRODID:-//example//test//EN",
+            "VERSION:2.0",
+            "BEGIN:VEVENT",
+            "DTSTAMP:20240101T000000Z",
+            "UID:purim-1",
+            "DTSTART;VALUE=DATE:20240324",
+            "DTEND;VALUE=DATE:20240325",
+            "SUMMARY:Purim",
+            "RRULE:RSCALE=X-UNKNOWN;FREQ=YEARLY",
+            "END:VEVENT",
+            "END:VCALENDAR",
+        ]
+    )
+    output = IcsCalendarStream.calendar_to_ics(IcsCalendarStream.calendar_from_ics(ics))
+    assert "RRULE:FREQ=YEARLY;RSCALE=X-UNKNOWN" in output.splitlines()
+
+
+@pytest.mark.parametrize(
+    "rrule",
+    ["FREQ=MONTHLY;COUNT=3", "RSCALE=GREGORIAN;FREQ=MONTHLY;COUNT=3"],
+    ids=["plain", "gregorian"],
+)
+def test_gregorian_rscale_matches_plain_rule(rrule: str) -> None:
+    """RSCALE=GREGORIAN with the default SKIP expands like a plain rule."""
+    calendar = Calendar(
+        events=[
+            Event(
+                summary="Monthly",
+                dtstart=datetime.datetime(2024, 1, 31, 9, 0),
+                dtend=datetime.datetime(2024, 1, 31, 10, 0),
+                rrule=Recur.from_rrule(rrule),
+            )
+        ]
+    )
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.datetime(2024, 1, 31, 9, 0),
+        datetime.datetime(2024, 3, 31, 9, 0),
+        datetime.datetime(2024, 5, 31, 9, 0),
+    ]
+
+
+def test_unsupported_skip_falls_back() -> None:
+    """A SKIP other than OMIT is not expanded by dateutil, so only DTSTART is yielded."""
+    calendar = Calendar(
+        events=[
+            Event(
+                summary="Leap day",
+                dtstart=datetime.date(2024, 2, 29),
+                dtend=datetime.date(2024, 3, 1),
+                rrule=Recur.from_rrule("RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD"),
+            )
+        ]
+    )
+    assert [e.dtstart for e in calendar.timeline] == [datetime.date(2024, 2, 29)]

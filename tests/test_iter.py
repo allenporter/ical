@@ -17,7 +17,12 @@ import pytest
 from dateutil import rrule
 
 import ical._iter_rrule as iter_rrule_mod
-from ical._iter_rrule import AllDayConverter, as_rrule, has_occurrence
+from ical._iter_rrule import (
+    AllDayConverter,
+    as_rrule,
+    has_occurrence,
+    rule_is_expandable,
+)
 from ical.event import Event
 from ical.iter import (
     CachedTransitionTimeline,
@@ -1234,3 +1239,18 @@ def test_dateutil_errors_wrapped_as_recurrence_error(
         recur = as_rrule(Recur.from_rrule(rrule_str), [], [], dtstart)
         assert recur is not None
         list(recur)
+
+
+@pytest.mark.parametrize(
+    ("rrule_str", "expandable"),
+    [
+        ("FREQ=YEARLY", True),
+        ("RSCALE=GREGORIAN;FREQ=YEARLY", True),
+        ("RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD", False),
+        ("RSCALE=HEBREW;FREQ=YEARLY", False),
+    ],
+    ids=["plain", "gregorian", "skip", "other-calendar"],
+)
+def test_rule_is_expandable(rrule_str: str, expandable: bool) -> None:
+    """Only rules dateutil can expand are reported as expandable."""
+    assert rule_is_expandable(Recur.from_rrule(rrule_str)) is expandable

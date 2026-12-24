@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 import datetime
+import enum
 import heapq
 import operator
 import threading
@@ -112,6 +113,52 @@ class _UtcToZoneIterable(Iterable[datetime.datetime]):
         return str(self._rule)
 
 
+class ExpansionMode(enum.Enum):
+    """How a recurrence rule is expanded into occurrences."""
+
+    DATEUTIL = "dateutil"
+    """Expanded by `dateutil.rrule`."""
+
+    UNSUPPORTED = "unsupported"
+    """Not expandable; only the first occurrence is produced."""
+
+
+def expansion_mode(rule: Recur) -> ExpansionMode:
+    """Return how the rule is expanded."""
+    if rule.is_dateutil_compatible:
+        return ExpansionMode.DATEUTIL
+    return ExpansionMode.UNSUPPORTED
+
+
+def rule_is_expandable(rule: Recur) -> bool:
+    """Return True if the rule produces more than its first occurrence."""
+    return expansion_mode(rule) is not ExpansionMode.UNSUPPORTED
+
+
+class RscaleRuleIterable(Iterable[datetime.datetime]):
+    """Occurrences of a rule that `dateutil` cannot expand.
+
+    Only the first occurrence (DTSTART) is produced, in the form
+    `dateutil.rrule` would use, so the rest of the pipeline is unchanged.
+    """
+
+    def __init__(self, rule: Recur, dtstart: datetime.datetime | datetime.date):
+        """Initialize RscaleRuleIterable."""
+        self._rule = rule
+        self._dtstart = dtstart
+
+    def __iter__(self) -> Iterator[datetime.datetime]:
+        """Yield the first occurrence."""
+        if isinstance(self._dtstart, datetime.datetime):
+            yield self._dtstart
+        else:
+            yield datetime.datetime.combine(self._dtstart, datetime.time())
+
+    def __str__(self) -> str:
+        """Return the rule string for recurrence cache keys."""
+        return self._rule.as_rrule_str()
+
+
 def build_rrule(
     rule: Recur, dtstart: datetime.datetime | datetime.date
 ) -> Iterable[datetime.datetime | datetime.date]:
@@ -123,6 +170,8 @@ def build_rrule(
     `RulesetIterable` use this helper instead so pure sub-daily DST rules
     step in UTC and convert each occurrence back to `dtstart`'s timezone.
     """
+    if expansion_mode(rule) is not ExpansionMode.DATEUTIL:
+        return RscaleRuleIterable(rule, dtstart)
     try:
         if (
             isinstance(dtstart, datetime.datetime)

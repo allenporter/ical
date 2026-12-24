@@ -676,8 +676,27 @@ class Recur(BaseModel):
                     )
         return self
 
+    @property
+    def is_dateutil_compatible(self) -> bool:
+        """Return True if `dateutil` can expand this rule exactly.
+
+        Rules without RSCALE, and Gregorian rules that omit invalid dates and
+        have no leap months, follow the RFC 5545 semantics `dateutil` implements.
+        """
+        if self.rscale is None:
+            return True
+        return (
+            self.rscale == "GREGORIAN"
+            and self.skip in (None, Skip.OMIT)
+            and not any(isinstance(val, MonthValue) for val in self.by_month)
+        )
+
     def as_rrule(self, dtstart: datetime.datetime | datetime.date) -> rrule.rrule:
         """Create a dateutil rrule for the specified event."""
+        if not self.is_dateutil_compatible:
+            raise ValueError(
+                f"RRULE with RSCALE={self.rscale} cannot be expanded by dateutil"
+            )
         if (freq := RRULE_FREQ.get(self.freq)) is None:
             raise ValueError(f"Unsupported frequency in rrule: {self.freq}")
 
@@ -685,11 +704,8 @@ class Recur(BaseModel):
         if self.by_weekday:
             byweekday = [weekday.as_rrule_weekday() for weekday in self.by_weekday]
 
-        bymonth: list[int] = []
-        for month in self.by_month:
-            if isinstance(month, MonthValue):
-                raise ValueError(f"Leap month is not supported by dateutil: {month}")
-            bymonth.append(month)
+        # Leap months make the rule incompatible, so only plain months remain.
+        bymonth = [month for month in self.by_month if isinstance(month, int)]
 
         wkst = None
         if self.wkst:
