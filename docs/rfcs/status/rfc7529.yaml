@@ -7,6 +7,8 @@ non_applicable_sections:
     reason: Boilerplate BCP 14 / RFC 2119 key words, ABNF, XML namespace, and illustrative date notation conventions.
   - id: "8"
     reason: xCal XML serialization (<rscale>, <skip>, <bymonth> in RFC 6321); ical implements the iCalendar text format only, not xCal.
+  - id: "9"
+    reason: "`ical` skips jCal (RFC 7265, #649) in favor of JSCalendar (RFC 8984, #650)."
   - id: "10"
     reason: CalDAV client/server protocol rules (RFC 4791) for advertising CALDAV:supported-rscale-set and HTTP 403 error responses, outside the scope of a local iCalendar parser/store library.
   - id: "10.1"
@@ -20,14 +22,17 @@ sections:
         summary: Parse and serialize the RSCALE recurrence rule part (iana-token or x-name, case-insensitive with uppercase preferred) and extend numeric ranges of RECUR elements (e.g., BYMONTH, BYYEARDAY) according to the specified calendar system.
         status: not_implemented
         maturity: none
+        issue: "#988"
       - id: REQ-7529-4-2
         summary: Parse and serialize the SKIP recurrence rule part (OMIT, BACKWARD, FORWARD; default OMIT) and reject SKIP when RSCALE is absent (SKIP MUST NOT be present unless RSCALE is present).
         status: not_implemented
         maturity: none
+        issue: "#988"
       - id: REQ-7529-4-3
         summary: Convert DTSTART from Gregorian into the RSCALE calendar system to expand recurrence instances and convert generated instances back to Gregorian while keeping DATE, DATE-TIME, PERIOD, RECURRENCE-ID, RDATE, and EXDATE values in Gregorian.
         status: not_implemented
         maturity: none
+        issue: "#988"
 
   - id: "4.1"
     title: Skipping Invalid Dates
@@ -36,10 +41,12 @@ sections:
         summary: Implement SKIP=OMIT (default, ignore invalid dates), SKIP=BACKWARD (move invalid month to previous valid month and invalid day-of-month to previous valid day), and SKIP=FORWARD (move invalid month to next valid month and invalid day-of-month to next valid day), reapplying day-of-month skip when a month skip produces an invalid day.
         status: not_implemented
         maturity: none
+        issue: "#988"
       - id: REQ-7529-4.1-2
         summary: Apply invalid-month SKIP immediately after BYMONTH (before BYWEEKNO, BYYEARDAY, and BYMONTHDAY) and invalid-day SKIP immediately after BYMONTHDAY (before BYDAY, BYHOUR, BYMINUTE, BYSECOND, BYSETPOS, COUNT, and UNTIL) in RFC 7529 Section 4.1 processing order.
         status: not_implemented
         maturity: none
+        issue: "#988"
 
   - id: "4.2"
     title: Handling Leap Months
@@ -48,6 +55,7 @@ sections:
         summary: Parse, validate, serialize, and evaluate monthnum values with the "L" leap-month suffix (e.g., BYMONTH=5L) identifying a leap month following regular month 1..N, mapping accurately to underlying calendar library month numbering (e.g., ICU Hebrew month 6 -> 5L and months 7..13 -> 6..12).
         status: not_implemented
         maturity: none
+        issue: "#988"
 
   - id: "5"
     title: Registering Calendar Systems
@@ -56,6 +64,7 @@ sections:
         summary: Validate RSCALE calendar system names against the Unicode CLDR calendar registry (case-insensitive, uppercase preferred, no "_" in CLDR names), resolve CLDR alias values equivalently, and map deprecated calendar names to preferred equivalents (e.g., ISLAMICC -> ISLAMIC-CIVIL).
         status: not_implemented
         maturity: none
+        issue: "#988"
 
   - id: "6"
     title: Compatibility
@@ -64,12 +73,4 @@ sections:
         summary: Reject or fail safely on unrecognized RSCALE elements or unsupported calendar system values; when rejecting a component (recommended option 2), all overridden components sharing the same UID MUST also be rejected (and if falling back to non-recurring under option 3, overridden components SHOULD be rejected).
         status: not_implemented
         maturity: none
-
-  - id: "9"
-    title: Use with jCal
-    requirements:
-      - id: REQ-7529-9-1
-        summary: Extend the jCal (RFC 7265) "recur" JSON object with case-preserving "rscale" and "skip" string members and allow "bymonth" values to be either numeric (regular month) or string ("L" leap-month suffix).
-        status: not_implemented
-        maturity: none
-        details: jCal (RFC 7265) serialization is planned for future support in ical and is not yet implemented.
+        issue: "#988"
