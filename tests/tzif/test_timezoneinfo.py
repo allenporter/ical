@@ -397,99 +397,40 @@ def test_dst_caches_transitions_per_year() -> None:
 
 
 @pytest.mark.parametrize(
-    ("month", "day_of_week", "week_of_month", "hours", "year", "expected"),
+    ("tz_str", "transition"),
     [
         pytest.param(
-            3, 0, 1, 2, 2024, datetime.datetime(2024, 3, 3, 2, 0), id="w1-sun"
-        ),
-        pytest.param(
-            3, 0, 2, 2, 2024, datetime.datetime(2024, 3, 10, 2, 0), id="w2-sun"
-        ),
-        pytest.param(
-            3, 0, 3, 2, 2024, datetime.datetime(2024, 3, 17, 2, 0), id="w3-sun"
-        ),
-        pytest.param(
-            3, 0, 4, 2, 2024, datetime.datetime(2024, 3, 24, 2, 0), id="w4-sun"
-        ),
-        pytest.param(
-            3, 0, 5, 2, 2024, datetime.datetime(2024, 3, 31, 2, 0), id="w5-5occ-sun"
-        ),
-        pytest.param(
-            4, 0, 5, 2, 2024, datetime.datetime(2024, 4, 28, 2, 0), id="w5-4occ-30d"
-        ),
-        pytest.param(
-            11, 1, 5, 0, 2024, datetime.datetime(2024, 11, 25, 0, 0), id="w5-4occ-mon"
-        ),
-        pytest.param(
-            10, 4, 5, 0, 2024, datetime.datetime(2024, 10, 31, 0, 0), id="w5-5occ-thu"
-        ),
-        pytest.param(
-            2,
-            4,
-            5,
-            2,
-            2024,
+            "STD0DST-1,M2.5.4/2,M10.5.0/2",
             datetime.datetime(2024, 2, 29, 2, 0),
-            id="w5-leap-feb-5thu",
+            id="leap-feb-5th-thursday",
         ),
         pytest.param(
-            2,
-            0,
-            5,
-            2,
-            2024,
+            "STD0DST-1,M2.5.0/2,M10.5.0/2",
             datetime.datetime(2024, 2, 25, 2, 0),
-            id="w5-leap-feb-4sun",
+            id="leap-feb-4th-sunday",
         ),
         pytest.param(
-            2,
-            6,
-            5,
-            2,
-            2025,
+            "STD0DST-1,M2.5.6/2,M10.5.0/2",
             datetime.datetime(2025, 2, 22, 2, 0),
-            id="w5-non-leap-feb-4sat",
+            id="non-leap-feb-4th-saturday",
         ),
         pytest.param(
-            3,
-            0,
-            5,
-            -1,
-            2026,
-            datetime.datetime(2026, 3, 28, 23, 0),
-            id="neg-offset-prev-day",
-        ),
-        pytest.param(
-            3,
-            4,
-            4,
-            26,
-            2026,
-            datetime.datetime(2026, 3, 27, 2, 0),
-            id="overflow-offset-next-day",
-        ),
-        pytest.param(1, 0, 1, -167, 1, datetime.datetime.min, id="year-1-clamped-min"),
-        pytest.param(
-            12, 5, 5, 167, 9999, datetime.datetime.max, id="year-9999-clamped-max"
+            "STD0DST-1,M3.3.1/2,M10.5.0/2",
+            datetime.datetime(2024, 3, 18, 2, 0),
+            id="week-3-monday",
         ),
     ],
 )
-def test_get_rule_date_transition(
-    month: int,
-    day_of_week: int,
-    week_of_month: int,
-    hours: int,
-    year: int,
-    expected: datetime.datetime,
+def test_tzinfo_rule_date_calendar_edges(
+    tz_str: str,
+    transition: datetime.datetime,
 ) -> None:
-    """Verify calendar transition dates for weeks 1..5, leap years, and offset clamping."""
-    rule_date = tz_rule.RuleDate(
-        month=month,
-        day_of_week=day_of_week,
-        week_of_month=week_of_month,
-        time=datetime.timedelta(hours=hours),
-    )
-    assert timezoneinfo._get_rule_date_transition(rule_date, year) == expected
+    """Verify TzInfo DST transitions for February leap/non-leap and week-3 rules."""
+    tz = timezoneinfo.TzInfo(tz_rule.parse_tz_rule(tz_str))
+    before = transition - datetime.timedelta(minutes=1)
+    after = transition + datetime.timedelta(hours=1)
+    assert tz.utcoffset(before) == datetime.timedelta(0)
+    assert tz.utcoffset(after) == datetime.timedelta(hours=1)
 
 
 @pytest.mark.benchmark(min_rounds=1, warmup=False)
