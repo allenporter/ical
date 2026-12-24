@@ -226,7 +226,7 @@ class GenericStore(Generic[_T]):
         return updated
 
     def _add_timezones(self, *tz_lists: Iterable[Timezone]) -> None:
-        """Append new VTIMEZONEs to ``self._timezones`` without duplicates."""
+        """Append new VTIMEZONEs to `self._timezones` without duplicates."""
         seen_ids = {tz.tz_id for tz in self._timezones}
         for tz_list in tz_lists:
             for tz in tz_list:

@@ -32,9 +32,9 @@ class CalendarParseError(CalendarError):
     information about the error, such as a stack trace or detailed parsing
     information, useful for debugging purposes.
 
-    Optional ``line_number`` (1-based physical line number for ICS syntax errors)
-    and ``uid`` (component ``UID`` for model validation errors) are populated
-    when available and appended to ``message``.
+    Optional `line_number` (1-based physical line number for ICS syntax errors)
+    and `uid` (component `UID` for model validation errors) are populated
+    when available and appended to `message`.
     """
 
     def __init__(
@@ -74,9 +74,9 @@ class ParameterValueError(ValueError):
     than continue trying to validate it as a date, raise ParameterValueError
     to stop, and simply return a single error.
 
-    Note: This exception intentionally extends ``ValueError`` rather than
-    ``CalendarError``. This allows pydantic's validation pipeline to catch it
-    during field validation. Callers catching ``CalendarError`` will **not**
+    Note: This exception intentionally extends `ValueError` rather than
+    `CalendarError`. This allows pydantic's validation pipeline to catch it
+    during field validation. Callers catching `CalendarError` will **not**
     catch this exception.
     """
 

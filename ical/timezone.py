@@ -59,7 +59,7 @@ _DAY = datetime.timedelta(days=1)
 
 
 def _add_clamped(dt: datetime.datetime, delta: datetime.timedelta) -> datetime.datetime:
-    """Return ``dt + delta``, clamped to ``[datetime.min, datetime.max]``."""
+    """Return `dt + delta`, clamped to `[datetime.min, datetime.max]`."""
     try:
         return dt + delta
     except OverflowError:
@@ -282,10 +282,10 @@ class Timezone(ComponentModel):
     def from_tzinfo(cls, tzinfo: datetime.tzinfo) -> Timezone:
         """Create a Timezone component from a datetime.tzinfo.
 
-        Returns an independent copy when given an ``IcsTimezoneInfo``, or builds
-        a ``Timezone`` from TZif data for IANA timezones. Raises
-        ``TimezoneInfoError`` for fixed-offset ``datetime.timezone`` values,
-        invalid ``TZID`` strings, or unknown timezones.
+        Returns an independent copy when given an `IcsTimezoneInfo`, or builds
+        a `Timezone` from TZif data for IANA timezones. Raises
+        `TimezoneInfoError` for fixed-offset `datetime.timezone` values,
+        invalid `TZID` strings, or unknown timezones.
         """
         if isinstance(tzinfo, datetime.timezone):
             raise timezoneinfo.TimezoneInfoError(
@@ -331,13 +331,13 @@ class Timezone(ComponentModel):
     def _prior_observance(self, cur_info: _ObservanceInfo) -> _ObservanceInfo | None:
         """Infer the observance active before the first cached transition (index 0).
 
-        A ``VTIMEZONE`` only records transitions starting at each observance's
-        ``DTSTART`` (for example, ``Timezone.from_tzif`` begins in 2010), so
+        A `VTIMEZONE` only records transitions starting at each observance's
+        `DTSTART` (for example, `Timezone.from_tzif` begins in 2010), so
         lookups preceding the earliest transition or falling in its spring-forward
-        gap have no prior entry in ``_observance_timeline``. RFC 5545 records the
-        preceding offset in ``TZOFFSETFROM``; this looks up a matching observance
-        (preferring the opposite ``DAYLIGHT``/``STANDARD`` type) so pre-onset
-        queries still resolve offset, ``tzname``, and ``dst()``.
+        gap have no prior entry in `_observance_timeline`. RFC 5545 records the
+        preceding offset in `TZOFFSETFROM`; this looks up a matching observance
+        (preferring the opposite `DAYLIGHT`/`STANDARD` type) so pre-onset
+        queries still resolve offset, `tzname`, and `dst()`.
         """
         target = cur_info.observance.tz_offset_from.offset
         if cur_info.observance_type == _ObservanceType.STANDARD:
@@ -357,13 +357,13 @@ class Timezone(ComponentModel):
         return None
 
     def get_observance(self, value: datetime.datetime) -> _ObservanceInfo | None:
-        """Return the observance active at local wall-clock ``value``.
+        """Return the observance active at local wall-clock `value`.
 
-        Queries ``timeline.overlapping(value - 1d, value + 1d)`` (guaranteed to
+        Queries `timeline.overlapping(value - 1d, value + 1d)` (guaranteed to
         include any relevant transition since every UTC offset is < 1 day), then
         selects the latest transition in chronological UTC order whose PEP 495
-        cutoff has been reached: ``max(0, delta)`` for ``fold=0`` (pre-transition
-        offset across folds and gaps) and ``min(0, delta)`` for ``fold=1``
+        cutoff has been reached: `max(0, delta)` for `fold=0` (pre-transition
+        offset across folds and gaps) and `min(0, delta)` for `fold=1`
         (post-transition offset).
         """
         if value.tzinfo is not None:
@@ -392,7 +392,7 @@ class Timezone(ComponentModel):
     def fromutc_offset_and_fold(
         self, utc_naive: datetime.datetime
     ) -> tuple[datetime.timedelta, int]:
-        """Return ``(utc_offset, fold)`` for a naive UTC timestamp."""
+        """Return `(utc_offset, fold)` for a naive UTC timestamp."""
         timeline = self._timeline()
         transition = timeline.active_at(utc_naive)
         if transition is None:
@@ -497,7 +497,7 @@ class IcsTimezoneInfo(datetime.tzinfo):
         return obs.offset_delta
 
     def fromutc(self, dt: datetime.datetime) -> datetime.datetime:
-        """Convert a datetime with UTC wall fields and ``tzinfo=self`` to local time."""
+        """Convert a datetime with UTC wall fields and `tzinfo=self` to local time."""
         if not isinstance(dt, datetime.datetime):
             raise TypeError("fromutc() requires a datetime argument")
         if dt.tzinfo is not self:

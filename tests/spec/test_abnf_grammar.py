@@ -4,9 +4,9 @@ Verifies:
 1. The standalone pyparsing RFC 5545 §3.1 ABNF grammar and wire-format checker
    (CRLF, 75-octet UTF-8 folding, balanced BEGIN/END).
 2. Differential parsing parity between the clean-room ABNF oracle and
-   ``ical.parsing.property.parse_contentlines`` across all golden ``.ics``
+   `ical.parsing.property.parse_contentlines` across all golden `.ics`
    fixtures and invalid syntax inputs.
-3. ABNF & wire-format compliance of ``ical``'s serialized ``.ics`` output
+3. ABNF & wire-format compliance of `ical`'s serialized `.ics` output
    across all spec scenarios and synthetic edge-case calendars.
 """
 

@@ -3,7 +3,7 @@
 Parsing an iCalendar stream spans multiple layers — component validators,
 property decoders, and timezone resolution — without threading options through
 every Pydantic validator signature. This module consolidates per-parse ambient
-state into a single immutable dataclass stored in a ``ContextVar``, so scoped
+state into a single immutable dataclass stored in a `ContextVar`, so scoped
 overrides compose cleanly across nested context managers and remain isolated
 across concurrent threads and async tasks.
 """
@@ -87,7 +87,7 @@ def get_parse_context() -> ParseContext:
 def with_compat_options(options: CompatOptions) -> Generator[ParseContext]:
     """Enable the given compatibility options within a scoped parse context.
 
-    Flags enabled in ``options`` are merged on top of the currently active
+    Flags enabled in `options` are merged on top of the currently active
     compatibility options and restored when exiting the context.
     """
     current = _PARSE_CONTEXT.get()

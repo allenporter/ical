@@ -2108,8 +2108,8 @@ def test_edit_recurring_event_with_tzid_recurrence_id(
 ) -> None:
     """Edit a single tz-aware recurring instance using an inline TZID recurrence_id.
 
-    Reproduces the failure from issue #480: ``store.edit`` raises because
-    ``RecurrenceId.to_value`` could not parse the TZID-prefixed string.
+    Reproduces the failure from issue #480: `store.edit` raises because
+    `RecurrenceId.to_value` could not parse the TZID-prefixed string.
     """
     uid = "tz-meeting-uid"
     store.add(_make_recurring_tz_event(uid, NY_TZ))
@@ -2155,8 +2155,8 @@ def test_edit_recurring_event_with_parsed_tzid_property(
 ) -> None:
     """Edit a recurring instance using a RecurrenceId parsed from a ParsedProperty with TZID.
 
-    Verifies the store correctly handles the ``RecurrenceId`` object enriched
-    with ``.tzinfo`` metadata (the path taken when reading from an .ics file).
+    Verifies the store correctly handles the `RecurrenceId` object enriched
+    with `.tzinfo` metadata (the path taken when reading from an .ics file).
     """
     uid = "tz-property-uid"
     store.add(_make_recurring_tz_event(uid, NY_TZ))

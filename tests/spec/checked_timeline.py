@@ -1,10 +1,10 @@
-"""Test-time invariant wrapper around ``SortableItemTimeline`` (``CheckedTimeline``).
+"""Test-time invariant wrapper around `SortableItemTimeline` (`CheckedTimeline`).
 
-Mirrors ``CheckedStore`` in ``checks/harness.py``: wraps a production
+Mirrors `CheckedStore` in `checks/harness.py`: wraps a production
 timeline, snapshots its bounded item universe from raw sorted iteration (never
 via the range-query methods under test), verifies raw sort order, and checks
 every query against the clean-room set-theoretic oracle in
-``checks/timespan.py``.
+`checks/timespan.py`.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def _to_utc(
 
 
 def _event_interval(event: Event, tzinfo: datetime.tzinfo) -> Interval:
-    """Convert an event's start/end into a UTC ``Interval`` independently."""
+    """Convert an event's start/end into a UTC `Interval` independently."""
     return Interval(_to_utc(event.start, tzinfo), _to_utc(event.end, tzinfo))
 
 
@@ -57,7 +57,7 @@ def _event_id(event: Event, tzinfo: datetime.tzinfo) -> str:
 
 
 class CheckedTimeline:
-    """Wrap a ``SortableItemTimeline[Event]`` and check half-open invariants on every query."""
+    """Wrap a `SortableItemTimeline[Event]` and check half-open invariants on every query."""
 
     def __init__(
         self,
@@ -156,7 +156,7 @@ class CheckedTimeline:
         start: datetime.date | datetime.datetime,
         end: datetime.date | datetime.datetime,
     ) -> list[Event]:
-        """Run ``timeline.overlapping`` and verify against the clean-room oracle."""
+        """Run `timeline.overlapping` and verify against the clean-room oracle."""
         return self._check_range_query(
             QueryKind.OVERLAPPING, self._timeline.overlapping, start, end
         )
@@ -166,13 +166,13 @@ class CheckedTimeline:
         start: datetime.date | datetime.datetime,
         end: datetime.date | datetime.datetime,
     ) -> list[Event]:
-        """Run ``timeline.included`` and verify against the clean-room oracle."""
+        """Run `timeline.included` and verify against the clean-room oracle."""
         return self._check_range_query(
             QueryKind.INCLUDED, self._timeline.included, start, end
         )
 
     def on_date(self, day: datetime.date) -> list[Event]:
-        """Run ``timeline.on_date`` and verify against ``[day, day + 1d)``."""
+        """Run `timeline.on_date` and verify against `[day, day + 1d)`."""
         w_start = _to_utc(day, self._tzinfo)
         w_end = _to_utc(day + datetime.timedelta(days=1), self._tzinfo)
         self._check_within_horizon(w_end, "on_date end")
@@ -189,7 +189,7 @@ class CheckedTimeline:
         return result
 
     def at_instant(self, instant: datetime.date | datetime.datetime) -> list[Event]:
-        """Run ``timeline.at_instant`` and verify against singleton membership."""
+        """Run `timeline.at_instant` and verify against singleton membership."""
         t_utc = _to_utc(instant, self._tzinfo)
         self._check_within_horizon(t_utc, "at_instant")
         result = list(self._timeline.at_instant(instant))
@@ -227,13 +227,13 @@ class CheckedTimeline:
         return result
 
     def start_after(self, instant: datetime.date | datetime.datetime) -> list[Event]:
-        """Run ``timeline.start_after`` (bounded to horizon if set) and verify."""
+        """Run `timeline.start_after` (bounded to horizon if set) and verify."""
         return self._check_after_query(
             QueryKind.START_AFTER, self._timeline.start_after, instant
         )
 
     def active_after(self, instant: datetime.date | datetime.datetime) -> list[Event]:
-        """Run ``timeline.active_after`` (bounded to horizon if set) and verify."""
+        """Run `timeline.active_after` (bounded to horizon if set) and verify."""
         return self._check_after_query(
             QueryKind.ACTIVE_AFTER, self._timeline.active_after, instant
         )
@@ -243,7 +243,7 @@ class CheckedTimeline:
         start: datetime.date | datetime.datetime,
         stop: datetime.date | datetime.datetime | None = None,
     ) -> list[Event]:
-        """Run ``materialize_timeline`` and verify against the clean-room oracle."""
+        """Run `materialize_timeline` and verify against the clean-room oracle."""
         w_start = _to_utc(start, self._tzinfo)
         w_end = _to_utc(stop, self._tzinfo) if stop is not None else None
         if w_end is not None:
@@ -283,10 +283,10 @@ class CheckedTimeline:
     ) -> list[str]:
         """Derive boundary points from the timeline's own items and sweep queries.
 
-        Probes empty windows ``[t, t)``, inverted windows ``[t, t - 1s)``,
-        right-touching windows ``[t - 1h, t)``, left-touching windows ``[t, t + 1h)``,
-        adjacent ``on_date`` queries, ``included``, ``at_instant``,
-        ``start_after``, ``active_after``, and ``materialize_timeline``,
+        Probes empty windows `[t, t)`, inverted windows `[t, t - 1s)`,
+        right-touching windows `[t - 1h, t)`, left-touching windows `[t, t + 1h)`,
+        adjacent `on_date` queries, `included`, `at_instant`,
+        `start_after`, `active_after`, and `materialize_timeline`,
         then checks all 5 cross-query algebraic laws.
         """
         points_set: set[datetime.datetime] = set()
@@ -373,7 +373,7 @@ class CheckedTimeline:
 
 
 def timespan_relations(a: Timespan, b: Timespan) -> SpanRelations:
-    """Evaluate all 5 pairwise predicates on two production ``Timespan`` objects."""
+    """Evaluate all 5 pairwise predicates on two production `Timespan` objects."""
     return SpanRelations(
         intersects=a.intersects(b),
         includes=a.includes(b),

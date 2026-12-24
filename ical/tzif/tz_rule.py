@@ -42,7 +42,7 @@ _DAYS_IN_MONTH = (0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
 
 def _add_clamped(dt: datetime.datetime, delta: datetime.timedelta) -> datetime.datetime:
-    """Return ``dt + delta``, clamped to ``[datetime.min, datetime.max]``."""
+    """Return `dt + delta`, clamped to `[datetime.min, datetime.max]`."""
     try:
         return dt + delta
     except OverflowError:
@@ -140,10 +140,10 @@ class RuleDate:
     ) -> Iterable[datetime.datetime]:
         """Return a recurrence iterable for this timezone occurrence.
 
-        POSIX TZ transition times may be negative (e.g. ``-1:00``) or >= 24h
-        (e.g. ``26:00`` or ``50:00``). Because ``dateutil.rrule`` only copies
-        wall time-of-day from ``dtstart`` and discards day offsets, we expand
-        midnight dates and add ``self.time`` to each occurrence.
+        POSIX TZ transition times may be negative (e.g. `-1:00`) or >= 24h
+        (e.g. `26:00` or `50:00`). Because `dateutil.rrule` only copies
+        wall time-of-day from `dtstart` and discards day offsets, we expand
+        midnight dates and add `self.time` to each occurrence.
         """
         dst_start_weekday = self._rrule_byday(self._rrule_week_of_month)
         if dtstart:
@@ -170,13 +170,13 @@ class RuleDate:
     def rrule_observances(
         self, start: datetime.datetime
     ) -> list[tuple[datetime.datetime, str]]:
-        """Return ``(dtstart, rrule_str)`` pairs representing this transition in RFC 5545.
+        """Return `(dtstart, rrule_str)` pairs representing this transition in RFC 5545.
 
-        When ``self.time`` falls within ``[00:00, 24:00)``, a single ``BYDAY=nWW``
+        When `self.time` falls within `[00:00, 24:00)`, a single `BYDAY=nWW`
         rule suffices. When POSIX extended hours shift the transition across day
-        or month boundaries (e.g. ``M3.4.4/26``, ``M10.5.4/24``, ``M3.5.0/-1``),
-        the shifted 7-day calendar window is expressed with ``BYDAY`` +
-        ``BYMONTHDAY`` (splitting into two observances when it straddles a month
+        or month boundaries (e.g. `M3.4.4/26`, `M10.5.4/24`, `M3.5.0/-1`),
+        the shifted 7-day calendar window is expressed with `BYDAY` +
+        `BYMONTHDAY` (splitting into two observances when it straddles a month
         boundary, so their union fires on the exact transition day every year).
         """
         base_start = start.replace(

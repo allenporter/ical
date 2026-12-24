@@ -1,15 +1,15 @@
 """Clean-room RFC 5545 Section 3.1 ABNF grammar and wire-format verifier.
 
-Uses ONLY the Python standard library and dev-only ``pyparsing`` (zero imports
-from ``ical``) so it serves as an independent specification oracle for:
+Uses ONLY the Python standard library and dev-only `pyparsing` (zero imports
+from `ical`) so it serves as an independent specification oracle for:
 
-1. Strict RFC 5545 Section 3.1 contentline ABNF parsing (``name``, ``param``,
-   ``param-value``, ``quoted-string``, ``paramtext``, ``value``).
-2. Wire-format compliance checks: CRLF (``\\r\\n``) line delimiters, 75-octet
-   UTF-8 line folding, line unfolding, and balanced ``BEGIN``/``END`` component
+1. Strict RFC 5545 Section 3.1 contentline ABNF parsing (`name`, `param`,
+   `param-value`, `quoted-string`, `paramtext`, `value`).
+2. Wire-format compliance checks: CRLF (`\\r\\n`) line delimiters, 75-octet
+   UTF-8 line folding, line unfolding, and balanced `BEGIN`/`END` component
    nesting.
-3. Differential testing against ``ical.parsing.property.parse_contentlines``
-   and round-trip verification of ``ical``'s serialized ``.ics`` output.
+3. Differential testing against `ical.parsing.property.parse_contentlines`
+   and round-trip verification of `ical`'s serialized `.ics` output.
 """
 
 from __future__ import annotations
@@ -123,7 +123,7 @@ def _build_contentline_grammar() -> ParserElement:
         VALUE-CHAR    = WSP / %x21-7E / NON-US-ASCII
         CONTROL       = %x00-08 / %x0A-1F / %x7F
 
-    Every ParserElement uses ``.leave_whitespace()`` so whitespace is handled
+    Every ParserElement uses `.leave_whitespace()` so whitespace is handled
     explicitly per RFC 5545 without mutating pyparsing's global defaults.
     """
     # x-name is syntactically a subset of iana-token, so one token regex covers both.
@@ -171,7 +171,7 @@ def parse_contentline_abnf(
 ) -> AbnfProperty:
     """Parse a single unfolded content line using the RFC 5545 §3.1 ABNF grammar.
 
-    Raises ``ValueError`` if the line does not conform to the ABNF grammar.
+    Raises `ValueError` if the line does not conform to the ABNF grammar.
     """
     grammar = _build_contentline_grammar()
     try:
@@ -195,10 +195,10 @@ def parse_contentline_abnf(
 
 
 def _split_physical_lines(ics: str) -> list[tuple[int, str, str]]:
-    """Split raw ICS text into ``(line_number, body, line_ending)`` tuples.
+    """Split raw ICS text into `(line_number, body, line_ending)` tuples.
 
-    Preserves the exact line ending (``"\\r\\n"``, ``"\\n"``, ``"\\r"``, or
-    ``""`` for the final line if unterminated) so CRLF compliance can be checked.
+    Preserves the exact line ending (`"\\r\\n"`, `"\\n"`, `"\\r"`, or
+    `""` for the final line if unterminated) so CRLF compliance can be checked.
     """
     result: list[tuple[int, str, str]] = []
     pos = 0
@@ -211,7 +211,7 @@ def _split_physical_lines(ics: str) -> list[tuple[int, str, str]]:
 
 
 def unfold_ics_lines(ics: str) -> list[tuple[int, str]]:
-    """Unfold physical lines per RFC 5545 Section 3.1, returning ``(start_line, line)``."""
+    """Unfold physical lines per RFC 5545 Section 3.1, returning `(start_line, line)`."""
     unfolded: list[tuple[int, str]] = []
     for line_num, body, _ending in _split_physical_lines(ics):
         if body.startswith((" ", "\t")) and unfolded:
@@ -244,10 +244,10 @@ def validate_ics_wire_format(
     """Validate an ICS string against RFC 5545 Section 3.1 wire-format rules.
 
     Checks:
-    1. Line delimiters are CRLF (``\\r\\n``) when ``require_crlf=True``.
-    2. Physical line lengths do not exceed ``max_octets`` UTF-8 bytes when set.
+    1. Line delimiters are CRLF (`\\r\\n`) when `require_crlf=True`.
+    2. Physical line lengths do not exceed `max_octets` UTF-8 bytes when set.
     3. Every unfolded content line parses under the RFC 5545 §3.1 ABNF grammar.
-    4. ``BEGIN``/``END`` component tags are balanced and non-empty.
+    4. `BEGIN`/`END` component tags are balanced and non-empty.
     """
     violations: list[WireFormatViolation] = []
     physical = _split_physical_lines(ics)
@@ -404,7 +404,7 @@ def parse_component_tree(ics: str) -> ComponentTree:
 def iter_component_nodes(
     nodes: list[ComponentNode], parent: ComponentNode | None = None
 ) -> list[tuple[ComponentNode, ComponentNode | None]]:
-    """Return ``(node, parent)`` pairs in pre-order traversal."""
+    """Return `(node, parent)` pairs in pre-order traversal."""
     out: list[tuple[ComponentNode, ComponentNode | None]] = []
     for node in nodes:
         out.append((node, parent))
@@ -413,7 +413,7 @@ def iter_component_nodes(
 
 
 def walk_component_properties(ics: str) -> list[tuple[str, AbnfProperty]]:
-    """Parse ICS via ABNF and return ``(component_path, prop)`` for non-BEGIN/END props."""
+    """Parse ICS via ABNF and return `(component_path, prop)` for non-BEGIN/END props."""
     tree = _build_component_tree(parse_ics_abnf(ics, decode_caret_escapes=True))
     out: list[tuple[str, AbnfProperty]] = [("", prop) for prop in tree.stray_properties]
     for node, _ in iter_component_nodes(tree.roots):
@@ -424,7 +424,7 @@ def walk_component_properties(ics: str) -> list[tuple[str, AbnfProperty]]:
 def _index_component_properties(
     ics: str,
 ) -> dict[tuple[str, str], list[AbnfProperty]]:
-    """Index ABNF-parsed properties by ``(component_path, property_name)``."""
+    """Index ABNF-parsed properties by `(component_path, property_name)`."""
     indexed: dict[tuple[str, str], list[AbnfProperty]] = {}
     for comp_path, prop in walk_component_properties(ics):
         indexed.setdefault((comp_path, prop.name), []).append(prop)
@@ -432,7 +432,7 @@ def _index_component_properties(
 
 
 def _canonical_params(prop: AbnfProperty) -> set[tuple[str, tuple[str, ...]]]:
-    """Return canonicalized ``(UPPER_NAME, values)`` tuples for a property."""
+    """Return canonicalized `(UPPER_NAME, values)` tuples for a property."""
     return {(p.name.upper(), p.values) for p in prop.params}
 
 
@@ -440,9 +440,9 @@ def check_property_parameters_preserved(
     before_ics: str,
     after_ics: str,
 ) -> list[ParameterLossViolation]:
-    """Verify that every property parameter in ``before_ics`` survives in ``after_ics``.
+    """Verify that every property parameter in `before_ics` survives in `after_ics`.
 
-    Compares properties grouped by ``(component_path, property_name)`` using the
+    Compares properties grouped by `(component_path, property_name)` using the
     clean-room ABNF parser so parameter ordering and property ordering do not
     cause false positives, while dropped or altered parameters are reported.
     """

@@ -227,10 +227,10 @@ def test_clear_old_dtstamp(mock_prodid: Generator[None, None, None]) -> None:
 def _customized_timezone() -> Timezone:
     """Build a Microsoft "Customized Time Zone" style embedded VTIMEZONE.
 
-    These are emitted by Office 365/Exchange with the observance ``DTSTART`` in
-    year 1601 and an unbounded ``YEARLY`` recurrence. They are kept as an
-    embedded timezone (rather than mapped to a named ``TzInfo``), so offsets are
-    resolved through ``Timezone.get_observance``.
+    These are emitted by Office 365/Exchange with the observance `DTSTART` in
+    year 1601 and an unbounded `YEARLY` recurrence. They are kept as an
+    embedded timezone (rather than mapped to a named `TzInfo`), so offsets are
+    resolved through `Timezone.get_observance`.
     """
     last_sunday = [WeekdayValue(Weekday.SUNDAY, occurrence=-1)]
     return Timezone(

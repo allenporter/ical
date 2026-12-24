@@ -17,17 +17,17 @@ class LazyCachedIterable(Iterable[T]):
 
     Iterating over this object yields previously cached values first, and
     advances the underlying iterator only when new values are requested.
-    The internal ``_cache`` list is a gapless, contiguous prefix of the
+    The internal `_cache` list is a gapless, contiguous prefix of the
     underlying stream, allowing multiple independent iterations to share the
     same materialized items.
 
     Threading model:
-    - Instances may be shared across threads (e.g. via ``_RECURRENCE_CACHE`` or
-      shared ``Timezone`` instances).
-    - ``_cache`` is strictly append-only; already-materialized items at
-      ``idx < len(_cache)`` are read without locking.
-    - Advancing the underlying generator ``_iter`` and appending to ``_cache``
-      is serialized by ``_lock``. The lock is never held across ``yield`` so
+    - Instances may be shared across threads (e.g. via `_RECURRENCE_CACHE` or
+      shared `Timezone` instances).
+    - `_cache` is strictly append-only; already-materialized items at
+      `idx < len(_cache)` are read without locking.
+    - Advancing the underlying generator `_iter` and appending to `_cache`
+      is serialized by `_lock`. The lock is never held across `yield` so
       paused or abandoned iterators do not block other threads or deadlock.
     """
 
@@ -45,7 +45,7 @@ class LazyCachedIterable(Iterable[T]):
         self._lock = threading.Lock()
 
     def _advance_locked(self) -> bool:
-        """Advance the underlying iterator by one item while holding ``self._lock``."""
+        """Advance the underlying iterator by one item while holding `self._lock`."""
         if self._iter is None:
             self._iter = iter(self._source)
         try:
@@ -83,7 +83,7 @@ class LazyCachedIterable(Iterable[T]):
         return self._iter_from_index(0)
 
     def _iter_from_index(self, idx: int) -> Iterator[T]:
-        """Yield cached and newly generated items starting at ``idx``."""
+        """Yield cached and newly generated items starting at `idx`."""
         while True:
             if idx < len(self._cache):
                 yield self._cache[idx]
@@ -116,11 +116,11 @@ _TRANSITION_ONSET_KEY = operator.itemgetter(0)
 
 
 class CachedTransitionTimeline(Iterable[T]):
-    """A lazily materialized timeline over sorted ``(onset, item)`` transitions.
+    """A lazily materialized timeline over sorted `(onset, item)` transitions.
 
-    Given a re-iterable source of sorted ``(onset, item)`` pairs, each item is
-    active from its own ``onset`` until the next transition's ``onset``
-    (``[onset_i, onset_{i+1})``). Transitions are materialized lazily and
+    Given a re-iterable source of sorted `(onset, item)` pairs, each item is
+    active from its own `onset` until the next transition's `onset`
+    (`[onset_i, onset_{i+1})`). Transitions are materialized lazily and
     appended to a cache only as far as the highest value queried so far, so an
     unbounded recurrence (such as a timezone observance rule starting in year
     1601) is expanded once instead of on every lookup. The source must be
@@ -142,7 +142,7 @@ class CachedTransitionTimeline(Iterable[T]):
             yield item
 
     def active_at(self, value: datetime.datetime | datetime.date) -> T | None:
-        """Return the item active at ``value`` (latest onset <= value)."""
+        """Return the item active at `value` (latest onset <= value)."""
         # Extend the cache only when the request reaches past what has already
         # been materialized; the iterator is append-only and never restarted.
         items = self._cached.extend_through(lambda item: item[0] <= value)
@@ -158,11 +158,11 @@ class CachedTransitionTimeline(Iterable[T]):
         start: datetime.datetime | datetime.date,
         end: datetime.datetime | datetime.date,
     ) -> list[T]:
-        """Return items active at any point during ``[start, end)``.
+        """Return items active at any point during `[start, end)`.
 
         The end bound is exclusive (matching :meth:`SortableItemTimeline.overlapping`).
-        Includes the transition already active at ``start`` (if any) followed by
-        all transitions whose onset falls in ``(start, end)``.
+        Includes the transition already active at `start` (if any) followed by
+        all transitions whose onset falls in `(start, end)`.
         """
         if start >= end:
             return []
@@ -178,7 +178,7 @@ class CachedTransitionTimeline(Iterable[T]):
     def __deepcopy__(self, memo: dict[int, Any]) -> CachedTransitionTimeline[T]:
         """Return an independent copy with an empty cache.
 
-        ``dateutil.rrule`` iterators hold non-copyable thread locks, so the
+        `dateutil.rrule` iterators hold non-copyable thread locks, so the
         source is not deep-copied. It is re-iterable and shared, and the copy
         takes its own fresh iterator and rebuilds its cache lazily.
         """

@@ -171,8 +171,8 @@ def aligned_recurrence_id(
 ) -> RecurrenceId:
     """Build a RecurrenceId preserving the series DTSTART value type and TZID.
 
-    For ambiguous fall-back ``fold=1`` occurrences, normalizes to UTC so the
-    stored RECURRENCE-ID uniquely distinguishes ``fold=1`` from ``fold=0``.
+    For ambiguous fall-back `fold=1` occurrences, normalizes to UTC so the
+    stored RECURRENCE-ID uniquely distinguishes `fold=1` from `fold=0`.
     """
     return RecurrenceId.from_value(
         align_recurrence_id_value(recurrence_id, ref_dtstart)
@@ -607,7 +607,7 @@ def reanchor_first_instance_dtstart(
     """Re-anchor a first-instance THIS_AND_FUTURE shift when an RDATE precedes DTSTART.
 
     When the earliest occurrence is an RDATE before DTSTART, shifting that first
-    slot by ``delta`` shifts DTSTART by the same wall-clock ``delta`` rather
+    slot by `delta` shifts DTSTART by the same wall-clock `delta` rather
     than pulling DTSTART back to the RDATE's date.
     """
     old_slot = align_recurrence_id_value(first_instance_rid, store_dtstart)

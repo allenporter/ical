@@ -173,8 +173,8 @@ class TzInfo(datetime.tzinfo):
     it currently ignores historical timezone information. Instead, it uses only the
     posix TZ rules that apply going forward only, but applies them for all time.
 
-    Honors PEP 495 ``fold`` across DST fall-back folds and spring-forward gaps,
-    and implements ``fromutc`` to set ``fold=1`` on repeated local times.
+    Honors PEP 495 `fold` across DST fall-back folds and spring-forward gaps,
+    and implements `fromutc` to set `fold=1` on repeated local times.
     """
 
     def __init__(self, rule: Rule, key: str | None = None) -> None:
@@ -257,7 +257,7 @@ class TzInfo(datetime.tzinfo):
         return _ZERO
 
     def fromutc(self, dt: datetime.datetime) -> datetime.datetime:
-        """Convert a datetime with UTC wall fields and ``tzinfo=self`` to local time."""
+        """Convert a datetime with UTC wall fields and `tzinfo=self` to local time."""
         if not isinstance(dt, datetime.datetime):
             raise TypeError("fromutc() requires a datetime argument")
         if dt.tzinfo is not self:
