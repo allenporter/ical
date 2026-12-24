@@ -2,22 +2,16 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import dataclasses
-from typing import Any
-
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 from ical.parsing.property import ParsedProperty
 
+from ._binary_uri import encode_base64, encode_binary_or_uri, parse_binary_or_uri
 from .const import ExtensibleEnum
-from .data_types import DATA_TYPE, encode_model_property_params
-from .parsing import parse_parameter_values
+from .data_types import DATA_TYPE
 from .uri import Uri
-
-_VALUE_FIELDS = frozenset({"uri", "content"})
 
 
 class Display(ExtensibleEnum):
@@ -36,7 +30,7 @@ class Image(BaseModel):
     """The image as a URI."""
 
     content: bytes | None = None
-    """The image as base64-encoded binary data."""
+    """The image as raw binary data (base64-encoded on the wire)."""
 
     encoding: str | None = Field(alias="ENCODING", default=None)
     """The encoding parameter."""
@@ -53,69 +47,20 @@ class Image(BaseModel):
     value_attr: str | None = Field(alias="VALUE", default=None)
     """The value parameter."""
 
-    @model_validator(mode="before")
-    @classmethod
-    def parse_image(cls, values: dict[str, Any]) -> dict[str, Any]:
-        """Parse image values."""
-        if not isinstance(values, dict):
-            return values
-
-        values = parse_parameter_values(cls, values)
-
-        # Determine if it's binary or URI
-        value = values.pop("value", None)
-        if (
-            value is not None
-            and values.get("uri") is None
-            and values.get("content") is None
-        ):
-            value_type = values.get("VALUE")
-            encoding = values.get("ENCODING")
-            if (isinstance(value_type, str) and value_type.upper() == "BINARY") or (
-                isinstance(encoding, str) and encoding.upper() == "BASE64"
-            ):
-                try:
-                    # Strip whitespaces/newlines from the base64 content
-                    clean_value = "".join(value.split())
-                    rem = len(clean_value) % 4
-                    if rem > 0:
-                        clean_value += "=" * (4 - rem)
-                    values["content"] = base64.b64decode(clean_value)
-                except binascii.Error as err:
-                    raise ValueError(
-                        f"Failed to decode base64 binary image: {err}"
-                    ) from err
-            else:
-                values["uri"] = Uri(value)
-        return values
+    _parse_image = model_validator(mode="before")(parse_binary_or_uri)
 
     @field_serializer("content", when_used="json")
     def serialize_content(self, content: bytes | None) -> str | None:
         """Serialize content to base64 string."""
         if content is None:
             return None
-        return base64.b64encode(content).decode("ascii")
+        return encode_base64(content)
 
     __parse_property_value__ = dataclasses.asdict
 
     @classmethod
     def __encode_property__(cls, value: Image) -> ParsedProperty:
         """Encode the property."""
-        overrides: dict[str, str] | None = None
-        if value.content is not None:
-            encoded_value = base64.b64encode(value.content).decode("ascii")
-            overrides = {"VALUE": "BINARY", "ENCODING": "BASE64"}
-        elif value.uri is not None:
-            encoded_value = str(value.uri)
-        else:
-            encoded_value = ""
-
-        return ParsedProperty(
-            name="",
-            value=encoded_value,
-            params=encode_model_property_params(
-                value, exclude=_VALUE_FIELDS, overrides=overrides
-            ),
-        )
+        return encode_binary_or_uri(value, content=value.content, uri=value.uri)
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
