@@ -1,0 +1,80 @@
+{
+  "id": "I-W-012",
+  "title": "VLOCATION Components Satisfy RFC 9073 Section 7.2 Nesting and Cardinality Constraints",
+  "scope": "WIRE",
+  "authority": "RFC_9073",
+  "citations": [
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 7.2",
+      "line_start": 956,
+      "line_end": 958,
+      "verbatim_quote": "Conformance:  This component can be specified multiple times in a\n   \"VEVENT\", \"VTODO\", \"VJOURNAL\", \"VFREEBUSY\", or \"PARTICIPANT\"\n   calendar component."
+    },
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 7.2",
+      "line_start": 974,
+      "line_end": 994,
+      "verbatim_quote": "locationc    = \"BEGIN\" \":\" \"VLOCATION\" CRLF\n               locprop\n               \"END\" \":\" \"VLOCATION\" CRLF\n\nlocprop      = *(\n               ;\n               ; The following are REQUIRED\n               ; but MUST NOT occur more than once.\n               ;\n               uid /\n               ;\n               ; The following are OPTIONAL\n               ; but MUST NOT occur more than once.\n               ;\n               description / geo / loctype / name\n               ;\n               ; The following are OPTIONAL\n               ; and MAY occur more than once.\n               ;\n               sdataprop / iana-prop\n            )"
+    }
+  ],
+  "statement": "Every VLOCATION component is nested inside VEVENT, VTODO, VJOURNAL, VFREEBUSY, or PARTICIPANT with no sub-components, carries exactly one non-empty UID, includes at most one DESCRIPTION, GEO (valid latitude;longitude), LOCATION-TYPE (non-empty comma-separated TEXT values), and NAME, and may repeat STRUCTURED-DATA and extension properties.",
+  "rationale": "RFC 9073 Section 7.2 defines VLOCATION as a structured location sub-component with a mandatory single UID and strict single-occurrence bounds on descriptive properties while allowing repeated STRUCTURED-DATA and IANA properties.",
+  "check": "wire_vlocation_structural_validity",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "minimal_vlocation_in_vevent",
+      "description": "Valid VLOCATION in VEVENT carrying only the required UID.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nUID:loc-1\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "full_vlocation_with_multi_structured_data_and_location_type",
+      "description": "Multiple VLOCATION components in VEVENT with NAME, DESCRIPTION, GEO, comma-separated LOCATION-TYPE, repeated STRUCTURED-DATA, and X-* properties.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nUID:loc-venue\r\nNAME:Main\\, Hall\r\nDESCRIPTION:Level\\; 2\r\nGEO:40.7651;-73.9799\r\nLOCATION-TYPE:hotel,restaurant\r\nSTRUCTURED-DATA;VALUE=URI:http://dir.example.com/venues/hall.vcf\r\nSTRUCTURED-DATA;VALUE=URI:https://maps.example.com/hall\r\nX-FLOOR:2\r\nEND:VLOCATION\r\nBEGIN:VLOCATION\r\nUID:loc-parking\r\nNAME:West Garage\r\nLOCATION-TYPE:parking\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vlocation_in_vtodo_vjournal_vfreebusy",
+      "description": "Valid VLOCATION nested inside VTODO, VJOURNAL, and VFREEBUSY components.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:t1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VLOCATION\r\nUID:loc-t1\r\nNAME:Office\r\nEND:VLOCATION\r\nEND:VTODO\r\nBEGIN:VJOURNAL\r\nUID:j1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VLOCATION\r\nUID:loc-j1\r\nNAME:Library\r\nEND:VLOCATION\r\nEND:VJOURNAL\r\nBEGIN:VFREEBUSY\r\nUID:fb1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VLOCATION\r\nUID:loc-fb1\r\nNAME:Room A\r\nEND:VLOCATION\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "vlocation_missing_uid",
+      "description": "VLOCATION omitting the required UID property violates RFC 9073 Section 7.2.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nNAME:No UID\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vlocation_duplicate_uid",
+      "description": "VLOCATION with two UID properties violates single-occurrence requirement.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nUID:loc-1\r\nUID:loc-2\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vlocation_duplicate_single_valued_props",
+      "description": "Repeating NAME or LOCATION-TYPE inside VLOCATION violates RFC 9073 Section 7.2.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e3\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nUID:loc-3\r\nNAME:Hall A\r\nNAME:Hall B\r\nLOCATION-TYPE:hotel\r\nLOCATION-TYPE:parking\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vlocation_invalid_parent_vcalendar",
+      "description": "VLOCATION directly inside VCALENDAR violates RFC 9073 Section 7.2 conformance.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VLOCATION\r\nUID:loc-4\r\nNAME:Top-level\r\nEND:VLOCATION\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vlocation_illegal_subcomponent",
+      "description": "VLOCATION must not contain nested sub-components.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e5\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nUID:loc-5\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Ping\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vlocation_invalid_geo",
+      "description": "VLOCATION GEO with out-of-range latitude/longitude is invalid.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e6\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nUID:loc-6\r\nGEO:99.5;200.0\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vlocation_empty_location_type_item",
+      "description": "VLOCATION LOCATION-TYPE with an empty comma-delimited item is invalid.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e7\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nUID:loc-7\r\nLOCATION-TYPE:hotel,\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

@@ -67,8 +67,10 @@ sections:
       - id: REQ-9073-7.2-1
         summary: Support VLOCATION component with required UID, optional single-valued DESCRIPTION/GEO/LOCATION-TYPE/NAME, and multi-valued STRUCTURED-DATA/IANA properties.
         status: implemented
-        maturity: basic
-        details: Modeled by ical.location.Location (VLOCATION) on Event, Todo, Journal, and FreeBusy with required UID, single-valued NAME/DESCRIPTION/GEO/LOCATION-TYPE, and extras for STRUCTURED-DATA and IANA properties; covered by unit tests without I-* spec invariants yet.
+        maturity: production_grade
+        invariants:
+          - I-W-012
+        details: Modeled by ical.location.Location (VLOCATION) on Event, Todo, Journal, and FreeBusy with required UID, single-valued NAME/DESCRIPTION/GEO/LOCATION-TYPE, and extras for STRUCTURED-DATA and IANA properties; verified against I-W-012 across live wire round-trip, model-encoding, and negative-canary tests.
 
   - id: "7.3"
     title: Resource
