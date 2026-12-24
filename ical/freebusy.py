@@ -10,7 +10,12 @@ from typing import Any, Self
 from pydantic import Field, field_validator, model_validator
 
 
-from .component import ComponentModel, DateOrDateTime
+from .component import (
+    ComponentModel,
+    DateOrDateTime,
+    validate_uid_non_empty,
+    validate_uid_present,
+)
 from .location import Location
 from .types import CalAddress, ExtraProperty, Period, RequestStatus, Uri
 from .util import (
@@ -116,6 +121,11 @@ class FreeBusy(ComponentModel):
         if not self.end or not self.start:
             return None
         return elapsed_duration(self.start, self.end)
+
+    _validate_uid_present = model_validator(mode="before")(validate_uid_present)
+    _validate_uid_non_empty = field_validator("uid", mode="after")(
+        validate_uid_non_empty
+    )
 
     @model_validator(mode="after")
     def _validate_dtstart_dtend(self) -> Self:

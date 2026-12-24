@@ -4,14 +4,16 @@ import copy
 import datetime
 import logging
 import pickle
+from types import MappingProxyType
+from typing import Any
 import zoneinfo
 
-from typing import Any
-
+from pydantic import ValidationError
 import pytest
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.compat import CompatOptions, with_compat_options
 from ical.component import ComponentModel
 from ical.event import Event
 from ical.exceptions import CalendarParseError
@@ -1183,3 +1185,104 @@ END:VCALENDAR
         calendar.events[0].raw_properties["summary"][0].get_parameter_value("LANGUAGE")
         == "es"
     )
+
+
+@pytest.mark.parametrize(
+    ("component_cls", "module_path", "kwargs"),
+    [
+        pytest.param(
+            Event, "ical.event.uid_factory", {"summary": "No UID"}, id="event"
+        ),
+        pytest.param(Todo, "ical.todo.uid_factory", {"summary": "No UID"}, id="todo"),
+        pytest.param(
+            Journal, "ical.journal.uid_factory", {"summary": "No UID"}, id="journal"
+        ),
+        pytest.param(FreeBusy, "ical.freebusy.uid_factory", {}, id="freebusy"),
+    ],
+)
+def test_strict_uid_rejects_omitted_without_synthesizing(
+    component_cls: type[Event | Todo | Journal | FreeBusy],
+    module_path: str,
+    kwargs: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Omitting uid with allow_missing_uid=False raises CalendarParseError before uid_factory."""
+    calls = 0
+
+    def _fake_uid() -> str:
+        nonlocal calls
+        calls += 1
+        return f"generated-{calls}"
+
+    monkeypatch.setattr(module_path, _fake_uid)
+
+    with (
+        pytest.raises(CalendarParseError, match="UID is required"),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        component_cls(**kwargs)
+    assert calls == 0
+
+    # Outside allow_missing_uid=False, default UUID synthesis remains unchanged.
+    created = component_cls(**kwargs)
+    assert created.uid == "generated-1"
+    assert calls == 1
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        pytest.param({"uid": None}, "UID is required", id="none"),
+        pytest.param({"UID": "uppercase-key"}, "UID is required", id="uppercase-key"),
+        pytest.param({"uid": ""}, "UID must not be empty", id="empty-str"),
+        pytest.param({"uid": "   \t\n"}, "UID must not be empty", id="whitespace-only"),
+        pytest.param({"uid": []}, "Input should be a valid string", id="empty-list"),
+    ],
+)
+def test_strict_uid_rejects_invalid_python_inputs(
+    kwargs: dict[str, object], match: str
+) -> None:
+    """Direct construction with allow_missing_uid=False rejects missing, None, and blank UIDs."""
+    with (
+        pytest.raises(CalendarParseError, match=match),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        Event(**kwargs)
+
+
+def test_strict_uid_rejects_non_dict_mapping_without_uid() -> None:
+    """Non-dict Mapping inputs (e.g. MappingProxyType) cannot bypass allow_missing_uid=False."""
+    with (
+        pytest.raises(ValidationError, match="UID is required"),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        Event.model_validate(MappingProxyType({"summary": "No UID"}))
+
+
+def test_strict_uid_copy_and_validate_preserves_uid() -> None:
+    """copy_and_validate succeeds under allow_missing_uid=False when UID remains valid."""
+    with with_compat_options(CompatOptions(allow_missing_uid=False)):
+        event = Event(uid="evt-1", summary="Initial")
+        updated = event.copy_and_validate({"summary": "Renamed"})
+    assert updated.uid == "evt-1"
+    assert updated.summary == "Renamed"
+
+
+def test_strict_uid_copy_and_validate_rejects_blank_uid() -> None:
+    """copy_and_validate rejects blanking UID under allow_missing_uid=False."""
+    event = Event(uid="evt-1", summary="Initial")
+    with (
+        pytest.raises(CalendarParseError, match="UID must not be empty"),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        event.copy_and_validate({"uid": "  "})
+
+
+def test_strict_uid_assignment_rejects_blank_uid() -> None:
+    """Assigning a blank UID under allow_missing_uid=False raises ValidationError."""
+    event = Event(uid="evt-1", summary="Initial")
+    with (
+        pytest.raises(ValidationError, match="UID must not be empty"),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        event.uid = ""

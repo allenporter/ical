@@ -14,12 +14,15 @@ from ical.parse_context import (
 )
 
 
-def test_default_parse_context_disables_all_compat_options() -> None:
+def test_default_parse_context_compat_defaults() -> None:
     """Default ParseContext resolves all compatibility flags to their defaults."""
     ctx = get_parse_context()
     assert ctx.compat == CompatOptions.defaults()
+    assert ctx.compat.allow_missing_uid is True
     assert all(
-        getattr(ctx.compat, f.name) is False for f in dataclasses.fields(CompatOptions)
+        getattr(ctx.compat, f.name) is False
+        for f in dataclasses.fields(CompatOptions)
+        if f.name != "allow_missing_uid"
     )
 
 
@@ -148,3 +151,42 @@ def test_retain_raw_properties_resets_on_exception() -> None:
         raise RuntimeError("boom")
 
     assert not get_parse_context().retain_raw_properties
+
+
+def test_allow_missing_uid_false_composes_and_resets() -> None:
+    """allow_missing_uid=False composes with other scopes and restores True on exit."""
+    tz = datetime.timezone(datetime.timedelta(hours=-5))
+    assert get_parse_context().compat.allow_missing_uid is True
+    with with_compat_options(CompatOptions(duration=True)), allow_partial_parse():
+        with with_compat_options(CompatOptions(allow_missing_uid=False)) as ctx:
+            assert ctx.compat.allow_missing_uid is False
+            assert ctx.compat.duration is True
+            assert ctx.skip_invalid_components
+            assert get_parse_context() is ctx
+            with with_compat_options(CompatOptions(same_day_dtend=True)) as inner:
+                assert inner.compat.allow_missing_uid is False
+                assert inner.compat.same_day_dtend is True
+            with with_compat_options(
+                CompatOptions(allow_missing_uid=True)
+            ) as re_enabled:
+                assert re_enabled.compat.allow_missing_uid is True
+            with with_timezones({"Custom/TZ": tz}, default_tzinfo=tz) as tz_ctx:
+                assert tz_ctx.compat.allow_missing_uid is False
+                assert tz_ctx.tzinfos["Custom/TZ"] is tz
+
+        after = get_parse_context()
+        assert after.compat.allow_missing_uid is True
+        assert after.compat.duration is True
+        assert after.skip_invalid_components
+
+
+def test_allow_missing_uid_false_resets_on_exception() -> None:
+    """Exiting allow_missing_uid=False via an exception still restores True."""
+    with (
+        pytest.raises(RuntimeError, match="boom"),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        assert get_parse_context().compat.allow_missing_uid is False
+        raise RuntimeError("boom")
+
+    assert get_parse_context().compat.allow_missing_uid is True

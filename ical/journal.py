@@ -9,7 +9,7 @@ import logging
 from collections.abc import Iterable
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 
 from .component import (
@@ -18,6 +18,8 @@ from .component import (
     ExDateList,
     RDateList,
     add_rdate_period_value_param,
+    validate_uid_non_empty,
+    validate_uid_present,
     validate_until_dtstart,
     validate_recurrence_dates,
 )
@@ -194,6 +196,10 @@ class Journal(ComponentModel):
         """
         return as_rrule(self.rrule, self.rdate, self.exdate, self.dtstart)
 
+    _validate_uid_present = model_validator(mode="before")(validate_uid_present)
+    _validate_uid_non_empty = field_validator("uid", mode="after")(
+        validate_uid_non_empty
+    )
     _validate_until_dtstart = model_validator(mode="after")(validate_until_dtstart)
     _validate_recurrence_dates = model_validator(mode="after")(
         validate_recurrence_dates
