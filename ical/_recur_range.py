@@ -308,9 +308,7 @@ def _applicable_this_and_future(
         bound = _resolve_bound(rid_val, series_dtstart)
         if bound is None:
             continue
-        if series_bound is not None and (
-            bound == series_bound or not _is_at_or_after(bound, series_bound)
-        ):
+        if series_bound is not None and bound <= series_bound:
             continue
         applicable.append((bound, ov_item, ov_is_recurring))
 
@@ -430,7 +428,7 @@ def active_this_and_future_override(
     best_bound: _DateOrDatetime | None = None
     best_item: ItemType | None = None
     for bound, ov_item, ov_is_recurring in applicable:
-        if not _is_at_or_after(target_bound, bound):
+        if target_bound < bound:
             break
         if ov_is_recurring:
             # A recurring THISANDFUTURE segment at or before target_bound

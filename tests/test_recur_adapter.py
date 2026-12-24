@@ -1057,3 +1057,44 @@ def test_legacy_shared_uid_split_segment_still_expands_after_truncated_master() 
         ("20261003T110000Z", "2026-10-03T11:00:00+00:00", "Future Split"),
         ("20261004T110000Z", "2026-10-04T11:00:00+00:00", "Future Split"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("tz", "series_fmt", "other_fmt"),
+    [
+        (datetime.UTC, ";VALUE=DATE:2026100{d}", ";VALUE=DATE:2026100{d}"),
+        (datetime.UTC, ":2026100{d}T090000", ":2026100{d}T090000"),
+        (
+            zoneinfo.ZoneInfo("America/New_York"),
+            ";TZID=America/New_York:2026100{d}T090000",
+            ":2026100{d}T130000Z",
+        ),
+    ],
+    ids=["date", "floating", "zoned"],
+)
+def test_this_and_future_recurring_segment_ignores_earlier_and_same_bounds(
+    tz: datetime.tzinfo,
+    series_fmt: str,
+    other_fmt: str,
+) -> None:
+    """A recurring THISANDFUTURE segment skips earlier and equal-bound overrides across kinds."""
+    cal = _ics_cal(
+        "taf-seg-bounds",
+        f"SUMMARY:Master\nDTSTART{series_fmt.format(d=1)}\nRRULE:FREQ=DAILY;COUNT=6",
+        f"SUMMARY:Earlier\nSEQUENCE:1\nRECURRENCE-ID;RANGE=THISANDFUTURE{series_fmt.format(d=2)}\n"
+        f"DTSTART{series_fmt.format(d=2)}",
+        f"SUMMARY:Same Bound\nSEQUENCE:1\nRECURRENCE-ID;RANGE=THISANDFUTURE{other_fmt.format(d=3)}\n"
+        f"DTSTART{other_fmt.format(d=3)}",
+        f"SUMMARY:Segment\nSEQUENCE:2\nRECURRENCE-ID;RANGE=THISANDFUTURE{series_fmt.format(d=3)}\n"
+        f"DTSTART{series_fmt.format(d=3)}\nRRULE:FREQ=DAILY;COUNT=4",
+        f"SUMMARY:Later\nSEQUENCE:3\nRECURRENCE-ID;RANGE=THISANDFUTURE{other_fmt.format(d=5)}\n"
+        f"DTSTART{other_fmt.format(d=5)}",
+    )
+    assert [(ev.start.day, ev.summary) for ev in cal.timeline_tz(tz)] == [
+        (1, "Master"),
+        (2, "Earlier"),
+        (3, "Segment"),
+        (4, "Segment"),
+        (5, "Later"),
+        (6, "Later"),
+    ]
