@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import datetime
 import zoneinfo
 
@@ -1494,3 +1495,94 @@ def test_recurrence_id_malformed_inline_params() -> None:
     assert RecurrenceId.__parse_property_value__(broken) == broken
     with pytest.raises(ValueError, match="Unable to parse inline RECURRENCE-ID"):
         RecurrenceId.to_value(broken)
+
+
+def _build_via_event_validation(value: datetime.datetime) -> RecurrenceId:
+    event = Event.model_validate(
+        {
+            "uid": "rid-fold-1",
+            "summary": "Override",
+            "dtstart": datetime.datetime(2026, 11, 1, 7, 0, tzinfo=datetime.UTC),
+            "dtend": datetime.datetime(2026, 11, 1, 8, 0, tzinfo=datetime.UTC),
+            "recurrence_id": value,
+        }
+    )
+    assert event.recurrence_id is not None
+    return event.recurrence_id
+
+
+@pytest.mark.parametrize(
+    "build_rid",
+    [RecurrenceId.from_value, _build_via_event_validation],
+    ids=["from_value", "event_model_validate"],
+)
+def test_recurrence_id_ambiguous_fold1_normalizes_to_utc(
+    build_rid: Callable[[datetime.datetime], RecurrenceId],
+) -> None:
+    """Ambiguous fold=1 datetimes normalize both text and tzinfo to UTC across entry points."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    fold1 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
+    expected_utc = datetime.datetime(2026, 11, 1, 6, 30, tzinfo=datetime.UTC)
+
+    rid = build_rid(fold1)
+    assert rid == "20261101T063000Z"
+    assert rid.tzinfo is datetime.UTC
+    assert RecurrenceId.to_value(rid) == expected_utc
+
+    cal = Calendar(
+        events=[
+            Event(
+                uid="rid-fold-1",
+                summary="Override",
+                dtstart=datetime.datetime(2026, 11, 1, 7, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2026, 11, 1, 8, 0, tzinfo=datetime.UTC),
+                recurrence_id=rid,
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "RECURRENCE-ID:20261101T063000Z" in ics
+    parsed_rid = IcsCalendarStream.calendar_from_ics(ics).events[0].recurrence_id
+    assert parsed_rid == "20261101T063000Z"
+    assert parsed_rid is not None
+    assert parsed_rid.tzinfo is datetime.UTC
+
+
+@pytest.mark.parametrize(
+    ("month", "day", "hour", "minute", "fold", "expected_str"),
+    [
+        (11, 1, 1, 30, 0, "20261101T013000"),
+        (6, 1, 12, 0, 1, "20260601T120000"),
+    ],
+    ids=["ambiguous_fold0", "unambiguous_fold1"],
+)
+def test_recurrence_id_keeps_local_tzinfo_when_not_ambiguous_fold1(
+    month: int, day: int, hour: int, minute: int, fold: int, expected_str: str
+) -> None:
+    """Ambiguous fold=0 and unambiguous fold=1 datetimes keep local TZID on validation."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    value = datetime.datetime(2026, month, day, hour, minute, tzinfo=ny, fold=fold)
+    event = Event.model_validate(
+        {
+            "uid": "rid-fold-local",
+            "summary": "Override",
+            "dtstart": value,
+            "dtend": value + datetime.timedelta(hours=1),
+            "recurrence_id": value,
+        }
+    )
+    rid = event.recurrence_id
+    assert rid == expected_str
+    assert rid is not None
+    assert rid.tzinfo == ny
+    round_tripped_value = RecurrenceId.to_value(rid)
+    assert round_tripped_value == value
+    assert isinstance(round_tripped_value, datetime.datetime)
+    assert round_tripped_value.utcoffset() == value.utcoffset()
+
+    ics = IcsCalendarStream.calendar_to_ics(Calendar(events=[event]))
+    assert f"RECURRENCE-ID;TZID=America/New_York:{expected_str}" in ics
+    parsed_rid = IcsCalendarStream.calendar_from_ics(ics).events[0].recurrence_id
+    assert parsed_rid == expected_str
+    assert parsed_rid is not None
+    assert parsed_rid.tzinfo == ny
