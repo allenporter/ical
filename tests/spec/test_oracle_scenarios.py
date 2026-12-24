@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import itertools
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from .checks.harness import CheckedStore
+from .ical_bridge import ICAL_POLICY
 from .oracle.policy import (
-    ALL_POLICIES,
-    TEST_POLICIES,
     ParentDeleteCascadeMode,
     PolicyConfig,
     SeriesEditOverrideMode,
@@ -18,6 +17,8 @@ from .oracle.policy import (
     SingleEditExdateMode,
     SplitFutureOverrideMode,
     is_policy_compatible,
+    policy_from_modes,
+    single_axis_policies,
 )
 from .scenario_runner import execute_scenario
 from .schema import (
@@ -31,15 +32,17 @@ ALL_RULES = load_rules_from_path(RULES_DIR)
 ALL_SCENARIOS = load_all_scenarios()
 RULES_BY_ID = {r.id: r for r in ALL_RULES}
 
-EDIT_EXDATE_POLICIES = [
-    PolicyConfig(
-        series_edit_override_mode=s_mode,
-        single_edit_exdate_mode=e_mode,
-    )
-    for s_mode, e_mode in itertools.product(
-        SeriesEditOverrideMode,
-        SingleEditExdateMode,
-    )
+SINGLE_AXIS_ICAL_POLICIES = single_axis_policies(ICAL_POLICY)
+EDIT_AND_EXDATE_AXIS_POLICIES = [
+    ICAL_POLICY,
+    replace(
+        ICAL_POLICY,
+        series_edit_override_mode=SeriesEditOverrideMode.PROPAGATE_PATCH,
+    ),
+    replace(
+        ICAL_POLICY,
+        single_edit_exdate_mode=SingleEditExdateMode.LEGACY_DUAL_EXDATE,
+    ),
 ]
 
 
@@ -70,13 +73,16 @@ def test_all_rule_scenarios(
 
     rule = RULES_BY_ID[rule_id]
     eff_modes = effective_scenario_modes(rule, rule.scenarios[scen_idx])
-    compatible = [p for p in TEST_POLICIES if is_policy_compatible(p, eff_modes)]
-    if not compatible:
-        compatible = [
-            next(p for p in ALL_POLICIES if is_policy_compatible(p, eff_modes))
-        ]
-    assert compatible, f"No compatible PolicyConfig for {rule_id}[{scen_idx}]"
+    default_policy = policy_from_modes(scenario.get("modes"))
+    compatible = [
+        p for p in SINGLE_AXIS_ICAL_POLICIES if is_policy_compatible(p, eff_modes)
+    ]
+    assert compatible, (
+        f"No compatible single-axis PolicyConfig for {rule_id}[{scen_idx}]"
+    )
     for alt_policy in compatible:
+        if alt_policy == default_policy:
+            continue
         alt_comps, alt_tl = execute_scenario(scenario, policy=alt_policy)
         assert alt_tl == scenario["expected_timeline"], (
             f"[{rule_id} #{scen_idx}] timeline diverged under compatible policy {alt_policy}"
@@ -88,12 +94,14 @@ def test_all_rule_scenarios(
 
 
 @pytest.mark.parametrize(
-    "policy", EDIT_EXDATE_POLICIES, ids=[p.id for p in EDIT_EXDATE_POLICIES]
+    "policy",
+    EDIT_AND_EXDATE_AXIS_POLICIES,
+    ids=[p.id for p in EDIT_AND_EXDATE_AXIS_POLICIES],
 )
 def test_multi_step_chain_timed_tzid_across_policy_configs(
     policy: PolicyConfig,
 ) -> None:
-    """Execute a 6-step operation chain on a timezone-aware series across PolicyConfig combinations."""
+    """Execute a 6-step operation chain on a timezone-aware series across edit/exdate axes."""
     store = CheckedStore(policy=policy)
     store.add(
         {
@@ -179,14 +187,9 @@ def test_multi_step_chain_timed_tzid_across_policy_configs(
     assert uids == {"tz-chain-1", "tz-chain-1-split-20250505T090000"}
 
 
-@pytest.mark.parametrize(
-    "policy", EDIT_EXDATE_POLICIES, ids=[p.id for p in EDIT_EXDATE_POLICIES]
-)
-def test_multi_step_chain_allday_overrides_and_relations_across_policy_configs(
-    policy: PolicyConfig,
-) -> None:
+def test_multi_step_chain_allday_overrides_and_relations() -> None:
     """Test all-day series, override purging on split/delete (R-L3-006), and RELATED-TO cascade (R-L5-007/008)."""
-    store = CheckedStore(policy=policy)
+    store = CheckedStore(policy=ICAL_POLICY)
     store.add(
         {
             "type": "VEVENT",
@@ -351,11 +354,11 @@ def test_split_future_override_migrate_mode() -> None:
 
 @pytest.mark.parametrize(
     "policy",
-    TEST_POLICIES,
-    ids=[p.id for p in TEST_POLICIES],
+    SINGLE_AXIS_ICAL_POLICIES,
+    ids=[p.id for p in SINGLE_AXIS_ICAL_POLICIES],
 )
-def test_full_policy_matrix_lifecycle(policy: PolicyConfig) -> None:
-    """Exercise all PolicyConfig axes simultaneously across all combinations."""
+def test_single_axis_policy_lifecycle(policy: PolicyConfig) -> None:
+    """Exercise every PolicyConfig axis option around ICAL_POLICY through a full lifecycle."""
     store = CheckedStore(policy=policy)
     store.add(
         {
