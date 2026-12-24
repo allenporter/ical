@@ -271,6 +271,30 @@ def test_check_rfc_coverage_rejects_cross_rfc_in_direct_invariants(
     assert any("use cross_rfc_invariants" in err for err in errors)
 
 
+def test_check_rfc_coverage_rejects_same_rfc_in_cross_rfc_invariants(
+    tmp_path: Path,
+) -> None:
+    """An invariant that already cites this RFC cannot be listed in `cross_rfc_invariants`."""
+    doc = _valid_status_doc()
+    doc["sections"][0]["requirements"][0]["cross_rfc_invariants"].append(
+        {
+            "id": "I-T-901",
+            "rationale": "Redundant cross-RFC link to same RFC.",
+        }
+    )
+    index_path, inv_dir = _write_fixture(
+        tmp_path,
+        rfc_text=_SAMPLE_RFC,
+        status_doc=doc,
+        invariants=_valid_invariants(),
+    )
+    errors, _ = MOD.check_rfc_coverage(index_path, inv_dir, tmp_path)
+    assert any(
+        "already cites RFC 9999" in err and "list it under invariants instead" in err
+        for err in errors
+    )
+
+
 def test_check_rfc_coverage_enforces_production_grade_implies_implemented(
     tmp_path: Path,
 ) -> None:
@@ -323,10 +347,13 @@ def test_format_report_includes_details_when_requested(tmp_path: Path) -> None:
     assert "REQ-9999-A-1" in detailed
 
 
-def test_cli_passes_on_repository_pilot_rfc(capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_passes_on_repository_registered_rfcs(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """The real repository docs/rfcs/status/index.yaml passes the CLI gate."""
     exit_code = MOD.main(["--details"])
     captured = capsys.readouterr()
     assert exit_code == 0, captured.err
-    assert "RFC 9253" in captured.out
+    for rfc in ("RFC 5545", "RFC 5546", "RFC 8984", "RFC 9253"):
+        assert rfc in captured.out
     assert "100.0%" in captured.out

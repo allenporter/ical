@@ -242,6 +242,7 @@ def test_differential_invalid_syntax_rejected_by_both(line: str) -> None:
         list(parse_contentlines([line]))
 
 
+@pytest.mark.spec_invariant("I-W-001")
 @pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
 def test_ical_serialized_spec_scenarios_match_abnf(
     rule_id: str, idx: int, name: str, scenario: dict[str, object]
@@ -255,6 +256,7 @@ def test_ical_serialized_spec_scenarios_match_abnf(
     )
 
 
+@pytest.mark.spec_invariant("I-W-001")
 def test_ical_serialized_edge_case_calendar_matches_abnf() -> None:
     """Serialized calendars with long text, emoji, alarms, and quoted params match ABNF."""
     cal = Calendar()
@@ -285,6 +287,7 @@ def test_ical_serialized_edge_case_calendar_matches_abnf() -> None:
     assert violations == []
 
 
+@pytest.mark.spec_invariant("I-W-001")
 @pytest.mark.xfail(
     strict=True,
     reason="RFC 5545 §3.1 gap: default ical encoder emits LF; opt-in via EncodeOptions(crlf=True)",
@@ -304,6 +307,7 @@ def test_ical_encoder_emits_crlf_line_endings() -> None:
     assert violations == []
 
 
+@pytest.mark.spec_invariant("I-W-001")
 def test_ical_encoder_crlf_option_emits_rfc5545_wire_format() -> None:
     """ical's serialized ICS with EncodeOptions(crlf=True) satisfies CRLF and 75-octet folding."""
     cal = Calendar()
@@ -322,6 +326,7 @@ def test_ical_encoder_crlf_option_emits_rfc5545_wire_format() -> None:
     assert violations == []
 
 
+@pytest.mark.spec_invariant("I-W-001")
 def test_ical_encoder_folds_utf8_within_75_octets() -> None:
     """ical's serialized ICS output should fold multi-byte UTF-8 lines within 75 octets."""
     cal = Calendar()

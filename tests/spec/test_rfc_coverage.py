@@ -22,6 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 RFC_STATUS_INDEX = REPO_ROOT / "docs" / "rfcs" / "status" / "index.yaml"
 ALL_STATE_TRANSITION_SHORTHAND = "ALL_STATE_TRANSITION"
 STATE_TRANSITION_PREFIXES = ("I-C-", "I-K-", "I-T-")
+ALL_INVARIANT_IDS: frozenset[str] = frozenset(inv.id for inv in ALL_INVARIANTS)
 STATE_TRANSITION_IDS: frozenset[str] = frozenset(
     inv.id for inv in ALL_INVARIANTS if inv.id.startswith(STATE_TRANSITION_PREFIXES)
 )
@@ -96,13 +97,20 @@ def collect_invariant_coverage(
 def find_coverage_violations(
     scope: RegisteredRfcScope,
     coverage: dict[str, list[tuple[str, bool]]],
+    *,
+    known_invariant_ids: frozenset[str] = ALL_INVARIANT_IDS,
 ) -> list[str]:
-    """Return all missing-test and production-grade-xfail violations for `scope`."""
+    """Return unknown-marker, missing-test, and production-grade-xfail violations."""
     violations = [
+        f"Unknown invariant ID {inv_id!r} in @pytest.mark.spec_invariant on: "
+        f"{', '.join(nodeid for nodeid, _ in coverage[inv_id])}"
+        for inv_id in sorted(set(coverage) - known_invariant_ids)
+    ]
+    violations.extend(
         f"In-scope invariant {inv_id} has 0 live tests marked with @pytest.mark.spec_invariant"
         for inv_id in sorted(scope.in_scope_invariants)
         if not coverage.get(inv_id)
-    ]
+    )
     for req_id, inv_id in scope.production_grade_links:
         xfailed_nodes = [
             nodeid for nodeid, is_xfail in coverage.get(inv_id, []) if is_xfail
@@ -119,15 +127,25 @@ def test_registered_rfc_invariants_have_live_tests(
     request: pytest.FixtureRequest,
 ) -> None:
     """Every in-scope RFC invariant has live tests and no production_grade xfails."""
-    if not any(
-        item.path.name == "test_ical_compliance.py" for item in request.session.items
-    ):
-        pytest.skip(
-            "Partial test run without compliance suite: run tests/spec/ or ./script/test to verify live invariant collection."
-        )
-
     scope = load_registered_rfc_scope(RFC_STATUS_INDEX)
     assert scope.in_scope_invariants, "Expected at least one in-scope RFC invariant"
+
+    collected_files = {item.path.name for item in request.session.items}
+    required_files: list[str] = []
+    if any(
+        inv_id.startswith(STATE_TRANSITION_PREFIXES)
+        for inv_id in scope.in_scope_invariants
+    ):
+        required_files.append("test_ical_compliance.py")
+    if any(inv_id.startswith("I-W-") for inv_id in scope.in_scope_invariants):
+        required_files.append("test_invariant_wire.py")
+    missing_files = [name for name in required_files if name not in collected_files]
+    if missing_files:
+        pytest.skip(
+            f"Partial test run missing {', '.join(missing_files)}: "
+            "run tests/spec/ or ./script/test to verify live invariant collection."
+        )
+
     coverage = collect_invariant_coverage(request.session.items, STATE_TRANSITION_IDS)
     violations = find_coverage_violations(scope, coverage)
     assert not violations, "\n".join(violations)
@@ -218,3 +236,20 @@ def test_find_coverage_violations_allows_xfail_on_non_production_grade() -> None
     )
     coverage = collect_invariant_coverage([item], STATE_TRANSITION_IDS)
     assert find_coverage_violations(scope, coverage) == []
+
+
+def test_find_coverage_violations_detects_unknown_invariant_id() -> None:
+    """A typo or unknown invariant ID in @pytest.mark.spec_invariant fails the gate."""
+    item = _FakeItem(
+        nodeid="tests/spec/test_demo.py::test_typo",
+        markers=(_FakeMarker("spec_invariant", ("I-W-999",)),),
+    )
+    scope = RegisteredRfcScope(
+        in_scope_invariants=frozenset(),
+        production_grade_links=(),
+    )
+    coverage = collect_invariant_coverage([item], STATE_TRANSITION_IDS)
+    violations = find_coverage_violations(scope, coverage)
+    assert len(violations) == 1
+    assert "I-W-999" in violations[0]
+    assert "Unknown invariant ID" in violations[0]
