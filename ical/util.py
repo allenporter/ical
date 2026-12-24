@@ -100,13 +100,13 @@ def comparable_in_series(
 ) -> datetime.datetime:
     """Convert a date/datetime into a comparable datetime for a series's timezone.
 
-    Unlike ``normalize_datetime``, this never consults the host's
-    ``local_timezone()``:
-    - When ``tzinfo`` is provided (zoned series): dates become midnight in
-      ``tzinfo``, naive datetimes attach ``tzinfo``, and all values convert to
+    Unlike `normalize_datetime`, this never consults the host's
+    `local_timezone()`:
+    - When `tzinfo` is provided (zoned series): dates become midnight in
+      `tzinfo`, naive datetimes attach `tzinfo`, and all values convert to
       UTC.
-    - When ``tzinfo`` is ``None`` (floating or all-day series): dates become
-      naive midnight and datetimes strip any ``tzinfo`` so comparisons stay in
+    - When `tzinfo` is `None` (floating or all-day series): dates become
+      naive midnight and datetimes strip any `tzinfo` so comparisons stay in
       local wall-clock space without DST distortion.
     """
     if not isinstance(val, datetime.datetime):
@@ -132,11 +132,11 @@ def resolve_dst_gap(
     """Resolve a non-existent spring-forward DST gap time per RFC 5545 §3.3.5.
 
     In PEP 495, a local wall time inside a spring-forward gap has
-    ``utcoffset(fold=1) > utcoffset(fold=0)`` (the skipped offset delta).
+    `utcoffset(fold=1) > utcoffset(fold=0)` (the skipped offset delta).
     Shifting forward by that delta yields the valid post-transition local time
     representing the same UTC instant (e.g. 02:30 -> 03:30 EDT). Valid local
-    times — including ambiguous fall-back ``fold=0``/``fold=1`` times where
-    ``off1 < off0`` — are returned unchanged.
+    times — including ambiguous fall-back `fold=0`/`fold=1` times where
+    `off1 < off0` — are returned unchanged.
     """
     if not isinstance(dt, datetime.datetime):
         return dt
@@ -158,14 +158,14 @@ def shift_wall_clock(
     *,
     fold: int | None = None,
 ) -> datetime.date | datetime.datetime:
-    """Shift a date or datetime by ``delta`` in local wall-clock coordinates.
+    """Shift a date or datetime by `delta` in local wall-clock coordinates.
 
-    When ``val`` is timezone-aware and ``source_tz`` is provided, ``val`` is
-    projected into ``source_tz`` before extracting its local wall clock. If
-    ``target_tz`` is provided, it is attached to the shifted wall time and any
-    spring-forward DST gap is resolved forward. Pass ``fold`` explicitly to pin
-    PEP 495 ``fold`` (0 or 1); pass ``None`` to preserve the projected
-    datetime's ``fold``.
+    When `val` is timezone-aware and `source_tz` is provided, `val` is
+    projected into `source_tz` before extracting its local wall clock. If
+    `target_tz` is provided, it is attached to the shifted wall time and any
+    spring-forward DST gap is resolved forward. Pass `fold` explicitly to pin
+    PEP 495 `fold` (0 or 1); pass `None` to preserve the projected
+    datetime's `fold`.
     """
     if not isinstance(val, datetime.datetime):
         return val + delta
@@ -183,8 +183,8 @@ def elapsed_duration(
 ) -> datetime.timedelta:
     """Return elapsed duration between start and end, honoring DST transitions.
 
-    Python's ``end - start`` uses wall-clock arithmetic when both datetimes
-    share the same ``tzinfo``, which drifts by the DST offset across spring-
+    Python's `end - start` uses wall-clock arithmetic when both datetimes
+    share the same `tzinfo`, which drifts by the DST offset across spring-
     forward and fall-back transitions. Converting aware datetimes to UTC
     computes the exact elapsed duration.
     """
@@ -213,7 +213,7 @@ def add_elapsed_duration(
 ) -> datetime.date | datetime.datetime:
     """Add an elapsed duration to start, honoring DST transitions.
 
-    Python's ``start + duration`` uses wall-clock arithmetic on aware
+    Python's `start + duration` uses wall-clock arithmetic on aware
     datetimes, which can land inside a spring-forward gap or drift by the DST
     offset across transitions. Adding in UTC and converting back preserves the
     exact elapsed duration and target timezone.
@@ -245,14 +245,14 @@ def disambiguate_fall_back_end(
 
     When clocks fall back (for example, 01:00-01:59 happens twice), iCalendar
     local timestamps have no way to say whether a time refers to the first pass
-    (``fold=0``) or the second pass (``fold=1``), so parsed times default to
+    (`fold=0`) or the second pass (`fold=1`), so parsed times default to
     the first pass. For an event that starts during the first pass and ends
     during the second (e.g., 01:45 -> 01:15), parsing both as the first pass
-    makes ``end`` look earlier than ``start``.
+    makes `end` look earlier than `start`.
 
-    If ``end`` is earlier than ``start`` in UTC, falls in a repeated fall-back
-    hour, and moving it to the second pass (``fold=1``) puts it at or after
-    ``start``, return ``end.replace(fold=1)``. Otherwise return ``end``
+    If `end` is earlier than `start` in UTC, falls in a repeated fall-back
+    hour, and moving it to the second pass (`fold=1`) puts it at or after
+    `start`, return `end.replace(fold=1)`. Otherwise return `end`
     unchanged.
     """
     if not is_aware(start) or not is_aware(end) or end.fold != 0:

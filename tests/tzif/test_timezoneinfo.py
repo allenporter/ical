@@ -340,8 +340,8 @@ def test_import_preloads_rules_only_without_runtime_disk_io() -> None:
     """Importing timezoneinfo preloads footer rules for zero-I/O runtime lookups.
 
     Verifies in a fresh interpreter (independent of test order) that after
-    import, ``read_rule``, ``read_tzinfo``, and ``Timezone.from_tzif`` perform
-    no filesystem or package-resource reads, while full ``read`` still loads
+    import, `read_rule`, `read_tzinfo`, and `Timezone.from_tzif` perform
+    no filesystem or package-resource reads, while full `read` still loads
     transitions on demand.
     """
     script = """
@@ -437,9 +437,9 @@ def test_tzinfo_rule_date_calendar_edges(
 def test_benchmark_dst_repeated_calls(benchmark: Any) -> None:
     """Benchmark TzInfo.dst() across repeated calls within the same year.
 
-    With the per-year cache in place, ``dst()`` should be effectively
+    With the per-year cache in place, `dst()` should be effectively
     O(1) after the first call for a given year. Without it, every call
-    rebuilt two ``dateutil.rrule.rrule`` instances. This benchmark
+    rebuilt two `dateutil.rrule.rrule` instances. This benchmark
     exercises the hot path and is intended to surface regressions in
     the cache.
     """
@@ -554,11 +554,11 @@ _TZDATA_ZONES = sorted(
 def test_tzinfo_posix_rule_parity_with_zoneinfo(key: str) -> None:
     """Verify our timezone rules agree with Python's ZoneInfo for every IANA zone.
 
-    Checks each timezone bundled in ``tzdata`` around its daylight-saving
+    Checks each timezone bundled in `tzdata` around its daylight-saving
     transitions (plus four dates across the year) to catch off-by-one-day or
     offset bugs. Uses year 2090 so both implementations are running their
     recurring rule (after all hardcoded historical/Ramadan transition tables
-    end), and loads ``ZoneInfo`` from the same ``tzdata`` files to avoid
+    end), and loads `ZoneInfo` from the same `tzdata` files to avoid
     mismatches with the host OS timezone database.
     """
     result = timezoneinfo.read(key)

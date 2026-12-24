@@ -348,7 +348,7 @@ def _expand_repeated_property(value: list[ParsedProperty]) -> list[ParsedPropert
 
 
 def _unwrap_optional(annotation: Any) -> tuple[Any, bool]:
-    """Strip ``Annotated`` and ``None`` from a type annotation."""
+    """Strip `Annotated` and `None` from a type annotation."""
     is_optional = False
     while True:
         while get_origin(annotation) is Annotated:

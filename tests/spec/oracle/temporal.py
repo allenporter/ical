@@ -569,8 +569,8 @@ def shift_this_and_future_temporal(
     """Shift an occurrence slot by a RANGE=THISANDFUTURE override's delta (R-L3-011).
 
     Preserves local wall-clock time across DST transitions using
-    ``attach_zone_preserving_fold`` (folding spring-forward gaps forward and
-    retaining ``fold=1`` on the override's own ambiguous fall-back slot).
+    `attach_zone_preserving_fold` (folding spring-forward gaps forward and
+    retaining `fold=1` on the override's own ambiguous fall-back slot).
     """
     if pt_slot.is_date and pt_bound.is_date and pt_ov_start.is_date:
         assert isinstance(pt_slot.value, datetime.date)
@@ -630,7 +630,7 @@ def future_recurring_cutoff(
     pt_rc: ParsedTemporal,
     future_rec_bounds: list[tuple[dict[str, Any], ParsedTemporal]],
 ) -> datetime.datetime | None:
-    """Return the earliest strictly-later legacy recurring THISANDFUTURE bound for ``rc``."""
+    """Return the earliest strictly-later legacy recurring THISANDFUTURE bound for `rc`."""
     rc_own_instant: datetime.datetime | None = None
     if rc.get("recurrence_id") is not None:
         pt_own = parse_temporal(rc["recurrence_id"], "recurrence_id")

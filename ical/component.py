@@ -379,11 +379,11 @@ class ComponentModel(BaseModel):
             ) from err
 
     def _set_field_unvalidated(self, name: str, value: Any) -> None:
-        """Assign a field directly without triggering ``validate_assignment``.
+        """Assign a field directly without triggering `validate_assignment`.
 
-        Use this inside ``@model_validator(mode="after")`` hooks: normal
-        ``self.<field> = value`` assignment re-runs all model validators
-        recursively mid-construction under ``validate_assignment=True``.
+        Use this inside `@model_validator(mode="after")` hooks: normal
+        `self.<field> = value` assignment re-runs all model validators
+        recursively mid-construction under `validate_assignment=True`.
         """
         object.__setattr__(self, name, value)
 

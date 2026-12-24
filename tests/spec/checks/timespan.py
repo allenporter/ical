@@ -3,20 +3,20 @@
 Defines a pure set-theoretic model of UTC intervals and half-open query windows
 with zero imports from the production implementation:
 
-* An item interval ``(s, e)`` denotes:
-    - ``[s, e)`` when ``s < e`` (positive-duration interval),
-    - ``{s}`` when ``s == e`` (zero-duration instant, e.g. RFC 5545 §3.6.1
-      VEVENT with ``DTSTART == DTEND`` or ``DTSTART`` only),
-    - ``empty`` when ``s > e`` (degenerate / inverted interval).
-* A half-open range query window ``(w_start, w_end)`` ALWAYS denotes:
-    - ``[w_start, w_end)`` when ``w_start < w_end``,
-    - ``empty`` when ``w_start >= w_end`` (empty or inverted query window).
+* An item interval `(s, e)` denotes:
+    - `[s, e)` when `s < e` (positive-duration interval),
+    - `{s}` when `s == e` (zero-duration instant, e.g. RFC 5545 §3.6.1
+      VEVENT with `DTSTART == DTEND` or `DTSTART` only),
+    - `empty` when `s > e` (degenerate / inverted interval).
+* A half-open range query window `(w_start, w_end)` ALWAYS denotes:
+    - `[w_start, w_end)` when `w_start < w_end`,
+    - `empty` when `w_start >= w_end` (empty or inverted query window).
 
-Range queries (``overlapping``, ``included``, ``on_date``, ``at_instant``, and
-bounded ``materialize``) reduce to set intersection, subset, or membership over
-these two definitions. Unbounded forward scans (``start_after``, ``active_after``,
-and unbounded ``materialize(..., stop=None)``) filter by raw UTC endpoint bounds
-(``start_utc > t`` or ``end_utc > t``).
+Range queries (`overlapping`, `included`, `on_date`, `at_instant`, and
+bounded `materialize`) reduce to set intersection, subset, or membership over
+these two definitions. Unbounded forward scans (`start_after`, `active_after`,
+and unbounded `materialize(..., stop=None)`) filter by raw UTC endpoint bounds
+(`start_utc > t` or `end_utc > t`).
 """
 
 from __future__ import annotations
@@ -29,25 +29,25 @@ from enum import StrEnum
 
 @dataclasses.dataclass(frozen=True, order=True)
 class Interval:
-    """UTC half-open/point interval ``(start_utc, end_utc)``."""
+    """UTC half-open/point interval `(start_utc, end_utc)`."""
 
     start_utc: datetime.datetime
     end_utc: datetime.datetime
 
     @property
     def is_inverted(self) -> bool:
-        """Return True when ``end_utc < start_utc`` (denotes the empty set)."""
+        """Return True when `end_utc < start_utc` (denotes the empty set)."""
         return self.end_utc < self.start_utc
 
     @property
     def is_zero_duration(self) -> bool:
-        """Return True when ``start_utc == end_utc`` (denotes singleton ``{start}``)."""
+        """Return True when `start_utc == end_utc` (denotes singleton `{start}`)."""
         return self.start_utc == self.end_utc
 
 
 @dataclasses.dataclass(frozen=True)
 class SpanRelations:
-    """Observed boolean outcomes of pairwise span predicates for ``(a, b)``."""
+    """Observed boolean outcomes of pairwise span predicates for `(a, b)`."""
 
     intersects: bool
     includes: bool
@@ -74,7 +74,7 @@ class QueryKind(StrEnum):
 
 
 def oracle_intersects(a: Interval, b: Interval) -> bool:
-    """Return True iff ``pts(a) ∩ pts(b) != empty``."""
+    """Return True iff `pts(a) ∩ pts(b) != empty`."""
     if a.is_inverted or b.is_inverted:
         return False
     if a.is_zero_duration and b.is_zero_duration:
@@ -87,7 +87,7 @@ def oracle_intersects(a: Interval, b: Interval) -> bool:
 
 
 def oracle_includes(a: Interval, b: Interval) -> bool:
-    """Return True iff ``pts(b) != empty`` and ``pts(b) ⊆ pts(a)``."""
+    """Return True iff `pts(b) != empty` and `pts(b) ⊆ pts(a)`."""
     if a.is_inverted or b.is_inverted:
         return False
     if a.is_zero_duration:
@@ -98,12 +98,12 @@ def oracle_includes(a: Interval, b: Interval) -> bool:
 
 
 def oracle_is_included_in(a: Interval, b: Interval) -> bool:
-    """Return True iff ``b`` includes ``a`` (exact converse of ``includes``)."""
+    """Return True iff `b` includes `a` (exact converse of `includes`)."""
     return oracle_includes(b, a)
 
 
 def oracle_starts_within(a: Interval, b: Interval) -> bool:
-    """Return True iff ``a`` is non-inverted and ``a.start_utc`` lies in ``pts(b)``."""
+    """Return True iff `a` is non-inverted and `a.start_utc` lies in `pts(b)`."""
     if a.is_inverted or b.is_inverted:
         return False
     if b.is_zero_duration:
@@ -112,12 +112,12 @@ def oracle_starts_within(a: Interval, b: Interval) -> bool:
 
 
 def oracle_ends_within(a: Interval, b: Interval) -> bool:
-    """Return True iff ``a`` ends within ``b``'s half-open/singleton span.
+    """Return True iff `a` ends within `b`'s half-open/singleton span.
 
-    * When ``b`` is a singleton ``{t}``, only ``a = {t}`` ends within ``b``.
-    * When ``a`` is a singleton ``{t}`` and ``b = [s, e)``, ``t in [s, e)``
-      (so a point on ``b``'s exclusive end does not end within ``b``).
-    * When both are positive-duration, ``b.start < a.end <= b.end``.
+    * When `b` is a singleton `{t}`, only `a = {t}` ends within `b`.
+    * When `a` is a singleton `{t}` and `b = [s, e)`, `t in [s, e)`
+      (so a point on `b`'s exclusive end does not end within `b`).
+    * When both are positive-duration, `b.start < a.end <= b.end`.
     """
     if a.is_inverted or b.is_inverted:
         return False
@@ -139,7 +139,7 @@ def check_timespan_pair(
     ab: SpanRelations,
     ba: SpanRelations,
 ) -> list[str]:
-    """Verify algebraic laws and set-theoretic oracle parity for ``(a, b)``."""
+    """Verify algebraic laws and set-theoretic oracle parity for `(a, b)`."""
     violations: list[str] = []
 
     # 1. Algebraic laws (independent of the oracle formulas)
@@ -200,7 +200,7 @@ def check_timespan_triple(
     b_includes_c: bool,
     a_includes_c: bool,
 ) -> list[str]:
-    """Verify transitivity of ``includes`` across ``(a, b, c)``."""
+    """Verify transitivity of `includes` across `(a, b, c)`."""
     if a_includes_b and b_includes_c and not a_includes_c:
         return [f"includes not transitive for {a} >= {b} >= {c}"]
     return []
@@ -285,13 +285,13 @@ def check_timeline_window_laws(
     """Verify cross-query algebraic laws over collected query results.
 
     Checks:
-    1. Empty/inverted window emptiness: ``end <= start`` yields ``[]``.
-    2. Containment: ``included(s, e) ⊆ overlapping(s, e)``.
-    3. Split additivity: for ``a < m < b``,
-       ``set(overlapping(a, b)) == set(overlapping(a, m)) | set(overlapping(m, b))``,
-       and any zero-duration item at ``m`` appears in ``[m, b)`` and NOT in ``[a, m)``.
-    4. Monotonicity: ``[a, b) ⊆ [c, d)`` implies subset for both overlapping and included.
-    5. Point-window consistency: ``t in [a, b)`` implies ``at_instant(t) ⊆ overlapping(a, b)``.
+    1. Empty/inverted window emptiness: `end <= start` yields `[]`.
+    2. Containment: `included(s, e) ⊆ overlapping(s, e)`.
+    3. Split additivity: for `a < m < b`,
+       `set(overlapping(a, b)) == set(overlapping(a, m)) | set(overlapping(m, b))`,
+       and any zero-duration item at `m` appears in `[m, b)` and NOT in `[a, m)`.
+    4. Monotonicity: `[a, b) ⊆ [c, d)` implies subset for both overlapping and included.
+    5. Point-window consistency: `t in [a, b)` implies `at_instant(t) ⊆ overlapping(a, b)`.
     """
     violations: list[str] = []
 

@@ -1,7 +1,7 @@
 """Clean-room wire-format and ICS round-trip invariant predicates (`I-W-###`).
 
 All predicates operate exclusively on raw ICS strings via the standalone ABNF
-grammar oracle in ``checks/abnf.py`` (zero imports from the implementation
+grammar oracle in `checks/abnf.py` (zero imports from the implementation
 package).
 """
 
@@ -28,7 +28,7 @@ from ..oracle.duration import try_parse_duration
 
 @dataclass(frozen=True)
 class WirePair:
-    """Wire-format input for a ``WIRE``-scoped invariant check."""
+    """Wire-format input for a `WIRE`-scoped invariant check."""
 
     ics_before: str | None = None
     ics_after: str = ""
@@ -62,7 +62,7 @@ def wire_parameters_preserved(pair: WirePair) -> list[str]:
 def _canonical_property_multiset(
     ics: str,
 ) -> Counter[tuple[str, str, tuple[tuple[str, tuple[str, ...]], ...], str]]:
-    """Return a canonical multiset of ``(comp_path, name, sorted_params, value)``."""
+    """Return a canonical multiset of `(comp_path, name, sorted_params, value)`."""
     counts: Counter[tuple[str, str, tuple[tuple[str, tuple[str, ...]], ...], str]] = (
         Counter()
     )
@@ -125,7 +125,7 @@ _NO_EXTENSION_CHILD_PARENTS = frozenset(
 def _unescape_text_value(
     raw: str, *, allow_unescaped_comma: bool
 ) -> tuple[list[str], list[str]]:
-    """Decode an RFC 5545 §3.3.11 TEXT value, returning ``(items, syntax_errors)``."""
+    """Decode an RFC 5545 §3.3.11 TEXT value, returning `(items, syntax_errors)`."""
     items: list[str] = []
     buf: list[str] = []
     errors: list[str] = []
@@ -171,7 +171,7 @@ def _unescape_text_value(
 def _collect_text_map(
     ics: str, *, check_syntax: bool
 ) -> tuple[Counter[tuple[str, str, str]], list[str]]:
-    """Collect ``(comp_path, prop_name, logical_text)`` multiset and optional escaping errors."""
+    """Collect `(comp_path, prop_name, logical_text)` multiset and optional escaping errors."""
     counts: Counter[tuple[str, str, str]] = Counter()
     errors: list[str] = []
     for comp_path, prop in walk_component_properties(ics):

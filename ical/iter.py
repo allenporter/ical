@@ -60,7 +60,7 @@ T = TypeVar("T")
 class SortableItemTimeline(Iterable[T]):
     """A set of components on a calendar.
 
-    Accepts any ``Iterable[SpanOrderedItem[T]]``. When passed a
+    Accepts any `Iterable[SpanOrderedItem[T]]`. When passed a
     :class:`SeekableIterable`, range queries (such as :meth:`included`,
     :meth:`overlapping`, :meth:`start_after`, :meth:`active_after`, and
     :meth:`at_instant`) automatically use :meth:`SeekableIterable.iter_after`
@@ -76,9 +76,9 @@ class SortableItemTimeline(Iterable[T]):
         self._tzinfo = tzinfo
 
     def _iter_after(self, min_end: datetime.datetime) -> Iterable[SpanOrderedItem[T]]:
-        """Return an iterable fast-forwarded toward ``min_end`` when supported.
+        """Return an iterable fast-forwarded toward `min_end` when supported.
 
-        Does not strictly filter out items ending on or before ``min_end``;
+        Does not strictly filter out items ending on or before `min_end`;
         callers must still check their own range predicates.
         """
         if isinstance(self._iterable, SeekableIterable):

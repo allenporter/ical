@@ -83,7 +83,7 @@ class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
         return self._filter(self._recur)
 
     def iter_after(self, cutoff: datetime.datetime) -> Iterator[_DateOrDatetime]:
-        """Iterate over recurrence dates fast-forwarded toward ``cutoff``, excluding overridden ones."""
+        """Iterate over recurrence dates fast-forwarded toward `cutoff`, excluding overridden ones."""
         source = (
             self._recur.iter_after(cutoff)
             if isinstance(self._recur, SeekableIterable)

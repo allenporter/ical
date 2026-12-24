@@ -422,7 +422,7 @@ def test_rrule_and_rdate_dtstart_not_duplicated() -> None:
 
 
 class _YearTransitions:
-    """Re-iterable source of ``(Jan 1 of 2000 + i, i)`` transitions, ascending.
+    """Re-iterable source of `(Jan 1 of 2000 + i, i)` transitions, ascending.
 
     Tracks how many times it is iterated and how many items are pulled so tests
     can assert lazy, single consumption via public behavior alone.

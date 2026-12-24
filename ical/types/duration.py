@@ -36,7 +36,7 @@ class DurationEncoder:
     def __parse_property_value__(cls, prop: ParsedProperty) -> datetime.timedelta:
         """Parse an RFC 5545 DURATION value into a datetime.timedelta.
 
-        Accepts bare ``"P"`` as ``datetime.timedelta(0)`` for backwards
+        Accepts bare `"P"` as `datetime.timedelta(0)` for backwards
         compatibility.
         """
         if not isinstance(prop, ParsedProperty):

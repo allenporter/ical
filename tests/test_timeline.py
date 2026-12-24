@@ -320,7 +320,7 @@ def test_materialize_timeline_no_stop_max_events() -> None:
 def _build_office_style_ics(num_events: int) -> str:
     """Build a synthetic ICS using an Office 365-style 'Pacific Standard Time'
 
-    VTIMEZONE plus ``num_events`` non-overlapping VEVENTs spanning several
+    VTIMEZONE plus `num_events` non-overlapping VEVENTs spanning several
     years. The TZID is mapped by ical's compat layer to a posix-rule
     TzInfo, which is the code path that exhibited the regression.
     """
@@ -376,9 +376,9 @@ def _build_office_style_ics(num_events: int) -> str:
 def test_benchmark_office365_extended_timezone_timeline(
     num_events: int, benchmark: Any
 ) -> None:
-    """Benchmark ``timeline.active_after()`` on an Office 365-style ICS.
+    """Benchmark `timeline.active_after()` on an Office 365-style ICS.
 
-    Builds a synthetic ICS using the non-IANA ``Pacific Standard Time``
+    Builds a synthetic ICS using the non-IANA `Pacific Standard Time`
     TZID (which the ical compat layer maps to a posix-rule TzInfo) and
     measures how long it takes to fetch the next active event. This is
     the user-facing scenario that motivated the per-year DST transition
@@ -1190,7 +1190,7 @@ def test_rdate_only_series_override_of_dtstart_repeated_in_utc() -> None:
 
 
 def _build_non_recurring_calendar(num_events: int) -> Calendar:
-    """Build a calendar with ``num_events`` non-recurring events across several years."""
+    """Build a calendar with `num_events` non-recurring events across several years."""
     cal = Calendar()
     base = datetime.datetime(2020, 1, 1, 9, 0, tzinfo=datetime.UTC)
     for i in range(num_events):

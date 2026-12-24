@@ -617,7 +617,7 @@ def test_this_and_future_replaces_and_shifts_subsequent_instances(
 
 
 def _ics_cal(uid: str, *vevents: str) -> Calendar:
-    """Build a Calendar from VEVENT property blocks sharing ``uid``."""
+    """Build a Calendar from VEVENT property blocks sharing `uid`."""
     blocks = "\n".join(
         f"BEGIN:VEVENT\nUID:{uid}\nDTSTAMP:20260901T000000Z\n{body}\nEND:VEVENT"
         for body in vevents

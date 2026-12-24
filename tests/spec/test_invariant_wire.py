@@ -1,23 +1,23 @@
 """Wire-format & ICS round-trip invariant sweeps (`I-W-001` through `I-W-010`).
 
-Applies the first-class ``WIRE`` invariants across:
+Applies the first-class `WIRE` invariants across:
 1. A spec-derived RFC 5545 / RFC 6868 / RFC 7986 component x property x parameter
-   matrix (with a strict ``xfail`` burndown table for known parameter-loss bugs)
-   and a TEXT-escaping matrix (``I-W-004``).
-2. Golden ``.ics`` fixtures in ``tests/testdata/`` and
-   ``tests/examples/testdata/`` (``I-W-001`` through ``I-W-010``), plus
-   ``tests/compat/testdata/`` under ``enable_compat_mode()`` (``I-W-001``
-   through ``I-W-010``, with exact ``TZID``-rewrite exemptions for the two
-   Office 365 timezone fixtures), and ``CheckedTimeline`` plus strict
-   round-trip occurrence/DST preservation across both ``tests/compat/testdata/``
-   and ``tests/examples/testdata/``.
-3. ``Timezone.from_tzif`` generated ``VTIMEZONE`` blocks (``I-W-007``).
-4. All ``ICAL_POLICY``-compatible spec scenarios (``I-W-002`` through ``I-W-008``).
-5. A synthetic ``VALARM`` matrix covering ``DISPLAY``, ``EMAIL``, ``AUDIO``,
-   absolute UTC triggers, and relative ``RELATED=START|END`` triggers on both
-   ``VEVENT`` and ``VTODO`` (``I-W-008``).
-6. A Python-model ``I-W-001`` wire-encoding edge-case matrix (with a strict
-   ``xfail`` burndown table for encoders that currently emit unescaped control
+   matrix (with a strict `xfail` burndown table for known parameter-loss bugs)
+   and a TEXT-escaping matrix (`I-W-004`).
+2. Golden `.ics` fixtures in `tests/testdata/` and
+   `tests/examples/testdata/` (`I-W-001` through `I-W-010`), plus
+   `tests/compat/testdata/` under `enable_compat_mode()` (`I-W-001`
+   through `I-W-010`, with exact `TZID`-rewrite exemptions for the two
+   Office 365 timezone fixtures), and `CheckedTimeline` plus strict
+   round-trip occurrence/DST preservation across both `tests/compat/testdata/`
+   and `tests/examples/testdata/`.
+3. `Timezone.from_tzif` generated `VTIMEZONE` blocks (`I-W-007`).
+4. All `ICAL_POLICY`-compatible spec scenarios (`I-W-002` through `I-W-008`).
+5. A synthetic `VALARM` matrix covering `DISPLAY`, `EMAIL`, `AUDIO`,
+   absolute UTC triggers, and relative `RELATED=START|END` triggers on both
+   `VEVENT` and `VTODO` (`I-W-008`).
+6. A Python-model `I-W-001` wire-encoding edge-case matrix (with a strict
+   `xfail` burndown table for encoders that currently emit unescaped control
    characters, newlines, or invalid property names).
 """
 
@@ -299,7 +299,7 @@ _PARAM_MATRIX_CASES: list[tuple[str, str]] = [
 def _xfail_params(
     cases: list[tuple[str, Any]], known_xfails: dict[str, str]
 ) -> list[Any]:
-    """Wrap ``(case_id, value)`` pairs as pytest params with strict xfails."""
+    """Wrap `(case_id, value)` pairs as pytest params with strict xfails."""
     return [
         pytest.param(
             value,
@@ -951,7 +951,7 @@ def test_wire_invariants_vlocation_roundtrip(parent: str) -> None:
 def _parse_corpus_fixture(
     fixture_path: pathlib.Path, *, use_compat: bool
 ) -> tuple[str, Calendar]:
-    """Read and parse a corpus fixture strictly or under ``enable_compat_mode()``."""
+    """Read and parse a corpus fixture strictly or under `enable_compat_mode()`."""
     ics_in = fixture_path.read_text("utf-8")
     if use_compat:
         with enable_compat_mode(ics_in) as compat_ics:
@@ -1008,8 +1008,8 @@ def _occurrence_signature(ev: Event, tz: datetime.tzinfo) -> tuple[Any, ...]:
 def test_wire_invariants_compat_fixtures(fixture_path: pathlib.Path) -> None:
     """I-W-001 through I-W-010 hold after compat parse and strict ICS re-parse.
 
-    Allows only the exact expected ``TZID`` rewrites/drops on the two Office 365
-    timezone fixtures for ``I-W-002``.
+    Allows only the exact expected `TZID` rewrites/drops on the two Office 365
+    timezone fixtures for `I-W-002`.
     """
     ics_in, cal = _parse_corpus_fixture(fixture_path, use_compat=True)
     ics1 = IcsCalendarStream.calendar_to_ics(cal)
