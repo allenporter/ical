@@ -176,6 +176,11 @@ def parse_content(content: str) -> list[ParsedComponent]:
                 )
             stack[-1].components.append(component)
         else:
+            if len(stack) <= 1:
+                raise _ics_format_error(
+                    f"Unexpected property '{contentline}' outside BEGIN/END block",
+                    line_no,
+                )
             stack[-1].properties.append(prop)
 
     if len(stack) > 1:

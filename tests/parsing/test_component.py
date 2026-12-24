@@ -229,6 +229,29 @@ def test_parsed_component_ics_crlf_no_trailing_delimiter() -> None:
             3,
             id="unclosed-begin",
         ),
+        pytest.param(
+            "SUMMARY:before\nBEGIN:VCALENDAR\nEND:VCALENDAR",
+            1,
+            id="stray-property-before-begin",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nEND:VCALENDAR\nSUMMARY:between\nBEGIN:VCALENDAR\nEND:VCALENDAR",
+            3,
+            id="stray-property-between-components",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\n"
+            "BEGIN:VEVENT\n"
+            "DESCRIPTION:Line 3\n"
+            " folded with space\n"
+            "\n"
+            "SUMMARY:Still inside\n"
+            "END:VEVENT\n"
+            "END:VCALENDAR\n"
+            "X-STRAY:after end",
+            9,
+            id="stray-property-after-end-with-folds-and-blank",
+        ),
     ],
 )
 def test_parse_content_syntax_error_reports_line_number(
@@ -241,6 +264,18 @@ def test_parse_content_syntax_error_reports_line_number(
     assert err.line_number == expected_line
     assert f"(line {expected_line})" in str(err)
     assert err.detailed_error is not None
+
+
+def test_calendar_from_ics_rejects_stray_top_level_property() -> None:
+    """A stray property outside BEGIN/END fails instead of returning an empty Calendar."""
+    with pytest.raises(CalendarParseError) as exc_info:
+        IcsCalendarStream.calendar_from_ics("SUMMARY:not a calendar")
+    err = exc_info.value
+    assert err.line_number == 1
+    assert "(line 1)" in str(err)
+    assert err.detailed_error == (
+        "Unexpected property 'SUMMARY:not a calendar' outside BEGIN/END block"
+    )
 
 
 def test_component_nesting_depth_boundary() -> None:
