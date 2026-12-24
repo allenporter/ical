@@ -696,7 +696,6 @@ class GenericStore(Generic[_T]):
         recurrence_id: str,
     ) -> None:
         """Apply a Range.NONE edit: update an override in place or fork a new one."""
-        partial_update, update = _base_update(store_item, item)
         # Changing the recurrence rule of a single instance in a recurring series
         # (or on a single-instance override) is not allowed.
         if item.rrule:
@@ -720,11 +719,6 @@ class GenericStore(Generic[_T]):
             | None
         ) = None
         slot: datetime.datetime | datetime.date | None = None
-        if store_item.recurring or store_item.recurrence_id is not None:
-            # Single-instance overrides never carry recurrence properties.
-            update["rrule"] = None
-            update["rdate"] = []
-            update["exdate"] = []
         if store_item.recurring:
             slot = align_recurrence_id_value(recurrence_id, store_item.dtstart)
             taf = active_this_and_future_override(self._items, store_item, slot)
@@ -734,6 +728,23 @@ class GenericStore(Generic[_T]):
                     base_item.recurrence_id, recurrence_id, store_item.dtstart
                 ):
                     taf_at_boundary = base_item
+
+        partial_update, update = _base_update(base_item, item)
+        if base_item is not store_item:
+            # Keep master's created fallback when the override omits CREATED, and
+            # never let SEQUENCE regress below either the master or the override.
+            update["created"] = (
+                base_item.created or store_item.created or store_item.dtstamp
+            )
+            update["sequence"] = (
+                max(store_item.sequence or 0, base_item.sequence or 0) + 1
+            )
+        if slot is not None or store_item.recurrence_id is not None:
+            # Single-instance overrides never carry recurrence properties.
+            update["rrule"] = None
+            update["rdate"] = []
+            update["exdate"] = []
+        if slot is not None:
             effective_slot = taf_shift_fn(slot) if taf_shift_fn is not None else slot
             update["uid"] = store_item.uid
             update["recurrence_id"] = aligned_recurrence_id(

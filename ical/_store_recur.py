@@ -220,22 +220,27 @@ def shift_end_or_due(
     dtstart: datetime.datetime | datetime.date,
     partial_update: dict[str, Any],
 ) -> dict[str, Any]:
-    """Return dtend/due update aligned to dtstart using store_item's duration."""
-    if (
-        isinstance(store_item, Event)
-        and store_item.dtend
-        and "dtend" not in partial_update
-        and "duration" not in partial_update
-    ):
-        return {"dtend": add_elapsed_duration(dtstart, store_item.computed_duration)}
-    if (
-        isinstance(store_item, Todo)
-        and store_item.due
-        and "due" not in partial_update
-        and "duration" not in partial_update
-    ):
-        return {"due": add_elapsed_duration(dtstart, store_item.computed_duration)}
-    return {}
+    """Return dtend/due and duration updates aligned to dtstart from store_item.
+
+    Explicitly clears unused timing field(s) when neither the end field nor
+    duration is present in partial_update so inheriting from a different
+    timing source never retains a stale end or duration value.
+    """
+    if isinstance(store_item, Todo):
+        end_field, end_value = "due", store_item.due
+    else:
+        end_field, end_value = "dtend", store_item.dtend
+    if end_field in partial_update or "duration" in partial_update:
+        return {}
+    if end_value is not None:
+        return {
+            end_field: add_elapsed_duration(dtstart, store_item.computed_duration),
+            "duration": None,
+        }
+    return {
+        end_field: None,
+        "duration": store_item.duration,
+    }
 
 
 def _match_item(
