@@ -35,7 +35,6 @@ stream = await IcsCalendarStream.from_url("https://example.com/calendar.ics")
 
 from __future__ import annotations
 
-import codecs
 import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
@@ -60,16 +59,6 @@ _ASYNC_EXTRA_ERROR = (
 )
 
 
-def _decode_body(body: bytes, charset: str | None) -> str:
-    """Decode a response body using the response charset, or utf-8."""
-    if charset is not None:
-        try:
-            codecs.lookup(charset)
-        except LookupError:
-            charset = None
-    return body.decode(charset or "utf-8")
-
-
 async def _read_limited(
     response: aiohttp.ClientResponse, url: str, max_bytes: int
 ) -> str:
@@ -84,7 +73,7 @@ async def _read_limited(
                 f"of {max_bytes} bytes"
             )
         chunks.append(chunk)
-    return _decode_body(b"".join(chunks), response.charset)
+    return b"".join(chunks).decode(response.charset or "utf-8")
 
 
 class CalendarStream(ComponentModel):
