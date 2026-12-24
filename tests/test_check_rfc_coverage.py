@@ -354,6 +354,15 @@ def test_cli_passes_on_repository_registered_rfcs(
     exit_code = MOD.main(["--details"])
     captured = capsys.readouterr()
     assert exit_code == 0, captured.err
-    for rfc in ("RFC 5545", "RFC 5546", "RFC 8984", "RFC 9253"):
+    for rfc in (
+        "RFC 5545",
+        "RFC 5546",
+        "RFC 6868",
+        "RFC 7986",
+        "RFC 8536",
+        "RFC 8984",
+        "RFC 9073",
+        "RFC 9253",
+    ):
         assert rfc in captured.out
     assert "100.0%" in captured.out

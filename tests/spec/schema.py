@@ -39,7 +39,11 @@ RFC_DIR = SPEC_DIR / "rfcs"
 AVAILABLE_DOCS = {
     "rfc5545.txt": RFC_DIR / "rfc5545.txt.gz",
     "rfc5546.txt": RFC_DIR / "rfc5546.txt.gz",
+    "rfc6868.txt": RFC_DIR / "rfc6868.txt.gz",
+    "rfc7986.txt": RFC_DIR / "rfc7986.txt.gz",
+    "rfc8536.txt": RFC_DIR / "rfc8536.txt.gz",
     "rfc8984.txt": RFC_DIR / "rfc8984.txt.gz",
+    "rfc9073.txt": RFC_DIR / "rfc9073.txt.gz",
     "rfc9253.txt": RFC_DIR / "rfc9253.txt.gz",
     "draft-ietf-calext-jscalendar-icalendar.txt": RFC_DIR
     / "draft-ietf-calext-jscalendar-icalendar.txt.gz",
@@ -73,9 +77,13 @@ class AuthorityLevel(StrEnum):
 
     RFC_5545 = "RFC_5545"  # Hard requirement in RFC 5545
     RFC_5546 = "RFC_5546"  # Hard requirement in RFC 5546 (iTIP)
+    RFC_6868 = "RFC_6868"  # Hard requirement in RFC 6868 (parameter value encoding)
+    RFC_7986 = "RFC_7986"  # Hard requirement in RFC 7986 (new iCalendar properties)
+    RFC_8536 = "RFC_8536"  # Hard requirement in RFC 8536 (TZif format)
     RFC_8984_CALEXT = (
         "RFC_8984_CALEXT"  # Formal model in RFC 8984 / jscalendar-icalendar
     )
+    RFC_9073 = "RFC_9073"  # Hard requirement in RFC 9073 (event publishing extensions)
     STORE_POLICY = (
         "STORE_POLICY"  # Abstract store design contract (where RFCs are silent)
     )
@@ -244,7 +252,7 @@ def _normalize_rfc_text(text: str) -> str:
     return re.sub(r"\s+", " ", " ".join(cleaned_lines)).strip()
 
 
-@functools.lru_cache(maxsize=8)
+@functools.lru_cache(maxsize=16)
 def _load_rfc_lines(doc: str) -> list[str]:
     """Decompress and cache the lines of an RFC document from tests/spec/rfcs/*.txt.gz."""
     path = AVAILABLE_DOCS[doc]
