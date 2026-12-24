@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime
 import zoneinfo
-from collections import deque
 from typing import Any
 
 import pytest
@@ -17,7 +16,7 @@ from ical.timespan import Timespan
 from ical.types import Period
 
 from .checked_timeline import CheckedTimeline, timespan_relations
-from .ical_bridge import ICAL_ERROR_TYPES, IcalStoreBackend, make_checked_ical_store
+from .ical_bridge import IcalStoreBackend
 from .checks.timespan import (
     Interval,
     QueryKind,
@@ -27,16 +26,7 @@ from .checks.timespan import (
     check_timespan_pair,
     check_timespan_triple,
 )
-from .oracle.policy import StoreError
-from .oracle.store import ReferenceStore
-from .test_ical_compliance import (
-    _BFS_SEEDS,
-    ICAL_POLICY,
-    _apply_bfs_action,
-    _bfs_actions,
-    _bfs_state_sig,
-    _BfsAction,
-)
+from .state_explorer import BFS_SEEDS, ExploredState, bfs_explore
 
 UTC = datetime.UTC
 LA = zoneinfo.ZoneInfo("America/Los_Angeles")
@@ -315,7 +305,7 @@ def test_checked_timeline_dst_fallback_and_midnight_zero_duration() -> None:
 _TIMELINE_BFS_SEEDS: dict[str, list[dict[str, Any]]] = {
     **{
         k: v
-        for k, v in _BFS_SEEDS.items()
+        for k, v in BFS_SEEDS.items()
         if any(c.get("type", "VEVENT") == "VEVENT" for c in v)
     },
     "zero_duration_midnight": [
@@ -326,7 +316,6 @@ _TIMELINE_BFS_SEEDS: dict[str, list[dict[str, Any]]] = {
             "rrule": "FREQ=DAILY;COUNT=4",
             "summary": "Midnight Instant",
             "sequence": 0,
-            "dtstamp": "2026-03-01T00:00:00Z",
         }
     ],
 }
@@ -341,68 +330,37 @@ def test_bfs_states_satisfy_timeline_half_open_invariants(
     seed_name: str, seed: list[dict[str, Any]]
 ) -> None:
     """Wrap every BFS-reached calendar in CheckedTimeline (UTC & NY) and sweep queries."""
-    max_depth = 2
-    max_states = 8
-    queue: deque[list[_BfsAction]] = deque([[]])
-    visited: set[tuple[Any, ...]] = set()
-    states_explored = 0
     violations: list[str] = []
 
-    while queue and states_explored < max_states:
-        trace = queue.popleft()
-        oracle = ReferenceStore(seed, policy=ICAL_POLICY)
-        backend = make_checked_ical_store(seed, strict=False)
-        o_to_b: dict[str, str] = {}
-        ok = True
-        for step_action in trace:
-            o_uids_before = {c["uid"] for c in oracle.components if "uid" in c}
-            b_uids_before = {c["uid"] for c in backend.components if "uid" in c}
-            o_ok, _ = _apply_bfs_action(oracle, step_action, (StoreError,), {})
-            b_ok, _ = _apply_bfs_action(backend, step_action, ICAL_ERROR_TYPES, o_to_b)
-            if not o_ok or not b_ok:
-                ok = False
-                break
-            o_new = {c["uid"] for c in oracle.components if "uid" in c} - o_uids_before
-            b_new = {c["uid"] for c in backend.components if "uid" in c} - b_uids_before
-            if len(o_new) == 1 and len(b_new) == 1:
-                o_to_b[next(iter(o_new))] = next(iter(b_new))
-        if not ok:
-            continue
-
-        sig = _bfs_state_sig(oracle)
-        if sig in visited:
-            continue
-        visited.add(sig)
-        states_explored += 1
-
-        assert isinstance(backend.backend, IcalStoreBackend)
-        cal = backend.backend.calendar
-        if cal.events:
-            for tz_name, tz in (("UTC", UTC), ("America/New_York", NY)):
-                first_ev = next(iter(cal.timeline_tz(tz)), None)
-                if first_ev is None:
-                    continue
-                horizon_end = first_ev.timespan_of(tz).start_utc + datetime.timedelta(
-                    days=30
+    def _check_state(state: ExploredState) -> None:
+        assert isinstance(state.backend.backend, IcalStoreBackend)
+        cal = state.backend.backend.calendar
+        if not cal.events:
+            return
+        for tz_name, tz in (("UTC", UTC), ("America/New_York", NY)):
+            first_ev = next(iter(cal.timeline_tz(tz)), None)
+            if first_ev is None:
+                continue
+            horizon_end = first_ev.timespan_of(tz).start_utc + datetime.timedelta(
+                days=30
+            )
+            checked = CheckedTimeline(
+                cal.timeline_tz(tz),
+                tz,
+                horizon_end=horizon_end,
+                max_items=60,
+                strict=False,
+            )
+            state_violations = checked.sweep_boundary_queries(max_points=6)
+            if state_violations:
+                violations.append(
+                    f"{seed_name} [{tz_name}] trace={state.trace}: "
+                    f"{state_violations[0]} (+{len(state_violations) - 1} more)"
                 )
-                checked = CheckedTimeline(
-                    cal.timeline_tz(tz),
-                    tz,
-                    horizon_end=horizon_end,
-                    max_items=60,
-                    strict=False,
-                )
-                state_violations = checked.sweep_boundary_queries(max_points=6)
-                if state_violations:
-                    violations.append(
-                        f"{seed_name} [{tz_name}] trace={trace}: {state_violations[0]} "
-                        f"(+{len(state_violations) - 1} more)"
-                    )
 
-        if len(trace) < max_depth:
-            for action in _bfs_actions(oracle, len(trace) + 1):
-                queue.append([*trace, action])
-
+    states_explored = bfs_explore(
+        seed, max_depth=2, max_states=8, on_state=_check_state
+    )
     assert states_explored >= 1
     assert not violations, (
         f"Found timeline invariant violations in {len(violations)} BFS states:\n"
