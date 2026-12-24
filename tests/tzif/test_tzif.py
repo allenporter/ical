@@ -245,12 +245,26 @@ def _build_v1_tzif(
             "isutccnt was True but isstdcnt was False",
             id="isutc-without-isstd-unreferenced",
         ),
+        pytest.param(
+            _build_v1_tzif(designations=b"\xff\xfe\x00"),
+            "not valid UTF-8",
+            id="invalid-utf8-designation",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00\n\xff\xfe\n",
+            "Failed to decode TZ footer as UTF-8",
+            id="invalid-utf8-footer",
+        ),
     ],
 )
 def test_malformed_tzif_raises_value_error(payload: bytes, match: str) -> None:
     """Verify truncated, corrupted, or malformed TZif buffers raise ValueError (#704)."""
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(ValueError, match=match) as exc_info:
         tzif.read_tzif(payload)
+    assert not isinstance(exc_info.value, UnicodeDecodeError)
 
 
 @pytest.mark.parametrize(
@@ -315,8 +329,9 @@ def test_v2_mismatched_header_version_and_overflow_footer_raise_value_error() ->
 )
 def test_corrupted_tzif_surfaces_as_timezone_info_error(payload: bytes) -> None:
     """Malformed TZif payloads raise ValueError in read_tzif and TimezoneInfoError via timezoneinfo.read."""
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError) as exc_info:
         tzif.read_tzif(payload)
+    assert not isinstance(exc_info.value, UnicodeDecodeError)
 
     with (
         patch(
@@ -447,11 +462,20 @@ def test_read_tzif_rule_matches_read_tzif() -> None:
             "Failed to read TZ footer",
             id="malformed-footer",
         ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00\n\xff\xfe\n",
+            "Failed to decode TZ footer as UTF-8",
+            id="invalid-utf8-footer",
+        ),
     ],
 )
 def test_read_tzif_rule_malformed_raises_value_error(
     payload: bytes, match: str
 ) -> None:
     """Verify read_tzif_rule rejects truncated or malformed TZif buffers."""
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(ValueError, match=match) as exc_info:
         tzif.read_tzif_rule(payload)
+    assert not isinstance(exc_info.value, UnicodeDecodeError)

@@ -188,7 +188,12 @@ def _decode_designation(tz_designations: bytes, idx: int) -> str:
     end = tz_designations.find(b"\x00", idx)
     if end == -1:
         raise ValueError(f"Timezone designation at index {idx} is not NUL-terminated")
-    return tz_designations[idx:end].decode("UTF-8")
+    try:
+        return tz_designations[idx:end].decode("UTF-8")
+    except UnicodeDecodeError as err:
+        raise ValueError(
+            f"Timezone designation at index {idx} is not valid UTF-8"
+        ) from err
 
 
 def _read_datablock(
@@ -278,7 +283,11 @@ def _read_v2_header(buf: io.BytesIO, v1_header: _Header) -> _Header:
 def _parse_v2_footer(buf: io.BytesIO) -> Rule | None:
     """Parse the V2+ POSIX TZ footer (RFC 8536 §3.3 requires leading and trailing '\\n')."""
     footer = buf.read()
-    parts = footer.decode("UTF-8").split("\n")
+    try:
+        decoded = footer.decode("UTF-8")
+    except UnicodeDecodeError as err:
+        raise ValueError("Failed to decode TZ footer as UTF-8") from err
+    parts = decoded.split("\n")
     if len(parts) != 3 or parts[0] != "" or parts[2] != "":
         raise ValueError("Failed to read TZ footer")
     if parts[1]:
