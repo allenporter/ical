@@ -220,22 +220,46 @@ def test_rfc6868_vcard_parameter_encoding() -> None:
 
 
 @pytest.mark.parametrize(
-    ("input_value", "expected_ics"),
+    ("input_value", "expected_ics", "expected_roundtrip"),
     [
-        ("^", "X-TEST;KEY=^^:VALUE"),
-        ("^n", "X-TEST-2;KEY=^^n:VALUE"),
-        ("a^", "X-TEST-3;KEY=a^^:VALUE"),
+        pytest.param("^", "X-TEST;KEY=^^:VALUE", "^", id="caret"),
+        pytest.param("^n", "X-TEST-2;KEY=^^n:VALUE", "^n", id="caret-n"),
+        pytest.param("a^", "X-TEST-3;KEY=a^^:VALUE", "a^", id="trailing-caret"),
+        pytest.param(
+            "Line1\r\nLine2",
+            "X-TEST-4;KEY=Line1^nLine2:VALUE",
+            "Line1\nLine2",
+            id="crlf",
+        ),
+        pytest.param(
+            "Line1\rLine2",
+            "X-TEST-5;KEY=Line1^nLine2:VALUE",
+            "Line1\nLine2",
+            id="bare-cr",
+        ),
+        pytest.param("^\r\n", "X-TEST-6;KEY=^^^n:VALUE", "^\n", id="caret-before-crlf"),
+        pytest.param(
+            "\r\n\r\n",
+            "X-TEST-7;KEY=^n^n:VALUE",
+            "\n\n",
+            id="consecutive-crlf",
+        ),
     ],
 )
-def test_rfc6868_caret_parameter_encoding(input_value: str, expected_ics: str) -> None:
-    """Test RFC 6868 circumflex escaping edge cases during encoding."""
+def test_rfc6868_caret_parameter_encoding(
+    input_value: str, expected_ics: str, expected_roundtrip: str
+) -> None:
+    """Test RFC 6868 circumflex escaping edge cases during encoding and round-trip."""
     prop_name = expected_ics.split(";")[0]
     prop = ParsedProperty(
         name=prop_name,
         value="VALUE",
         params=[ParsedPropertyParameter(name="KEY", values=[input_value])],
     )
-    assert prop.ics() == expected_ics
+    encoded = prop.ics()
+    assert encoded == expected_ics
+    reparsed = ParsedProperty.from_ics(encoded)
+    assert reparsed.get_parameter_value("KEY") == expected_roundtrip
 
 
 def test_lowercase_parameter_names() -> None:

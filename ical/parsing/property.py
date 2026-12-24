@@ -81,6 +81,8 @@ def _decode_parameter_value(value: str) -> str:
 def _encode_parameter_value(value: str) -> str:
     """Encode parameter values using caret escaping according to RFC 6868."""
     value = value.replace("^", "^^")
+    value = value.replace("\r\n", "^n")
+    value = value.replace("\r", "^n")
     value = value.replace("\n", "^n")
     value = value.replace('"', "^'")
     return RE_CONTROL_CHARS.sub("", value)
