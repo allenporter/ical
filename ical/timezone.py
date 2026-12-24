@@ -243,7 +243,7 @@ class Timezone(ComponentModel):
     def from_tzif(cls, key: str, start: datetime.datetime = _TZ_START) -> Timezone:
         """Create a new Timezone from a tzif data source."""
         rule = timezoneinfo.read_rule(
-            key, extended=get_parse_context().compat.extended_timezones
+            key, extended=bool(get_parse_context().compat.extended_timezones)
         )
         if not rule:
             raise ValueError("Unsupported timezoneinfo had no rule")
@@ -544,7 +544,7 @@ class TimezoneModel(ComponentModel):
 
 def build_tzinfos(timezones: list[Timezone]) -> dict[str, datetime.tzinfo]:
     """Build a TZID-to-tzinfo lookup map from parsed VTIMEZONE components."""
-    extended = get_parse_context().compat.extended_timezones
+    extended = bool(get_parse_context().compat.extended_timezones)
     native_tzids = timezoneinfo.native_timezones()
     system_tzids = timezoneinfo.available_timezones(include_extended=extended)
     tzinfos: dict[str, datetime.tzinfo] = {}

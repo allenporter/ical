@@ -15,4 +15,4 @@ def enable_duration_compat() -> Generator[None]:
 
 def is_duration_compat_enabled() -> bool:
     """Check if non-conforming duration compatibility is enabled."""
-    return get_parse_context().compat.duration
+    return bool(get_parse_context().compat.duration)

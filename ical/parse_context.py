@@ -20,30 +20,59 @@ from types import MappingProxyType
 
 @dataclass(frozen=True)
 class CompatOptions:
-    """Compatibility flags for relaxing strict RFC 5545 parsing."""
+    """Compatibility flags for relaxing strict RFC 5545 parsing.
 
-    allow_invalid_dates: bool = False
-    allow_missing_alarm_description: bool = False
-    dtstart_dtend: bool = False
-    dtstart_until: bool = False
-    floating_dtstart_until: bool = False
-    duration: bool = False
-    duration_dtend: bool = False
-    same_day_dtend: bool = False
-    inverted_dtend: bool = False
-    allow_invalid_timezones: bool = False
-    extended_timezones: bool = False
-    exchange_midnight_recurrence_id: bool = False
+    Each flag is tri-state: `None` (default) inherits from the enclosing parse
+    context or falls back to the library default (`CompatOptions.defaults()`),
+    `True` explicitly enables the option, and `False` explicitly disables it.
+    """
+
+    allow_invalid_dates: bool | None = None
+    allow_missing_alarm_description: bool | None = None
+    dtstart_dtend: bool | None = None
+    dtstart_until: bool | None = None
+    floating_dtstart_until: bool | None = None
+    duration: bool | None = None
+    duration_dtend: bool | None = None
+    same_day_dtend: bool | None = None
+    inverted_dtend: bool | None = None
+    allow_invalid_timezones: bool | None = None
+    extended_timezones: bool | None = None
+    exchange_midnight_recurrence_id: bool | None = None
+
+    @classmethod
+    def defaults(cls) -> CompatOptions:
+        """Return the resolved default compatibility options."""
+        return _DEFAULT_COMPAT
 
     def merge(self, other: CompatOptions) -> CompatOptions:
-        """Return a new CompatOptions with flags enabled in either instance."""
+        """Return a new CompatOptions applying non-`None` overrides from `other`."""
         return CompatOptions(
             **{
-                f.name: getattr(self, f.name) or getattr(other, f.name)
+                f.name: (
+                    other_val
+                    if (other_val := getattr(other, f.name)) is not None
+                    else getattr(self, f.name)
+                )
                 for f in fields(self)
             }
         )
 
+
+_DEFAULT_COMPAT = CompatOptions(
+    allow_invalid_dates=False,
+    allow_missing_alarm_description=False,
+    dtstart_dtend=False,
+    dtstart_until=False,
+    floating_dtstart_until=False,
+    duration=False,
+    duration_dtend=False,
+    same_day_dtend=False,
+    inverted_dtend=False,
+    allow_invalid_timezones=False,
+    extended_timezones=False,
+    exchange_midnight_recurrence_id=False,
+)
 
 _EMPTY_TZINFOS: Mapping[str, datetime.tzinfo] = MappingProxyType({})
 
@@ -52,7 +81,7 @@ _EMPTY_TZINFOS: Mapping[str, datetime.tzinfo] = MappingProxyType({})
 class ParseContext:
     """Ambient options active while parsing an iCalendar stream."""
 
-    compat: CompatOptions = field(default_factory=CompatOptions)
+    compat: CompatOptions = field(default_factory=CompatOptions.defaults)
     tzinfos: Mapping[str, datetime.tzinfo] = field(
         default_factory=lambda: _EMPTY_TZINFOS
     )
@@ -73,10 +102,11 @@ def get_parse_context() -> ParseContext:
 
 @contextlib.contextmanager
 def with_compat_options(options: CompatOptions) -> Generator[ParseContext]:
-    """Enable the given compatibility options within a scoped parse context.
+    """Apply the given compatibility options within a scoped parse context.
 
-    Flags enabled in `options` are merged on top of the currently active
-    compatibility options and restored when exiting the context.
+    Non-`None` flags in `options` override the currently active compatibility
+    options while `None` fields inherit from the enclosing scope. The prior
+    context is restored on exit.
     """
     current = _PARSE_CONTEXT.get()
     updated = replace(current, compat=current.compat.merge(options))

@@ -14,29 +14,33 @@ from ical.parse_context import (
 
 
 def test_default_parse_context_disables_all_compat_options() -> None:
-    """Default ParseContext has all compatibility flags disabled."""
+    """Default ParseContext resolves all compatibility flags to their defaults."""
     ctx = get_parse_context()
-    assert ctx.compat == CompatOptions()
-    assert not ctx.compat.allow_invalid_dates
-    assert not ctx.compat.extended_timezones
-    assert not ctx.compat.exchange_midnight_recurrence_id
+    assert ctx.compat == CompatOptions.defaults()
+    assert all(
+        getattr(ctx.compat, f.name) is False for f in dataclasses.fields(CompatOptions)
+    )
 
 
 @pytest.mark.parametrize(
     "flag_name",
     [field.name for field in dataclasses.fields(CompatOptions)],
 )
-def test_compat_options_merge_enables_each_flag(flag_name: str) -> None:
-    """merge() preserves each compatibility flag whether set on left or right."""
+def test_compat_options_merge_overrides_and_inherits(flag_name: str) -> None:
+    """merge() applies non-None overrides from other and inherits None fields."""
     enabled = CompatOptions(**{flag_name: True})
-    default = CompatOptions()
-    assert enabled.merge(default) == enabled
-    assert default.merge(enabled) == enabled
-    assert enabled.merge(enabled) == enabled
+    disabled = CompatOptions(**{flag_name: False})
+    unset = CompatOptions()
+    assert enabled.merge(unset) == enabled
+    assert unset.merge(enabled) == enabled
+    assert disabled.merge(unset) == disabled
+    assert unset.merge(disabled) == disabled
+    assert enabled.merge(disabled) == disabled
+    assert disabled.merge(enabled) == enabled
 
 
 def test_compat_options_merge_combines_disjoint_flags() -> None:
-    """merge() unions flags enabled across both operands."""
+    """merge() combines disjoint non-None flags across both operands."""
     field_names = [field.name for field in dataclasses.fields(CompatOptions)]
     first = CompatOptions(**dict.fromkeys(field_names[::2], True))
     second = CompatOptions(**dict.fromkeys(field_names[1::2], True))
@@ -46,21 +50,38 @@ def test_compat_options_merge_combines_disjoint_flags() -> None:
 
 
 def test_with_compat_options_composes_and_resets() -> None:
-    """Nested with_compat_options blocks merge flags and restore prior state on exit."""
+    """Nested with_compat_options blocks override specified flags and restore on exit."""
     with with_compat_options(CompatOptions(allow_invalid_dates=True)) as outer:
-        assert outer.compat.allow_invalid_dates
-        assert not outer.compat.duration
+        assert outer.compat.allow_invalid_dates is True
+        assert outer.compat.duration is False
         assert get_parse_context() is outer
 
         with with_compat_options(CompatOptions(duration=True)) as inner:
-            assert inner.compat.allow_invalid_dates
-            assert inner.compat.duration
+            assert inner.compat.allow_invalid_dates is True
+            assert inner.compat.duration is True
             assert get_parse_context() is inner
 
-        assert get_parse_context().compat.allow_invalid_dates
-        assert not get_parse_context().compat.duration
+        assert get_parse_context().compat.allow_invalid_dates is True
+        assert get_parse_context().compat.duration is False
 
-    assert get_parse_context().compat == CompatOptions()
+    assert get_parse_context().compat == CompatOptions.defaults()
+
+
+def test_with_compat_options_explicit_false_overrides_outer_true() -> None:
+    """An inner scope can explicitly disable a flag enabled in an outer scope."""
+    with with_compat_options(CompatOptions(duration=True, same_day_dtend=True)):
+        with with_compat_options(CompatOptions(duration=False)) as inner:
+            assert inner.compat.duration is False
+            assert inner.compat.same_day_dtend is True
+
+            # Unspecified (None) fields in deeper scopes inherit the explicit False.
+            with with_compat_options(CompatOptions(allow_invalid_dates=True)) as deeper:
+                assert deeper.compat.duration is False
+                assert deeper.compat.same_day_dtend is True
+                assert deeper.compat.allow_invalid_dates is True
+
+        assert get_parse_context().compat.duration is True
+        assert get_parse_context().compat.same_day_dtend is True
 
 
 def test_with_compat_options_resets_on_exception() -> None:

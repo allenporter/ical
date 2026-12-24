@@ -19,4 +19,4 @@ def enable_same_day_dtend_compat() -> Generator[None]:
 
 def is_same_day_dtend_compat_enabled() -> bool:
     """Check if same-day DTEND compatibility mode is enabled."""
-    return get_parse_context().compat.same_day_dtend
+    return bool(get_parse_context().compat.same_day_dtend)

@@ -15,7 +15,7 @@ def enable_extended_timezones() -> Generator[None]:
 
 def is_extended_timezones_enabled() -> bool:
     """Check if extended timezones are enabled."""
-    return get_parse_context().compat.extended_timezones
+    return bool(get_parse_context().compat.extended_timezones)
 
 
 @contextlib.contextmanager
@@ -27,4 +27,4 @@ def enable_allow_invalid_timezones() -> Generator[None]:
 
 def is_allow_invalid_timezones_enabled() -> bool:
     """Check if allowing invalid timezones is enabled."""
-    return get_parse_context().compat.allow_invalid_timezones
+    return bool(get_parse_context().compat.allow_invalid_timezones)

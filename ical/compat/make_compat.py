@@ -48,8 +48,8 @@ def enable_compat_mode(ics: str) -> Generator[str]:
         dtstart_dtend=True,
         floating_dtstart_until=True,
         extended_timezones=True,
-        allow_invalid_timezones=is_exchange,
-        exchange_midnight_recurrence_id=is_exchange,
+        allow_invalid_timezones=True if is_exchange else None,
+        exchange_midnight_recurrence_id=True if is_exchange else None,
     )
     with with_compat_options(options):
         yield ics

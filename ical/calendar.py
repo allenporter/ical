@@ -271,7 +271,7 @@ class Calendar(ComponentModel):
             default_tzinfo = timezoneinfo.resolve_tzinfo(
                 x_wr_timezone,
                 allow_invalid=True,
-                extended=get_parse_context().compat.extended_timezones,
+                extended=bool(get_parse_context().compat.extended_timezones),
             )
 
         if not default_tzinfo:
