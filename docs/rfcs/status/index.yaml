@@ -14,6 +14,11 @@
   local_txt_gz: tests/spec/rfcs/rfc6868.txt.gz
   title: Parameter Value Encoding in iCalendar and vCard
 
+- rfc: "RFC 7529"
+  file: rfc7529.yaml
+  local_txt_gz: tests/spec/rfcs/rfc7529.txt.gz
+  title: Non-Gregorian Recurrence Rules in the Internet Calendaring and Scheduling Core Object Specification (iCalendar)
+
 - rfc: "RFC 7986"
   file: rfc7986.yaml
   local_txt_gz: tests/spec/rfcs/rfc7986.txt.gz
