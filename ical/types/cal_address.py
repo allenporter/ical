@@ -105,3 +105,30 @@ class CalAddress(BaseModel):
         )
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
+
+
+def validate_no_group_scheduling_params(
+    attendees: list[CalAddress], component: str
+) -> list[CalAddress]:
+    """Reject group-scheduling parameters on ATTENDEE in VFREEBUSY or VALARM."""
+    for attendee in attendees:
+        # RFC 5545 §3.8.4.1 forbids these 10 parameters on VFREEBUSY/VALARM ATTENDEE;
+        # LANGUAGE remains permitted.
+        params = (
+            ("CN", attendee.common_name),
+            ("CUTYPE", attendee.user_type),
+            ("DELEGATED-FROM", attendee.delegator),
+            ("DELEGATED-TO", attendee.delegate),
+            ("DIR", attendee.directory_entry),
+            ("MEMBER", attendee.member),
+            ("PARTSTAT", attendee.status),
+            ("ROLE", attendee.role),
+            ("RSVP", attendee.rsvp),
+            ("SENT-BY", attendee.sent_by),
+        )
+        for param_name, value in params:
+            if value is not None:
+                raise ValueError(
+                    f"ATTENDEE parameter {param_name} is not permitted in {component}"
+                )
+    return attendees

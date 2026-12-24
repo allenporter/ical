@@ -32,9 +32,9 @@ sections:
           - I-W-001
       - id: REQ-5545-3.1-2
         summary: Support list/field separators, multi-value properties, inline binary content, and UTF-8 encoding.
-        status: implemented
+        status: partial
         maturity: basic
-        details: Verified by I-W-018 for UTF-8, list/field separators, URI parameter quoting, and inline BINARY/BASE64; maturity remains basic while shared I-W-018 has open UTC-OFFSET xfails under Section 3.3.14.
+        details: Verified by I-W-018 for UTF-8, list/field separators, URI parameter quoting, and inline BINARY/BASE64; Section 3.1.2 (rejecting multiple LANGUAGE variants on multi-valued CATEGORIES/RESOURCES) and strict Section 3.1.3/3.3.1 inline binary encoding validation are not yet enforced in ical/.
         invariants:
           - I-W-018
 
@@ -101,7 +101,7 @@ sections:
         summary: Parse and serialize BINARY, CAL-ADDRESS, DURATION, PERIOD, URI, and UTC-OFFSET value data types.
         status: partial
         maturity: basic
-        details: Verified by I-W-018; UtcOffset still accepts forbidden '-0000'/'-000000' and unsigned offsets (Section 3.3.14, xfailed in test_rfc5545_props_compliance.py).
+        details: UTC-OFFSET sign and forbidden -0000/-000000 rules (Section 3.3.14) are now enforced, but other Section 3.3 value-type gaps remain for BINARY/BASE64 validation (Section 3.3.1), URI/CAL-ADDRESS syntax checks (Sections 3.3.3, 3.3.13), bare 'P' DURATION acceptance (Section 3.3.6), and PERIOD start < end / positive duration outside VFREEBUSY (Section 3.3.9).
         invariants:
           - I-W-018
       - id: REQ-5545-3.3-2
@@ -256,7 +256,7 @@ sections:
         summary: Parse and serialize ATTACH, CATEGORIES, CLASS, COMMENT, DESCRIPTION, GEO, LOCATION, RESOURCES, and SUMMARY with parameter and escaping fidelity.
         status: partial
         maturity: basic
-        details: Verified by I-W-019; gaps remain for multiple DESCRIPTION properties on VJOURNAL (Section 3.8.1.5) and out-of-range GEO coordinate bounds (Section 3.8.1.6), both xfailed in test_rfc5545_props_compliance.py.
+        details: Multiple DESCRIPTION properties on VJOURNAL (Section 3.8.1.5) and GEO latitude/longitude bounds and float syntax (Section 3.8.1.6) are now enforced, but remaining Section 3.8.1 gaps exist for AUDIO VALARM multiple ATTACH (Section 3.8.1.1), Classification iana-token/x-name syntax (Section 3.8.1.3), and duplicate ALTREP/LANGUAGE parameters on TEXT fields.
         invariants:
           - I-W-019
 
@@ -322,7 +322,7 @@ sections:
         summary: Parse and serialize ATTENDEE, CONTACT, ORGANIZER, and URL properties with standard parameters.
         status: partial
         maturity: basic
-        details: Verified by I-W-019; ATTENDEE component/method restrictions (forbidden parameters on VFREEBUSY/VALARM and ATTENDEE in METHOD:PUBLISH, Section 3.8.4.1) are unenforced and xfailed in test_rfc5545_props_compliance.py.
+        details: ATTENDEE group-scheduling parameter prohibitions on VFREEBUSY/VALARM and ATTENDEE rejection under METHOD:PUBLISH (Section 3.8.4.1) are now enforced, but ATTENDEE is not restricted to ACTION:EMAIL VALARMs, duplicate CalAddress parameters are overwritten instead of rejected, and URI syntax is not enforced on ATTENDEE/ORGANIZER/URL.
         invariants:
           - I-W-019
 
@@ -418,6 +418,6 @@ sections:
         summary: Parse and serialize REQUEST-STATUS structured status codes, descriptions, and optional exception data.
         status: partial
         maturity: basic
-        details: Verified by I-W-020; RequestStatus.statcode is a float (so 3-level codes such as 2.0.1 fail to parse) and LANGUAGE parameters on REQUEST-STATUS are dropped on round-trip (xfailed in test_rfc5545_props_compliance.py).
+        details: Verified by I-W-020; supports 2- and 3-level statcodes (preserving trailing zeros such as 2.10), validates non-empty statdesc/exdata/LANGUAGE, rejects duplicate LANGUAGE parameters, and preserves LANGUAGE on round-trip. Remaining gaps are that REQUEST-STATUS in forbidden components (VALARM, VTIMEZONE, VCALENDAR) is accepted into extras, VALUE=TEXT bypasses RequestStatus decoding, and general X-* parameter preservation is tracked under REQ-5545-3.2-1.
         invariants:
           - I-W-020

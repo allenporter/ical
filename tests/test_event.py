@@ -555,9 +555,9 @@ END:VCALENDAR"""
     assert len(calendar.calendars[0].events) == 1
     event = calendar.calendars[0].events[0]
     assert len(event.request_status) == 2
-    assert event.request_status[0].statcode == 2.0
+    assert event.request_status[0].statcode == "2.0"
     assert event.request_status[0].statdesc == "Success"
-    assert event.request_status[1].statcode == 3.1
+    assert event.request_status[1].statcode == "3.1"
     assert event.request_status[1].statdesc == "Invalid property value"
     assert event.request_status[1].exdata == "DTSTART:96-Apr-01"
 
@@ -587,7 +587,7 @@ END:VCALENDAR"""
     assert event.categories == ["Meeting, Urgent", "Project\\", "Subproject"]
     assert event.resources == ["Room A, Bldg 1", "Projector"]
     assert len(event.request_status) == 1
-    assert event.request_status[0].statcode == 2.0
+    assert event.request_status[0].statcode == "2.0"
     assert event.request_status[0].statdesc == "Success, fallback; ok"
     assert event.request_status[0].exdata == "KEY=VAL;OTHER=1"
 

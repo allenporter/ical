@@ -316,3 +316,52 @@ def test_freebusy_ics_roundtrip_and_tzid_rejection() -> None:
         CalendarParseError, match="Freebusy start time must be in UTC format"
     ):
         IcsCalendarStream.calendar_from_ics(bad_ics)
+
+
+@pytest.mark.parametrize(
+    "param",
+    [
+        pytest.param('CN="Bob"', id="cn"),
+        pytest.param("CUTYPE=INDIVIDUAL", id="cutype"),
+        pytest.param('DELEGATED-FROM="mailto:a@example.com"', id="delegated-from"),
+        pytest.param('DELEGATED-TO="mailto:a@example.com"', id="delegated-to"),
+        pytest.param('DIR="ldap://example.com"', id="dir"),
+        pytest.param('MEMBER="mailto:g@example.com"', id="member"),
+        pytest.param("PARTSTAT=ACCEPTED", id="partstat"),
+        pytest.param("ROLE=REQ-PARTICIPANT", id="role"),
+        pytest.param("RSVP=FALSE", id="rsvp"),
+        pytest.param('SENT-BY="mailto:a@example.com"', id="sent-by"),
+    ],
+)
+def test_freebusy_attendee_rejects_group_scheduling_params(param: str) -> None:
+    """RFC 5545 §3.8.4.1 forbids group-scheduling parameters on VFREEBUSY ATTENDEE."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VFREEBUSY\r\n"
+        "UID:fb-att-param\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        f"ATTENDEE;{param}:mailto:bob@example.com\r\n"
+        "END:VFREEBUSY\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError, match="not permitted in VFREEBUSY"):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_freebusy_attendee_allows_language_param() -> None:
+    """LANGUAGE remains allowed on VFREEBUSY ATTENDEE per RFC 5545 §3.8.4.1."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VFREEBUSY\r\n"
+        "UID:fb-att-lang\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "ATTENDEE;LANGUAGE=en:mailto:bob@example.com\r\n"
+        "END:VFREEBUSY\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert cal.freebusy[0].attendees[0].language == "en"

@@ -575,3 +575,60 @@ def test_bare_p_trigger_parses_as_zero_and_serializes_pt0s() -> None:
 
     reloaded = IcsCalendarStream.calendar_from_ics(saved)
     assert reloaded.events[0].alarm[0].trigger == datetime.timedelta(0)
+
+
+@pytest.mark.parametrize(
+    "param",
+    [
+        pytest.param('CN="Bob"', id="cn"),
+        pytest.param("PARTSTAT=ACCEPTED", id="partstat"),
+        pytest.param("ROLE=REQ-PARTICIPANT", id="role"),
+        pytest.param("RSVP=FALSE", id="rsvp"),
+    ],
+)
+def test_alarm_attendee_rejects_group_scheduling_params(param: str) -> None:
+    """RFC 5545 §3.8.4.1 forbids group-scheduling parameters on VALARM ATTENDEE."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-alarm-att\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:EMAIL\r\n"
+        "TRIGGER:-PT10M\r\n"
+        "SUMMARY:Alert\r\n"
+        "DESCRIPTION:Body\r\n"
+        f"ATTENDEE;{param}:mailto:bob@example.com\r\n"
+        "END:VALARM\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError, match="not permitted in VALARM"):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_alarm_attendee_allows_language_param() -> None:
+    """LANGUAGE remains allowed on VALARM ATTENDEE per RFC 5545 §3.8.4.1."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-alarm-lang\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:EMAIL\r\n"
+        "TRIGGER:-PT10M\r\n"
+        "SUMMARY:Alert\r\n"
+        "DESCRIPTION:Body\r\n"
+        "ATTENDEE;LANGUAGE=en:mailto:bob@example.com\r\n"
+        "END:VALARM\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert cal.events[0].alarm[0].attendees[0].language == "en"

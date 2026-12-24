@@ -18,6 +18,7 @@ from .component import (
 )
 from .location import Location
 from .types import CalAddress, ExtraProperty, Period, RequestStatus, Uri
+from .types.cal_address import validate_no_group_scheduling_params
 from .util import (
     dtstamp_factory,
     elapsed_duration,
@@ -166,3 +167,9 @@ class FreeBusy(ComponentModel):
                 raise ValueError(f"Freebusy period duration must be positive: {value}")
 
         return values
+
+    @field_validator("attendees", mode="after")
+    @classmethod
+    def _validate_attendees(cls, values: list[CalAddress]) -> list[CalAddress]:
+        """Reject forbidden group-scheduling parameters on VFREEBUSY ATTENDEE."""
+        return validate_no_group_scheduling_params(values, "VFREEBUSY")
