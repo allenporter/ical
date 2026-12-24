@@ -316,3 +316,86 @@ def test_adversarial_tzif_binary_mutation_fuzz() -> None:
         if info.rule is not None:
             tz = timezoneinfo.TzInfo(info.rule)
             tz.utcoffset(datetime.datetime(2025, 6, 15, 12, 0))
+
+
+def test_read_tzif_rule_matches_read_tzif() -> None:
+    """Verify read_tzif_rule returns the same rule as read_tzif across all datablock sections."""
+    # Include non-zero timecnt, typecnt, leapcnt, isstdcnt, and isutccnt in both
+    # V1 and V2 blocks so every term of the datablock skip calculation is exercised.
+    v1_header = struct.pack(">4sc15x6I", b"TZif", b"2", 2, 2, 1, 2, 2, 8)
+    v1_body = (
+        struct.pack(">2l", 100, 200)
+        + struct.pack(">2B", 0, 1)
+        + struct.pack(">l?B", -18000, False, 0)
+        + struct.pack(">l?B", -14400, True, 4)
+        + b"EST\x00EDT\x00"
+        + struct.pack(">ll", 150, 1)
+        + struct.pack(">2?", True, False)
+        + struct.pack(">2?", True, False)
+    )
+    v2_header = struct.pack(">4sc15x6I", b"TZif", b"2", 2, 2, 1, 1, 2, 8)
+    v2_body = (
+        struct.pack(">q", 1000)
+        + struct.pack(">B", 1)
+        + struct.pack(">l?B", -18000, False, 0)
+        + struct.pack(">l?B", -14400, True, 4)
+        + b"EST\x00EDT\x00"
+        + struct.pack(">ql", 500, 1)
+        + struct.pack(">2?", True, False)
+        + struct.pack(">2?", True, False)
+    )
+    v1_block = v1_header + v1_body
+    payload = v1_block + v2_header + v2_body + b"\nEST5EDT,M3.2.0,M11.1.0\n"
+
+    assert tzif.read_tzif_rule(payload) == tzif.read_tzif(payload).rule
+    assert tzif.read_tzif_rule(_build_v1_tzif(version=b"\x00", timecnt=1)) is None
+    assert tzif.read_tzif_rule(v1_block + v2_header + v2_body + b"\n\n") is None
+
+
+@pytest.mark.parametrize(
+    ("payload", "match"),
+    [
+        pytest.param(
+            b"TZif2\x00", "Unexpected end of TZif data", id="truncated-header"
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"\x00", timecnt=1)[:-1],
+            "Unexpected end of TZif data",
+            id="truncated-v1-datablock",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=1)[:-1],
+            "Unexpected end of TZif data",
+            id="truncated-v1-in-v2",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 1, 1, 4)
+            + b"\x00" * 4,
+            "Unexpected end of TZif data",
+            id="truncated-v2-datablock",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"\x00", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00\nEST5\n",
+            "Mismatched TZif V2\\+ header version",
+            id="mismatched-v2-version",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00EST5",
+            "Failed to read TZ footer",
+            id="malformed-footer",
+        ),
+    ],
+)
+def test_read_tzif_rule_malformed_raises_value_error(
+    payload: bytes, match: str
+) -> None:
+    """Verify read_tzif_rule rejects truncated or malformed TZif buffers."""
+    with pytest.raises(ValueError, match=match):
+        tzif.read_tzif_rule(payload)

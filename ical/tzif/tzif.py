@@ -28,7 +28,7 @@ from functools import cache
 from collections.abc import Sequence
 
 from .model import LeapSecond, TimezoneInfo, Transition
-from .tz_rule import parse_tz_rule
+from .tz_rule import Rule, parse_tz_rule
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -83,6 +83,28 @@ def _read_exact(buf: io.BytesIO, size: int) -> bytes:
             f"Unexpected end of TZif data: expected {size} bytes, got {remaining}"
         )
     return buf.read(size)
+
+
+def _skip_exact(buf: io.BytesIO, size: int) -> None:
+    """Advance buf by exactly size bytes or raise ValueError if truncated."""
+    remaining = buf.getbuffer().nbytes - buf.tell()
+    if size > remaining:
+        raise ValueError(
+            f"Unexpected end of TZif data: expected {size} bytes, got {remaining}"
+        )
+    buf.seek(size, io.SEEK_CUR)
+
+
+def _datablock_size(header: "_Header", version: _TZifVersion) -> int:
+    """Return the byte length of a TZif datablock (RFC 8536 §3.2)."""
+    return (
+        header.timecnt * (version.time_size + 1)
+        + header.typecnt * _LOCAL_TIME_RECORD_SIZE
+        + header.charcnt
+        + header.leapcnt * (version.time_size + 4)
+        + header.isstdcnt
+        + header.isutccnt
+    )
 
 
 @dataclass
@@ -284,30 +306,57 @@ def _read_datablock(
     return (transitions, leap_seconds)
 
 
+def _read_v2_header(buf: io.BytesIO, v1_header: _Header) -> _Header:
+    """Skip the V1 datablock and read and validate the V2+ header (RFC 8536 §3.2)."""
+    _skip_exact(buf, _datablock_size(v1_header, _TZifVersion.V1))
+    v2_header = _Header.from_bytes(_read_exact(buf, _Header.SIZE))
+    if v2_header.version != v1_header.version:
+        raise ValueError(
+            f"Mismatched TZif V2+ header version: {v2_header.version!r} != {v1_header.version!r}"
+        )
+    return v2_header
+
+
+def _parse_v2_footer(buf: io.BytesIO) -> Rule | None:
+    """Parse the V2+ POSIX TZ footer (RFC 8536 §3.3 requires leading and trailing '\\n')."""
+    footer = buf.read()
+    parts = footer.decode("UTF-8").split("\n")
+    if len(parts) != 3 or parts[0] != "" or parts[2] != "":
+        raise ValueError("Failed to read TZ footer")
+    if parts[1]:
+        return parse_tz_rule(parts[1])
+    return None
+
+
 def read_tzif(content: bytes) -> TimezoneInfo:
     """Read the TZif file and parse and return the timezone records."""
     buf = io.BytesIO(content)
 
     # V1 header and block
     header = _Header.from_bytes(_read_exact(buf, _Header.SIZE))
-    (transitions, leap_seconds) = _read_datablock(header, _TZifVersion.V1, buf)
     if header.version == _TZifVersion.V1.version:
+        (transitions, leap_seconds) = _read_datablock(header, _TZifVersion.V1, buf)
         return TimezoneInfo(transitions, leap_seconds)
 
-    # V2+ header and block
-    v2_header = _Header.from_bytes(_read_exact(buf, _Header.SIZE))
-    if v2_header.version != header.version:
-        raise ValueError(
-            f"Mismatched TZif V2+ header version: {v2_header.version!r} != {header.version!r}"
-        )
+    # V2+ header and block (skip V1 datablock per RFC 8536 §3.2)
+    v2_header = _read_v2_header(buf, header)
     (transitions, leap_seconds) = _read_datablock(v2_header, _TZifVersion.V2, buf)
+    return TimezoneInfo(transitions, leap_seconds, rule=_parse_v2_footer(buf))
 
-    # V2+ footer: RFC 8536 §3.3 requires leading and trailing '\n'
-    footer = buf.read()
-    parts = footer.decode("UTF-8").split("\n")
-    if len(parts) != 3 or parts[0] != "" or parts[2] != "":
-        raise ValueError("Failed to read TZ footer")
-    rule = None
-    if parts[1]:
-        rule = parse_tz_rule(parts[1])
-    return TimezoneInfo(transitions, leap_seconds, rule=rule)
+
+def read_tzif_rule(content: bytes) -> Rule | None:
+    """Read only the POSIX TZ footer rule from a TZif payload.
+
+    Returns None for V1-only files or files with an empty footer, and raises
+    ValueError if the headers, datablock lengths, or footer are malformed.
+    """
+    buf = io.BytesIO(content)
+    header = _Header.from_bytes(_read_exact(buf, _Header.SIZE))
+    if header.version == _TZifVersion.V1.version:
+        _skip_exact(buf, _datablock_size(header, _TZifVersion.V1))
+        return None
+
+    # Seek past V1 and V2+ transition datablocks to avoid allocating unused records.
+    v2_header = _read_v2_header(buf, header)
+    _skip_exact(buf, _datablock_size(v2_header, _TZifVersion.V2))
+    return _parse_v2_footer(buf)
