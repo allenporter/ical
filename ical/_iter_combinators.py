@@ -7,13 +7,15 @@ import datetime
 import heapq
 import itertools
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import Any, Generic, Self, TypeVar, cast
+from typing import Any, Generic, Self, TypeVar
 
+from ._iter_cache import _SupportsLt
 from .timespan import Timespan
 from .util import normalize_datetime, to_utc
 
 T = TypeVar("T")
 K = TypeVar("K")
+_ComparableT = TypeVar("_ComparableT", bound=_SupportsLt)
 
 ItemAdapter = Callable[[datetime.datetime | datetime.date], T]
 """An adapter for an object in a sorted container (iterator).
@@ -167,28 +169,23 @@ class RecurIterable(SeekableIterable[T]):
             yield self._item_cb(dtvalue)
 
 
-class MergedIterable(SeekableIterable[T]):
+class MergedIterable(SeekableIterable[_ComparableT]):
     """An iterator that merges results from underlying sorted iterables."""
 
-    def __init__(self, iters: Sequence[Iterable[T]]) -> None:
+    def __init__(self, iters: Sequence[Iterable[_ComparableT]]) -> None:
         """Initialize MergedIterable."""
         self._iters = iters
 
-    def __iter__(self) -> Iterator[T]:
-        return heapq.merge(*cast(list[Iterator[Any]], [iter(it) for it in self._iters]))
+    def __iter__(self) -> Iterator[_ComparableT]:
+        return heapq.merge(*[iter(it) for it in self._iters])
 
-    def iter_after(self, cutoff: datetime.datetime) -> Iterator[T]:
+    def iter_after(self, cutoff: datetime.datetime) -> Iterator[_ComparableT]:
         """Return a merged iterator fast-forwarded toward `cutoff`."""
         return heapq.merge(
-            *cast(
-                list[Iterator[Any]],
-                [
-                    it.iter_after(cutoff)
-                    if isinstance(it, SeekableIterable)
-                    else iter(it)
-                    for it in self._iters
-                ],
-            )
+            *[
+                it.iter_after(cutoff) if isinstance(it, SeekableIterable) else iter(it)
+                for it in self._iters
+            ]
         )
 
 

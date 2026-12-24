@@ -101,12 +101,6 @@ def test_merge_false_values() -> None:
     assert list(merged_it) == [-2, 0, 0, 0.5, 1, 2]
 
 
-def test_merge_none_values() -> None:
-    """Test the merged iterator can handle None values."""
-    merged_it = MergedIterable([[None, None], [None]])
-    assert list(merged_it) == [None, None, None]
-
-
 @pytest.mark.parametrize(
     "num_iters,num_objects",
     [
@@ -591,6 +585,35 @@ def test_lazy_cached_iterable() -> None:
     assert list(it1) == list(range(3, 10))
     assert list(iter(cached)) == list(range(10))
     assert calls == 10
+
+
+@pytest.mark.parametrize(
+    ("values", "cutoff", "expected"),
+    [
+        pytest.param([], 0, [], id="empty"),
+        pytest.param([1, 3, 5, 7], -1, [1, 3, 5, 7], id="before-all"),
+        pytest.param([1, 3, 3, 5], 3, [3, 3, 5], id="duplicate-exact-match"),
+        pytest.param([1, 3, 5, 7], 4, [5, 7], id="between-items"),
+        pytest.param([1, 3, 5, 7], 9, [], id="after-all"),
+    ],
+)
+def test_lazy_cached_iterable_iter_from(
+    values: list[int], cutoff: int, expected: list[int]
+) -> None:
+    """iter_from yields items >= cutoff from both cold and exhausted caches."""
+    cached = LazyCachedIterable(values)
+    assert list(cached.iter_from(cutoff)) == expected
+    assert list(cached.iter_from(cutoff)) == expected
+
+
+def test_lazy_cached_iterable_deepcopy() -> None:
+    """A deep copy starts with an empty cache over the same re-iterable source."""
+    source = _YearTransitions(count=3)
+    cached = LazyCachedIterable(source)
+    assert next(iter(cached))[1] == 0
+    clone = copy.deepcopy(cached)
+    assert next(iter(clone))[1] == 0
+    assert source.iterations == 2
 
 
 def test_ruleset_iterable_shared_cache() -> None:
