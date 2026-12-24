@@ -58,14 +58,14 @@ The table below summarizes every flag in `ical.parse_context.CompatOptions` and 
 | Windows `TZID` without `VTIMEZONE` (`extended_timezones`) | Raises `CalendarParseError` | Maps Windows `TZID` to IANA zone (All) | Uses canonical CLDR territory zone when no `VTIMEZONE` is present |
 | Unrecognized custom `TZID` (`allow_invalid_timezones`) | Raises `CalendarParseError` | Falls back to naive `datetime` (`tzinfo=None`) (**Exchange only**) | Drops timezone info; event becomes floating local time |
 | Midnight `RECURRENCE-ID` on timed exception (`exchange_midnight_recurrence_id`) | Parses as-is (duplicate on timeline) | Infers original start time from master rule (**Exchange only**) | Heuristic rewrite; skipped for ambiguous or non-daily-or-slower series |
-| `DATE-TIME` `DTSTART` with `DATE` `UNTIL` (`dtstart_until`) | Coerced by default | Legacy no-op (**Google only**) | No difference between strict and compat mode |
+| `DATE-TIME` `DTSTART` with `DATE` `UNTIL` (`dtstart_until`) | Coerced by default | Legacy no-op (not set) | No difference between strict and compat mode |
 
 ## How `ical.compat` Works
 
 Rather than offering a blanket lenient switch that disables validation everywhere, `enable_compat_mode(ics)` splits its options into two tiers:
 
 1. Nine broadly safe fixups enabled for **every** calendar, regardless of `PRODID` (including feeds with non-Exchange `PRODID`s or no `PRODID` line at all): `same_day_dtend`, `inverted_dtend`, `allow_invalid_dates`, `allow_missing_alarm_description`, `duration`, `duration_dtend`, `dtstart_dtend`, `floating_dtstart_until`, and `extended_timezones`.
-2. Two higher-risk fixups enabled only when the `PRODID` header contains `"Microsoft Exchange Server"`: `allow_invalid_timezones` and `exchange_midnight_recurrence_id`. (The `dtstart_until` flag is also set when `PRODID` matches `"Google Inc//Google Calendar"`, but it is retained only as a backwards-compatible no-op.)
+2. Two higher-risk fixups enabled only when the `PRODID` header contains `"Microsoft Exchange Server"`: `allow_invalid_timezones` and `exchange_midnight_recurrence_id`. (`dtstart_until` is retained only as a backwards-compatible no-op and is not set by `enable_compat_mode()`.)
 
 The active `CompatOptions` dataclass lives inside `ParseContext`, which is stored in a `contextvars.ContextVar`. Entering a compatibility context manager never mutates global state, so concurrent threads and `asyncio` tasks stay isolated and nested scopes compose cleanly.
 

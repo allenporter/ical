@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Generator, Mapping
 import contextlib
 import contextvars
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 import datetime
 from types import MappingProxyType
 
@@ -38,22 +38,10 @@ class CompatOptions:
     def merge(self, other: CompatOptions) -> CompatOptions:
         """Return a new CompatOptions with flags enabled in either instance."""
         return CompatOptions(
-            allow_invalid_dates=self.allow_invalid_dates or other.allow_invalid_dates,
-            allow_missing_alarm_description=self.allow_missing_alarm_description
-            or other.allow_missing_alarm_description,
-            dtstart_dtend=self.dtstart_dtend or other.dtstart_dtend,
-            dtstart_until=self.dtstart_until or other.dtstart_until,
-            floating_dtstart_until=self.floating_dtstart_until
-            or other.floating_dtstart_until,
-            duration=self.duration or other.duration,
-            duration_dtend=self.duration_dtend or other.duration_dtend,
-            same_day_dtend=self.same_day_dtend or other.same_day_dtend,
-            inverted_dtend=self.inverted_dtend or other.inverted_dtend,
-            allow_invalid_timezones=self.allow_invalid_timezones
-            or other.allow_invalid_timezones,
-            extended_timezones=self.extended_timezones or other.extended_timezones,
-            exchange_midnight_recurrence_id=self.exchange_midnight_recurrence_id
-            or other.exchange_midnight_recurrence_id,
+            **{
+                f.name: getattr(self, f.name) or getattr(other, f.name)
+                for f in fields(self)
+            }
         )
 
 

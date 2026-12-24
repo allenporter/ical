@@ -162,27 +162,28 @@ def test_valid_until_datetime_unaffected_by_compat() -> None:
     )
 
 
-def test_google_calendar_compat_mode_auto_enabled() -> None:
-    """Test that enable_compat_mode auto-enables DTSTART/UNTIL compat for Google Calendar."""
-    with enable_compat_mode(_GOOGLE_PRODID_MISMATCH_ICS) as compat_ics:
-        assert dtstart_until_compat.is_dtstart_until_compat_enabled()
+@pytest.mark.parametrize(
+    "prodid",
+    [
+        pytest.param("Google Inc//Google Calendar 70.9054", id="google"),
+        pytest.param("Some Other Calendar", id="other"),
+    ],
+)
+def test_enable_compat_mode_leaves_noop_dtstart_until_unset(prodid: str) -> None:
+    """enable_compat_mode leaves the legacy dtstart_until no-op unset while still coercing UNTIL."""
+    ics = _GOOGLE_PRODID_MISMATCH_ICS.replace(
+        "Google Inc//Google Calendar 70.9054", prodid
+    )
+    with enable_compat_mode(ics) as compat_ics:
+        assert not dtstart_until_compat.is_dtstart_until_compat_enabled()
         calendar = IcsCalendarStream.calendar_from_ics(compat_ics)
 
-    assert calendar is not None
     assert len(calendar.events) == 1
     event = calendar.events[0]
     assert event.rrule is not None
-    assert event.rrule.until is not None
-    assert isinstance(event.rrule.until, datetime.datetime)
-
-
-def test_google_calendar_compat_not_enabled_for_other_prodid() -> None:
-    """Test that DTSTART/UNTIL compat is NOT enabled for non-Google calendars."""
-    non_google_ics = _GOOGLE_PRODID_MISMATCH_ICS.replace(
-        "Google Inc//Google Calendar 70.9054", "Some Other Calendar"
+    assert event.rrule.until == datetime.datetime(
+        2023, 12, 31, 23, 59, 59, tzinfo=datetime.UTC
     )
-    with enable_compat_mode(non_google_ics):
-        assert not dtstart_until_compat.is_dtstart_until_compat_enabled()
 
 
 def test_google_calendar_ics_file_compat() -> None:
