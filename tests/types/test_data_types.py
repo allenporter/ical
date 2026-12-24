@@ -2,7 +2,12 @@ import datetime
 import pytest
 from typing import List, Any, cast
 from ical.types import RequestStatus
-from ical.types.data_types import DATA_TYPE, Registry, _expand_repeated_property
+from ical.types.data_types import (
+    DATA_TYPE,
+    Registry,
+    _expand_repeated_property,
+    expand_property_items,
+)
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
 
@@ -105,6 +110,13 @@ def test_expand_repeated_property_escaped_commas() -> None:
         r"TrailingSlash\\",
         "Next",
     ]
+
+
+@pytest.mark.parametrize("name", ["class", "classification"])
+def test_expand_property_items_does_not_split_class(name: str) -> None:
+    """Neither `class` nor non-standard `classification` should split on commas."""
+    props = [ParsedProperty(name=name, value="X-FOO,BAR")]
+    assert expand_property_items(name, props) == props
 
 
 def test_request_status_escaped_delimiters() -> None:

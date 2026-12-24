@@ -49,7 +49,6 @@ class FieldTypeInfo:
 # comma delimiter, listed here.
 EXPAND_REPEATED_VALUES = {
     "categories",
-    "classification",
     "exdate",
     "rdate",
     "resources",
@@ -64,7 +63,6 @@ class Registry:
         self,
     ) -> None:
         """Initialize Registry."""
-        self._items: dict[str, type] = {}
         self._parse_property_value: dict[type, Callable[[ParsedProperty], Any]] = {}
         self._parse_parameter_by_name: dict[str, Callable[[ParsedProperty], Any]] = {}
         self._encode_property: dict[type, Callable[[Any], ParsedProperty | None]] = {}
@@ -220,8 +218,6 @@ class Registry:
 
         def decorator(func: T_TYPE) -> T_TYPE:
             """Register decorated function."""
-            if name:
-                self._items[name] = func
             data_type = func
             if data_type_func := getattr(func, "__property_type__", None):
                 data_type = data_type_func()
