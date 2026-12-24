@@ -17,6 +17,7 @@ from ical.event import Event
 from ical.parse_context import with_timezones
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.timeline import Timeline
+from ical.timezone import Observance, Timezone
 from ical.todo import Todo
 from ical.types.recur import (
     Frequency,
@@ -26,6 +27,7 @@ from ical.types.recur import (
     Weekday,
     WeekdayValue,
 )
+from ical.types.utc_offset import UtcOffset
 
 
 def recur_timeline(event: Event) -> Timeline:
@@ -915,6 +917,190 @@ def test_recur_until_as_string(recur: Recur) -> None:
     )
     assert event.rrule
     assert event.rrule.as_rrule_str() == "FREQ=DAILY;UNTIL=20220810T060000"
+
+
+@pytest.mark.parametrize(
+    ("until", "expected_rrule", "expected_until"),
+    [
+        (
+            datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=datetime.UTC),
+            "FREQ=DAILY;UNTIL=20250510T090000Z",
+            datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("UTC")),
+            "FREQ=DAILY;UNTIL=20250510T090000Z",
+            datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(
+                2025, 5, 10, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            "FREQ=DAILY;UNTIL=20250510T130000Z",
+            datetime.datetime(2025, 5, 10, 13, 0, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(
+                2025, 1, 10, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            "FREQ=DAILY;UNTIL=20250110T140000Z",
+            datetime.datetime(2025, 1, 10, 14, 0, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(
+                2025,
+                5,
+                10,
+                14,
+                30,
+                0,
+                tzinfo=datetime.timezone(datetime.timedelta(hours=5, minutes=30)),
+            ),
+            "FREQ=DAILY;UNTIL=20250510T090000Z",
+            datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(
+                2024,
+                11,
+                3,
+                1,
+                30,
+                0,
+                fold=0,
+                tzinfo=zoneinfo.ZoneInfo("America/New_York"),
+            ),
+            "FREQ=DAILY;UNTIL=20241103T053000Z",
+            datetime.datetime(2024, 11, 3, 5, 30, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(
+                2024,
+                11,
+                3,
+                1,
+                30,
+                0,
+                fold=1,
+                tzinfo=zoneinfo.ZoneInfo("America/New_York"),
+            ),
+            "FREQ=DAILY;UNTIL=20241103T063000Z",
+            datetime.datetime(2024, 11, 3, 6, 30, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(2025, 5, 10, 9, 0, 0),
+            "FREQ=DAILY;UNTIL=20250510T090000",
+            datetime.datetime(2025, 5, 10, 9, 0, 0),
+        ),
+        (
+            datetime.date(2025, 5, 10),
+            "FREQ=DAILY;UNTIL=20250510",
+            datetime.date(2025, 5, 10),
+        ),
+    ],
+    ids=[
+        "utc",
+        "zoneinfo_utc",
+        "new_york_edt",
+        "new_york_est",
+        "fixed_offset",
+        "fall_back_fold0",
+        "fall_back_fold1",
+        "naive_datetime",
+        "date",
+    ],
+)
+def test_recur_until_as_rrule_str_normalizes_aware_to_utc(
+    until: datetime.date | datetime.datetime,
+    expected_rrule: str,
+    expected_until: datetime.date | datetime.datetime,
+) -> None:
+    """Aware UNTIL values serialize as UTC 'Z' while floating and DATE stay unchanged."""
+    recur = Recur(freq=Frequency.DAILY, until=until)
+    rrule_str = recur.as_rrule_str()
+    assert rrule_str == expected_rrule
+    parsed = Recur.from_rrule(rrule_str)
+    assert parsed.until == expected_until
+    assert type(parsed.until) is type(expected_until)
+
+
+def test_event_zoneinfo_utc_until_ics_roundtrip() -> None:
+    """Event with ZoneInfo('UTC') UNTIL serializes as UTC 'Z' and round-trips."""
+    cal = Calendar(
+        events=[
+            Event(
+                summary="UTC meeting",
+                start=datetime.datetime(2025, 5, 1, 9, 0, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC),
+                rrule=Recur(
+                    freq=Frequency.DAILY,
+                    until=datetime.datetime(
+                        2025, 5, 10, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("UTC")
+                    ),
+                ),
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "RRULE:FREQ=DAILY;UNTIL=20250510T090000Z" in ics
+    parsed = IcsCalendarStream.calendar_from_ics(ics)
+    assert parsed.events[0].rrule is not None
+    parsed_until = parsed.events[0].rrule.until
+    assert parsed_until == datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=datetime.UTC)
+    assert isinstance(parsed_until, datetime.datetime)
+    assert parsed_until.tzinfo is datetime.UTC
+
+
+def test_observance_non_utc_until_ics_roundtrip() -> None:
+    """Observance with non-UTC aware UNTIL serializes as UTC 'Z' and round-trips."""
+    cal = Calendar(
+        timezones=[
+            Timezone(
+                tzid="Custom/Test",
+                standard=[
+                    Observance(
+                        dtstart=datetime.datetime(2020, 11, 1, 2, 0, 0),
+                        tzoffsetfrom=UtcOffset(datetime.timedelta(hours=-4)),
+                        tzoffsetto=UtcOffset(datetime.timedelta(hours=-5)),
+                        rrule=Recur(
+                            freq=Frequency.YEARLY,
+                            until=datetime.datetime(
+                                2025,
+                                11,
+                                2,
+                                1,
+                                0,
+                                0,
+                                tzinfo=zoneinfo.ZoneInfo("America/New_York"),
+                            ),
+                        ),
+                    )
+                ],
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "RRULE:FREQ=YEARLY;UNTIL=20251102T050000Z" in ics
+    parsed = IcsCalendarStream.calendar_from_ics(ics)
+    assert parsed.timezones[0].standard[0].rrule is not None
+    parsed_until = parsed.timezones[0].standard[0].rrule.until
+    assert parsed_until == datetime.datetime(2025, 11, 2, 5, 0, 0, tzinfo=datetime.UTC)
+    assert isinstance(parsed_until, datetime.datetime)
+    assert parsed_until.tzinfo is datetime.UTC
+
+
+def test_recur_model_dump_preserves_until_tzinfo_without_ics_context() -> None:
+    """Non-ICS model_dump and as_rrule_str leave Recur.until's original tzinfo intact."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    until = datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=ny)
+    recur = Recur(freq=Frequency.DAILY, until=until)
+    assert recur.as_rrule_str() == "FREQ=DAILY;UNTIL=20250510T130000Z"
+    assert recur.until == until
+    assert isinstance(recur.until, datetime.datetime)
+    assert recur.until.tzinfo == ny
+    dumped_until = recur.model_dump()["until"]
+    assert dumped_until == until
+    assert dumped_until.tzinfo == ny
 
 
 @pytest.mark.parametrize(
