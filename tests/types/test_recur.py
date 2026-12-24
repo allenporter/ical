@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import datetime
+from unittest.mock import patch
 import zoneinfo
 
+from dateutil import rrule as dateutil_rrule
 import pytest
 from pydantic import ValidationError
 from typing import Any
@@ -13,6 +15,7 @@ from ical.exceptions import CalendarParseError
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.compat.date_compat import enable_allow_invalid_dates
 from ical.component import ComponentModel
 from ical.event import Event
 from ical.parse_context import with_timezones
@@ -254,6 +257,105 @@ def test_recurrence_id_to_value_preserves_instance_tzinfo() -> None:
     assert result == datetime.datetime(2025, 5, 11, 2, 0, 0, tzinfo=ny_tz)
     assert isinstance(result, datetime.datetime)
     assert result.tzinfo == ny_tz
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected_tz"),
+    [
+        ("20250511T020000Z", datetime.UTC),
+        ("BADVALUET000000Z", None),
+        ("123456789012345Z", None),
+    ],
+    ids=["valid_utc", "bad_16_char_z", "digits_16_char_z"],
+)
+def test_recurrence_id_parse_utc_suffix_requires_valid_datetime(
+    raw: str, expected_tz: datetime.tzinfo | None
+) -> None:
+    """Only values matching the YYYYMMDDTHHMMSSZ pattern receive UTC tzinfo."""
+    rid = RecurrenceId.__parse_property_value__(raw)
+    assert rid == raw
+    assert rid.tzinfo is expected_tz
+
+
+def test_recurrence_id_to_value_keeps_datetime_under_allow_invalid_dates() -> None:
+    """allow_invalid_dates does not truncate DATE-TIME strings in RecurrenceId.to_value."""
+    with enable_allow_invalid_dates():
+        result = RecurrenceId.to_value("20250511T020000")
+    assert result == datetime.datetime(2025, 5, 11, 2, 0, 0)
+    assert isinstance(result, datetime.datetime)
+
+
+def test_recurrence_id_to_value_rejects_invalid_datetime_under_allow_invalid_dates() -> (
+    None
+):
+    """allow_invalid_dates does not accept malformed DATE-TIME strings as dates."""
+    with (
+        enable_allow_invalid_dates(),
+        pytest.raises(ValueError, match="DATE-TIME pattern"),
+    ):
+        RecurrenceId.to_value("20250511TINVALID")
+
+
+@pytest.mark.parametrize(
+    ("raw", "match"),
+    [
+        ("BADVALUET000000", "DATE-TIME pattern"),
+        ("not-a-date", "DATE pattern"),
+    ],
+    ids=["invalid_datetime", "invalid_date"],
+)
+def test_recurrence_id_to_value_invalid_values(raw: str, match: str) -> None:
+    """Invalid strings dispatch to the matching parser and raise ValueError."""
+    with pytest.raises(ValueError, match=match):
+        RecurrenceId.to_value(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected_tz"),
+    [
+        ("RANGE=THISANDFUTURE:20250511T020000", "America/New_York"),
+        ("TZID=America/Chicago:20250511T020000", "America/Chicago"),
+    ],
+    ids=["inline_range_keeps_instance_tz", "inline_tzid_wins"],
+)
+def test_recurrence_id_to_value_inline_params_tzinfo_precedence(
+    raw: str, expected_tz: str
+) -> None:
+    """Inline TZID overrides instance tzinfo while parameter-only prefixes keep it."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    rid = RecurrenceId(raw, tzinfo=ny)
+    result = RecurrenceId.to_value(rid)
+    assert result == datetime.datetime(
+        2025, 5, 11, 2, 0, 0, tzinfo=zoneinfo.ZoneInfo(expected_tz)
+    )
+
+
+def test_recurrence_id_to_value_inline_range_ignores_default_tzinfo() -> None:
+    """Ambient X-WR-TIMEZONE does not override instance or naive tzinfo on inline prefixes."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    chicago = zoneinfo.ZoneInfo("America/Chicago")
+    with with_timezones({}, default_tzinfo=ny):
+        aware = RecurrenceId.to_value(
+            RecurrenceId("RANGE=THISANDFUTURE:20250511T020000", tzinfo=chicago)
+        )
+        naive = RecurrenceId.to_value("RANGE=THISANDFUTURE:20250511T020000")
+    assert aware == datetime.datetime(2025, 5, 11, 2, 0, 0, tzinfo=chicago)
+    assert naive == datetime.datetime(2025, 5, 11, 2, 0, 0)
+    assert isinstance(naive, datetime.datetime)
+    assert naive.tzinfo is None
+
+
+def test_recur_as_rrule_empty_bysetpos_passes_none() -> None:
+    """Empty by_setpos is passed as None to dateutil.rrule like other by_* args."""
+    with patch(
+        "ical.types.recur.rrule.rrule", wraps=dateutil_rrule.rrule
+    ) as mock_rrule:
+        rule = Recur(freq=Frequency.DAILY, count=2).as_rrule(datetime.date(2025, 1, 1))
+    assert mock_rrule.call_args.kwargs["bysetpos"] is None
+    assert list(rule) == [
+        datetime.datetime(2025, 1, 1, 0, 0),
+        datetime.datetime(2025, 1, 2, 0, 0),
+    ]
 
 
 @pytest.mark.parametrize(
