@@ -489,6 +489,9 @@ _BY_RANGE_LIMITS: dict[str, tuple[str, int, int, bool]] = {
     "by_week_no": ("Week number", -53, 53, True),
 }
 
+# BY* fields whose bounds do not depend on the calendar system (RSCALE).
+_CALENDAR_INDEPENDENT_FIELDS = frozenset({"by_hour", "by_minute"})
+
 
 @DATA_TYPE.register("RECUR")
 class Recur(BaseModel):
@@ -618,8 +621,9 @@ class Recur(BaseModel):
         """Validate SKIP, leap months and the by* ranges against RSCALE.
 
         Without RSCALE the numeric by* parts use their RFC 5545 bounds. With
-        RSCALE the upper bounds depend on the calendar, so only the lower
-        bound of non-negative parts and the zero rule are kept.
+        RSCALE the upper bounds of the calendar dependent parts are lifted, so
+        only the lower bound of non-negative parts and the zero rule are kept.
+        The time-of-day parts keep their bounds.
         """
         if self.rscale is None:
             if self.skip is not None:
@@ -639,7 +643,10 @@ class Recur(BaseModel):
             for value in parts[field]:
                 val = value.month if isinstance(value, MonthValue) else value
                 suffix = " (excluding 0)" if exclude_zero else ""
-                if self.rscale is not None:
+                if (
+                    self.rscale is not None
+                    and field not in _CALENDAR_INDEPENDENT_FIELDS
+                ):
                     if (low >= 0 and val < low) or (exclude_zero and val == 0):
                         raise ValueError(
                             f"{label} is out of range for RSCALE{suffix}: {val}"

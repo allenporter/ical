@@ -1770,3 +1770,32 @@ def test_rscale_relaxes_gregorian_month_range() -> None:
     assert Recur.from_rrule("RSCALE=ETHIOPIC;FREQ=YEARLY;BYMONTH=13").by_month == [13]
     with pytest.raises(ValueError):
         Recur.from_rrule("FREQ=YEARLY;BYMONTH=13")
+
+
+@pytest.mark.parametrize(
+    "rrule",
+    [
+        "RSCALE=HEBREW;FREQ=DAILY;BYHOUR=99",
+        "RSCALE=HEBREW;FREQ=DAILY;BYMINUTE=60",
+    ],
+    ids=["byhour", "byminute"],
+)
+def test_rscale_keeps_time_of_day_bounds(rrule: str) -> None:
+    """Time-of-day parts do not depend on the calendar, so keep their bounds."""
+    with pytest.raises(ValueError):
+        Recur.from_rrule(rrule)
+
+
+@pytest.mark.parametrize(
+    ("rrule", "field", "expected"),
+    [
+        ("RSCALE=HEBREW;FREQ=YEARLY;BYYEARDAY=380", "by_year_day", [380]),
+        ("RSCALE=HEBREW;FREQ=MONTHLY;BYMONTHDAY=35", "by_month_day", [35]),
+    ],
+    ids=["byyearday", "bymonthday"],
+)
+def test_rscale_relaxes_calendar_dependent_bounds(
+    rrule: str, field: str, expected: list[int]
+) -> None:
+    """Calendar dependent parts accept values beyond the Gregorian range."""
+    assert Recur.from_rrule(rrule).model_dump()[field] == expected
