@@ -19,17 +19,17 @@ sections:
     title: Extended RRULE Property
     requirements:
       - id: REQ-7529-4-1
-        summary: Parse and serialize the RSCALE recurrence rule part (iana-token or x-name, case-insensitive with uppercase preferred) and extend numeric ranges of RECUR elements (e.g., BYMONTH, BYYEARDAY) according to the specified calendar system.
+        summary: Parse and serialize the RSCALE recurrence rule part (iana-token or x-name, case-insensitive with uppercase preferred, including RSCALE=GREGORIAN to unlock SKIP for Gregorian leap days per Section 4.3.4) and extend numeric ranges of RECUR elements (e.g., BYMONTH, BYYEARDAY) according to the specified calendar system only when RSCALE is present.
         status: not_implemented
         maturity: none
         issue: "#988"
       - id: REQ-7529-4-2
-        summary: Parse and serialize the SKIP recurrence rule part (OMIT, BACKWARD, FORWARD; default OMIT) and reject SKIP when RSCALE is absent (SKIP MUST NOT be present unless RSCALE is present).
+        summary: Parse and serialize the SKIP recurrence rule part (OMIT, BACKWARD, FORWARD; ABNF case-insensitive; default OMIT), including with RSCALE=GREGORIAN for Gregorian leap days (Section 4.3.4), and reject SKIP when RSCALE is absent (SKIP MUST NOT be present unless RSCALE is present).
         status: not_implemented
         maturity: none
         issue: "#988"
       - id: REQ-7529-4-3
-        summary: Convert DTSTART from Gregorian into the RSCALE calendar system to expand recurrence instances and convert generated instances back to Gregorian while keeping DATE, DATE-TIME, PERIOD, RECURRENCE-ID, RDATE, and EXDATE values in Gregorian.
+        summary: Convert DTSTART from Gregorian into the RSCALE calendar system to expand recurrence instances for any RRULE-bearing component (including VTIMEZONE per Section 1) and convert generated instances back to Gregorian while keeping DTSTART, UNTIL, DATE, DATE-TIME, PERIOD, RECURRENCE-ID, RDATE, and EXDATE values in Gregorian.
         status: not_implemented
         maturity: none
         issue: "#988"
@@ -52,7 +52,7 @@ sections:
     title: Handling Leap Months
     requirements:
       - id: REQ-7529-4.2-1
-        summary: Parse, validate, serialize, and evaluate monthnum values with the "L" leap-month suffix (e.g., BYMONTH=5L) identifying a leap month following regular month 1..N, mapping accurately to underlying calendar library month numbering (e.g., ICU Hebrew month 6 -> 5L and months 7..13 -> 6..12).
+        summary: Parse, validate, serialize, and evaluate monthnum values with the ABNF case-insensitive "L" leap-month suffix (e.g., BYMONTH=5L) only when RSCALE is present, identifying a leap month following regular month 1..N and mapping accurately to underlying calendar library month numbering (e.g., ICU Hebrew month 6 -> 5L and months 7..13 -> 6..12).
         status: not_implemented
         maturity: none
         issue: "#988"
@@ -71,6 +71,15 @@ sections:
     requirements:
       - id: REQ-7529-6-1
         summary: Reject or fail safely on unrecognized RSCALE elements or unsupported calendar system values; when rejecting a component (recommended option 2), all overridden components sharing the same UID MUST also be rejected (and if falling back to non-recurring under option 3, overridden components SHOULD be rejected).
+        status: not_implemented
+        maturity: none
+        issue: "#988"
+
+  - id: "7"
+    title: Use with iTIP
+    requirements:
+      - id: REQ-7529-7-1
+        summary: When receiving an iTIP message with an unsupported RSCALE calendar system, reject the iTIP message with REQUEST-STATUS 3.1 (SHOULD) or, if accepted and treated as non-recurring, return an iTIP reply with REQUEST-STATUS 2.8 or 2.10 (SHOULD).
         status: not_implemented
         maturity: none
         issue: "#988"
