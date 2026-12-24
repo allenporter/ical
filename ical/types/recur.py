@@ -458,7 +458,9 @@ RRULE_WEEKDAY = {
     Weekday.SUNDAY: rrule.SU,
 }
 WEEKDAY_REGEX = re.compile(r"([-+]?[0-9]*)([A-Za-z]+)")
-MONTHNUM_REGEX = re.compile(r"([0-9]{1,2})([Ll]?)")
+# A leading "+" and leading zeros are tolerated, as integer parsing did before
+# leap months were supported.
+MONTHNUM_REGEX = re.compile(r"\+?0*([0-9]{1,2})([Ll]?)")
 RSCALE_REGEX = re.compile(r"[A-Za-z0-9-]+")
 
 RecurInputDict = dict[

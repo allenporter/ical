@@ -1752,6 +1752,19 @@ def test_plain_by_month_stays_int() -> None:
 
 
 @pytest.mark.parametrize(
+    ("rrule", "expected"),
+    [
+        ("FREQ=YEARLY;BYMONTH=+5", [5]),
+        ("FREQ=YEARLY;BYMONTH=012", [12]),
+    ],
+    ids=["plus-sign", "leading-zeros"],
+)
+def test_by_month_lenient_integer_forms(rrule: str, expected: list[int]) -> None:
+    """BYMONTH accepts a leading plus sign and leading zeros as integers."""
+    assert Recur.from_rrule(rrule).by_month == expected
+
+
+@pytest.mark.parametrize(
     "rrule",
     [
         "FREQ=YEARLY;SKIP=FORWARD",
