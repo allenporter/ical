@@ -28,9 +28,11 @@ sections:
     title: Relation
     requirements:
       - id: REQ-8984-1.4.10-1
-        summary: Enforce acyclic, linear first/next relation chains for split recurrence series (applied via iCalendar RELATED-TO).
-        status: implemented
-        maturity: production_grade
+        summary: Represent JSCalendar Relation JSON objects and enforce acyclic, linear first/next relation chains for split recurrence series.
+        status: not_implemented
+        maturity: none
+        issue: "#650"
+        details: "JSCalendar JSON Relation objects (@type: Relation) are not implemented (tracked in #650). I-K-008 (primary citation RFC 8984 Section 1.4.10) currently verifies only iCalendar RELATED-TO NEXT/FIRST split chains."
         invariants:
           - I-K-008
 
@@ -60,16 +62,19 @@ sections:
     title: relatedTo
     requirements:
       - id: REQ-8984-4.1.3-1
-        summary: Link split recurrence segments via first/next relations without mutating prior occurrences on THIS_AND_FUTURE edits.
-        status: implemented
-        maturity: production_grade
+        summary: Represent JSCalendar relatedTo JSON links for split recurrence segments via first/next relations without mutating prior occurrences on THIS_AND_FUTURE edits.
+        status: not_implemented
+        maturity: none
+        issue: "#650"
+        details: "JSCalendar JSON relatedTo property is not implemented (tracked in #650). I-T-007 (primary citation RFC 8984 Section 4.1.3) currently verifies only iCalendar RELATED-TO NEXT/FIRST links on THIS_AND_FUTURE splits."
         invariants:
-          - I-T-003
           - I-T-007
       - id: REQ-8984-4.1.3-2
-        summary: Preserve occurrence slots on metadata-only THIS_AND_FUTURE edits.
-        status: implemented
-        maturity: production_grade
+        summary: Preserve occurrence slots on metadata-only THIS_AND_FUTURE edits across JSCalendar relatedTo segments.
+        status: not_implemented
+        maturity: none
+        issue: "#650"
+        details: "JSCalendar JSON relatedTo and recurrenceOverrides are not implemented (tracked in #650). I-T-004 (primary citation RFC 8984 Section 4.1.3) currently verifies only iCalendar local-store metadata-only THIS_AND_FUTURE edits."
         invariants:
           - I-T-004
 
@@ -99,9 +104,11 @@ sections:
     title: recurrenceId
     requirements:
       - id: REQ-8984-4.3.1-1
-        summary: Recurrence override instances (recurrenceId) MUST NOT carry recurrence rules or exception/recurrence date sets.
-        status: implemented
-        maturity: production_grade
+        summary: JSCalendar recurrence override instances (recurrenceId) MUST NOT carry recurrence rules or exception/recurrence date sets.
+        status: not_implemented
+        maturity: none
+        issue: "#650"
+        details: "JSCalendar JSON recurrenceId property is not implemented (tracked in #650). I-C-006 (primary citation RFC 8984 Section 4.3.1) currently verifies only iCalendar RECURRENCE-ID components."
         invariants:
           - I-C-006
 
