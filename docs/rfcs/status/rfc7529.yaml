@@ -23,16 +23,22 @@ sections:
         status: not_implemented
         maturity: none
         issue: "#988"
+        invariants:
+          - I-W-022
       - id: REQ-7529-4-2
         summary: Parse and serialize the SKIP recurrence rule part (OMIT, BACKWARD, FORWARD; ABNF case-insensitive; default OMIT), including with RSCALE=GREGORIAN for Gregorian leap days (Section 4.3.4), and reject SKIP when RSCALE is absent (SKIP MUST NOT be present unless RSCALE is present).
         status: not_implemented
         maturity: none
         issue: "#988"
+        invariants:
+          - I-W-022
       - id: REQ-7529-4-3
         summary: Convert DTSTART from Gregorian into the RSCALE calendar system to expand recurrence instances for any RRULE-bearing component (including VTIMEZONE per Section 1) and convert generated instances back to Gregorian while keeping DTSTART, UNTIL, DATE, DATE-TIME, PERIOD, RECURRENCE-ID, RDATE, and EXDATE values in Gregorian.
         status: not_implemented
         maturity: none
         issue: "#988"
+        invariants:
+          - I-W-023
 
   - id: "4.1"
     title: Skipping Invalid Dates
@@ -42,11 +48,15 @@ sections:
         status: not_implemented
         maturity: none
         issue: "#988"
+        invariants:
+          - I-W-023
       - id: REQ-7529-4.1-2
         summary: Apply invalid-month SKIP immediately after BYMONTH (before BYWEEKNO, BYYEARDAY, and BYMONTHDAY) and invalid-day SKIP immediately after BYMONTHDAY (before BYDAY, BYHOUR, BYMINUTE, BYSECOND, BYSETPOS, COUNT, and UNTIL) in RFC 7529 Section 4.1 processing order.
         status: not_implemented
         maturity: none
         issue: "#988"
+        invariants:
+          - I-W-023
 
   - id: "4.2"
     title: Handling Leap Months
@@ -56,6 +66,8 @@ sections:
         status: not_implemented
         maturity: none
         issue: "#988"
+        invariants:
+          - I-W-022
 
   - id: "5"
     title: Registering Calendar Systems
@@ -65,6 +77,8 @@ sections:
         status: not_implemented
         maturity: none
         issue: "#988"
+        invariants:
+          - I-W-024
 
   - id: "6"
     title: Compatibility
@@ -74,6 +88,8 @@ sections:
         status: not_implemented
         maturity: none
         issue: "#988"
+        invariants:
+          - I-W-024
 
   - id: "7"
     title: Use with iTIP
@@ -83,3 +99,5 @@ sections:
         status: not_implemented
         maturity: none
         issue: "#988"
+        invariants:
+          - I-W-024

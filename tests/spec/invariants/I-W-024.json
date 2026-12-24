@@ -1,0 +1,95 @@
+{
+  "id": "I-W-024",
+  "title": "RFC 7529 CLDR Naming, Unsupported RSCALE Compatibility Safety, and iTIP REQUEST-STATUS",
+  "scope": "WIRE",
+  "authority": "RFC_7529",
+  "citations": [
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 5",
+      "line_start": 693,
+      "line_end": 712,
+      "verbatim_quote": "This specification uses the Unicode Consortium's registry of calendar\n   systems [UNICODE.CLDR] to define valid values for the \"RSCALE\"\n   element of an \"RRULE\".  Note that the underscore character \"_\" is\n   never used in CLDR-based calendar system names.  New values can be\n   added to this registry following Unicode Consortium rules.  It is\n   expected that many implementations of non-Gregorian calendars will\n   use software libraries provided by Unicode (ICU) [UNICODE.ICU], and\n   hence it makes sense to reuse their registry rather than creating a\n   new one.  \"RSCALE\" values are case insensitive, but uppercase is\n   preferred.\n\n   CLDR supports the use of \"alias\" values as alternative names for\n   specific calendar systems.  These alias values can be used as\n   \"RSCALE\" values and are treated the same as the equivalent CLDR\n   calendar system they are an alias for.\n\n   When using the CLDR data, calendar agents SHOULD take into account\n   the \"deprecated\" value and use the alternative \"preferred\" calendar\n   system.  In particular, the \"islamicc\" calendar system is considered\n   deprecated in favor of the \"islamic-civil\" calendar system."
+    },
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 6",
+      "line_start": 716,
+      "line_end": 737,
+      "verbatim_quote": "For calendar user agents that do not support the \"RSCALE\" element, or\n   do not support the calendar system specified by the \"RSCALE\" element\n   value, the following behaviors are possible when processing iCalendar\n   data:\n\n   1.  The calendar user agent can reject the entire iCalendar object\n       within which at least one iCalendar component uses the\n       unrecognized \"RSCALE\" element or element value.\n\n   2.  The calendar user agent can reject just the iCalendar components\n       containing an unrecognized \"RSCALE\" element or element value.\n       Note that any overridden components associated with those\n       rejected components MUST also be rejected (i.e., any other\n       components with the same \"UID\" property value as the one with the\n       unrecognized \"RSCALE\" element or element value).\n\n   3.  The calendar user agent can fall back to a non-recurring behavior\n       for the iCalendar component containing the unrecognized \"RSCALE\"\n       element or element value (effectively ignoring the \"RRULE\"\n       property).  However, any overridden components SHOULD be rejected\n       as they would represent \"orphaned\" instances that would seem to\n       be out of place."
+    },
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 7",
+      "line_start": 776,
+      "line_end": 790,
+      "verbatim_quote": "For calendar user agents that support the \"RSCALE\" element but do not\n   support the calendar system specified by the \"RSCALE\" element value,\n   the following can occur:\n\n      The iTIP message SHOULD be rejected, returning a \"REQUEST-STATUS\"\n      property set to the \"3.1\" status code (as per Section 3.6.14 of\n      [RFC5546]).\n\n      If the iTIP message is accepted and the calendar component treated\n      as non-recurring, an iTIP reply with a \"REQUEST-STATUS\" property\n      set to the \"2.8\" or \"2.10\" status codes (as per Sections 3.6.9 or\n      3.6.11, respectively, of [RFC5546]) SHOULD be returned."
+    }
+  ],
+  "statement": "Non-experimental RSCALE values use registered Unicode CLDR calendar names (no underscore '_', case-insensitive, treating deprecated aliases such as ISLAMICC equivalently to preferred names like ISLAMIC-CIVIL); unsupported RSCALE values are never silently expanded or downgraded as Gregorian, and when a component with unsupported RSCALE is rejected under Section 6 Option 2 all overridden components sharing its UID MUST also be rejected; and iTIP REPLY messages for unsupported RSCALE carry REQUEST-STATUS 3.1 (rejected) or 2.8/2.10 (non-recurring fallback).",
+  "rationale": "Enforcing CLDR naming, atomic UID-level rejection of unsupported RSCALE series, and explicit iTIP REQUEST-STATUS codes prevents silent calendar-scale corruption and orphaned recurrence overrides across heterogeneous clients.",
+  "check": "wire_rfc7529_cldr_compat_and_itip",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "cldr_deprecated_alias_canonicalized_to_preferred",
+      "description": "Deprecated CLDR alias ISLAMICC is canonicalized to preferred ISLAMIC-CIVIL on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:islamic-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250301\r\nRRULE:RSCALE=islamicc;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:islamic-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250301\r\nRRULE:RSCALE=ISLAMIC-CIVIL;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "option2_rejects_master_and_all_same_uid_overrides",
+      "description": "Unsupported X-CUSTOM RSCALE master and its RECURRENCE-ID override are both rejected while unrelated UID survives.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:unsup-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=X-CUSTOM;FREQ=YEARLY\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:unsup-1\r\nDTSTAMP:20250101T000000Z\r\nRECURRENCE-ID;VALUE=DATE:20250101\r\nDTSTART;VALUE=DATE:20250102\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:keep-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250501\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:keep-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250501\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "itip_reply_rejects_unsupported_rscale_with_3_1",
+      "description": "iTIP METHOD:REPLY rejects unsupported RSCALE with REQUEST-STATUS 3.1.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:itip-unsup-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=X-MARS;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\nUID:itip-unsup-1\r\nDTSTAMP:20250101T000000Z\r\nREQUEST-STATUS:3.1;Invalid property value;RSCALE=X-MARS\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "itip_reply_non_recurring_fallback_with_2_8",
+      "description": "iTIP METHOD:REPLY accepting unsupported RSCALE as non-recurring returns REQUEST-STATUS 2.8.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:itip-unsup-2\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=X-MARS;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\nUID:itip-unsup-2\r\nDTSTAMP:20250101T000000Z\r\nREQUEST-STATUS:2.8;Success, repeating event ignored. Scheduled as a single event.\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "cldr_name_contains_underscore",
+      "description": "RSCALE uses underscore 'ISLAMIC_CIVIL' instead of CLDR hyphenated 'ISLAMIC-CIVIL'.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bad-cldr-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=ISLAMIC_CIVIL;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unregistered_non_x_rscale_name",
+      "description": "RSCALE uses unregistered non-X calendar name 'LUNAR-CUSTOM' not in CLDR.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bad-cldr-2\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=LUNAR-CUSTOM;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "option2_leaves_orphaned_override_same_uid",
+      "description": "Master with unsupported RSCALE is rejected, but its RECURRENCE-ID override with the same UID is kept.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:orphan-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=X-CUSTOM;FREQ=YEARLY\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:orphan-1\r\nDTSTAMP:20250101T000000Z\r\nRECURRENCE-ID;VALUE=DATE:20250101\r\nDTSTART;VALUE=DATE:20250102\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:orphan-1\r\nDTSTAMP:20250101T000000Z\r\nRECURRENCE-ID;VALUE=DATE:20250101\r\nDTSTART;VALUE=DATE:20250102\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unsupported_rscale_silently_expanded_as_gregorian",
+      "description": "Unsupported X-CUSTOM RSCALE is silently expanded into multiple Gregorian yearly instances.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:silent-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=X-CUSTOM;FREQ=YEARLY;COUNT=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:silent-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:silent-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20260101\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unsupported_rscale_silently_downgraded_to_plain_rrule",
+      "description": "Unsupported X-CUSTOM RSCALE is stripped leaving a plain Gregorian RRULE.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:strip-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=X-CUSTOM;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:strip-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "itip_reply_reports_unqualified_2_0_for_unsupported_rscale",
+      "description": "iTIP METHOD:REPLY returns 2.0 (Success) instead of 3.1/2.8/2.10 for an unsupported RSCALE.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:itip-bad-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=X-MARS;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\nUID:itip-bad-1\r\nDTSTAMP:20250101T000000Z\r\nREQUEST-STATUS:2.0;Success\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
