@@ -98,6 +98,34 @@ def _split_norm(
     return comparable_in_series(split_dt, tzinfo_of(dtstart))
 
 
+# Identity, recurrence, revision, and timing fields that are computed by the
+# split plan rather than inherited from a pre-existing THISANDFUTURE override.
+_TAF_INHERIT_EXCLUDED_FIELDS = frozenset(
+    {
+        "uid",
+        "recurrence_id",
+        "rrule",
+        "rdate",
+        "exdate",
+        "related_to",
+        "dtstamp",
+        "created",
+        "last_modified",
+        "sequence",
+        "dtstart",
+        "dtend",
+        "due",
+        "duration",
+    }
+)
+
+# Identity and revision metadata managed by the store rather than copied from
+# caller patch items during edit().
+_BASE_UPDATE_EXCLUDED_FIELDS = frozenset(
+    {"dtstamp", "uid", "sequence", "created", "last_modified"}
+)
+
+
 def _inherit_this_and_future_override(
     items: list[_T],
     store_item: _T,
@@ -108,24 +136,13 @@ def _inherit_this_and_future_override(
     if taf is None:
         return store_item, store_item, orig_slot
     taf_override, shift_fn = taf
-    inherited_props = taf_override.model_dump(
-        exclude={
-            "uid",
-            "recurrence_id",
-            "rrule",
-            "rdate",
-            "exdate",
-            "related_to",
-            "dtstamp",
-            "created",
-            "last_modified",
-            "sequence",
-            "dtstart",
-            "dtend",
-            "due",
-            "duration",
-        }
-    )
+    # Copy live field values rather than via model_dump() so nested Pydantic
+    # models stay typed instances on the intermediate base_item.
+    inherited_props = {
+        field: getattr(taf_override, field)
+        for field in type(taf_override).model_fields
+        if field not in _TAF_INHERIT_EXCLUDED_FIELDS
+    }
     base_item = cast(_T, store_item.model_copy(update=inherited_props))
     effective_slot = shift_fn(orig_slot) if shift_fn is not None else orig_slot
     return base_item, taf_override, effective_slot
@@ -136,10 +153,13 @@ def _base_update(
     item: Event | Todo,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build (partial_update, update) with common revision metadata and field fixes."""
-    partial_update = item.model_dump(
-        exclude_unset=True,
-        exclude={"dtstamp", "uid", "sequence", "created", "last_modified"},
-    )
+    # Extract live field values via model_fields_set rather than model_dump()
+    # so nested Pydantic models (Recur, RelatedTo, Period, etc.) stay typed.
+    partial_update = {
+        field: getattr(item, field)
+        for field in item.model_fields_set
+        if field not in _BASE_UPDATE_EXCLUDED_FIELDS
+    }
     _LOGGER.debug("Preparing update update=%s", item)
     update: dict[str, Any] = {
         "created": store_item.created or store_item.dtstamp,
@@ -161,8 +181,6 @@ def _base_update(
             update["completed"] = item.dtstamp
         if store_item.completed and item.status != TodoStatus.COMPLETED:
             update["completed"] = None
-    if rrule := update.get("rrule"):
-        update["rrule"] = Recur.model_validate(rrule)
     # RFC 5545 §3.6.1 / §3.6.2: DTEND/DUE and DURATION are mutually exclusive.
     # Switching from one to the other via a partial edit clears the old field.
     end_field = "due" if isinstance(store_item, Todo) else "dtend"

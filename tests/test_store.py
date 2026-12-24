@@ -17,6 +17,7 @@ from freezegun.api import FrozenDateTimeFactory
 from syrupy import SnapshotAssertion
 
 from ical._recur_range import active_this_and_future_override
+from ical.alarm import Alarm
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
@@ -32,7 +33,7 @@ from ical.store import (
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.timezone import IcsTimezoneInfo, Observance, Timezone
 from ical.types.recur import Range, Recur, RecurrenceId
-from ical.types import Period, RelationshipType, RelatedTo, UtcOffset
+from ical.types import Geo, Period, RelationshipType, RelatedTo, UtcOffset
 
 TZ = zoneinfo.ZoneInfo("America/Los_Angeles")
 
@@ -5225,3 +5226,100 @@ def test_active_this_and_future_override_respects_recurring_sequence_tiebreak() 
         )
         is None
     )
+
+
+def test_this_and_future_split_preserves_patch_related_to(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """THIS_AND_FUTURE edit with related_to keeps typed RelatedTo instances."""
+    store.add(
+        Event(
+            uid="seg-1",
+            summary="Phase 1",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+    store.edit(
+        "seg-1",
+        Event(
+            uid="seg-2",
+            summary="Phase 2",
+            related_to=[RelatedTo(uid="parent-1", reltype=RelationshipType.PARENT)],
+        ),
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    by_uid = {e.uid: e for e in calendar.events}
+    assert by_uid["seg-1"].related_to == [
+        RelatedTo(uid="seg-2", reltype=RelationshipType.NEXT)
+    ]
+    assert by_uid["seg-2"].related_to == [
+        RelatedTo(uid="parent-1", reltype=RelationshipType.PARENT),
+        RelatedTo(uid="seg-1", reltype=RelationshipType.FIRST),
+    ]
+    assert [(e.summary, e.dtstart) for e in calendar.timeline] == [
+        ("Phase 1", datetime.datetime(2025, 5, 1, 9, 0)),
+        ("Phase 1", datetime.datetime(2025, 5, 2, 9, 0)),
+        ("Phase 2", datetime.datetime(2025, 5, 3, 9, 0)),
+        ("Phase 2", datetime.datetime(2025, 5, 4, 9, 0)),
+    ]
+
+
+def test_this_and_future_split_inherits_override_nested_models(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """THIS_AND_FUTURE split after a THISANDFUTURE override inherits nested models."""
+    alarm = Alarm(
+        action="DISPLAY",
+        description="Reminder",
+        trigger=datetime.timedelta(minutes=-15),
+    )
+    geo = Geo(lat=37.0, lng=-122.0)
+    calendar.events.extend(
+        [
+            Event(
+                uid="taf-nested",
+                summary="Master",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+            ),
+            Event(
+                uid="taf-nested",
+                summary="Override",
+                recurrence_id=RecurrenceId(
+                    "20250502T090000Z",
+                    tzinfo=datetime.UTC,
+                    range=Range.THIS_AND_FUTURE,
+                ),
+                dtstart=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 2, 11, 0, tzinfo=datetime.UTC),
+                alarm=[alarm],
+                geo=geo,
+            ),
+        ]
+    )
+
+    store.edit(
+        "taf-nested",
+        Event(uid="taf-split", summary="Split"),
+        recurrence_id="20250503T090000Z",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    split = next(e for e in calendar.events if e.uid == "taf-split")
+    assert split.alarm == [alarm]
+    assert split.geo == geo
+    assert [
+        (ev.start.isoformat(), ev.summary) for ev in calendar.timeline_tz(datetime.UTC)
+    ] == [
+        ("2025-05-01T09:00:00+00:00", "Master"),
+        ("2025-05-02T10:00:00+00:00", "Override"),
+        ("2025-05-03T10:00:00+00:00", "Split"),
+        ("2025-05-04T10:00:00+00:00", "Split"),
+    ]
