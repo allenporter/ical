@@ -531,13 +531,6 @@ def test_differential_abnf_rejects_malformed_contentlines(line: str) -> None:
         list(parse_contentlines([line]))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "ical.parsing.property._parse_params exits at EOL on trailing ';' "
-        "without requiring the RFC 5545 §3.1 ':' value delimiter"
-    ),
-)
 @given(line=_TRAILING_SEMICOLON_NO_COLON_LINE)
 def test_differential_abnf_rejects_trailing_semicolon_without_colon(line: str) -> None:
     """Lines ending in ';' without a ':' value delimiter must be rejected by both parsers."""

@@ -242,9 +242,12 @@ def _parse_params(line: str, pos: int) -> tuple[list[tuple[str, list[str]]], int
         raw_params.append((param_name, param_values))
 
         if delimiter == ":":
-            break
+            return raw_params, pos
 
-    return raw_params, pos
+    raise CalendarParseError(
+        "Unexpected end of line: missing ':' value delimiter.",
+        detailed_error=line,
+    )
 
 
 def _validate_and_decode_params(
