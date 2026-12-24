@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Any
 
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -47,15 +46,15 @@ class Conference(BaseModel):
     __parse_property_value__ = dataclasses.asdict
 
     @classmethod
-    def __encode_property__(cls, model_data: dict[str, Any]) -> ParsedProperty:
+    def __encode_property__(cls, value: Conference) -> ParsedProperty:
         """Encode the property."""
         # RFC 7986 §5.11: CONFERENCE has no default value type; VALUE=URI is required.
         params = [ParsedPropertyParameter(name="VALUE", values=["URI"])]
-        if extra_params := encode_model_property_params(cls.model_fields, model_data):
+        if extra_params := encode_model_property_params(value):
             params.extend(extra_params)
         return ParsedProperty(
             name="",
-            value=str(model_data.pop("value")),
+            value=str(value.uri),
             params=params,
         )
 

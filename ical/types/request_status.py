@@ -48,3 +48,8 @@ class RequestStatus:
             exdata = TextEncoder.__encode_property__(value.exdata).value
             result += f";{exdata}"
         return result
+
+    @classmethod
+    def __encode_property__(cls, value: RequestStatus) -> ParsedProperty:
+        """Encode a RequestStatus value as a ParsedProperty."""
+        return ParsedProperty(name="", value=cls.__encode_property_json__(value))

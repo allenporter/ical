@@ -17,6 +17,8 @@ from .data_types import DATA_TYPE, encode_model_property_params
 from .parsing import parse_parameter_values
 from .uri import Uri
 
+_VALUE_FIELDS = frozenset({"uri", "content"})
+
 
 class Display(ExtensibleEnum):
     """The display parameter for an image."""
@@ -97,27 +99,23 @@ class Image(BaseModel):
     __parse_property_value__ = dataclasses.asdict
 
     @classmethod
-    def __encode_property__(cls, model_data: dict[str, Any]) -> ParsedProperty:
+    def __encode_property__(cls, value: Image) -> ParsedProperty:
         """Encode the property."""
-        content = model_data.pop("content", None)
-        uri = model_data.pop("uri", None)
-
-        if content is not None:
-            if isinstance(content, bytes):
-                value = base64.b64encode(content).decode("ascii")
-            else:
-                value = content
-            model_data["VALUE"] = "BINARY"
-            model_data["ENCODING"] = "BASE64"
-        elif uri is not None:
-            value = str(uri)
+        overrides: dict[str, str] | None = None
+        if value.content is not None:
+            encoded_value = base64.b64encode(value.content).decode("ascii")
+            overrides = {"VALUE": "BINARY", "ENCODING": "BASE64"}
+        elif value.uri is not None:
+            encoded_value = str(value.uri)
         else:
-            value = ""
+            encoded_value = ""
 
         return ParsedProperty(
             name="",
-            value=value,
-            params=encode_model_property_params(cls.model_fields, model_data),
+            value=encoded_value,
+            params=encode_model_property_params(
+                value, exclude=_VALUE_FIELDS, overrides=overrides
+            ),
         )
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)

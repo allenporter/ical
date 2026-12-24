@@ -10,8 +10,12 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.component import ComponentModel
 from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.freebusy import FreeBusy
+from ical.journal import Journal
 from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
+from ical.recurrence import Recurrences
+from ical.todo import Todo
 from ical.types import Frequency, Period, Recur
 
 
@@ -703,4 +707,83 @@ END:VCALENDAR
     assert _occurrences(calendar) == [
         datetime.datetime(2025, 7, 15, 14, 0, tzinfo=denver),
         datetime.datetime(2025, 7, 18, 14, 0, tzinfo=denver),
+    ]
+
+
+def test_property_params_not_leaked_into_model_dump_and_preserved_across_encodes() -> (
+    None
+):
+    """Preserved TEXT params are not smuggled in model_dump and survive repeated encodes."""
+    event = Event.model_validate(
+        {
+            "uid": "params-1",
+            "dtstamp": [ParsedProperty(name="dtstamp", value="20250101T000000Z")],
+            "dtstart": [ParsedProperty(name="dtstart", value="20250101T100000Z")],
+            "summary": [
+                ParsedProperty(
+                    name="summary",
+                    value="Bonjour",
+                    params=[ParsedPropertyParameter(name="LANGUAGE", values=["fr"])],
+                )
+            ],
+        }
+    )
+    dumped = event.model_dump(mode="json", context={"ics": True})
+    assert "__property_params__" not in dumped
+    assert dumped["summary"] == "Bonjour"
+
+    first = event.__encode_component_root__()
+    second = event.__encode_component_root__()
+    expected_params = [ParsedPropertyParameter(name="LANGUAGE", values=["fr"])]
+    first_summary = next(p for p in first.properties if p.name == "summary")
+    second_summary = next(p for p in second.properties if p.name == "summary")
+    assert first_summary.params == expected_params
+    assert second_summary.params == expected_params
+    assert first_summary.params is not second_summary.params
+    assert first_summary.params[0].values is not second_summary.params[0].values
+
+
+@pytest.mark.parametrize(
+    "component_cls",
+    [Event, Todo, Journal, Recurrences],
+    ids=["event", "todo", "journal", "recurrences"],
+)
+def test_rdate_period_emits_value_period_on_all_rdate_components(
+    component_cls: type[Event | Todo | Journal | Recurrences],
+) -> None:
+    """All components using RDateList emit VALUE=PERIOD only for Period items."""
+    period = Period(
+        start=datetime.datetime(2025, 1, 5, 14, 0, tzinfo=_UTC),
+        duration=datetime.timedelta(hours=1),
+    )
+    dt = datetime.datetime(2025, 1, 6, 14, 0, tzinfo=_UTC)
+    component = component_cls(dtstart=dt, rdate=[period, dt])
+    encoded = component.__encode_component_root__()
+    rdate_props = [p for p in encoded.properties if p.name == "rdate"]
+    assert len(rdate_props) == 2
+    assert rdate_props[0].params == [
+        ParsedPropertyParameter(name="VALUE", values=["PERIOD"])
+    ]
+    assert rdate_props[1].params is None
+
+
+def test_freebusy_period_omits_value_period() -> None:
+    """FREEBUSY defaults to PERIOD and does not emit VALUE=PERIOD."""
+    fb = FreeBusy(
+        uid="fb-1",
+        freebusy=[
+            Period(
+                start=datetime.datetime(2025, 1, 5, 14, 0, tzinfo=_UTC),
+                end=datetime.datetime(2025, 1, 5, 15, 0, tzinfo=_UTC),
+            )
+        ],
+    )
+    encoded = fb.__encode_component_root__()
+    fb_props = [p for p in encoded.properties if p.name == "freebusy"]
+    assert fb_props == [
+        ParsedProperty(
+            name="freebusy",
+            value="20250105T140000Z/20250105T150000Z",
+            params=None,
+        )
     ]

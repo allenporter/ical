@@ -2,7 +2,6 @@
 
 import re
 from dataclasses import dataclass
-from typing import Any
 
 from ical.parsing.property import (
     ParsedProperty,
@@ -40,29 +39,25 @@ class ExtraPropertyEncoder:
         return ExtraProperty
 
     @classmethod
-    def __encode_property__(cls, value: Any) -> ParsedProperty:
-        """Encoded the property from the object model to the ics string value."""
-        if not isinstance(value, dict):
-            raise ValueError(f"Invalid extra property: {value}")
-        name = value["name"]
-        if not _VALID_NAME_RE.fullmatch(name):
-            raise ValueError(f"Invalid RFC 5545 property name: {name!r}")
-        raw_value = value["value"]
+    def __encode_property__(cls, value: ExtraProperty) -> ParsedProperty:
+        """Encode an ExtraProperty into a ParsedProperty."""
+        if not _VALID_NAME_RE.fullmatch(value.name):
+            raise ValueError(f"Invalid RFC 5545 property name: {value.name!r}")
+        raw_value = value.value
         if "\n" in raw_value:
             raw_value = raw_value.replace("\r\n", "\\n").replace("\n", "\\n")
         raw_value = RE_CONTROL_CHARS.sub("", raw_value)
         params: list[ParsedPropertyParameter] | None = None
-        if value.get("params"):
+        if value.params:
             params = []
-            for param in value["params"]:
-                param_name = param["name"]
-                if not _VALID_NAME_RE.fullmatch(param_name):
-                    raise ValueError(f"Invalid RFC 5545 parameter name: {param_name!r}")
+            for param in value.params:
+                if not _VALID_NAME_RE.fullmatch(param.name):
+                    raise ValueError(f"Invalid RFC 5545 parameter name: {param.name!r}")
                 params.append(
-                    ParsedPropertyParameter(name=param_name, values=param["values"])
+                    ParsedPropertyParameter(name=param.name, values=list(param.values))
                 )
         return ParsedProperty(
-            name=name,
+            name=value.name,
             value=raw_value,
             params=params,
         )

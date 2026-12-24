@@ -23,6 +23,7 @@ from typing import Any, Self
 from pydantic import Field, field_validator, model_validator
 
 from ical.parse_context import get_parse_context
+from ical.parsing.component import ParsedComponent
 
 from .alarm import Alarm
 from .component import (
@@ -30,6 +31,7 @@ from .component import (
     DateOrDateTime,
     ExDateList,
     RDateList,
+    add_rdate_period_value_param,
     validate_component_list,
     validate_duration_unit,
     validate_until_dtstart,
@@ -314,6 +316,12 @@ class Event(ComponentModel):
         if "end" in data:
             data["dtend"] = data.pop("end")
         super().__init__(**data)
+
+    def __encode_component__(self, name: str) -> ParsedComponent:
+        """Encode event component with VALUE=PERIOD on Period RDATE entries."""
+        return add_rdate_period_value_param(
+            super().__encode_component__(name), self.rdate
+        )
 
     @property
     def start(self) -> datetime.datetime | datetime.date:

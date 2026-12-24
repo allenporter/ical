@@ -28,6 +28,7 @@ from .component import (
     DateOrDateTime,
     ExDateList,
     RDateList,
+    add_rdate_period_value_param,
     adjust_rule_until,
     align_recurrence_dates,
     validate_recurrence_dates,
@@ -101,6 +102,12 @@ class Recurrences(ComponentModel):
             [build_rrule(rule, dtstart) for rule in rrule],
             rdate,
             exdate,
+        )
+
+    def __encode_component__(self, name: str) -> ParsedComponent:
+        """Encode recurrences component with VALUE=PERIOD on Period RDATE entries."""
+        return add_rdate_period_value_param(
+            super().__encode_component__(name), self.rdate
         )
 
     def ics(self) -> list[str]:

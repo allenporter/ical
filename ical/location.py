@@ -58,12 +58,9 @@ class Location(ComponentModel):
             return super()._parse_property(field_type, name, sub_props)
         return super()._parse_property(field_type, name, props)
 
-    @classmethod
-    def __encode_component__(
-        cls, name: str, model_data: dict[str, Any]
-    ) -> ParsedComponent:
+    def __encode_component__(self, name: str) -> ParsedComponent:
         """Encode VLOCATION with LOCATION-TYPE joined into a single property line."""
-        component = super().__encode_component__(name, model_data)
+        component = super().__encode_component__(name)
         loc_types = [p for p in component.properties if p.name == _LOCATION_TYPE]
         if len(loc_types) > 1:
             loc_types[0].value = ",".join(p.value for p in loc_types)

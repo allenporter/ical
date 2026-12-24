@@ -17,10 +17,12 @@ from .component import (
     DateOrDateTime,
     ExDateList,
     RDateList,
+    add_rdate_period_value_param,
     validate_until_dtstart,
     validate_recurrence_dates,
 )
 from .location import Location
+from .parsing.component import ParsedComponent
 from .types import (
     Attachment,
     CalAddress,
@@ -128,6 +130,12 @@ class Journal(ComponentModel):
         if "start" in data:
             data["dtstart"] = data.pop("start")
         super().__init__(**data)
+
+    def __encode_component__(self, name: str) -> ParsedComponent:
+        """Encode journal component with VALUE=PERIOD on Period RDATE entries."""
+        return add_rdate_period_value_param(
+            super().__encode_component__(name), self.rdate
+        )
 
     @property
     def start(self) -> datetime.datetime | datetime.date:

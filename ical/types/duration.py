@@ -2,6 +2,7 @@
 
 import datetime
 import re
+from typing import Any
 
 from ical.parse_context import get_parse_context
 from ical.parsing.property import ParsedProperty
@@ -111,3 +112,10 @@ class DurationEncoder:
             if seconds != 0:
                 parts.append(f"{seconds}S")
         return "".join(parts)
+
+    @classmethod
+    def __encode_property__(cls, value: Any) -> ParsedProperty | None:
+        """Encode a datetime.timedelta into a ParsedProperty."""
+        if not isinstance(value, datetime.timedelta):
+            return None
+        return ParsedProperty(name="", value=cls.__encode_property_json__(value))

@@ -19,6 +19,7 @@ from pydantic import Field, field_validator, model_validator
 from pydantic.fields import FieldInfo
 
 from ical.parse_context import get_parse_context
+from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty
 
 from .alarm import Alarm
@@ -27,6 +28,7 @@ from .component import (
     DateOrDateTime,
     ExDateList,
     RDateList,
+    add_rdate_period_value_param,
     validate_component_list,
     validate_duration_unit,
     validate_until_dtstart,
@@ -253,6 +255,12 @@ class Todo(ComponentModel):
         if "start" in data:
             data["dtstart"] = data.pop("start")
         super().__init__(**data)
+
+    def __encode_component__(self, name: str) -> ParsedComponent:
+        """Encode todo component with VALUE=PERIOD on Period RDATE entries."""
+        return add_rdate_period_value_param(
+            super().__encode_component__(name), self.rdate
+        )
 
     @property
     def start(self) -> datetime.datetime | datetime.date | None:

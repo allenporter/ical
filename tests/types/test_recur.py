@@ -1104,6 +1104,17 @@ def test_recur_model_dump_preserves_until_tzinfo_without_ics_context() -> None:
     assert dumped_until.tzinfo == ny
 
 
+def test_recur_model_dump_ics_context_normalizes_until_to_utc() -> None:
+    """ICS-context JSON dump normalizes timezone-aware Recur.until to UTC."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    until = datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=ny)
+    recur = Recur(freq=Frequency.DAILY, until=until)
+    assert (
+        recur.model_dump(mode="json", context={"ics": True})["until"]
+        == "20250510T130000Z"
+    )
+
+
 @pytest.mark.parametrize(
     "recur",
     [
