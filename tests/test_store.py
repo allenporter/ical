@@ -5917,3 +5917,49 @@ def test_store_dtstamp_factory_monkeypatch(
     ics = IcsCalendarStream.calendar_to_ics(calendar)
     assert "DTSTAMP:20250509T120000Z" in ics
     assert "LAST-MODIFIED:20250509T120000Z" in ics
+
+
+def test_edit_instance_of_unknown_rscale_raises(store: EventStore) -> None:
+    """Editing one instance of a series that can't be expanded is an error."""
+    store.add(
+        Event(
+            uid="series",
+            summary="Yearly",
+            dtstart=datetime.date(2024, 3, 24),
+            rrule=Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"),
+        )
+    )
+    with pytest.raises(EventStoreError, match="X-UNKNOWN"):
+        store.edit("series", Event(summary="Moved"), recurrence_id="20250324")
+
+
+def test_delete_instance_of_unknown_rscale_raises(store: EventStore) -> None:
+    """Deleting one instance of a series that can't be expanded is an error."""
+    store.add(
+        Event(
+            uid="series",
+            summary="Yearly",
+            dtstart=datetime.date(2024, 3, 24),
+            rrule=Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"),
+        )
+    )
+    with pytest.raises(EventStoreError, match="X-UNKNOWN"):
+        store.delete("series", recurrence_id="20250324")
+
+
+def test_edit_whole_series_keeps_rscale(calendar: Calendar, store: EventStore) -> None:
+    """A whole-series edit keeps the RSCALE rule of a series that can't be expanded."""
+    store.add(
+        Event(
+            uid="series",
+            summary="Yearly",
+            dtstart=datetime.date(2024, 3, 24),
+            rrule=Recur.from_rrule(
+                "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;BYMONTHDAY=8;SKIP=FORWARD"
+            ),
+        )
+    )
+    store.edit("series", Event(summary="Renamed"))
+    ics = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "RRULE:FREQ=YEARLY;BYMONTHDAY=8;BYMONTH=5L;RSCALE=HEBREW;SKIP=FORWARD" in ics
+    assert "SUMMARY:Renamed" in ics

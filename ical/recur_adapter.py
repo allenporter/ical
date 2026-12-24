@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Iterator
 from typing import Generic, TypeVar
 
 from ._iter_combinators import SpanOrderedItem
+from ._iter_rrule import rule_is_expandable
 from .iter import (
     MergedIterable,
     RecurIterable,
@@ -199,6 +200,16 @@ def items_by_uid(items: list[ItemType]) -> dict[str, list[ItemType]]:
     return items_by_uid
 
 
+def _has_unexpandable_master(uid_items: list[ItemType]) -> bool:
+    """Return True if the series master has a rule that can't be expanded."""
+    return any(
+        item.recurrence_id is None
+        and (rule := item.rrule) is not None
+        and not rule_is_expandable(rule)
+        for item in uid_items
+    )
+
+
 def merge_and_expand_items(
     items: list[ItemType], tzinfo: datetime.tzinfo
 ) -> Iterable[SpanOrderedItem[ItemType]]:
@@ -218,6 +229,10 @@ def merge_and_expand_items(
     iters: list[Iterable[SpanOrderedItem[ItemType]]] = []
     non_recurring: list[SpanOrderedItem[ItemType]] = []
     for uid_items in grouped.values():
+        if _has_unexpandable_master(uid_items):
+            # Overrides can't be matched to instances that are not expanded, so
+            # they stay stored but leave the timeline.
+            uid_items = [item for item in uid_items if item.recurrence_id is None]
         stray_rrule_ids = find_stray_rrule_override_ids(uid_items)
         # Collect recurrence_ids from edited single-instance overrides (including
         # overrides carrying a stray RRULE while the master still continues).

@@ -58,7 +58,7 @@ from ._store_recur import (
 from .calendar import Calendar
 from .event import Event
 from .exceptions import EventStoreError, StoreError, TodoStoreError
-from ._iter_rrule import as_rrule
+from ._iter_rrule import as_rrule, rule_is_expandable
 from .list import todo_list_view
 from .timezone import Timezone
 from .todo import Todo, TodoStatus
@@ -317,6 +317,7 @@ class GenericStore(Generic[_T]):
         When deleting individual instances, the range property may specify
         if deletion of just a specific instance, or a range of instances.
         """
+        self._check_instances_editable(uid, recurrence_id)
         if self._is_first_instance_split(uid, recurrence_id, recurrence_range):
             # Deleting from the first instance onward removes the entire series
             # (master and all standalone overrides).
@@ -385,6 +386,21 @@ class GenericStore(Generic[_T]):
         # Cascade-delete PARENT-related children only when the entire UID is removed.
         if not any(item.uid == uid for item in self._items):
             self._cascade_delete_children(uid)
+
+    def _check_instances_editable(self, uid: str, recurrence_id: str | None) -> None:
+        """Reject instance-level changes to a series that can't be expanded."""
+        if recurrence_id is None:
+            return
+        master = self._find_master(uid)
+        if (
+            master is not None
+            and (rule := master.rrule) is not None
+            and not rule_is_expandable(rule)
+        ):
+            raise self._exc(
+                f"Cannot change an instance of {uid!r}: its RSCALE={rule.rscale} "
+                "calendar system is not supported"
+            )
 
     def _find_master(self, uid: str) -> _T | None:
         """Return the master component (recurrence_id is None) for uid, if any."""
@@ -570,6 +586,7 @@ class GenericStore(Generic[_T]):
         `datetime.timezone` values other than UTC raise `StoreError`; convert
         them to `datetime.UTC` or an IANA `zoneinfo.ZoneInfo`.
         """
+        self._check_instances_editable(uid, recurrence_id)
         first_instance_rid: str | None = None
         if self._is_first_instance_split(uid, recurrence_id, recurrence_range):
             # Editing from the first instance onward is equivalent to editing
