@@ -306,6 +306,24 @@ def add_rdate_period_value_param(
     return component
 
 
+def validate_uid_present(values: Any) -> Any:
+    """Reject missing or None UID before default UUID synthesis when strict UID is active."""
+    if (
+        not get_parse_context().compat.allow_missing_uid
+        and isinstance(values, Mapping)
+        and ("uid" not in values or values["uid"] is None)
+    ):
+        raise ValueError("UID is required")
+    return values
+
+
+def validate_uid_non_empty(value: str) -> str:
+    """Reject empty or whitespace-only UID values when strict UID is active."""
+    if not get_parse_context().compat.allow_missing_uid and not value.strip():
+        raise ValueError("UID must not be empty")
+    return value
+
+
 def extract_raw_property(data: dict[str, Any], prop_name: str) -> str | None:
     """Extract a non-empty string property value from raw component data.
 

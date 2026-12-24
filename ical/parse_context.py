@@ -29,6 +29,11 @@ class CompatOptions:
 
     allow_invalid_dates: bool | None = None
     allow_missing_alarm_description: bool | None = None
+    allow_missing_uid: bool | None = None
+    """Synthesize a random UUID when `UID` is omitted on `VEVENT`, `VTODO`, `VJOURNAL`, or `VFREEBUSY`.
+
+    Defaults to `True`. Set to `False` to reject missing, `None`, or blank `UID` values.
+    """
     dtstart_dtend: bool | None = None
     dtstart_until: bool | None = None
     floating_dtstart_until: bool | None = None
@@ -62,6 +67,7 @@ class CompatOptions:
 _DEFAULT_COMPAT = CompatOptions(
     allow_invalid_dates=False,
     allow_missing_alarm_description=False,
+    allow_missing_uid=True,
     dtstart_dtend=False,
     dtstart_until=False,
     floating_dtstart_until=False,

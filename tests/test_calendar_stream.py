@@ -19,7 +19,12 @@ from syrupy import SnapshotAssertion
 
 from ical.calendar import Calendar
 from ical.calendar_stream import CalendarStream, EncodeOptions, IcsCalendarStream
-from ical.compat import allow_partial_parse, enable_compat_mode
+from ical.compat import (
+    CompatOptions,
+    allow_partial_parse,
+    enable_compat_mode,
+    with_compat_options,
+)
 from ical.component import ComponentModel
 from ical.event import Event
 from ical.exceptions import CalendarFetchError, CalendarParseError
@@ -1246,3 +1251,208 @@ def test_strict_from_ics_composes_with_allow_partial_parse() -> None:
     with allow_partial_parse():
         calendar = IcsCalendarStream.calendar_from_ics(bad_event_ics, strict=True)
     assert [e.summary for e in calendar.timeline] == ["Good"]
+
+
+_STRICT_UID_COMPONENTS = [
+    pytest.param(
+        "VEVENT",
+        "events",
+        "DTSTART:20260501T090000Z\nDTEND:20260501T100000Z\n",
+        id="vevent",
+    ),
+    pytest.param("VTODO", "todos", "SUMMARY:Task\n", id="vtodo"),
+    pytest.param("VJOURNAL", "journal", "SUMMARY:Note\n", id="vjournal"),
+    pytest.param(
+        "VFREEBUSY",
+        "freebusy",
+        "DTSTART:20260501T090000Z\nDTEND:20260501T100000Z\n",
+        id="vfreebusy",
+    ),
+]
+
+
+def _wrap_ics_component(component_type: str, body: str) -> str:
+    return (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        f"BEGIN:{component_type}\n"
+        f"{body}"
+        f"END:{component_type}\n"
+        "END:VCALENDAR\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("component_type", "attr", "extra_lines"), _STRICT_UID_COMPONENTS
+)
+def test_default_parsing_still_synthesizes_uid(
+    component_type: str, attr: str, extra_lines: str
+) -> None:
+    """By default (allow_missing_uid=True), missing UID synthesizes a non-empty UID."""
+    cal = IcsCalendarStream.calendar_from_ics(
+        _wrap_ics_component(component_type, extra_lines)
+    )
+    components = getattr(cal, attr)
+    assert len(components) == 1
+    assert components[0].uid
+
+
+@pytest.mark.parametrize(
+    ("component_type", "_attr", "extra_lines"), _STRICT_UID_COMPONENTS
+)
+def test_strict_uid_rejects_missing_uid(
+    component_type: str, _attr: str, extra_lines: str
+) -> None:
+    """allow_missing_uid=False rejects VEVENT, VTODO, VJOURNAL, and VFREEBUSY without UID."""
+    ics = _wrap_ics_component(component_type, extra_lines)
+    with (
+        pytest.raises(CalendarParseError, match="UID is required"),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.parametrize(
+    ("uid_line", "match"),
+    [
+        pytest.param("UID:\n", "UID must not be empty", id="empty"),
+        pytest.param("UID:   \n", "UID must not be empty", id="spaces-only"),
+        pytest.param("UID:\t\n", "UID must not be empty", id="tab-only"),
+        pytest.param("UID:\\n\n", "UID must not be empty", id="escaped-newline"),
+        pytest.param(
+            "UID;VALUE=TEXT:\n", "UID must not be empty", id="value-text-empty"
+        ),
+        pytest.param("UID;VALUE=URI:\n", "UID must not be empty", id="value-uri-empty"),
+        pytest.param(
+            "UID;VALUE=INTEGER:123\n",
+            "Input should be a valid string",
+            id="value-integer",
+        ),
+        pytest.param(
+            "UID:first\nUID:second\n",
+            "Expected one value for field: uid",
+            id="duplicate-uid",
+        ),
+    ],
+)
+def test_strict_uid_rejects_invalid_uid_lines(uid_line: str, match: str) -> None:
+    """allow_missing_uid=False rejects empty, blank, non-string, and duplicate UIDs."""
+    ics = _wrap_ics_component(
+        "VEVENT",
+        f"{uid_line}DTSTART:20260501T090000Z\nDTEND:20260501T100000Z\n",
+    )
+    with (
+        pytest.raises(CalendarParseError, match=match),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.parametrize(
+    ("uid_line", "expected_uid"),
+    [
+        pytest.param("UID:valid-id@example.com\n", "valid-id@example.com", id="plain"),
+        pytest.param("UID:\\;\n", ";", id="escaped-semicolon"),
+        pytest.param(
+            "UID;VALUE=TEXT:explicit-text\n", "explicit-text", id="value-text"
+        ),
+        pytest.param(
+            "UID;VALUE=URI:urn:uuid:12345678-1234-1234-1234-123456789abc\n",
+            "urn:uuid:12345678-1234-1234-1234-123456789abc",
+            id="value-uri",
+        ),
+        pytest.param("UID:  keep-spaces  \n", "  keep-spaces  ", id="padded-preserved"),
+        pytest.param(
+            "UID:long-folded-\r\n uid-value\r\n",
+            "long-folded-uid-value",
+            id="folded-line",
+        ),
+    ],
+)
+def test_strict_uid_accepts_and_roundtrips_valid_uid(
+    uid_line: str, expected_uid: str
+) -> None:
+    """Valid explicit UIDs parse verbatim and round-trip under allow_missing_uid=False."""
+    ics = _wrap_ics_component(
+        "VEVENT",
+        f"{uid_line}DTSTART:20260501T090000Z\nDTEND:20260501T100000Z\n",
+    )
+    with with_compat_options(CompatOptions(allow_missing_uid=False)):
+        cal = IcsCalendarStream.calendar_from_ics(ics)
+        assert cal.events[0].uid == expected_uid
+        reparsed = IcsCalendarStream.calendar_from_ics(
+            IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+        )
+    assert reparsed.events[0].uid == expected_uid
+
+
+def test_strict_uid_allows_vcalendar_without_uid() -> None:
+    """VCALENDAR UID remains optional per RFC 7986 §5.3 under allow_missing_uid=False."""
+    ics = _wrap_ics_component(
+        "VEVENT",
+        "UID:evt-1\nDTSTART:20260501T090000Z\nDTEND:20260501T100000Z\n",
+    )
+    with with_compat_options(CompatOptions(allow_missing_uid=False)):
+        cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert cal.uid is None
+    assert cal.events[0].uid == "evt-1"
+
+
+def test_strict_uid_preserved_across_timezone_and_compat_scopes() -> None:
+    """Calendar timezone propagation and enable_compat_mode preserve allow_missing_uid=False."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//Microsoft Exchange Server 2010//EN\n"
+        "VERSION:2.0\n"
+        "X-WR-TIMEZONE:America/Chicago\n"
+        "BEGIN:VEVENT\n"
+        "DTSTART:20260501T090000\n"
+        "DTEND:20260501T100000\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with (
+        pytest.raises(CalendarParseError, match="UID is required"),
+        enable_compat_mode(ics),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_strict_uid_composes_with_allow_partial_parse(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """allow_partial_parse skips UID-less components while keeping valid siblings."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "DTSTART:20260501T090000Z\n"
+        "DTEND:20260501T100000Z\n"
+        "SUMMARY:Missing UID\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:\n"
+        "DTSTART:20260501T110000Z\n"
+        "DTEND:20260501T120000Z\n"
+        "SUMMARY:Empty UID\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:good-1\n"
+        "DTSTART:20260502T090000Z\n"
+        "DTEND:20260502T100000Z\n"
+        "SUMMARY:Valid Event\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with (
+        caplog.at_level(logging.WARNING),
+        allow_partial_parse(),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.summary for e in cal.timeline] == ["Valid Event"]
+    assert "UID is required" in caplog.text
+    assert "UID must not be empty" in caplog.text

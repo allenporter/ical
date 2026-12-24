@@ -31,6 +31,8 @@ from .component import (
     add_rdate_period_value_param,
     validate_component_list,
     validate_duration_unit,
+    validate_uid_non_empty,
+    validate_uid_present,
     validate_until_dtstart,
     validate_recurrence_dates,
 )
@@ -361,6 +363,10 @@ class Todo(ComponentModel):
         """
         return as_rrule(self.rrule, self.rdate, self.exdate, self.dtstart)
 
+    _validate_uid_present = model_validator(mode="before")(validate_uid_present)
+    _validate_uid_non_empty = field_validator("uid", mode="after")(
+        validate_uid_non_empty
+    )
     _validate_duration_unit = model_validator(mode="after")(validate_duration_unit)
 
     @model_validator(mode="after")
