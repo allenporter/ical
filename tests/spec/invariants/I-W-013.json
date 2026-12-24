@@ -1,0 +1,109 @@
+{
+  "id": "I-W-013",
+  "title": "TZif Binary Files Satisfy RFC 8536 Format, Big-Endian Integer, Header, and Block Framing Constraints",
+  "scope": "WIRE",
+  "authority": "RFC_8536",
+  "citations": [
+    {
+      "doc": "rfc8536.txt",
+      "section": "Section 3",
+      "line_start": 292,
+      "line_end": 295,
+      "verbatim_quote": "NOTE: All multi-octet integer values MUST be stored in network octet\norder format (high-order octet first, otherwise known as big-endian),\nwith all bits significant.  Signed integer values MUST be represented\nusing two's complement."
+    },
+    {
+      "doc": "rfc8536.txt",
+      "section": "Section 3.1",
+      "line_start": 337,
+      "line_end": 339,
+      "verbatim_quote": "magic:  The four-octet ASCII [RFC20] sequence \"TZif\" (0x54 0x5A 0x69\n   0x66), which identifies the file as utilizing the Time Zone\n   Information Format."
+    },
+    {
+      "doc": "rfc8536.txt",
+      "section": "Section 3.1",
+      "line_start": 349,
+      "line_end": 369,
+      "verbatim_quote": "ver(sion):  An octet identifying the version of the file's format.\n   The value MUST be one of the following:\n\n   NUL (0x00)  Version 1 - The file contains only the version 1\n      header and data block.  Version 1 files MUST NOT contain a\n      version 2+ header, data block, or footer.\n\n   '2' (0x32)  Version 2 - The file MUST contain the version 1 header\n      and data block, a version 2+ header and data block, and a\n      footer.  The TZ string in the footer (Section 3.3), if\n      nonempty, MUST strictly adhere to the requirements for the TZ\n      environment variable as defined in Section 8.3 of the \"Base\n      Definitions\" volume of [POSIX] and MUST encode the POSIX\n      portable character set as ASCII.\n\n   '3' (0x33)  Version 3 - The file MUST contain the version 1 header\n      and data block, a version 2+ header and data block, and a\n      footer.  The TZ string in the footer (Section 3.3), if\n      nonempty, MUST conform to POSIX requirements with ASCII\n      encoding, except that it MAY use the TZ string extensions\n      described below (Section 3.3.1)."
+    },
+    {
+      "doc": "rfc8536.txt",
+      "section": "Section 3.1",
+      "line_start": 371,
+      "line_end": 396,
+      "verbatim_quote": "isutcnt:  A four-octet unsigned integer specifying the number of UT/\n   local indicators contained in the data block -- MUST either be\n   zero or equal to \"typecnt\".\n\nisstdcnt:  A four-octet unsigned integer specifying the number of\n   standard/wall indicators contained in the data block -- MUST\n   either be zero or equal to \"typecnt\".\n\nleapcnt:  A four-octet unsigned integer specifying the number of\n   leap-second records contained in the data block.\n\ntimecnt:  A four-octet unsigned integer specifying the number of\n   transition times contained in the data block.\n\ntypecnt:  A four-octet unsigned integer specifying the number of\n   local time type records contained in the data block -- MUST NOT be\n   zero.  (Although local time type records convey no useful\n   information in files that have nonempty TZ strings but no\n   transitions, at least one such record is nevertheless required\n   because many TZif readers reject files that have zero time types.)\n\ncharcnt:  A four-octet unsigned integer specifying the total number\n   of octets used by the set of time zone designations contained in\n   the data block - MUST NOT be zero.  The count includes the\n   trailing NUL (0x00) octet at the end of the last time zone\n   designation."
+    }
+  ],
+  "statement": "Every TZif binary payload encodes multi-octet integers in big-endian network octet order with two's complement signed integers, starts with a 44-octet header carrying magic 'TZif', version in {0x00, '2', '3'}, non-zero typecnt and charcnt, and isutcnt/isstdcnt in {0, typecnt}; version 1 files terminate immediately after the 32-bit version 1 data block, whereas version 2 and 3 files append a matching-version 44-octet version 2+ header, a complete 64-bit version 2+ data block, and an LF-framed footer.",
+  "rationale": "RFC 8536 Sections 3 and 3.1 define the binary framing and header count invariants that allow readers to verify file integrity and skip directly from the version 1 data block to the version 2+ header without misaligning record boundaries.",
+  "check": "wire_tzif_format_and_header",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valid_v1_minimal",
+      "description": "Valid version 1 TZif file with negative two's complement utoff (-18000) and EST designation.",
+      "ics_after": "545a696600000000000000000000000000000000000000000000000000000000000000000000000100000004ffffb9b0000045535400"
+    },
+    {
+      "name": "valid_v2_empty_footer",
+      "description": "Valid version 2 TZif file with V1 and V2 headers/blocks and empty LF-framed footer.",
+      "ics_after": "545a69663200000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544300545a696632000000000000000000000000000000000000000000000000000000000000000000000100000004000000000000555443000a0a"
+    },
+    {
+      "name": "valid_v3_with_posix_footer",
+      "description": "Valid version 3 TZif file with V3 extended-hour POSIX TZ footer.",
+      "ics_after": "545a69663300000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544300545a696633000000000000000000000000000000000000000000000000000000000000000000000100000004ffffd5d000002d3033000a3c2d30333e333c2d30323e2c4d332e352e302f2d322c4d31302e352e302f2d310a"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "bad_magic",
+      "description": "Header starts with 'NOPE' instead of required 'TZif' magic.",
+      "ics_after": "4e4f50450000000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544300"
+    },
+    {
+      "name": "unsupported_version",
+      "description": "Header declares unsupported version byte '4' (0x34).",
+      "ics_after": "545a69663400000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544300"
+    },
+    {
+      "name": "zero_typecnt",
+      "description": "Header has typecnt == 0, which RFC 8536 Section 3.1 forbids.",
+      "ics_after": "545a69660000000000000000000000000000000000000000000000000000000000000000000000000000000455544300"
+    },
+    {
+      "name": "zero_charcnt",
+      "description": "Header has charcnt == 0, which RFC 8536 Section 3.1 forbids.",
+      "ics_after": "545a696600000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000"
+    },
+    {
+      "name": "mismatched_isutcnt",
+      "description": "Header has isutcnt == 2 while typecnt == 1.",
+      "ics_after": "545a696600000000000000000000000000000000000000020000000000000000000000000000000100000004000000000000555443000000"
+    },
+    {
+      "name": "mismatched_isstdcnt",
+      "description": "Header has isstdcnt == 2 while typecnt == 1.",
+      "ics_after": "545a696600000000000000000000000000000000000000000000000200000000000000000000000100000004000000000000555443000000"
+    },
+    {
+      "name": "v1_with_trailing_v2_header",
+      "description": "Version 1 file appends a trailing version 2 header after the V1 data block.",
+      "ics_after": "545a69660000000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544300545a696632000000000000000000000000000000000000000000000000000000000000000000000100000004"
+    },
+    {
+      "name": "v2_mismatched_v2_version",
+      "description": "Version 2 V1 header paired with a version 3 V2+ header.",
+      "ics_after": "545a69663200000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544300545a696633000000000000000000000000000000000000000000000000000000000000000000000100000004000000000000555443000a0a"
+    },
+    {
+      "name": "v2_missing_footer",
+      "description": "Version 2 file omits the required LF-framed footer.",
+      "ics_after": "545a69663200000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544300545a69663200000000000000000000000000000000000000000000000000000000000000000000010000000400000000000055544300"
+    },
+    {
+      "name": "truncated_v1_datablock",
+      "description": "Version 1 data block is truncated before the end of the designation octets.",
+      "ics_after": "545a6966000000000000000000000000000000000000000000000000000000000000000000000001000000040000000000005554"
+    }
+  ]
+}
