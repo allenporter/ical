@@ -233,14 +233,19 @@ class Calendar(ComponentModel):
             updated_values["x-wr-timezone"] = x_wr_timezone
 
         if not tzinfos and default_tzinfo is None:
-            return handler(updated_values)
-
-        _LOGGER.debug(
-            "Validating calendar with %d VTIMEZONE tzinfos in ParseContext",
-            len(tzinfos),
-        )
-        with with_timezones(tzinfos=tzinfos, default_tzinfo=default_tzinfo):
-            return handler(updated_values)
+            result = handler(updated_values)
+        else:
+            _LOGGER.debug(
+                "Validating calendar with %d VTIMEZONE tzinfos in ParseContext",
+                len(tzinfos),
+            )
+            with with_timezones(tzinfos=tzinfos, default_tzinfo=default_tzinfo):
+                result = handler(updated_values)
+        if x_wr_timezone is not None and get_parse_context().retain_raw_properties:
+            # _propagate_timezones replaces x-wr-timezone with a plain str before
+            # ComponentModel's wrap validator runs, so record its raw property here.
+            result._record_raw_property("x-wr-timezone", values["x-wr-timezone"])
+        return result
 
     @classmethod
     def _extract_x_wr_timezone(cls, values: dict[str, Any]) -> str | None:

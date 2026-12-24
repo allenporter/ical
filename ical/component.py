@@ -16,11 +16,12 @@ in the opposite direction to encode back to ICS.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 import copy
 import datetime
 from functools import cache
 import logging
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, Any, Self, TypeVar, overload
 
 from pydantic import (
@@ -71,6 +72,21 @@ _LOGGER = logging.getLogger(__name__)
 
 
 ATTR_VALUE = "VALUE"
+_EMPTY_RAW_PROPERTIES: Mapping[str, tuple[ParsedProperty, ...]] = MappingProxyType({})
+
+
+def _clone_property(prop: ParsedProperty) -> ParsedProperty:
+    """Return a copy of a ParsedProperty so retained metadata cannot alias inputs."""
+    params = (
+        [
+            ParsedPropertyParameter(name=param.name, values=list(param.values))
+            for param in prop.params
+        ]
+        if prop.params
+        else None
+    )
+    return ParsedProperty(name=prop.name, value=prop.value, params=params)
+
 
 DateOrDateTime = Annotated[
     datetime.date | datetime.datetime,
@@ -363,6 +379,57 @@ class ComponentModel(BaseModel):
     _property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = (
         PrivateAttr(default_factory=dict)
     )
+    _raw_properties: dict[str, tuple[ParsedProperty, ...]] | None = PrivateAttr(
+        default=None
+    )
+
+    @property
+    def raw_properties(self) -> Mapping[str, tuple[ParsedProperty, ...]]:
+        """Return incoming RFC 5545 properties captured at parse time.
+
+        Keys are lowercased property names mapped to tuples of `ParsedProperty`
+        entries in wire order, unexpanded and with all parameters (including
+        `VALUE`, `TZID`, `LANGUAGE`, `ALTREP`, and `X-*`) intact. Parameter names
+        on each `ParsedPropertyParameter` are uppercased; `get_parameter()`
+        matches case-insensitively and returns only the first occurrence, while
+        `get_parameter_value()` raises `ValueError` for multi-valued parameters.
+
+        Empty unless parsed inside `ical.parse_context.retain_raw_properties()`.
+        The mapping and tuple containers are read-only, while the contained
+        `ParsedProperty` instances remain mutable dataclasses. Reflects
+        parse-time input rather than later field assignments; expanded
+        recurring timeline occurrences share the master component's snapshot.
+        """
+        if self._raw_properties is None:
+            return _EMPTY_RAW_PROPERTIES
+        return MappingProxyType(self._raw_properties)
+
+    def _record_raw_property(self, key: str, props: list[ParsedProperty]) -> None:
+        """Record incoming raw ParsedProperty entries under a lowercased key."""
+        cloned = tuple(_clone_property(prop) for prop in props)
+        raw = {} if self._raw_properties is None else self._raw_properties
+        raw[key.lower()] = cloned
+        self._raw_properties = raw
+
+    def __eq__(self, other: Any) -> bool:
+        """Compare components ignoring opt-in retained raw property metadata."""
+        if not isinstance(other, ComponentModel) or (
+            self._raw_properties is None and other._raw_properties is None
+        ):
+            return super().__eq__(other)
+        # Exclude _raw_properties so opt-in metadata retention stays transparent
+        # to domain equality across plain, retained, and updated components.
+        if (
+            self.__class__ is not other.__class__
+            or (self.__pydantic_extra__ or {}) != (other.__pydantic_extra__ or {})
+            or self.__dict__ != other.__dict__
+        ):
+            return False
+        self_private = self.__pydantic_private__ or {}
+        other_private = other.__pydantic_private__ or {}
+        return {k: v for k, v in self_private.items() if k != "_raw_properties"} == {
+            k: v for k, v in other_private.items() if k != "_raw_properties"
+        }
 
     def __init__(self, **data: Any) -> None:
         try:
@@ -395,19 +462,37 @@ class ComponentModel(BaseModel):
         # Create a new object using the constructor to ensure we're performing
         # validation on the new object.
         copied = self.__class__(**new_item_copy.model_dump())
-        # Carry forward preserved TEXT property parameters for untouched fields,
-        # dropping any whose value was replaced in `update` (keyed by ICS alias).
-        if self._property_params:
+        # Carry forward preserved parameters for untouched fields, dropping any
+        # whose value was replaced in `update` (keyed by ICS alias).
+        if self._property_params or self._raw_properties:
             model_fields = type(self).model_fields
-            updated_keys = {
-                (field.alias or k) if (field := model_fields.get(k)) else k
-                for k in update
-            }
-            copied._property_params = {
-                key: copy.deepcopy(params)
-                for key, params in self._property_params.items()
-                if key not in updated_keys
-            }
+            if self._property_params:
+                updated_keys = {
+                    (field.alias or k) if (field := model_fields.get(k)) else k
+                    for k in update
+                }
+                copied._property_params = {
+                    key: copy.deepcopy(params)
+                    for key, params in self._property_params.items()
+                    if key not in updated_keys
+                }
+            if self._raw_properties:
+                drop_keys = {
+                    (field.alias or k).lower()
+                    for k in update
+                    if (field := model_fields.get(k)) is not None
+                }
+                if "extras" in drop_keys:
+                    known_keys = {k.lower() for k in type(self)._all_fields()}
+                    drop_keys.update(
+                        k for k in self._raw_properties if k not in known_keys
+                    )
+                retained = {
+                    key: tuple(_clone_property(prop) for prop in props)
+                    for key, props in self._raw_properties.items()
+                    if key not in drop_keys
+                }
+                copied._raw_properties = retained or None
         return copied
 
     @classmethod
@@ -477,20 +562,26 @@ class ComponentModel(BaseModel):
 
     @model_validator(mode="wrap")
     @classmethod
-    def _capture_text_property_params(
+    def _capture_property_params(
         cls, values: Any, handler: ModelWrapValidatorHandler[Self]
     ) -> Self:
-        """Preserve RFC 5545 parameters (e.g. LANGUAGE, ALTREP, X-*) on TEXT fields."""
+        """Preserve TEXT field parameters for round-tripping and optionally retain raw properties."""
         property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = {}
+        raw_properties: dict[str, list[ParsedProperty]] | None = None
         if isinstance(values, dict):
             text_keys = cls._text_field_keys()
+            if get_parse_context().retain_raw_properties:
+                raw_properties = {}
             for key, value in values.items():
-                if (
-                    key in text_keys
-                    and isinstance(value, list)
+                if raw_properties is None and key not in text_keys:
+                    continue
+                if not (
+                    isinstance(value, list)
                     and value
                     and isinstance(value[0], ParsedProperty)
                 ):
+                    continue
+                if key in text_keys:
                     params_list = [
                         [p for p in prop.params or () if p.name.upper() != ATTR_VALUE]
                         or None
@@ -498,9 +589,17 @@ class ComponentModel(BaseModel):
                     ]
                     if any(params_list):
                         property_params[key] = params_list
+                if raw_properties is not None:
+                    raw_properties.setdefault(key.lower(), []).extend(
+                        _clone_property(prop) for prop in value
+                    )
         instance = handler(values)
         if property_params:
             instance._property_params = property_params
+        if raw_properties:
+            instance._raw_properties = {
+                key: tuple(props) for key, props in raw_properties.items()
+            }
         return instance
 
     @model_validator(mode="before")
