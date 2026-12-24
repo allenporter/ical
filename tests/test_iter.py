@@ -1268,16 +1268,16 @@ def test_rule_is_expandable(rrule_str: str, expandable: bool) -> None:
     ],
     ids=["datetime", "date"],
 )
-def test_unknown_rscale_yields_first_occurrence(
+def test_first_occurrence_iterable_matches_dateutil_form(
     dtstart: datetime.datetime | datetime.date,
     expected: list[datetime.datetime],
 ) -> None:
-    """A rule in an unsupported calendar system yields only its DTSTART."""
+    """The fallback yields DTSTART as a datetime, as dateutil would."""
     rule = build_rrule(Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY"), dtstart)
     assert list(rule) == expected
 
 
-def test_unknown_rscale_iterable_string_is_rule() -> None:
+def test_first_occurrence_iterable_string_is_rule() -> None:
     """The first-occurrence iterable stringifies as its rule for cache keys."""
     rule = build_rrule(
         Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY"), datetime.datetime(2025, 3, 1)
