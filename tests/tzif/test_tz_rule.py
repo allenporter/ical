@@ -2,11 +2,13 @@
 
 import dataclasses
 import datetime
+import itertools
 from typing import Any, cast
 
 from dateutil import rrule as du_rrule
 import pytest
 
+from ical.types.recur import Recur
 from ical.tzif import timezoneinfo, tz_rule
 
 TEST_DATETIME = datetime.datetime(2022, 1, 1)
@@ -167,6 +169,10 @@ def test_dst_implement_time_rules() -> None:
         "EST+5EDT,3.2.0/2,M11.1.0/2",
         "EST+5EDT,M3.2/2,M11.1.0/2",
         "EST+5EDT,M3.2.0.4/2,M11.1.0/2",
+        "EST5,M3.2.0,M11.1.0",
+        "EST5,M3.2.0",
+        "<>0",
+        "<bad name>0",
     ],
 )
 def test_invalid(tz_string: str) -> None:
@@ -302,6 +308,34 @@ def test_rule_date_as_rrule_negative_and_overflow_times(
 
 
 @pytest.mark.parametrize(
+    ("tz_str", "expected_std", "expected_dst"),
+    [
+        pytest.param(
+            "<GMT+3>-3",
+            tz_rule.RuleOccurrence("GMT+3", datetime.timedelta(hours=3)),
+            None,
+            id="quoted-alphanumeric-std-only",
+        ),
+        pytest.param(
+            "<UTC+1>-1<UTC+2>,M3.2.0,M11.1.0",
+            tz_rule.RuleOccurrence("UTC+1", datetime.timedelta(hours=1)),
+            tz_rule.RuleOccurrence("UTC+2", datetime.timedelta(hours=2)),
+            id="quoted-alphanumeric-with-dst",
+        ),
+    ],
+)
+def test_quoted_alphanumeric_designations(
+    tz_str: str,
+    expected_std: tz_rule.RuleOccurrence,
+    expected_dst: tz_rule.RuleOccurrence | None,
+) -> None:
+    """RFC 8536 §3.3.1 quoted designations allow alphanumeric characters and signs."""
+    rule = tz_rule.parse_tz_rule(tz_str)
+    assert rule.std == expected_std
+    assert rule.dst == expected_dst
+
+
+@pytest.mark.parametrize(
     "tz_str",
     [
         pytest.param("IST-2IDT,M3.4.4/26,M10.5.0", id="asia-jerusalem-26h"),
@@ -312,6 +346,9 @@ def test_rule_date_as_rrule_negative_and_overflow_times(
         pytest.param("TEST0TDST,M3.1.0/-1,M2.5.0/24", id="month-boundary-feb-leap"),
         pytest.param("TEST0TDST,M2.5.0/-1,M1.1.0/-1", id="feb-neg-and-jan-dec-wrap"),
         pytest.param("TEST0TDST,M4.4.4/72,M10.5.0/0", id="week4-next-month-overflow"),
+        pytest.param("TEST0TDST,M2.4.0/50,M10.5.0/0", id="feb-week4-50h"),
+        pytest.param("TEST0TDST,M2.4.1/26,M10.5.0/0", id="feb-week4-26h"),
+        pytest.param("TEST0TDST,M2.4.0/167,M10.5.0/0", id="feb-week4-167h"),
     ],
 )
 def test_rrule_observances_matches_as_rrule_across_years(tz_str: str) -> None:
@@ -338,6 +375,24 @@ def test_rrule_observances_matches_as_rrule_across_years(tz_str: str) -> None:
                 actual.append(dt)
         actual.sort()
         assert actual == expected
+
+
+def test_feb_week4_rrule_observances_round_trips_through_recur() -> None:
+    """Feb week-4 extended offsets emit BYYEARDAY rules tracking Feb 29 and Mar 1."""
+    rule = tz_rule.parse_tz_rule("TEST0TDST,M2.4.0/50,M10.5.0/0")
+    assert isinstance(rule.dst_start, tz_rule.RuleDate)
+    start = datetime.datetime(2020, 1, 1)
+    observances = rule.dst_start.rrule_observances(start)
+    assert len(observances) == 1
+    obs_start, rrule_str = observances[0]
+    recur = Recur.from_rrule(rrule_str)
+    end = datetime.datetime(2028, 12, 31, 23, 59, 59)
+    occurrences = list(
+        itertools.takewhile(lambda dt: dt <= end, recur.as_rrule(obs_start))
+    )
+    assert datetime.datetime(2022, 3, 1, 2, 0) in occurrences
+    assert datetime.datetime(2028, 2, 29, 2, 0) in occurrences
+    assert datetime.datetime(2028, 3, 1, 2, 0) not in occurrences
 
 
 @pytest.mark.parametrize(

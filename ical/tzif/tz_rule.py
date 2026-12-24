@@ -177,7 +177,8 @@ class RuleDate:
         or month boundaries (e.g. `M3.4.4/26`, `M10.5.4/24`, `M3.5.0/-1`),
         the shifted 7-day calendar window is expressed with `BYDAY` +
         `BYMONTHDAY` (splitting into two observances when it straddles a month
-        boundary, so their union fires on the exact transition day every year).
+        boundary), or `BYDAY` + `BYYEARDAY` for February rules extending past
+        day 28 so leap years and common years both match the exact transition day.
         """
         base_start = start.replace(
             hour=0, minute=0, second=0, microsecond=0
@@ -212,6 +213,28 @@ class RuleDate:
             month_len = _DAYS_IN_MONTH[self.month]
             lo = 7 * (self.week_of_month - 1) + 1 + day_shift
             hi = 7 * self.week_of_month + day_shift
+            if self.month == 2 and hi > 28:
+                # Feb's length varies by leap year, so a fixed BYMONTHDAY misses
+                # Feb 29 or double-fires on Mar 1. Yearday 60 tracks Feb 29 in
+                # leap years and Mar 1 in common years automatically.
+                yeardays = list(range(31 + lo, 31 + hi + 1))
+                dtstart = next(
+                    iter(
+                        rrule.rrule(
+                            freq=rrule.YEARLY,
+                            byweekday=shifted_weekday,
+                            byyearday=yeardays,
+                            dtstart=base_start,
+                        )
+                    )
+                )
+                return [
+                    (
+                        dtstart,
+                        f"FREQ=YEARLY;BYDAY={shifted_weekday};"
+                        f"BYYEARDAY={','.join(str(d) for d in yeardays)}",
+                    )
+                ]
             for day in range(lo, hi + 1):
                 if day < 1:
                     buckets.setdefault(prev_month, []).append(day - 1)
@@ -273,7 +296,7 @@ class Rule:
     """An occurrence of a timezone transition for standard time."""
 
     dst: RuleOccurrence | None = None
-    """An occurrence of a timezone transition for standard time."""
+    """An occurrence of a timezone transition for daylight saving time."""
 
     dst_start: RuleDate | RuleDay | None = None
     """Describes when dst goes into effect."""
@@ -284,7 +307,7 @@ class Rule:
 
 # Regexp for parsing the TZ string
 _OFFSET_RE_PATTERN: re.Pattern[str] = re.compile(
-    r"(?P<name>(\<[+\-]?\d+\>|[a-zA-Z]+))"  # name
+    r"(?P<name>(<[a-zA-Z0-9+\-]+>|[a-zA-Z]+))"  # name
     r"((?P<hour>[+-]?\d+)(?::(?P<minutes>\d{1,2})(?::(?P<seconds>\d{1,2}))?)?)?"  # offset
 )
 _START_END_RE_PATTERN = re.compile(
@@ -302,7 +325,7 @@ def _rule_occurrence_from_match(
     offset = _parse_time(match.groupdict(), max_hours=24)
     name = match.group("name")
     # RFC 8536 §3.3.1 / POSIX TZ: <...> are quoting delimiters around
-    # numeric/signed designations, not part of the timezone abbreviation.
+    # alphanumeric/signed designations, not part of the timezone abbreviation.
     if name.startswith("<") and name.endswith(">"):
         name = name[1:-1]
     return RuleOccurrence(
@@ -335,16 +358,18 @@ def parse_tz_rule(tz_str: str) -> Rule:
     if (std_match := _OFFSET_RE_PATTERN.match(buffer)) is None:
         raise ValueError(f"Unable to parse TZ string: {tz_str}")
     buffer = buffer[std_match.end() :]
+    dst_start: re.Match[str] | None = None
+    dst_end: re.Match[str] | None = None
     if (dst_match := _OFFSET_RE_PATTERN.match(buffer)) is not None:
         buffer = buffer[dst_match.end() :]
-    if (std_start := _START_END_RE_PATTERN.match(buffer)) is not None:
-        buffer = buffer[std_start.end() :]
-    if (std_end := _START_END_RE_PATTERN.match(buffer)) is not None:
-        buffer = buffer[std_end.end() :]
-    if (std_start is None) != (std_end is None):
-        raise ValueError(
-            f"Unable to parse TZ string, should have both or neither start and end dates: {tz_str}"
-        )
+        if (dst_start := _START_END_RE_PATTERN.match(buffer)) is not None:
+            buffer = buffer[dst_start.end() :]
+        if (dst_end := _START_END_RE_PATTERN.match(buffer)) is not None:
+            buffer = buffer[dst_end.end() :]
+        if (dst_start is None) != (dst_end is None):
+            raise ValueError(
+                f"Unable to parse TZ string, should have both or neither start and end dates: {tz_str}"
+            )
     if buffer:
         raise ValueError(
             f"Unable to parse TZ string, unexpected trailing data: {tz_str}"
@@ -359,6 +384,6 @@ def parse_tz_rule(tz_str: str) -> Rule:
             if dst_match
             else None
         ),
-        dst_start=_rule_date_from_match(std_start) if std_start else None,
-        dst_end=_rule_date_from_match(std_end) if std_end else None,
+        dst_start=_rule_date_from_match(dst_start) if dst_start else None,
+        dst_end=_rule_date_from_match(dst_end) if dst_end else None,
     )

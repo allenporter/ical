@@ -193,9 +193,9 @@ def test_tzinfo(
         assert tz_info.tzname(value) == expected_tzname, f"For {dtstart}"
         assert tz_info.utcoffset(value) == expected_offset, f"For {dtstart}"
 
-    assert not tz_info.utcoffset(None)
-    assert not tz_info.tzname(None)
-    assert not tz_info.dst(None)
+    assert tz_info.utcoffset(None) is None
+    assert tz_info.tzname(None) is None
+    assert tz_info.dst(None) is None
 
 
 def test_rrule_str() -> None:

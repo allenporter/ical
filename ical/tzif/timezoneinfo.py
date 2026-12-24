@@ -195,10 +195,10 @@ class TzInfo(datetime.tzinfo):
             raise ValueError("Unable to make TzInfo from TimezoneInfo, missing rule")
         return cls(timezoneinfo.rule, key=key)
 
-    def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta:
+    def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
         """Return offset of local time from UTC, as a timedelta object."""
-        if not dt:
-            return _ZERO
+        if dt is None:
+            return None
         result = self._rule.std.offset
         if dst_offset := self.dst(dt):
             result += dst_offset

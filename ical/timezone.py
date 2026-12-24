@@ -138,6 +138,17 @@ class Observance(ComponentModel):
             raise ValueError(f"Start time must be in local time format: {value}")
         return value
 
+    @field_validator("rdate")
+    @classmethod
+    def verify_rdate_local_time(
+        cls, values: list[datetime.date | datetime.datetime]
+    ) -> list[datetime.date | datetime.datetime]:
+        """Validate that rdate values are specified in local time."""
+        for value in values:
+            if isinstance(value, datetime.datetime) and value.tzinfo is not None:
+                raise ValueError(f"RDATE must be in local time format: {value}")
+        return values
+
 
 class _ObservanceType(enum.StrEnum):
     """Type of a timezone observance."""
@@ -237,10 +248,6 @@ class Timezone(ComponentModel):
         if not rule:
             raise ValueError("Unsupported timezoneinfo had no rule")
 
-        dst_offset = rule.std.offset
-        if rule.dst:
-            dst_offset = rule.dst.offset
-
         if (
             rule.dst
             and isinstance(rule.dst_start, tz_rule.RuleDate)
@@ -250,7 +257,7 @@ class Timezone(ComponentModel):
                 Observance(
                     tz_name=[rule.std.name],
                     tz_offset_to=UtcOffset(offset=rule.std.offset),
-                    tz_offset_from=UtcOffset(offset=dst_offset),
+                    tz_offset_from=UtcOffset(offset=rule.dst.offset),
                     rrule=Recur.from_rrule(rrule_str),
                     dtstart=obs_start,
                 )
@@ -271,7 +278,7 @@ class Timezone(ComponentModel):
                 Observance(
                     tz_name=[rule.std.name],
                     tz_offset_to=UtcOffset(offset=rule.std.offset),
-                    tz_offset_from=UtcOffset(offset=dst_offset),
+                    tz_offset_from=UtcOffset(offset=rule.std.offset),
                     dtstart=start,
                 )
             ]
@@ -470,9 +477,11 @@ class IcsTimezoneInfo(datetime.tzinfo):
         """Create a new instance of an IcsTimezoneInfo."""
         return cls(timezone)
 
-    def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta:
+    def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
         """Return offset of local time from UTC, as a timedelta object."""
-        if not dt or not (obs := self._get_observance(dt)):
+        if dt is None:
+            return None
+        if not (obs := self._get_observance(dt)):
             return _ZERO
         return obs.observance.tz_offset_to.offset
 
@@ -488,9 +497,10 @@ class IcsTimezoneInfo(datetime.tzinfo):
 
     def dst(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
         """Return the daylight saving time (DST) adjustment, if applicable."""
+        if dt is None:
+            return None
         if (
-            not dt
-            or not (obs := self._get_observance(dt))
+            not (obs := self._get_observance(dt))
             or obs.observance_type != _ObservanceType.DAYLIGHT
         ):
             return _ZERO
