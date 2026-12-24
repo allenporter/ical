@@ -9,9 +9,9 @@ import itertools
 import random
 import threading
 import zoneinfo
-from collections.abc import Generator
+from collections.abc import Generator, Iterable, Iterator
 from typing import Any
-from collections.abc import Iterable, Iterator
+from unittest.mock import patch
 
 import pytest
 from dateutil import rrule
@@ -1001,56 +1001,47 @@ def test_sorted_item_iterable_caches_full_iteration() -> None:
     assert calls == 1
 
 
-@pytest.mark.parametrize(
-    ("cutoff", "expected"),
-    [
-        pytest.param(
-            datetime.datetime(2025, 1, 1, 8, 0, tzinfo=_UTC),
-            ["long-span", "early", "zero", "inverted", "late"],
-            id="before-all",
-        ),
-        pytest.param(
-            datetime.datetime(2025, 1, 1, 11, 0, tzinfo=_UTC),
-            ["long-span", "zero", "inverted", "late"],
-            id="at-exact-end-and-zero-duration",
-        ),
-        pytest.param(
-            datetime.datetime(2025, 1, 1, 12, 0, tzinfo=_UTC),
-            ["long-span", "inverted", "late"],
-            id="at-inverted-start",
-        ),
-        pytest.param(
-            datetime.datetime(2025, 1, 1, 15, 0, tzinfo=_UTC),
-            ["long-span", "late"],
-            id="during-long-span",
-        ),
-        pytest.param(
-            datetime.datetime(2025, 1, 2, 0, 0, tzinfo=_UTC),
-            [],
-            id="after-all",
-        ),
-    ],
-)
-def test_sorted_item_iterable_iter_after_caches_and_seeks(
-    cutoff: datetime.datetime,
-    expected: list[str],
-) -> None:
-    """iter_after sorts once, seeks via bisect, and reuses the index on repeat calls."""
-    items = [
+_SEEK_CASES = [
+    pytest.param(
+        datetime.datetime(2025, 1, 1, 8, 0, tzinfo=_UTC),
+        ["long-span", "early", "zero", "inverted", "late"],
+        id="before-all",
+    ),
+    pytest.param(
+        datetime.datetime(2025, 1, 1, 11, 0, tzinfo=_UTC),
+        ["long-span", "zero", "inverted", "late"],
+        id="at-exact-end-and-zero-duration",
+    ),
+    pytest.param(
+        datetime.datetime(2025, 1, 1, 12, 0, tzinfo=_UTC),
+        ["long-span", "inverted", "late"],
+        id="at-inverted-start",
+    ),
+    pytest.param(
+        datetime.datetime(2025, 1, 1, 15, 0, tzinfo=_UTC),
+        ["long-span", "late"],
+        id="during-long-span",
+    ),
+    pytest.param(
+        datetime.datetime(2025, 1, 2, 0, 0, tzinfo=_UTC),
+        [],
+        id="after-all",
+    ),
+]
+
+
+def _sorted_seek_items() -> list[SortableItemValue[Timespan, str]]:
+    """Return representative span items already sorted by ascending Timespan."""
+    return [
         _span_item(
-            "late",
-            datetime.datetime(2025, 1, 1, 16, 0, tzinfo=_UTC),
-            datetime.datetime(2025, 1, 1, 17, 0, tzinfo=_UTC),
+            "long-span",
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=_UTC),
+            datetime.datetime(2025, 1, 1, 18, 0, tzinfo=_UTC),
         ),
         _span_item(
             "early",
             datetime.datetime(2025, 1, 1, 10, 0, tzinfo=_UTC),
             datetime.datetime(2025, 1, 1, 11, 0, tzinfo=_UTC),
-        ),
-        _span_item(
-            "long-span",
-            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=_UTC),
-            datetime.datetime(2025, 1, 1, 18, 0, tzinfo=_UTC),
         ),
         _span_item(
             "zero",
@@ -1062,7 +1053,23 @@ def test_sorted_item_iterable_iter_after_caches_and_seeks(
             datetime.datetime(2025, 1, 1, 12, 0, tzinfo=_UTC),
             datetime.datetime(2025, 1, 1, 10, 30, tzinfo=_UTC),
         ),
+        _span_item(
+            "late",
+            datetime.datetime(2025, 1, 1, 16, 0, tzinfo=_UTC),
+            datetime.datetime(2025, 1, 1, 17, 0, tzinfo=_UTC),
+        ),
     ]
+
+
+@pytest.mark.parametrize(("cutoff", "expected"), _SEEK_CASES)
+def test_sorted_item_iterable_iter_after_caches_and_seeks(
+    cutoff: datetime.datetime,
+    expected: list[str],
+) -> None:
+    """iter_after sorts once, seeks via bisect, and reuses the index on repeat calls."""
+    items = _sorted_seek_items()
+    # Reverse input so sorting is actively exercised.
+    items.reverse()
     calls = 0
 
     def source() -> list[SortableItemValue[Timespan, str]]:
@@ -1113,6 +1120,53 @@ def test_sorted_item_iterable_concurrent_queries() -> None:
 
     for result in results:
         assert result == expected
+
+
+def test_sorted_item_iterable_from_sorted_skips_sort() -> None:
+    """from_sorted indexes already-sorted items without invoking sorted()."""
+    t0 = datetime.datetime(2025, 1, 1, 10, 0, tzinfo=_UTC)
+    items = [
+        _span_item("first", t0, t0 + datetime.timedelta(hours=1)),
+        _span_item(
+            "second", t0 + datetime.timedelta(hours=2), t0 + datetime.timedelta(hours=3)
+        ),
+        _span_item(
+            "third", t0 + datetime.timedelta(hours=4), t0 + datetime.timedelta(hours=5)
+        ),
+    ]
+    with patch("builtins.sorted", side_effect=AssertionError("sorted called")):
+        iterable = SortedItemIterable.from_sorted(items, _UTC)
+        first_pass = [x.item for x in iterable]
+        second_pass = [x.item for x in iterable]
+    assert first_pass == ["first", "second", "third"]
+    assert second_pass == ["first", "second", "third"]
+
+
+@pytest.mark.parametrize(("cutoff", "expected"), _SEEK_CASES)
+def test_sorted_item_iterable_from_sorted_iter_after(
+    cutoff: datetime.datetime,
+    expected: list[str],
+) -> None:
+    """from_sorted builds the same prefix-max seek index as SortedItemIterable."""
+    iterable = SortedItemIterable.from_sorted(_sorted_seek_items(), _UTC)
+    assert [x.item for x in iterable.iter_after(cutoff)] == expected
+
+
+def test_sorted_item_iterable_from_sorted_empty() -> None:
+    """Empty from_sorted handles __iter__ and iter_after cleanly."""
+    iterable: SortedItemIterable[str] = SortedItemIterable.from_sorted([], _UTC)
+    cutoff = datetime.datetime(2025, 1, 1, 12, 0, tzinfo=_UTC)
+    assert list(iterable.iter_after(cutoff)) == []
+    assert list(iterable) == []
+
+
+def test_sorted_item_iterable_from_sorted_copies_input() -> None:
+    """Mutating the input list after from_sorted does not affect iteration."""
+    t0 = datetime.datetime(2025, 1, 1, 10, 0, tzinfo=_UTC)
+    items = [_span_item("first", t0, t0 + datetime.timedelta(hours=1))]
+    iterable = SortedItemIterable.from_sorted(items, _UTC)
+    items.clear()
+    assert [x.item for x in iterable] == ["first"]
 
 
 def test_has_occurrence_date_max_does_not_overflow() -> None:
