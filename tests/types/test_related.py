@@ -223,3 +223,24 @@ def test_related_to_text_escaping_roundtrip() -> None:
     assert encoded.properties[0].value == r"uid-1\nuid-2\;a\,b\\c"
     decoded = FakeModel.model_validate({"example": encoded.properties})
     assert decoded.example.uid == "uid-1\nuid-2;a,b\\c"
+
+
+def test_unknown_params_parameter_ignored() -> None:
+    """An unknown PARAMS parameter on RELATED-TO is ignored like other unknown parameters."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:test-1\r\n"
+        "DTSTAMP:20250101T000000Z\r\n"
+        "DTSTART:20250101T100000Z\r\n"
+        "RELATED-TO;PARAMS=value:parent-uid\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert len(calendar.events) == 1
+    assert calendar.events[0].related_to == [
+        RelatedTo(uid="parent-uid", reltype=RelationshipType.PARENT)
+    ]
