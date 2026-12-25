@@ -127,10 +127,6 @@ def test_rfc5545_freebusy_rejects_invalid_period(period_value: str) -> None:
 
 
 @pytest.mark.spec_invariant("I-W-018")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 5545 §3.3.14 gap: UtcOffset accepts forbidden '-0000'/'-000000' and unsigned offsets",
-)
 @pytest.mark.parametrize(
     "bad_offset",
     [
