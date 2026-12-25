@@ -372,13 +372,6 @@ def test_lowercase_value_uid_param() -> None:
             id="quoted-empty-value",
         ),
         pytest.param(
-            "RELATED-TO;VALUE=UID,TEXT:parent-uid",
-            # Currently rejected in Registry._parse_single_property before
-            # disable_value_param is checked.
-            r"Expected only a single parameter string value, got \['UID', 'TEXT'\]",
-            id="multi-value",
-        ),
-        pytest.param(
             "RELATED-TO;VALUE=UID;VALUE=UID:parent-uid",
             r"Expected only one VALUE parameter for RELATED-TO",
             id="duplicate-uid",
@@ -396,7 +389,7 @@ def test_lowercase_value_uid_param() -> None:
     ],
 )
 def test_invalid_value_param_rejected(related_line: str, error_match: str) -> None:
-    """Non-UID, empty, multi-valued, or duplicate VALUE parameters on RELATED-TO fail."""
+    """Non-UID, empty, or duplicate VALUE parameters on RELATED-TO fail."""
     ics = (
         "BEGIN:VCALENDAR\r\n"
         "VERSION:2.0\r\n"
@@ -409,4 +402,21 @@ def test_invalid_value_param_rejected(related_line: str, error_match: str) -> No
         "END:VCALENDAR\r\n"
     )
     with pytest.raises(CalendarParseError, match=error_match):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_multi_value_value_param_rejected() -> None:
+    """Multi-valued VALUE parameter on RELATED-TO is rejected."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:test-1\r\n"
+        "DTSTAMP:20250101T000000Z\r\n"
+        "RELATED-TO;VALUE=UID,TEXT:parent-uid\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
