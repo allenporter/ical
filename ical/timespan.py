@@ -162,6 +162,10 @@ class Timespan:
         """Return True if this timespan starts and ends within the other event."""
         return other.includes(self)
 
+    def __repr__(self) -> str:
+        """Return a readable representation of the timespan."""
+        return f"{type(self).__name__}(start={self._start!r}, end={self._end!r})"
+
     def __eq__(self, other: Any) -> bool:
         if not isinstance(other, Timespan):
             return NotImplemented

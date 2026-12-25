@@ -86,7 +86,7 @@ class FreeBusy(ComponentModel):
     """Structured locations associated with the free/busy entry (RFC 9073 §7.2)."""
 
     def __init__(self, **data: Any) -> None:
-        """Initialize Event."""
+        """Initialize FreeBusy."""
         if "start" in data:
             data["dtstart"] = data.pop("start")
         if "end" in data:
@@ -95,24 +95,24 @@ class FreeBusy(ComponentModel):
 
     @property
     def start(self) -> datetime.datetime | datetime.date | None:
-        """Return the start time for the event."""
+        """Return the start time for the free/busy entry."""
         return self.dtstart
 
     @property
     def end(self) -> datetime.datetime | datetime.date | None:
-        """Return the end time for the event."""
+        """Return the end time for the free/busy entry."""
         return self.dtend
 
     @property
     def start_datetime(self) -> datetime.datetime | None:
-        """Return the events start as a datetime."""
+        """Return the free/busy start as a datetime."""
         if not self.start:
             return None
         return normalize_datetime(self.start).astimezone(tz=datetime.UTC)
 
     @property
     def end_datetime(self) -> datetime.datetime | None:
-        """Return the events end as a datetime."""
+        """Return the free/busy end as a datetime."""
         if not self.end:
             return None
         return normalize_datetime(self.end).astimezone(tz=datetime.UTC)

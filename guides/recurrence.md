@@ -14,7 +14,7 @@ Python's `dateutil.rrule` is a battle-tested implementation of RFC 5545 recurren
 
 ### All-day events (`DATE` values)
 
-`dateutil.rrule` always yields `datetime.datetime` objects, even when `DTSTART` is a calendar `datetime.date`. `ical` wraps the stream in `AllDayConverter` so all-day recurrences stay `date` objects and anchor cleanly to midnight-to-midnight in the viewer's timezone.
+`dateutil.rrule` always yields `datetime.datetime` objects, even when `DTSTART` is a calendar `datetime.date`. `ical` wraps the stream in `_AllDayConverter` so all-day recurrences stay `date` objects and anchor cleanly to midnight-to-midnight in the viewer's timezone.
 
 ### Combining `RRULE`, `RDATE`, and `EXDATE`
 

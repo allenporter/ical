@@ -70,7 +70,6 @@ from .date_time import DATETIME_REGEX, DateTimeEncoder
 _LOGGER = logging.getLogger(__name__)
 
 
-# Note: This can be StrEnum in python 3.11 and higher
 class Weekday(CaseInsensitiveEnum):
     """Corresponds to a day of the week."""
 
@@ -449,6 +448,32 @@ _BY_RANGE_LIMITS: dict[str, tuple[str, int, int, bool]] = {
 }
 
 
+def _parse_until_value(part_value: str) -> datetime.datetime | datetime.date:
+    """Parse an RRULE UNTIL value as a datetime or date."""
+    try:
+        return DateTimeEncoder.__parse_property_value__(
+            ParsedProperty(name="ignored", value=part_value)
+        )
+    except ValueError:
+        return DateEncoder.__parse_property_value__(
+            ParsedProperty(name="ignored", value=part_value)
+        )
+
+
+def _parse_byday_value(part_value: str) -> list[dict[str, str]]:
+    """Parse an RRULE BYDAY comma-separated list into WeekdayValue input dicts."""
+    results: list[dict[str, str]] = []
+    for weekday_str in part_value.split(","):
+        if not (match := WEEKDAY_REGEX.fullmatch(weekday_str)):
+            raise ValueError(f"Expected value to match BYDAY pattern: {weekday_str}")
+        occurrence, weekday = match.groups()
+        weekday_result = {"weekday": weekday}
+        if occurrence:
+            weekday_result["occurrence"] = occurrence
+        results.append(weekday_result)
+    return results
+
+
 @DATA_TYPE.register("RECUR")
 class Recur(BaseModel):
     """A type used to identify properties that contain a recurrence rule specification.
@@ -667,9 +692,7 @@ class Recur(BaseModel):
         return ParsedProperty(name="", value=value.as_rrule_str())
 
     @classmethod
-    def __parse_property_value__(  # pylint: disable=too-many-branches
-        cls, prop: Any
-    ) -> RecurInputDict:
+    def __parse_property_value__(cls, prop: Any) -> RecurInputDict:
         """Parse the recurrence rule text as a dictionary as Pydantic input.
         An input rule like 'FREQ=YEARLY;BYMONTH=4' is converted
         into dictionary.
@@ -689,32 +712,11 @@ class Recur(BaseModel):
             key, part_value = part.split("=", 1)
             key = key.lower()
             if key == "until":
-                new_value: datetime.datetime | datetime.date | None
-                try:
-                    new_value = DateTimeEncoder.__parse_property_value__(
-                        ParsedProperty(name="ignored", value=part_value)
-                    )
-                except ValueError:
-                    new_value = DateEncoder.__parse_property_value__(
-                        ParsedProperty(name="ignored", value=part_value)
-                    )
-                result[key] = new_value
+                result[key] = _parse_until_value(part_value)
             elif key in _INT_LIST_BY_FIELDS:
                 result[key] = part_value.split(",")
             elif key == "byday":
-                # Build inputs for WeekdayValue dataclass
-                results: list[dict[str, str]] = []
-                for weekday_str in part_value.split(","):
-                    if not (match := WEEKDAY_REGEX.fullmatch(weekday_str)):
-                        raise ValueError(
-                            f"Expected value to match BYDAY pattern: {weekday_str}"
-                        )
-                    occurrence, weekday = match.groups()
-                    weekday_result = {"weekday": weekday}
-                    if occurrence:
-                        weekday_result["occurrence"] = occurrence
-                    results.append(weekday_result)
-                result[key] = results
+                result[key] = _parse_byday_value(part_value)
             else:
                 result[key] = part_value
         return result

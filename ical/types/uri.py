@@ -19,7 +19,7 @@ class Uri(str):
 
     @classmethod
     def __parse_property_value__(cls, value: ParsedProperty | str) -> Self:
-        """Parse a calendar user address."""
+        """Parse a URI value."""
         if isinstance(value, ParsedProperty):
             value = value.value
         if RE_CONTROL_CHARS.search(value):

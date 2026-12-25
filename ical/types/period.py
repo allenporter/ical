@@ -107,7 +107,7 @@ class Period(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def parse_period_fields(cls, values: dict[str, Any]) -> dict[str, Any]:
-        """Parse a rfc5545 priority value."""
+        """Parse an RFC 5545 PERIOD value."""
         if not isinstance(values, dict):
             return values
         if not (value := values.pop("value", None)):

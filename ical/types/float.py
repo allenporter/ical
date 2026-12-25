@@ -15,5 +15,5 @@ class FloatEncoder:
 
     @classmethod
     def __parse_property_value__(cls, prop: ParsedProperty) -> float:
-        """Parse a rfc5545 property into a text value."""
+        """Parse an RFC 5545 property into a float value."""
         return float(prop.value)

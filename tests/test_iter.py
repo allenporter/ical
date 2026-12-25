@@ -17,7 +17,7 @@ import pytest
 from dateutil import rrule
 
 import ical._iter_rrule as iter_rrule_mod
-from ical._iter_rrule import AllDayConverter, as_rrule, has_occurrence
+from ical._iter_rrule import _AllDayConverter, as_rrule, has_occurrence
 from ical.event import Event
 from ical.iter import (
     CachedTransitionTimeline,
@@ -404,7 +404,7 @@ def test_rrule_and_rdate_dtstart_not_duplicated() -> None:
     dtstart = datetime.date(2026, 9, 22)
     recur_iter = RulesetIterable(
         dtstart,
-        [AllDayConverter(rrule.rrule(freq=rrule.WEEKLY, dtstart=dtstart, count=2))],
+        [_AllDayConverter(rrule.rrule(freq=rrule.WEEKLY, dtstart=dtstart, count=2))],
         [datetime.date(2026, 9, 22), datetime.date(2026, 12, 1)],
         [],
     )
