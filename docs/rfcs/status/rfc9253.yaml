@@ -108,11 +108,10 @@ sections:
     requirements:
       - id: REQ-9253-9.1-1
         summary: Value type MUST be UID when PARENT, SIBLING, or CHILD relationships are specified on RELATED-TO.
-        status: partial
-        maturity: basic
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-021
-        details: RelatedTo encodes UID values for PARENT, CHILD, and SIBLING and rejects VALUE=URI/XML-REFERENCE/TEXT via VALUE-type dispatch, but explicit VALUE=UID currently fails parsing because UID is not registered in DATA_TYPE and bypasses RelatedTo.__parse_property_value__.
       - id: REQ-9253-9.1-2
         summary: Support VALUE=URI and GAP parameter extensions on RELATED-TO.
         status: not_implemented
