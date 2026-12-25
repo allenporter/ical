@@ -76,10 +76,10 @@ sections:
     requirements:
       - id: REQ-7986-5.11-1
         summary: CONFERENCE MUST specify VALUE=URI once and MAY specify single-occurrence FEATURE, LABEL, and LANGUAGE parameters.
-        status: implemented
+        status: partial
         maturity: basic
         invariants: [I-W-017]
-        details: ical.types.Conference emits VALUE=URI on serialization and models FEATURE, LABEL, and LANGUAGE parameters on Event and Todo; kept at basic while I-W-017 carries the Section 6.4 LABEL xfail burndown.
+        details: ical.types.Conference emits VALUE=URI on serialization and models FEATURE, LABEL, and LANGUAGE parameters on Event and Todo; parsing does not yet reject missing VALUE=URI or duplicate FEATURE/LABEL/LANGUAGE parameters.
 
   - id: "6.1"
     title: DISPLAY Property Parameter
@@ -96,7 +96,7 @@ sections:
     requirements:
       - id: REQ-7986-6.4-1
         summary: Clients MUST expect the LABEL parameter to appear on CONFERENCE and other properties.
-        status: partial
+        status: implemented
         maturity: basic
         invariants: [I-W-017]
-        details: LABEL is modeled on Conference and preserved on ExtraProperty, but is dropped on other typed properties (e.g. URL).
+        details: LABEL is modeled on Conference, preserved on ExtraProperty, and preserved across non-CONFERENCE typed properties on ComponentModel; duplicate LABEL parameters on a single property line are not yet rejected.

@@ -449,10 +449,6 @@ def test_rfc7986_label_preserved_on_extra_property_control() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-017")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-7986-6.4-1: LABEL parameter is dropped on non-CONFERENCE typed properties like URL",
-)
 def test_rfc7986_label_preserved_on_non_conference_typed_property() -> None:
     """RFC 7986 §6.4: Clients MUST expect and preserve LABEL on properties beyond CONFERENCE."""
     ics_before = (

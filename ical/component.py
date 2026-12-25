@@ -72,6 +72,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 ATTR_VALUE = "VALUE"
+ATTR_LABEL = "LABEL"
 _EMPTY_RAW_PROPERTIES: Mapping[str, tuple[ParsedProperty, ...]] = MappingProxyType({})
 
 
@@ -564,20 +565,52 @@ class ComponentModel(BaseModel):
             if get_field_type_info(field.annotation).annotation is str
         )
 
+    @classmethod
+    @cache
+    def _label_capturable_keys(cls) -> frozenset[str]:
+        """Return non-TEXT model property keys that do not already model LABEL."""
+        excluded = (
+            cls._text_field_keys()
+            | cls._component_fields().keys()
+            | {"extras", "extra_components"}
+        )
+        result: set[str] = set()
+        for name, field in cls.model_fields.items():
+            key = field.alias or name
+            if key in excluded:
+                continue
+            ann = get_field_type_info(field.annotation).annotation
+            if (
+                isinstance(ann, type)
+                and issubclass(ann, BaseModel)
+                and any(
+                    (f.alias or fname).upper() == ATTR_LABEL
+                    for fname, f in ann.model_fields.items()
+                )
+            ):
+                continue
+            result.add(key)
+        return frozenset(result)
+
     @model_validator(mode="wrap")
     @classmethod
     def _capture_property_params(
         cls, values: Any, handler: ModelWrapValidatorHandler[Self]
     ) -> Self:
-        """Preserve TEXT field parameters for round-tripping and optionally retain raw properties."""
+        """Preserve TEXT field parameters and cross-property LABEL parameters for round-tripping."""
         property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = {}
         raw_properties: dict[str, tuple[ParsedProperty, ...]] | None = None
         if isinstance(values, dict):
             text_keys = cls._text_field_keys()
+            label_keys = cls._label_capturable_keys()
             if get_parse_context().retain_raw_properties:
                 raw_properties = {}
             for key, value in values.items():
-                if raw_properties is None and key not in text_keys:
+                if (
+                    raw_properties is None
+                    and key not in text_keys
+                    and key not in label_keys
+                ):
                     continue
                 if not (
                     isinstance(value, list)
@@ -593,6 +626,15 @@ class ComponentModel(BaseModel):
                     ]
                     if any(params_list):
                         property_params[key] = params_list
+                elif key in label_keys and any(
+                    prop.get_parameter(ATTR_LABEL) is not None for prop in value
+                ):
+                    # RFC 7986 §6.4: preserve LABEL across non-CONFERENCE typed properties.
+                    property_params[key] = [
+                        [p for p in prop.params or () if p.name.upper() == ATTR_LABEL]
+                        or None
+                        for prop in expand_property_items(key, value)
+                    ]
                 if raw_properties is not None:
                     raw_properties[key.lower()] = tuple(value)
         instance = handler(values)
@@ -653,10 +695,15 @@ class ComponentModel(BaseModel):
                         and idx < len(key_params)
                         and (item_params := key_params[idx])
                     ):
-                        prop.params = [
+                        existing = (
+                            {p.name.upper() for p in prop.params} if prop.params else ()
+                        )
+                        extra = [
                             ParsedPropertyParameter(name=p.name, values=list(p.values))
                             for p in item_params
+                            if p.name.upper() not in existing
                         ]
+                        prop.params = [*prop.params, *extra] if prop.params else extra
                     parent.properties.append(prop)
         return parent
 

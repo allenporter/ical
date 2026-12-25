@@ -1286,3 +1286,45 @@ def test_strict_uid_assignment_rejects_blank_uid() -> None:
         with_compat_options(CompatOptions(allow_missing_uid=False)),
     ):
         event.uid = ""
+
+
+def test_label_preserved_on_typed_properties_with_existing_params() -> None:
+    """LABEL survives round-tripping on typed properties whose encoders emit params."""
+    ics = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Test//EN
+BEGIN:VEVENT
+UID:label-1
+DTSTAMP:20250501T080000Z
+DTSTART:20250501T090000Z
+RDATE;VALUE=PERIOD;LABEL=Extra slot:20250502T090000Z/PT1H
+URL;LABEL=Agenda:https://example.com/agenda
+IMAGE;VALUE=URI;DISPLAY=BADGE;LABEL=Logo:https://example.com/logo.png
+END:VEVENT
+END:VCALENDAR"""
+    output = IcsCalendarStream.calendar_to_ics(IcsCalendarStream.calendar_from_ics(ics))
+    assert "URL;LABEL=Agenda:https://example.com/agenda" in output
+    assert (
+        "IMAGE;DISPLAY=BADGE;VALUE=URI;LABEL=Logo:https://example.com/logo.png"
+        in output
+    )
+    assert "RDATE;LABEL=Extra slot;VALUE=PERIOD:20250502T090000Z/PT1H" in output
+
+
+def test_conference_label_clear_does_not_resurrect_old_label() -> None:
+    """Conference models LABEL directly so clearing label drops it on re-encode."""
+    ics = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Test//EN
+BEGIN:VEVENT
+UID:conf-label-1
+DTSTAMP:20250501T080000Z
+DTSTART:20250501T090000Z
+CONFERENCE;VALUE=URI;LABEL="Old room":https://meet.example.com/room
+END:VEVENT
+END:VCALENDAR"""
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    cal.events[0].conference[0].label = None
+    output = IcsCalendarStream.calendar_to_ics(cal)
+    assert "LABEL=" not in output
+    assert "CONFERENCE;VALUE=URI:https://meet.example.com/room" in output
