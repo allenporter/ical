@@ -29,7 +29,7 @@ sections:
         status: partial
         maturity: basic
         invariants: [I-W-015]
-        details: Wire round-tripping preserves ALTREP/LANGUAGE parameters on Calendar NAME, but Calendar.name exposes list[str] and does not enforce distinct LANGUAGE values per occurrence.
+        details: Wire round-tripping preserves ALTREP/LANGUAGE parameters and Calendar enforces distinct LANGUAGE values (case-insensitively, including omitted LANGUAGE) across multiple NAME properties; programmatic Calendar.name exposes list[str] without per-entry languages, and duplicate ALTREP/LANGUAGE parameters or single-line multi-valued LANGUAGE are not yet rejected.
 
   - id: "5.2"
     title: DESCRIPTION Property
@@ -39,7 +39,7 @@ sections:
         status: partial
         maturity: basic
         invariants: [I-W-015]
-        details: Wire round-tripping preserves LANGUAGE parameters on Calendar DESCRIPTION, but Calendar.description exposes list[str] and does not enforce distinct LANGUAGE values per occurrence.
+        details: Wire round-tripping preserves LANGUAGE parameters and Calendar enforces distinct LANGUAGE values (case-insensitively, including omitted LANGUAGE) across multiple DESCRIPTION properties; programmatic Calendar.description exposes list[str] without per-entry languages, and duplicate LANGUAGE parameters or single-line multi-valued LANGUAGE are not yet rejected.
 
   - id: "5.3"
     title: UID Property
@@ -47,9 +47,9 @@ sections:
       - id: REQ-7986-5.3-1
         summary: Generated UID values MUST NOT include user/host/domain-identifying data and SHOULD be random UUIDs (or opaque iana-token values < 255 octets).
         status: implemented
-        maturity: basic
+        maturity: production_grade
         invariants: [I-W-015]
-        details: ical.util.uid_factory generates RFC 4122 random UUIDv4 strings (< 255 octets, opaque iana-token syntax); linked to I-W-015 (kept at basic while I-W-015 carries xfail burndowns for Section 5.1/5.2/5.7).
+        details: ical.util.uid_factory generates RFC 4122 random UUIDv4 strings (< 255 octets, opaque iana-token syntax).
 
   - id: "5.7"
     title: REFRESH-INTERVAL Property
@@ -59,7 +59,7 @@ sections:
         status: partial
         maturity: basic
         invariants: [I-W-015]
-        details: Calendar.refresh_interval parses and serializes DURATION values, but serialization omits the required VALUE=DURATION parameter.
+        details: Calendar.refresh_interval parses DURATION values and emits VALUE=DURATION on serialization; parsing does not yet reject missing/duplicate VALUE=DURATION or non-positive durations.
 
   - id: "5.10"
     title: IMAGE Property

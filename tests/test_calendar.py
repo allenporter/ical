@@ -505,7 +505,7 @@ def test_rfc7986_calendar_properties() -> None:
     assert "URL:http://example.com/calendar.ics" in output_ics
     assert "CATEGORIES:WORK" in output_ics
     assert "CATEGORIES:PROJECT" in output_ics
-    assert "REFRESH-INTERVAL:PT1H" in output_ics
+    assert "REFRESH-INTERVAL;VALUE=DURATION:PT1H" in output_ics
     assert "SOURCE:http://example.com/source.ics" in output_ics
     assert "COLOR:turquoise" in output_ics
     assert (
@@ -971,3 +971,55 @@ def test_method_publish_compat_mode_allows_attendee() -> None:
     with enable_compat_mode(ics) as compat_ics:
         cal = IcsCalendarStream.calendar_from_ics(compat_ics)
     assert len(cal.events[0].attendees) == 1
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        pytest.param(
+            ["NAME;LANGUAGE=en:First", "NAME;LANGUAGE=EN:Second"],
+            id="name-case-insensitive-duplicate",
+        ),
+        pytest.param(
+            ["DESCRIPTION:First", "DESCRIPTION:Second"],
+            id="description-duplicate-omitted",
+        ),
+    ],
+)
+def test_calendar_rejects_duplicate_localized_text_languages(
+    lines: list[str],
+) -> None:
+    """Multiple VCALENDAR NAME/DESCRIPTION properties require distinct LANGUAGE values."""
+    ics = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Test//EN",
+            *lines,
+            "END:VCALENDAR",
+        ]
+    )
+    with pytest.raises(CalendarParseError, match="LANGUAGE"):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_calendar_allows_omitted_plus_tagged_language() -> None:
+    """One unlocalized NAME plus one LANGUAGE-tagged NAME is accepted."""
+    ics = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Test//EN",
+            "NAME:Default",
+            "NAME;LANGUAGE=fr:Nom",
+            "END:VCALENDAR",
+        ]
+    )
+    assert IcsCalendarStream.calendar_from_ics(ics).name == ["Default", "Nom"]
+
+
+def test_calendar_allows_programmatic_name_and_description_lists() -> None:
+    """Programmatic list[str] values without wire parameters are not rejected."""
+    cal = Calendar(name=["First", "Second"], description=["A", "B"])
+    assert cal.name == ["First", "Second"]
+    assert cal.description == ["A", "B"]

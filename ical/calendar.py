@@ -21,7 +21,8 @@ from .freebusy import FreeBusy
 from .journal import Journal
 from .parse_context import get_parse_context, with_timezones
 from .types import ExtraComponent, ExtraProperty, Uri, Image
-from .parsing.property import ParsedProperty
+from .parsing.property import ParsedProperty, ParsedPropertyParameter
+from .parsing.component import ParsedComponent
 from .timeline import Timeline, calendar_timeline
 from .timezone import Timezone, TimezoneModel, build_tzinfos
 from .todo import Todo
@@ -200,6 +201,32 @@ class Calendar(ComponentModel):
             raise ValueError("ATTENDEE must not be specified when METHOD is PUBLISH")
         return self
 
+    @model_validator(mode="before")
+    @classmethod
+    def _validate_localized_text_languages(cls, values: Any) -> Any:
+        """Reject duplicate LANGUAGE values across multiple NAME/DESCRIPTION properties."""
+        if not isinstance(values, dict):
+            return values
+        for prop_name in ("name", "description"):
+            raw_props = values.get(prop_name)
+            if not (
+                isinstance(raw_props, list)
+                and len(raw_props) > 1
+                and isinstance(raw_props[0], ParsedProperty)
+            ):
+                continue
+            langs = [
+                lang.casefold()
+                if (lang := prop.get_parameter_value("LANGUAGE")) is not None
+                else None
+                for prop in raw_props
+            ]
+            if len(langs) != len(set(langs)):
+                raise ValueError(
+                    f"Multiple {prop_name.upper()} properties must have distinct LANGUAGE values"
+                )
+        return values
+
     @model_validator(mode="wrap")
     @classmethod
     def _propagate_timezones(
@@ -319,3 +346,17 @@ class Calendar(ComponentModel):
                 )
 
         return tzinfos, default_tzinfo, updated_timezones
+
+    def __encode_component__(self, name: str) -> ParsedComponent:
+        """Encode this calendar, emitting the required VALUE=DURATION on REFRESH-INTERVAL."""
+        component = super().__encode_component__(name)
+        if self.refresh_interval is not None:
+            for prop in component.properties:
+                if prop.name == "refresh-interval":
+                    # RFC 7986 §5.7: REFRESH-INTERVAL has no default value type.
+                    prop.params = [
+                        ParsedPropertyParameter(name="VALUE", values=["DURATION"]),
+                        *(prop.params or ()),
+                    ]
+                    break
+        return component
