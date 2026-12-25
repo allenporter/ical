@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 import datetime
 import heapq
+import itertools
 import operator
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -12,7 +13,7 @@ from typing import Any, TypeGuard
 
 from dateutil import rrule
 
-from ._iter_cache import LazyCachedIterable
+from ._iter_cache import LazyCachedIterable, _CacheLimitExceeded
 from ._iter_combinators import SeekableIterable
 from .exceptions import CalendarParseError, RecurrenceError
 from .rscale import engine
@@ -254,9 +255,26 @@ def _defloat(
 # - Monthly events (10 years, ~120 instances/rule): ~18.7 MB
 # - Daily events (1 year, ~365 instances/rule): ~33.7 MB
 _MAX_RECURRENCE_CACHE_RULES = 1024
+# Pathological sub-daily rules (e.g. FREQ=MINUTELY queried far ahead) can
+# materialize hundreds of thousands of datetimes. Once a rule reaches this
+# item cap its cached list is dropped and later queries stream from a fresh
+# ruleset without caching, so memory stays bounded.
+_MAX_RECURRENCE_CACHE_ITEMS_PER_RULE = 10_000
+
+
+class _OversizedRule:
+    """Sentinel left in `_RECURRENCE_CACHE` for a rule over the item cap.
+
+    Keeping the LRU slot means later queries for the rule stream from a fresh
+    ruleset instead of rebuilding and evicting cached items again.
+    """
+
+
+_OVERSIZED_RULE = _OversizedRule()
 
 _RECURRENCE_CACHE: OrderedDict[
-    tuple[Any, ...], LazyCachedIterable[datetime.datetime | datetime.date]
+    tuple[Any, ...],
+    LazyCachedIterable[datetime.datetime | datetime.date] | _OversizedRule,
 ] = OrderedDict()
 # Protects _RECURRENCE_CACHE lookups, LRU reordering, and eviction across threads.
 # Lock ordering: _RECURRENCE_CACHE_LOCK is a leaf lock (never held while advancing
@@ -302,19 +320,21 @@ def _rule_cache_key(
 
 
 def _get_cached_ruleset(
-    dtstart: datetime.datetime | datetime.date,
-    rrule: Sequence[Any],
-    rdate: Sequence[Any],
-    exdate: Sequence[Any],
+    key: tuple[Any, ...],
     ruleset_factory: Callable[[], Iterable[datetime.datetime | datetime.date]],
-) -> LazyCachedIterable[datetime.datetime | datetime.date]:
-    key = _rule_cache_key(dtstart, rrule, rdate, exdate)
+) -> LazyCachedIterable[datetime.datetime | datetime.date] | None:
     with _RECURRENCE_CACHE_LOCK:
-        if key in _RECURRENCE_CACHE:
+        entry = _RECURRENCE_CACHE.get(key)
+        if isinstance(entry, _OversizedRule):
             _RECURRENCE_CACHE.move_to_end(key)
-            return _RECURRENCE_CACHE[key]
+            return None
+        if entry is not None:
+            _RECURRENCE_CACHE.move_to_end(key)
+            return entry
 
-        cached = LazyCachedIterable(ruleset_factory())
+        cached = LazyCachedIterable(
+            ruleset_factory(), max_items=_MAX_RECURRENCE_CACHE_ITEMS_PER_RULE
+        )
         _RECURRENCE_CACHE[key] = cached
         if len(_RECURRENCE_CACHE) > _MAX_RECURRENCE_CACHE_RULES:
             _RECURRENCE_CACHE.popitem(last=False)
@@ -329,6 +349,14 @@ def _anchor_floating(
     if isinstance(dt, datetime.datetime) and dt.tzinfo is None:
         return dt.replace(tzinfo=tzinfo, fold=0)
     return dt
+
+
+def _evict_oversized_ruleset(key: tuple[Any, ...]) -> None:
+    """Drop a cached rule that hit the item cap, keeping an LRU sentinel."""
+    with _RECURRENCE_CACHE_LOCK:
+        if key in _RECURRENCE_CACHE:
+            _RECURRENCE_CACHE[key] = _OVERSIZED_RULE
+            _RECURRENCE_CACHE.move_to_end(key)
 
 
 def _all_aware(
@@ -510,23 +538,45 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
                 return to_utc(safe_cutoff)
         return None
 
+    def _iter_uncached(
+        self,
+        cutoff: datetime.datetime | datetime.date | None,
+        items: Iterable[datetime.datetime | datetime.date],
+    ) -> Iterator[datetime.datetime | datetime.date]:
+        """Stream occurrences from `items`, skipping values before `cutoff`."""
+        for item in items:
+            if cutoff is None or not (item < cutoff):
+                yield item
+
     def _iter_cached(
         self, cutoff: datetime.datetime | datetime.date | None
     ) -> Iterator[datetime.datetime | datetime.date]:
-        cached = _get_cached_ruleset(
-            self._dtstart,
-            self._rrule,
-            self._rdate,
-            self._exdate,
-            self._ruleset,
-        )
+        key = _rule_cache_key(self._dtstart, self._rrule, self._rdate, self._exdate)
+        cutoff_matches = cutoff is not None and type(cutoff) is type(self._dtstart)
+        active_cutoff = cutoff if cutoff_matches else None
+        # Bound locally so closing a paused generator at interpreter shutdown
+        # does not resolve a cleared module global in the `except` clause.
+        cache_limit_exceeded = _CacheLimitExceeded
         try:
-            if cutoff is not None and type(cutoff) is type(self._dtstart):
-                yield from cached.iter_from(cutoff)
-            else:
-                yield from cached
+            cached = _get_cached_ruleset(key, self._ruleset)
+            if cached is None:
+                yield from self._iter_uncached(active_cutoff, self._ruleset())
+                return
+            try:
+                if active_cutoff is not None:
+                    yield from cached.iter_from(active_cutoff)
+                else:
+                    yield from cached
+            except cache_limit_exceeded as err:
+                _evict_oversized_ruleset(key)
+                if err.remaining is not None:
+                    tail: Iterable[datetime.datetime | datetime.date] = itertools.chain(
+                        (err.next_item,), err.remaining
+                    )
+                else:
+                    tail = itertools.islice(self._ruleset(), err.cached_count, None)
+                yield from self._iter_uncached(active_cutoff, tail)
         except (TypeError, ValueError, OverflowError) as err:
-            key = _rule_cache_key(self._dtstart, self._rrule, self._rdate, self._exdate)
             with _RECURRENCE_CACHE_LOCK:
                 _RECURRENCE_CACHE.pop(key, None)
             raise RecurrenceError(
