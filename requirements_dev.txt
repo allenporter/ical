@@ -25,7 +25,7 @@ tzlocal==5.4.5
 # pyparsing is a dev only dependency used by tests/spec/checks/abnf.py for RFC 5545 ABNF verification
 pyparsing==3.3.4
 # hypothesis is a dev only dependency used for property-based spec tests
-hypothesis==6.178.0
+hypothesis==6.179.0
 
 # aiohttp is the optional dependency backing the `ical[async]` extra, and
 # pytest-aiohttp/pytest-asyncio are used to test it.
