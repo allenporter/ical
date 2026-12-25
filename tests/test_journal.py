@@ -131,7 +131,7 @@ def test_rfc7986_journal_properties() -> None:
     # Verify serialization
     output_ics = IcsCalendarStream.calendar_to_ics(calendar)
     assert "COLOR:green" in output_ics
-    assert "IMAGE;DISPLAY=BADGE:http://example.com/journal.jpg" in output_ics
+    assert "IMAGE;DISPLAY=BADGE;VALUE=URI:http://example.com/journal.jpg" in output_ics
 
 
 def test_journal_without_dtstart_timespan() -> None:

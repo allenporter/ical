@@ -306,7 +306,7 @@ def encode_model_property_params(
         if value is None:
             continue
         type_info = get_field_type_info(field.annotation)
-        raw_values = value if type_info.is_repeated else [value]
+        raw_values = value if isinstance(value, list) else [value]
         if type_info.annotation is bool:
             encoded_values = [
                 DATA_TYPE.encode_property("", bool, item).value for item in raw_values

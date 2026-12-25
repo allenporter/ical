@@ -3,8 +3,16 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from ical.parsing.property import ParsedProperty
 
@@ -12,6 +20,9 @@ from ._binary_uri import encode_base64, encode_binary_or_uri, parse_binary_or_ur
 from .const import ExtensibleEnum
 from .data_types import DATA_TYPE
 from .uri import Uri
+
+# RFC 4288 / RFC 5545 §3.2.8 media-type syntax restricted to image/*.
+_IMAGE_MEDIA_TYPE_RE = re.compile(r"^image/[A-Za-z0-9!#$&^_.+-]+$", re.IGNORECASE)
 
 
 class Display(ExtensibleEnum):
@@ -41,13 +52,27 @@ class Image(BaseModel):
     altrep: Uri | None = Field(alias="ALTREP", default=None)
     """The alternate representation parameter."""
 
-    display: Display | None = Field(alias="DISPLAY", default=None)
-    """The display parameter (e.g. BADGE, THUMBNAIL, FULLSIZE)."""
+    # Put list[Display] first because ExtensibleEnum._missing_ coerces non-strings via str().
+    display: list[Display] | Display = Field(alias="DISPLAY", default=Display.BADGE)
+    """The display parameter (e.g. BADGE, THUMBNAIL, FULLSIZE); defaults to BADGE.
+
+    Returns a list when multiple comma-separated values are present.
+    """
 
     value_attr: str | None = Field(alias="VALUE", default=None)
     """The value parameter."""
 
     _parse_image = model_validator(mode="before")(parse_binary_or_uri)
+
+    @field_validator("format_type")
+    @classmethod
+    def _validate_format_type(cls, value: str | None) -> str | None:
+        """Require FMTTYPE on IMAGE to be an image/* media type."""
+        if value is not None and not _IMAGE_MEDIA_TYPE_RE.fullmatch(value):
+            raise ValueError(
+                f"IMAGE FMTTYPE must be an image/* media type, got {value!r}"
+            )
+        return value
 
     @field_serializer("content", when_used="json")
     def serialize_content(self, content: bytes | None) -> str | None:
@@ -61,6 +86,13 @@ class Image(BaseModel):
     @classmethod
     def __encode_property__(cls, value: Image) -> ParsedProperty:
         """Encode the property."""
-        return encode_binary_or_uri(value, content=value.content, uri=value.uri)
+        # RFC 7986 §5.10: IMAGE has no default value type; VALUE=URI is required for URIs.
+        prop = encode_binary_or_uri(
+            value, content=value.content, uri=value.uri, emit_value_uri=True
+        )
+        # Omit the implicit BADGE default unless the caller or input explicitly set DISPLAY.
+        if "display" not in value.model_fields_set and prop.params:
+            prop.params = [p for p in prop.params if p.name != "DISPLAY"] or None
+        return prop
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)

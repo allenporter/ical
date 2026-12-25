@@ -499,10 +499,7 @@ def test_rfc7986_todo_properties() -> None:
     # Verify serialization
     output_ics = IcsCalendarStream.calendar_to_ics(calendar)
     assert "COLOR:red" in output_ics
-    assert (
-        "IMAGE;DISPLAY=FULLSIZE:http://example.com/todo.jpg" in output_ics
-        or "IMAGE;DISPLAY=FULLSIZE:http://example.com/todo.jpg" in output_ics
-    )
+    assert "IMAGE;DISPLAY=FULLSIZE;VALUE=URI:http://example.com/todo.jpg" in output_ics
     assert (
         "CONFERENCE;VALUE=URI;FEATURE=CHAT;LABEL=Slack Channel:https://slack.com/123"
         in output_ics

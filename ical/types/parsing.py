@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from types import UnionType
+from typing import Any, Union, get_args, get_origin
 
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
@@ -37,8 +38,13 @@ def parse_parameter_values(
             type_info = get_field_type_info(field.annotation)
             if type_info.is_repeated:
                 values[param["name"]] = param["values"]
-            else:
-                if len(param["values"]) > 1:
+            elif len(param["values"]) > 1:
+                if get_origin(type_info.annotation) in (Union, UnionType) and any(
+                    get_origin(arg) is list for arg in get_args(type_info.annotation)
+                ):
+                    values[param["name"]] = param["values"]
+                else:
                     raise ValueError("Unexpected repeated property parameter")
+            else:
                 values[param["name"]] = param["values"][0]
     return values

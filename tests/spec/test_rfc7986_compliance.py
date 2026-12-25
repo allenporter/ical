@@ -266,10 +266,6 @@ def test_rfc7986_python_binary_image_emits_encoding_and_value() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-016")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-7986-5.10-1: Image(uri=...) omits VALUE=URI when value_attr is unset",
-)
 def test_rfc7986_python_uri_image_emits_value_uri() -> None:
     """RFC 7986 §5.10: Python-constructed URI Image MUST emit VALUE=URI."""
     cal = Calendar(
@@ -287,10 +283,6 @@ def test_rfc7986_python_uri_image_emits_value_uri() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-016")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-7986-5.10-1: Image does not reject non-image/* FMTTYPE media types",
-)
 def test_rfc7986_image_rejects_non_image_fmttype() -> None:
     """RFC 7986 §5.10: IMAGE with a non-image/* FMTTYPE MUST be rejected."""
     ics = (
@@ -306,10 +298,6 @@ def test_rfc7986_image_rejects_non_image_fmttype() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-016")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-7986-6.1-1: Image.display defaults to None instead of Display.BADGE when omitted",
-)
 def test_rfc7986_image_display_defaults_to_badge() -> None:
     """RFC 7986 §6.1: Omitted DISPLAY parameter MUST default to BADGE."""
     ics = (
@@ -324,10 +312,6 @@ def test_rfc7986_image_display_defaults_to_badge() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-016")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-7986-6.1-1: Image.display rejects comma-separated multi-value DISPLAY=BADGE,THUMBNAIL",
-)
 def test_rfc7986_image_multi_value_display_roundtrip() -> None:
     """RFC 7986 §6.1: DISPLAY accepts comma-separated displayval lists (e.g. BADGE,THUMBNAIL)."""
     ics_before = (
