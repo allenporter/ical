@@ -335,6 +335,12 @@ def test_format_report_renders_metrics_and_overall_row(tmp_path: Path) -> None:
         "OVERALL  |     5 |    1 |     2 |       2 |  20.0% |  60.0% |  2/5 |  40.0%"
         in report
     )
+    # Section-weighted: 6 tracked sections (RFC 9999: 2 prod/impl/spec + 1 basic/impl;
+    # RFC 9998: 3 pending with 1.5 spec) -> 33.3% prod, 50.0% impl, 58.3% spec
+    assert (
+        "Section-weighted (6 tracked sections): 33.3% Prod | 50.0% Impl | 58.3% Spec"
+        in report
+    )
     assert "Normative sections accounted: 8/8" in report
 
 
@@ -622,6 +628,7 @@ def test_cli_passes_on_repository_registered_rfcs(
         assert rfc in captured.out
     assert "OVERALL" in captured.out
     assert "Diff/PBT" in captured.out
+    assert "Section-weighted (" in captured.out
     assert "Normative sections accounted:" in captured.out
 
 
@@ -746,3 +753,251 @@ def test_live_two():
     report = MOD.format_report(summaries, details=False)
     assert "Diff/PBT" in report
     assert "1/1" in report
+
+
+_MULTI_SUBSECTION_RFC = """\
+1.  Parent Rule
+
+   Implementations MUST enforce parent.
+
+1.1.  Sub A
+
+   Implementations MUST enforce A.
+
+1.2.  Sub B
+
+   Implementations MUST enforce B.
+
+1.3.  Sub C
+
+   Implementations MUST enforce C.
+
+1.4.  Sub D
+
+   Implementations MUST enforce D.
+"""
+
+
+@pytest.mark.parametrize(
+    "requirements",
+    [
+        [
+            {
+                "id": "REQ-9999-1-1",
+                "summary": "Implemented mega-bundle.",
+                "status": "implemented",
+                "maturity": "basic",
+            }
+        ],
+        [
+            {
+                "id": "REQ-9999-1-1",
+                "summary": "Partial mega-bundle.",
+                "status": "partial",
+                "maturity": "basic",
+            }
+        ],
+        [
+            {
+                "id": "REQ-9999-1-1",
+                "summary": "Partial item in mixed bundle.",
+                "status": "partial",
+                "maturity": "basic",
+            },
+            {
+                "id": "REQ-9999-1-2",
+                "summary": "Pending item in mixed bundle.",
+                "status": "not_implemented",
+                "maturity": "none",
+            },
+        ],
+    ],
+    ids=["implemented", "partial", "mixed-partial-and-pending"],
+)
+def test_check_rfc_coverage_rejects_active_section_exceeding_covers_cap(
+    tmp_path: Path,
+    requirements: list[dict[str, Any]],
+) -> None:
+    """Any section with an implemented/partial REQ and > MAX_ACTIVE_COVERS covers fails."""
+    doc = {
+        "rfc": "RFC 9999",
+        "title": "Granularity Cap Test RFC",
+        "sections": [
+            {
+                "id": "1",
+                "covers": ["1.1", "1.2", "1.3", "1.4"],
+                "title": "Over-bundled Parent",
+                "requirements": requirements,
+            }
+        ],
+    }
+    index_path, inv_dir = _write_fixture(
+        tmp_path,
+        rfc_text=_MULTI_SUBSECTION_RFC,
+        status_doc=doc,
+        invariants={},
+    )
+    errors, _ = MOD.check_rfc_coverage(index_path, inv_dir, tmp_path)
+    assert any(
+        "RFC 9999 section 1: active section covers 4 sub-sections (max 3)" in err
+        for err in errors
+    )
+
+
+def test_check_rfc_coverage_allows_active_section_at_covers_cap(tmp_path: Path) -> None:
+    """An active section with exactly MAX_ACTIVE_COVERS (3) covers passes."""
+    doc = {
+        "rfc": "RFC 9999",
+        "title": "Granularity Boundary Test RFC",
+        "sections": [
+            {
+                "id": "1",
+                "covers": ["1.1", "1.2", "1.3"],
+                "title": "Cohesive Group",
+                "requirements": [
+                    {
+                        "id": "REQ-9999-1-1",
+                        "summary": "Cohesive active group.",
+                        "status": "implemented",
+                        "maturity": "basic",
+                    }
+                ],
+            },
+            {
+                "id": "1.4",
+                "title": "Separate Sub D",
+                "requirements": [
+                    {
+                        "id": "REQ-9999-1.4-1",
+                        "summary": "Independent sub-section.",
+                        "status": "not_implemented",
+                        "maturity": "none",
+                    }
+                ],
+            },
+        ],
+    }
+    index_path, inv_dir = _write_fixture(
+        tmp_path,
+        rfc_text=_MULTI_SUBSECTION_RFC,
+        status_doc=doc,
+        invariants={},
+    )
+    errors, _ = MOD.check_rfc_coverage(index_path, inv_dir, tmp_path)
+    assert errors == []
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["not_implemented", "out_of_scope"],
+    ids=["not_implemented", "out_of_scope"],
+)
+def test_check_rfc_coverage_allows_inactive_coarse_bundle_above_covers_cap(
+    tmp_path: Path,
+    status: str,
+) -> None:
+    """Unstarted not_implemented/out_of_scope-only bundles may exceed MAX_ACTIVE_COVERS."""
+    doc = {
+        "rfc": "RFC 9999",
+        "title": "Unstarted Coarse Bundle RFC",
+        "sections": [
+            {
+                "id": "1",
+                "covers": ["1.1", "1.2", "1.3", "1.4"],
+                "title": "Unstarted Bundle",
+                "requirements": [
+                    {
+                        "id": "REQ-9999-1-1",
+                        "summary": "Unstarted coarse bundle.",
+                        "status": status,
+                        "maturity": "none",
+                    }
+                ],
+            }
+        ],
+    }
+    index_path, inv_dir = _write_fixture(
+        tmp_path,
+        rfc_text=_MULTI_SUBSECTION_RFC,
+        status_doc=doc,
+        invariants={},
+    )
+    errors, _ = MOD.check_rfc_coverage(index_path, inv_dir, tmp_path)
+    assert errors == []
+
+
+def test_section_weighted_summary_reflects_coarse_pending_bundles(
+    tmp_path: Path,
+) -> None:
+    """A coarse not_implemented bundle lowers section-weighted percentages vs REQ-weighted."""
+    doc_done = {
+        "rfc": "RFC 9999",
+        "title": "Small Implemented RFC",
+        "non_applicable_sections": [
+            {"id": "1.1", "reason": "Boilerplate."},
+            {"id": "2.1", "reason": "Boilerplate."},
+            {"id": "A", "reason": "Boilerplate."},
+        ],
+        "sections": [
+            {
+                "id": "2",
+                "title": "Core",
+                "requirements": [
+                    {
+                        "id": "REQ-9999-2-1",
+                        "summary": "Implemented rule.",
+                        "status": "implemented",
+                        "maturity": "production_grade",
+                        "invariants": ["I-T-901"],
+                    }
+                ],
+            }
+        ],
+    }
+    doc_pending = {
+        "rfc": "RFC 9998",
+        "title": "Coarse Pending RFC",
+        "sections": [
+            {
+                "id": "1",
+                "covers": ["1.1", "1.2", "1.3", "1.4"],
+                "title": "Unstarted 5-section bundle",
+                "requirements": [
+                    {
+                        "id": "REQ-9998-1-1",
+                        "summary": "Pending bundle.",
+                        "status": "not_implemented",
+                        "maturity": "none",
+                    }
+                ],
+            }
+        ],
+    }
+    invs = {
+        "I-T-901": {
+            "id": "I-T-901",
+            "citations": [{"doc": "rfc9999.txt", "section": "Section 2"}],
+        }
+    }
+    index_path, inv_dir = _write_multi_rfc_fixture(
+        tmp_path,
+        rfcs=[
+            ("RFC 9999", "rfc9999", _SAMPLE_RFC, doc_done),
+            ("RFC 9998", "rfc9998", _MULTI_SUBSECTION_RFC, doc_pending),
+        ],
+        invariants=invs,
+    )
+    errors, summaries = MOD.check_rfc_coverage(index_path, inv_dir, tmp_path)
+    assert errors == []
+
+    report = MOD.format_report(summaries, details=False)
+    # REQ-weighted: 1/2 = 50.0% across all metrics
+    assert (
+        "OVERALL  |     2 |    1 |     0 |       1 |  50.0% |  50.0% |  1/2 |  50.0%"
+        in report
+    )
+    # Section-weighted: 1/6 = 16.7% across all metrics
+    assert (
+        "Section-weighted (6 tracked sections): 16.7% Prod | 16.7% Impl | 16.7% Spec"
+        in report
+    )

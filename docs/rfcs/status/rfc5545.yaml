@@ -20,8 +20,7 @@ non_applicable_sections:
 
 sections:
   - id: "3.1"
-    covers: ["3.1.1", "3.1.2", "3.1.3", "3.1.4"]
-    title: Content Lines, Delimiters, Binary Content, and Character Set
+    title: Content Lines
     requirements:
       - id: REQ-5545-3.1-1
         summary: Serialized ICS content lines MUST use CRLF line breaks, fold within 75 UTF-8 octets, conform to ABNF, and balance BEGIN/END tags.
@@ -30,23 +29,109 @@ sections:
         details: Default calendar_to_ics emits LF line endings; strict CRLF wire output requires EncodeOptions(crlf=True).
         invariants:
           - I-W-001
-      - id: REQ-5545-3.1-2
-        summary: Support list/field separators, multi-value properties, inline binary content, and UTF-8 encoding.
+
+  - id: "3.1.1"
+    covers: ["3.1.4"]
+    title: List and Field Separators and Character Set
+    requirements:
+      - id: REQ-5545-3.1.1-1
+        summary: Enforce comma list separators, semicolon field/parameter separators, parameter quoting for delimiter characters, and UTF-8 character encoding.
+        status: implemented
+        maturity: basic
+        details: Verified by I-W-018 for list/field/parameter separators, quoting, and UTF-8 encoding; awaiting split of umbrella invariant I-W-018 before production_grade promotion.
+        invariants:
+          - I-W-018
+
+  - id: "3.1.2"
+    covers: ["3.1.3"]
+    title: Multiple Values and Inline Binary Content
+    requirements:
+      - id: REQ-5545-3.1.2-1
+        summary: Support multi-value properties and inline BASE64 binary content.
         status: partial
         maturity: basic
-        details: Verified by I-W-018 for UTF-8, list/field separators, URI parameter quoting, and inline BINARY/BASE64; Section 3.1.2 (rejecting multiple LANGUAGE variants on multi-valued CATEGORIES/RESOURCES) and strict Section 3.1.3/3.3.1 inline binary encoding validation are not yet enforced in ical/.
+        details: Multi-value lists and inline BASE64 ATTACH round-trip under I-W-018, but Section 3.1.2 (rejecting multiple LANGUAGE variants on multi-valued CATEGORIES/RESOURCES) and strict Section 3.1.3 inline binary encoding validation are not yet enforced in ical/.
         invariants:
           - I-W-018
 
   - id: "3.2"
-    covers: ["3.2.1", "3.2.3", "3.2.4", "3.2.5", "3.2.6", "3.2.7", "3.2.8", "3.2.9", "3.2.11", "3.2.12", "3.2.16", "3.2.18", "3.2.20"]
     title: Property Parameters
     requirements:
       - id: REQ-5545-3.2-1
-        summary: Preserve standard, non-default VALUE, and extension (X-*) property parameters across ICS parse/serialize round-trips.
+        summary: Preserve general, quoted, and extension (X-*) property parameters across ICS parse/serialize round-trips.
         status: partial
         maturity: basic
-        details: "I-W-002 verifies round-trip retention for covered parameter matrix cases, but gaps remain: unknown FBTYPE (3.2.9) is dropped to None instead of defaulting per RFC, unknown VALUE fixtures (3.2.20) are excluded from I-W-002, DELEGATED-FROM/DELEGATED-TO/MEMBER (3.2.4, 3.2.5, 3.2.11) lack matrix cases, and SENT-BY mailto:/quoted-URI rules (3.2.18) and unknown-enum fallback MUSTs (3.2.3, 3.2.12, 3.2.16) are not verified."
+        details: I-W-002 verifies round-trip retention for covered parameter matrix cases, but some typed properties still omit general X-* parameter preservation.
+        invariants:
+          - I-W-002
+
+  - id: "3.2.1"
+    covers: ["3.2.6"]
+    title: Alternate Text Representation and Directory Entry Reference Parameters
+    requirements:
+      - id: REQ-5545-3.2.1-1
+        summary: Parse and serialize ALTREP and DIR quoted-URI property parameters.
+        status: partial
+        maturity: basic
+        details: Round-trip retention is covered by I-W-002, but duplicate ALTREP/DIR parameter rejection and strict URI validation are not yet enforced.
+        invariants:
+          - I-W-002
+
+  - id: "3.2.3"
+    covers: ["3.2.12", "3.2.16"]
+    title: Scheduling Enumeration Parameters (CUTYPE, PARTSTAT, ROLE)
+    requirements:
+      - id: REQ-5545-3.2.3-1
+        summary: Parse and serialize CUTYPE, PARTSTAT, and ROLE parameters with RFC unknown-token fallback semantics.
+        status: partial
+        maturity: basic
+        details: Standard values round-trip under I-W-002, but unknown-enum fallback MUSTs (3.2.3, 3.2.12, 3.2.16) are not yet verified.
+        invariants:
+          - I-W-002
+
+  - id: "3.2.4"
+    covers: ["3.2.5", "3.2.11", "3.2.18"]
+    title: Calendar User Address Parameters (DELEGATED-FROM, DELEGATED-TO, MEMBER, SENT-BY)
+    requirements:
+      - id: REQ-5545-3.2.4-1
+        summary: Parse and serialize DELEGATED-FROM, DELEGATED-TO, MEMBER, and SENT-BY quoted cal-address parameters.
+        status: partial
+        maturity: basic
+        details: DELEGATED-FROM/DELEGATED-TO/MEMBER (3.2.4, 3.2.5, 3.2.11) lack I-W-002 parameter matrix cases, and SENT-BY (3.2.18) mailto:/quoted-URI rules are not yet verified.
+        invariants:
+          - I-W-002
+
+  - id: "3.2.7"
+    covers: ["3.2.8"]
+    title: Inline Encoding and Format Type Parameters (ENCODING, FMTTYPE)
+    requirements:
+      - id: REQ-5545-3.2.7-1
+        summary: Parse and serialize ENCODING and FMTTYPE parameters on binary and media properties.
+        status: partial
+        maturity: basic
+        details: ATTACH and IMAGE ENCODING/FMTTYPE round-trip under I-W-002, but ENCODING=BASE64 co-requirement with VALUE=BINARY and strict RFC 4288 FMTTYPE validation on ATTACH are not yet enforced.
+        invariants:
+          - I-W-002
+
+  - id: "3.2.9"
+    title: Free/Busy Time Type Parameter (FBTYPE)
+    requirements:
+      - id: REQ-5545-3.2.9-1
+        summary: Parse and serialize FBTYPE parameter on FREEBUSY with RFC fallback for unknown values.
+        status: partial
+        maturity: basic
+        details: Standard FBTYPE values round-trip under I-W-002, but unknown FBTYPE values are dropped to None in ical/types/period.py instead of defaulting per RFC.
+        invariants:
+          - I-W-002
+
+  - id: "3.2.20"
+    title: Value Data Types Parameter (VALUE)
+    requirements:
+      - id: REQ-5545-3.2.20-1
+        summary: Preserve non-default VALUE parameters and handle explicit or unknown VALUE tokens per RFC 5545.
+        status: partial
+        maturity: basic
+        details: Known non-default VALUE parameters round-trip under I-W-002, but unknown VALUE fixtures are excluded from I-W-002 and explicit VALUE=TEXT bypasses typed decoding on some properties.
         invariants:
           - I-W-002
 
@@ -94,20 +179,69 @@ sections:
           - I-K-006
 
   - id: "3.3"
-    covers: ["3.3.1", "3.3.3", "3.3.6", "3.3.9", "3.3.12", "3.3.13", "3.3.14"]
-    title: Property Value Data Types
+    covers: ["3.3.1"]
+    title: Property Value Data Types and Binary
     requirements:
       - id: REQ-5545-3.3-1
-        summary: Parse and serialize BINARY, CAL-ADDRESS, DURATION, PERIOD, URI, and UTC-OFFSET value data types.
+        summary: Support standard property value data types and inline BINARY/BASE64 encoding validation.
         status: partial
         maturity: basic
-        details: UTC-OFFSET sign and forbidden -0000/-000000 rules (Section 3.3.14) are now enforced, but other Section 3.3 value-type gaps remain for BINARY/BASE64 validation (Section 3.3.1), URI/CAL-ADDRESS syntax checks (Sections 3.3.3, 3.3.13), bare 'P' DURATION acceptance (Section 3.3.6), and PERIOD start < end / positive duration outside VFREEBUSY (Section 3.3.9).
+        details: Inline BINARY/BASE64 round-trips under I-W-018, but strict Section 3.3.1 BASE64/BINARY encoding validation is not yet enforced.
         invariants:
           - I-W-018
-      - id: REQ-5545-3.3-2
+
+  - id: "3.3.3"
+    covers: ["3.3.13"]
+    title: Calendar User Address and URI Value Data Types
+    requirements:
+      - id: REQ-5545-3.3.3-1
+        summary: Parse and serialize CAL-ADDRESS and URI value data types with RFC 3986 syntax validation.
+        status: partial
+        maturity: basic
+        details: CAL-ADDRESS and URI values round-trip under I-W-018, but strict URI/CAL-ADDRESS syntax checks are not yet enforced.
+        invariants:
+          - I-W-018
+
+  - id: "3.3.6"
+    title: Duration Value Data Type
+    requirements:
+      - id: REQ-5545-3.3.6-1
+        summary: Parse and serialize DURATION values in RFC 5545 syntax.
+        status: partial
+        maturity: basic
+        details: Standard DURATION values round-trip under I-W-018, but bare 'P' DURATION values are still accepted.
+        invariants:
+          - I-W-018
+
+  - id: "3.3.9"
+    title: Period of Time Value Data Type
+    requirements:
+      - id: REQ-5545-3.3.9-1
+        summary: Parse and serialize PERIOD values enforcing start < end and positive durations.
+        status: partial
+        maturity: basic
+        details: VFREEBUSY rejects reversed start/end and negative duration periods under I-W-018, but PERIOD start < end and positive duration are not enforced outside VFREEBUSY.
+        invariants:
+          - I-W-018
+
+  - id: "3.3.12"
+    title: Time Value Data Type
+    requirements:
+      - id: REQ-5545-3.3.12-1
         summary: Support standalone TIME value data type (Section 3.3.12).
         status: not_implemented
         maturity: none
+
+  - id: "3.3.14"
+    title: UTC Offset Value Data Type
+    requirements:
+      - id: REQ-5545-3.3.14-1
+        summary: Parse and serialize UTC-OFFSET values requiring an explicit sign, valid bounds, and rejecting -0000/-000000.
+        status: implemented
+        maturity: basic
+        details: Sign, bounds, and forbidden -0000/-000000 rules are enforced and verified by I-W-018; awaiting split of umbrella invariant I-W-018 before production_grade promotion.
+        invariants:
+          - I-W-018
 
   - id: "3.3.5"
     title: Date-Time
@@ -226,7 +360,7 @@ sections:
           - I-W-009
 
   - id: "3.6.5"
-    covers: ["3.8.3.1", "3.8.3.2", "3.8.3.3", "3.8.3.4"]
+    covers: ["3.8.3.1", "3.8.3.3", "3.8.3.4"]
     title: Time Zone Component
     requirements:
       - id: REQ-5545-3.6.5-1
@@ -235,6 +369,15 @@ sections:
         maturity: production_grade
         invariants:
           - I-W-007
+
+  - id: "3.8.3.2"
+    title: Time Zone Name
+    requirements:
+      - id: REQ-5545-3.8.3.2-1
+        summary: Parse and serialize TZNAME properties on STANDARD/DAYLIGHT observances with single-occurrence LANGUAGE parameter validation.
+        status: partial
+        maturity: basic
+        details: TZNAME values round-trip in STANDARD/DAYLIGHT observances, but duplicate LANGUAGE parameters on TZNAME are not rejected and no dedicated TZNAME invariant covers this clause yet.
 
   - id: "3.6.6"
     covers: ["3.8.6.1", "3.8.6.2", "3.8.6.3"]
@@ -249,14 +392,70 @@ sections:
           - I-W-008
 
   - id: "3.8.1.1"
-    covers: ["3.8.1.2", "3.8.1.3", "3.8.1.4", "3.8.1.5", "3.8.1.6", "3.8.1.7", "3.8.1.10", "3.8.1.12"]
-    title: Descriptive Component Properties
+    title: Attachment
     requirements:
       - id: REQ-5545-3.8.1.1-1
-        summary: Parse and serialize ATTACH, CATEGORIES, CLASS, COMMENT, DESCRIPTION, GEO, LOCATION, RESOURCES, and SUMMARY with parameter and escaping fidelity.
+        summary: Parse and serialize ATTACH properties with URI or inline BINARY values and AUDIO VALARM cardinality rules.
         status: partial
         maturity: basic
-        details: Multiple DESCRIPTION properties on VJOURNAL (Section 3.8.1.5) and GEO latitude/longitude bounds and float syntax (Section 3.8.1.6) are now enforced, but remaining Section 3.8.1 gaps exist for AUDIO VALARM multiple ATTACH (Section 3.8.1.1), Classification iana-token/x-name syntax (Section 3.8.1.3), and duplicate ALTREP/LANGUAGE parameters on TEXT fields.
+        details: ATTACH round-trips under I-W-019, but AUDIO VALARM multiple ATTACH is not yet rejected.
+        invariants:
+          - I-W-019
+
+  - id: "3.8.1.2"
+    covers: ["3.8.1.10"]
+    title: Categories and Resources
+    requirements:
+      - id: REQ-5545-3.8.1.2-1
+        summary: Parse and serialize multi-valued CATEGORIES and RESOURCES properties with single-occurrence LANGUAGE/ALTREP parameters.
+        status: partial
+        maturity: basic
+        details: CATEGORIES and RESOURCES round-trip under I-W-019, but duplicate LANGUAGE/ALTREP parameters are not yet rejected.
+        invariants:
+          - I-W-019
+
+  - id: "3.8.1.3"
+    title: Classification
+    requirements:
+      - id: REQ-5545-3.8.1.3-1
+        summary: Parse and serialize CLASS values enforcing PUBLIC, PRIVATE, CONFIDENTIAL, iana-token, or x-name syntax.
+        status: partial
+        maturity: basic
+        details: CLASS round-trips under I-W-019, but iana-token/x-name syntax is not yet enforced.
+        invariants:
+          - I-W-019
+
+  - id: "3.8.1.4"
+    covers: ["3.8.1.7", "3.8.1.12"]
+    title: Comment, Location, and Summary
+    requirements:
+      - id: REQ-5545-3.8.1.4-1
+        summary: Parse and serialize COMMENT, LOCATION, and SUMMARY text properties with single-occurrence ALTREP/LANGUAGE parameters.
+        status: partial
+        maturity: basic
+        details: COMMENT, LOCATION, and SUMMARY round-trip under I-W-019, but duplicate ALTREP/LANGUAGE parameters are not yet rejected.
+        invariants:
+          - I-W-019
+
+  - id: "3.8.1.5"
+    title: Description
+    requirements:
+      - id: REQ-5545-3.8.1.5-1
+        summary: Parse and serialize DESCRIPTION (including multiple DESCRIPTION properties on VJOURNAL) with single-occurrence ALTREP/LANGUAGE parameters.
+        status: partial
+        maturity: basic
+        details: Multiple DESCRIPTION properties on VJOURNAL are supported and verified by I-W-019, but duplicate ALTREP/LANGUAGE parameters are not yet rejected.
+        invariants:
+          - I-W-019
+
+  - id: "3.8.1.6"
+    title: Geographic Position
+    requirements:
+      - id: REQ-5545-3.8.1.6-1
+        summary: Parse and serialize GEO as two semicolon-separated RFC 5545 floats within valid latitude/longitude bounds.
+        status: implemented
+        maturity: basic
+        details: Coordinate bounds and RFC 5545 float syntax are enforced and verified by I-W-019; awaiting split of umbrella invariant I-W-019 before production_grade promotion.
         invariants:
           - I-W-019
 

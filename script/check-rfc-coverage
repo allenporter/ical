@@ -21,6 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INDEX = REPO_ROOT / "docs" / "rfcs" / "status" / "index.yaml"
 DEFAULT_INVARIANTS_DIR = REPO_ROOT / "tests" / "spec" / "invariants"
 DEFAULT_SPEC_TESTS_DIR = REPO_ROOT / "tests" / "spec"
+MAX_ACTIVE_COVERS = 3
 
 _ALL_STATE_TRANSITION_SHORTHAND = "ALL_STATE_TRANSITION"
 _STATE_TRANSITION_PREFIXES = ("I-C-", "I-K-", "I-T-")
@@ -119,6 +120,10 @@ class RfcSummary:
     total_normative: int
     unbacked_reqs: tuple[UnbackedRequirement, ...]
     diff_pbt_reqs: int = 0
+    weighted_sections: int = 0
+    weighted_prod: float = 0.0
+    weighted_impl: float = 0.0
+    weighted_backed: float = 0.0
 
     @property
     def prod_pct(self) -> float | None:
@@ -134,6 +139,33 @@ class RfcSummary:
     def spec_pct(self) -> float | None:
         """Percentage of applicable requirements backed by at least one invariant."""
         return (self.backed_reqs / self.total_reqs * 100.0) if self.total_reqs else None
+
+    @property
+    def weighted_prod_pct(self) -> float | None:
+        """Section-weighted percentage of tracked sections at production_grade maturity."""
+        return (
+            (self.weighted_prod / self.weighted_sections * 100.0)
+            if self.weighted_sections
+            else None
+        )
+
+    @property
+    def weighted_impl_pct(self) -> float | None:
+        """Section-weighted percentage of tracked sections implemented or partial."""
+        return (
+            (self.weighted_impl / self.weighted_sections * 100.0)
+            if self.weighted_sections
+            else None
+        )
+
+    @property
+    def weighted_spec_pct(self) -> float | None:
+        """Section-weighted percentage of tracked sections backed by at least one invariant."""
+        return (
+            (self.weighted_backed / self.weighted_sections * 100.0)
+            if self.weighted_sections
+            else None
+        )
 
 
 def normalize_rfc_id(value: str) -> str:
@@ -527,14 +559,15 @@ def validate_rfc_entry(
     linked_invariants: set[str] = set()
     total_reqs = prod_reqs = basic_reqs = impl_reqs = pending_reqs = backed_reqs = 0
     diff_pbt_reqs = 0
+    weighted_sections = 0
+    weighted_prod = weighted_impl = weighted_backed = 0.0
     unbacked_reqs: list[UnbackedRequirement] = []
 
     for section in doc.get("sections") or []:
         sec_id = str(section["id"]).strip()
-        for covered_id in [
-            sec_id,
-            *(str(c).strip() for c in section.get("covers") or []),
-        ]:
+        covers = [str(c).strip() for c in section.get("covers") or []]
+        section_covered = [sec_id, *covers]
+        for covered_id in section_covered:
             if covered_id in section_ids:
                 errors.append(
                     f"{rfc_label}: duplicate section/covers id {covered_id!r}"
@@ -546,6 +579,7 @@ def validate_rfc_entry(
             else:
                 section_ids.add(covered_id)
 
+        req_results: list[_RequirementResult] = []
         for req in section.get("requirements") or []:
             result = _validate_requirement(
                 rfc_label,
@@ -557,6 +591,7 @@ def validate_rfc_entry(
                 scan,
             )
             errors.extend(result.errors)
+            req_results.append(result)
             if result.is_applicable:
                 total_reqs += 1
                 prod_reqs += int(result.is_prod)
@@ -567,6 +602,25 @@ def validate_rfc_entry(
                 diff_pbt_reqs += int(result.is_diff_pbt)
                 if result.unbacked is not None:
                     unbacked_reqs.append(result.unbacked)
+
+        if any(result.is_impl for result in req_results) and (
+            len(covers) > MAX_ACTIVE_COVERS
+        ):
+            errors.append(
+                f"{rfc_label} section {sec_id}: active section covers {len(covers)} "
+                f"sub-sections (max {MAX_ACTIVE_COVERS}); split into cohesive sections"
+            )
+
+        applicable_results = [r for r in req_results if r.is_applicable]
+        if applicable_results:
+            section_weight = len(section_covered)
+            req_weight = section_weight / len(applicable_results)
+            weighted_sections += section_weight
+            weighted_prod += sum(req_weight for r in applicable_results if r.is_prod)
+            weighted_impl += sum(req_weight for r in applicable_results if r.is_impl)
+            weighted_backed += sum(
+                req_weight for r in applicable_results if r.is_backed
+            )
 
     normative = extract_normative_sections(txt_gz_path)
     accounted = section_ids | non_applicable_ids
@@ -587,6 +641,10 @@ def validate_rfc_entry(
         total_normative=len(normative),
         unbacked_reqs=tuple(unbacked_reqs),
         diff_pbt_reqs=diff_pbt_reqs,
+        weighted_sections=weighted_sections,
+        weighted_prod=weighted_prod,
+        weighted_impl=weighted_impl,
+        weighted_backed=weighted_backed,
     )
     return errors, summary, linked_invariants
 
@@ -657,6 +715,10 @@ def _overall_summary(summaries: list[RfcSummary]) -> RfcSummary:
         total_normative=sum(row.total_normative for row in summaries),
         unbacked_reqs=(),
         diff_pbt_reqs=sum(row.diff_pbt_reqs for row in summaries),
+        weighted_sections=sum(row.weighted_sections for row in summaries),
+        weighted_prod=sum(row.weighted_prod for row in summaries),
+        weighted_impl=sum(row.weighted_impl for row in summaries),
+        weighted_backed=sum(row.weighted_backed for row in summaries),
     )
 
 
@@ -715,7 +777,13 @@ def format_report(summaries: list[RfcSummary], *, details: bool) -> str:
     lines.append(divider)
     lines.append(_format_row(overall, rfc_width, spec_width, diff_width))
     lines.append(
-        f"\nNormative sections accounted: "
+        f"\nSection-weighted ({overall.weighted_sections} tracked sections): "
+        f"{_format_pct(overall.weighted_prod_pct)} Prod | "
+        f"{_format_pct(overall.weighted_impl_pct)} Impl | "
+        f"{_format_pct(overall.weighted_spec_pct)} Spec"
+    )
+    lines.append(
+        f"Normative sections accounted: "
         f"{overall.covered_normative}/{overall.total_normative}"
     )
     if details:
