@@ -12,7 +12,7 @@ from .component import adjust_recurrence_date
 from .event import Event
 from .exceptions import StoreError
 from ._iter_combinators import SeekableIterable
-from ._iter_rrule import as_rrule, has_occurrence
+from ._iter_rrule import as_rrule, has_occurrence, rule_is_expandable
 from .timezone import IcsTimezoneInfo, Timezone
 from .todo import Todo
 from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType
@@ -309,10 +309,15 @@ def prune_invalid_exdates(
     rdate: list[datetime.date | datetime.datetime | Period],
     dtstart: datetime.date | datetime.datetime | None,
 ) -> list[datetime.date | datetime.datetime]:
-    """Remove EXDATE values that are no longer valid recurrence occurrences."""
+    """Remove EXDATE values that are no longer valid recurrence occurrences.
+
+    A rule that cannot be expanded has no occurrences to judge EXDATEs
+    against, so they are all kept.
+    """
     if (
         not exdate
         or not dtstart
+        or (rrule is not None and not rule_is_expandable(rrule))
         or not (occurrences_iter := as_rrule(rrule, rdate, [], dtstart))
     ):
         return exdate
@@ -344,9 +349,15 @@ def is_override_valid_for_master(
     override: Event | Todo,
     master: Event | Todo,
 ) -> bool:
-    """Return True if a standalone override still matches an occurrence of master."""
+    """Return True if a standalone override still matches an occurrence of master.
+
+    A master whose rule cannot be expanded has no occurrences to judge the
+    override against, so it is kept.
+    """
     if not override.recurrence_id or not master.dtstart or not master.recurring:
         return False
+    if master.rrule is not None and not rule_is_expandable(master.rrule):
+        return True
     raw_rid_val = RecurrenceId.to_value(override.recurrence_id)
     if temporal_class(raw_rid_val) != temporal_class(master.dtstart):
         return False
