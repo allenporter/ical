@@ -31,7 +31,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-async = ["aiohttp>=3.10.0"]
+async = ["aiohttp>=3.14.0"]
 
 [project.urls]
 Source = "https://github.com/allenporter/ical"

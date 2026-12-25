@@ -324,7 +324,7 @@ async = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiohttp", marker = "extra == 'async'", specifier = ">=3.10.0" },
+    { name = "aiohttp", marker = "extra == 'async'", specifier = ">=3.14.0" },
     { name = "pydantic", specifier = ">=2.10.4" },
     { name = "python-dateutil", specifier = ">=2.8.2" },
     { name = "tzdata", specifier = ">=2023.3" },

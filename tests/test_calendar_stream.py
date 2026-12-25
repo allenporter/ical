@@ -1,5 +1,6 @@
 """Tests for timeline related calendar events."""
 
+import asyncio
 import base64
 from collections.abc import Awaitable, Callable, Generator
 import datetime
@@ -85,6 +86,32 @@ async def _auth_username_only_handler(request: web.Request) -> web.Response:
     return web.Response(text=ICS_CONTENT, content_type="text/calendar")
 
 
+async def _header_ics_handler(request: web.Request) -> web.Response:
+    """Fake server handler requiring a custom header."""
+    if request.headers.get("X-Calendar-Token") != "secret":
+        return web.Response(status=401)
+    return web.Response(text=ICS_CONTENT, content_type="text/calendar")
+
+
+async def _auth_header_ics_handler(request: web.Request) -> web.Response:
+    """Fake server handler requiring both HTTP Basic Auth and a custom header."""
+    if (
+        request.headers.get("Authorization") != EXPECTED_AUTH_HEADER
+        or request.headers.get("X-Calendar-Token") != "secret"
+    ):
+        return web.Response(
+            status=401,
+            headers={"WWW-Authenticate": 'Basic realm="Calendar"'},
+        )
+    return web.Response(text=ICS_CONTENT, content_type="text/calendar")
+
+
+async def _slow_ics_handler(request: web.Request) -> web.Response:
+    """Fake server handler that responds after a delay."""
+    await asyncio.sleep(0.3)
+    return web.Response(text=ICS_CONTENT, content_type="text/calendar")
+
+
 @pytest.fixture(name="ics_client")
 async def mock_ics_client(
     aiohttp_client: Callable[[web.Application], Awaitable[TestClient]],
@@ -94,6 +121,9 @@ async def mock_ics_client(
     app.router.add_get("/calendar.ics", _ics_handler)
     app.router.add_get("/auth/calendar.ics", _auth_ics_handler)
     app.router.add_get("/auth/token-only.ics", _auth_username_only_handler)
+    app.router.add_get("/headers/calendar.ics", _header_ics_handler)
+    app.router.add_get("/auth-headers/calendar.ics", _auth_header_ics_handler)
+    app.router.add_get("/slow/calendar.ics", _slow_ics_handler)
     return await aiohttp_client(app)
 
 
@@ -418,28 +448,72 @@ async def test_from_url_colon_in_username() -> None:
         )
 
 
-async def test_from_url_basic_auth_fallback_encoding(
-    ics_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Test the base64 fallback when `aiohttp.encode_basic_auth` is unavailable."""
-    monkeypatch.delattr(aiohttp, "encode_basic_auth", raising=False)
-
+async def test_from_url_with_headers(ics_client: TestClient) -> None:
+    """Test fetching an ics feed with custom HTTP headers."""
     stream = await CalendarStream.from_url(
-        "/auth/calendar.ics",
+        "/headers/calendar.ics",
         session=cast(aiohttp.ClientSession, ics_client),
-        username=AUTH_USERNAME,
-        password=AUTH_PASSWORD,
+        headers={"X-Calendar-Token": "secret"},
     )
     assert stream.calendars[0].events[0].summary == "Example Event"
 
-    with pytest.raises(ValueError, match='":"'):
+
+async def test_from_url_with_basic_auth_and_headers(ics_client: TestClient) -> None:
+    """Test HTTP Basic Auth and custom headers are sent together."""
+    stream = await CalendarStream.from_url(
+        "/auth-headers/calendar.ics",
+        session=cast(aiohttp.ClientSession, ics_client),
+        username=AUTH_USERNAME,
+        password=AUTH_PASSWORD,
+        headers={"X-Calendar-Token": "secret"},
+    )
+    assert stream.calendars[0].events[0].summary == "Example Event"
+
+
+@pytest.mark.parametrize(
+    "timeout",
+    [0.05, aiohttp.ClientTimeout(total=0.05)],
+    ids=["seconds", "client-timeout"],
+)
+async def test_from_url_timeout(
+    ics_client: TestClient, timeout: float | aiohttp.ClientTimeout
+) -> None:
+    """Test that a request exceeding the timeout raises CalendarFetchError."""
+    with pytest.raises(CalendarFetchError, match="Failed to fetch calendar"):
         await CalendarStream.from_url(
-            "/auth/calendar.ics",
+            "/slow/calendar.ics",
             session=cast(aiohttp.ClientSession, ics_client),
-            username="bad:user",
-            password=AUTH_PASSWORD,
+            timeout=timeout,
         )
+
+
+async def test_from_url_max_bytes_exceeded(ics_client: TestClient) -> None:
+    """Test that a response larger than max_bytes raises CalendarParseError."""
+    with pytest.raises(CalendarParseError, match="exceeds the maximum size"):
+        await CalendarStream.from_url(
+            "/calendar.ics",
+            session=cast(aiohttp.ClientSession, ics_client),
+            max_bytes=len(ICS_CONTENT.encode()) - 1,
+        )
+
+
+async def test_from_url_max_bytes_allows_exact_size(ics_client: TestClient) -> None:
+    """Test that max_bytes accepts a response of exactly the allowed size."""
+    url = str(ics_client.make_url("/calendar.ics"))
+    stream = await CalendarStream.from_url(url, max_bytes=len(ICS_CONTENT.encode()))
+    assert stream.calendars[0].events[0].summary == "Example Event"
+
+
+async def test_calendar_from_url_forwards_options(ics_client: TestClient) -> None:
+    """Test calendar_from_url forwards timeout, headers, and max_bytes."""
+    calendar = await IcsCalendarStream.calendar_from_url(
+        "/headers/calendar.ics",
+        session=cast(aiohttp.ClientSession, ics_client),
+        timeout=5,
+        headers={"X-Calendar-Token": "secret"},
+        max_bytes=len(ICS_CONTENT.encode()),
+    )
+    assert calendar.events[0].summary == "Example Event"
 
 
 def test_calendar_to_ics_crlf_option() -> None:
