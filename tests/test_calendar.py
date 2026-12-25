@@ -18,8 +18,7 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.compat import enable_compat_mode
 from ical.event import Event
 from ical.exceptions import CalendarParseError
-from ical.parse_context import with_timezones
-from ical.parsing.component import parse_content
+from ical.parse_context import retain_raw_properties, with_timezones
 from ical.parsing.property import ParsedProperty
 from ical.timezone import IcsTimezoneInfo, Observance, Timezone
 from ical.types.date_time import DateTimeEncoder
@@ -770,7 +769,6 @@ def test_vtimezone_parsed_once_without_mutating_parsed_properties() -> None:
             "END:VCALENDAR",
         ]
     )
-    parsed = parse_content(ics)[0].as_dict()
     orig_parse = Observance.__init__
     observance_calls = 0
 
@@ -779,8 +777,8 @@ def test_vtimezone_parsed_once_without_mutating_parsed_properties() -> None:
         observance_calls += 1
         orig_parse(self, **data)
 
-    with patch.object(Observance, "__init__", counting_init):
-        cal = Calendar.model_validate(parsed)
+    with patch.object(Observance, "__init__", counting_init), retain_raw_properties():
+        cal = IcsCalendarStream.calendar_from_ics(ics)
 
     # VTIMEZONE observance was parsed once, not twice.
     assert observance_calls == 1
@@ -789,15 +787,7 @@ def test_vtimezone_parsed_once_without_mutating_parsed_properties() -> None:
         2026, 7, 9, 9, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=2))
     )
     # ParsedPropertyParameter.values was not mutated into a tzinfo object.
-    vevents = parsed["vevent"]
-    assert isinstance(vevents, list)
-    vevent = vevents[0]
-    assert isinstance(vevent, dict)
-    dtstart_props = vevent["dtstart"]
-    assert isinstance(dtstart_props, list)
-    dtstart_prop = dtstart_props[0]
-    assert isinstance(dtstart_prop, ParsedProperty)
-    tzid_param = dtstart_prop.get_parameter("TZID")
+    tzid_param = cal.events[0].raw_properties["dtstart"][0].get_parameter("TZID")
     assert tzid_param is not None
     assert tzid_param.values == ["Custom/MyZone"]
 

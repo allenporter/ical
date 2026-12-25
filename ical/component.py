@@ -411,12 +411,6 @@ class ComponentModel(BaseModel):
             return _EMPTY_RAW_PROPERTIES
         return MappingProxyType(self._raw_properties)
 
-    def _record_raw_property(self, key: str, props: list[ParsedProperty]) -> None:
-        """Record incoming raw ParsedProperty entries under a lowercased key."""
-        raw = {} if self._raw_properties is None else self._raw_properties
-        raw[key.lower()] = tuple(props)
-        self._raw_properties = raw
-
     def __eq__(self, other: Any) -> bool:
         """Compare components ignoring opt-in retained raw property metadata."""
         if not isinstance(other, ComponentModel) or (
