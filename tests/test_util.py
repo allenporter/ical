@@ -7,10 +7,12 @@ import uuid
 import zoneinfo
 from unittest.mock import patch
 
+import pytest
+
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
-from ical.util import comparable_in_series, uid_factory
+from ical.util import comparable_in_series, try_to_utc, uid_factory
 
 
 def test_uid_factory_returns_uuid4() -> None:
@@ -48,3 +50,51 @@ def test_comparable_in_series_floating_ignores_host_dst() -> None:
         assert comparable_in_series(gap_time, None) < comparable_in_series(
             post_gap, None
         )
+
+
+class _NullOffsetTz(datetime.tzinfo):
+    def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
+        return None
+
+    def dst(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
+        return None
+
+    def tzname(self, dt: datetime.datetime | None) -> str | None:
+        return None
+
+
+def test_try_to_utc_returns_same_utc_instance() -> None:
+    """try_to_utc returns UTC datetimes unchanged."""
+    utc_dt = datetime.datetime(2025, 5, 1, 12, 0, tzinfo=datetime.UTC)
+    assert try_to_utc(utc_dt) is utc_dt
+
+
+def test_try_to_utc_converts_aware_datetime() -> None:
+    """try_to_utc converts timezone-aware datetimes to UTC."""
+    ny_dt = datetime.datetime(
+        2025, 5, 1, 8, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+    )
+    assert try_to_utc(ny_dt) == datetime.datetime(
+        2025, 5, 1, 12, 0, tzinfo=datetime.UTC
+    )
+
+
+@pytest.mark.parametrize(
+    "dt",
+    [
+        pytest.param(datetime.datetime(2025, 5, 1, 8, 0), id="naive"),
+        pytest.param(
+            datetime.datetime(2025, 5, 1, 8, 0, tzinfo=_NullOffsetTz()),
+            id="null-offset",
+        ),
+        pytest.param(
+            datetime.datetime.max.replace(
+                tzinfo=datetime.timezone(datetime.timedelta(hours=-1))
+            ),
+            id="overflow",
+        ),
+    ],
+)
+def test_try_to_utc_returns_none_for_invalid_datetimes(dt: datetime.datetime) -> None:
+    """try_to_utc returns None for naive, null-offset, or out-of-range datetimes."""
+    assert try_to_utc(dt) is None

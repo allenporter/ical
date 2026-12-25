@@ -8,8 +8,6 @@ unambiguously describe time information to aid in interoperability between
 different calendaring systems.
 """
 
-# pylint: disable=unnecessary-lambda
-
 from __future__ import annotations
 
 import copy
@@ -21,6 +19,7 @@ from typing import Annotated, Any, Self
 from collections.abc import Iterable, Mapping
 
 from pydantic import (
+    AliasChoices,
     BeforeValidator,
     Field,
     PrivateAttr,
@@ -69,8 +68,9 @@ def _add_clamped(dt: datetime.datetime, delta: datetime.timedelta) -> datetime.d
 class Observance(ComponentModel):
     """A sub-component with properties for a set of timezone observances."""
 
-    # Has an alias of 'start'
-    dtstart: datetime.datetime
+    dtstart: datetime.datetime = Field(
+        validation_alias=AliasChoices("dtstart", "start")
+    )
     """The first onset datetime (local time) for the observance."""
 
     tz_offset_to: UtcOffset = Field(alias="tzoffsetto")
@@ -101,8 +101,7 @@ class Observance(ComponentModel):
 
     def __init__(self, **data: Any) -> None:
         """Initialize Observance."""
-        if "start" in data:
-            data["dtstart"] = data.pop("start")
+        # Keep **data so type checkers do not synthesize __init__ without the 'start' AliasChoice keyword.
         super().__init__(**data)
 
     @property

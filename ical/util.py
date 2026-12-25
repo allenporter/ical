@@ -83,14 +83,10 @@ def to_utc(value: datetime.datetime) -> datetime.datetime:
 
 
 def try_to_utc(dt: datetime.datetime) -> datetime.datetime | None:
-    """Convert an aware datetime to UTC, returning None on null offset or overflow."""
-    if dt.tzinfo is datetime.UTC:
-        return dt
-    if dt.utcoffset() is None:
-        return None
+    """Convert an aware datetime to UTC, returning None for naive, invalid, or out-of-range values."""
     try:
-        return dt.astimezone(datetime.UTC)
-    except OverflowError:
+        return to_utc(dt)
+    except ValueError:
         return None
 
 
@@ -148,6 +144,28 @@ def resolve_dst_gap(
     if off0 is not None and off1 is not None and off1 > off0:
         return dt.replace(fold=0) + (off1 - off0)
     return dt
+
+
+@overload
+def shift_wall_clock(
+    val: datetime.datetime,
+    delta: datetime.timedelta,
+    source_tz: datetime.tzinfo | None,
+    target_tz: datetime.tzinfo | None,
+    *,
+    fold: int | None = None,
+) -> datetime.datetime: ...
+
+
+@overload
+def shift_wall_clock(
+    val: datetime.date,
+    delta: datetime.timedelta,
+    source_tz: datetime.tzinfo | None,
+    target_tz: datetime.tzinfo | None,
+    *,
+    fold: int | None = None,
+) -> datetime.date: ...
 
 
 def shift_wall_clock(
@@ -270,11 +288,15 @@ def parse_date_and_datetime(value: None) -> None: ...
 
 
 @overload
-def parse_date_and_datetime(value: str | datetime.date) -> datetime.date: ...
+def parse_date_and_datetime(
+    value: str | datetime.date | datetime.datetime,
+) -> datetime.date | datetime.datetime: ...
 
 
-def parse_date_and_datetime(value: str | datetime.date | None) -> datetime.date | None:
-    """Coerce str into date and datetime value."""
+def parse_date_and_datetime(
+    value: str | datetime.date | datetime.datetime | None,
+) -> datetime.date | datetime.datetime | None:
+    """Coerce str into date or datetime value."""
     if not isinstance(value, str):
         return value
     if "T" in value or " " in value:

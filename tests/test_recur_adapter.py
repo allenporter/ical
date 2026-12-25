@@ -11,7 +11,7 @@ import pytest
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
-from ical.recur_adapter import FilteredRecurrenceIterable
+from ical.recur_adapter import FilteredRecurrenceIterable, items_by_uid
 from ical.store import EventStore
 from ical.timeline import generic_timeline
 from ical.types.recur import Recur, RecurrenceId
@@ -1087,3 +1087,10 @@ def test_this_and_future_recurring_segment_ignores_earlier_and_same_bounds(
         (5, "Later"),
         (6, "Later"),
     ]
+
+
+def test_items_by_uid_missing_uid_raises() -> None:
+    """items_by_uid raises a component-generic ValueError when UID is None."""
+    event = Event.model_construct(uid=None)
+    with pytest.raises(ValueError, match="Component must have a UID"):
+        items_by_uid([event])

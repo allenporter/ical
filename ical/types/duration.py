@@ -26,7 +26,7 @@ COMPAT_DURATION_REGEX = re.compile(
 
 @DATA_TYPE.register("DURATION")
 class DurationEncoder:
-    """Class that can encode DURATION values."""
+    """Parser and encoder for DURATION values."""
 
     @classmethod
     def __property_type__(cls) -> type:
@@ -101,11 +101,11 @@ class DurationEncoder:
         if duration.seconds != 0:
             parts.append("T")
             seconds = duration.seconds
-            hours = int(seconds / 3600)
+            hours = seconds // 3600
             seconds %= 3600
             if hours != 0:
                 parts.append(f"{hours}H")
-            minutes = int(seconds / 60)
+            minutes = seconds // 60
             seconds %= 60
             if minutes != 0:
                 parts.append(f"{minutes}M")

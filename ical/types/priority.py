@@ -15,7 +15,7 @@ class Priority(int):
 
     @classmethod
     def parse_priority(cls, value: ParsedProperty | int) -> Self:
-        """Parse a rfc5545 into a text value."""
+        """Parse an RFC 5545 property into a priority value (0-9)."""
         priority = IntEncoder.__parse_property_value__(value)
         if priority < 0 or priority > 9:
             raise ValueError("Expected priority between 0-9")

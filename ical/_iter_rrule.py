@@ -20,11 +20,11 @@ from .types.recur import Frequency, Recur
 from .util import comparable_in_series, is_aware, resolve_dst_gap, to_utc
 
 
-class AllDayConverter(Iterable[datetime.date | datetime.datetime]):
+class _AllDayConverter(Iterable[datetime.date | datetime.datetime]):
     """An iterable that converts datetimes to all days events."""
 
     def __init__(self, dt_iter: Iterable[datetime.date | datetime.datetime]):
-        """Initialize AllDayConverter."""
+        """Initialize _AllDayConverter."""
         self._dt_iter = dt_iter
 
     def __iter__(self) -> Iterator[datetime.date | datetime.datetime]:
@@ -202,13 +202,9 @@ def _rule_cache_key(
 
 
 def _get_cached_ruleset(
-    dtstart: datetime.datetime | datetime.date,
-    rrule: Sequence[Any],
-    rdate: Sequence[Any],
-    exdate: Sequence[Any],
+    key: tuple[Any, ...],
     ruleset_factory: Callable[[], Iterable[datetime.datetime | datetime.date]],
 ) -> LazyCachedIterable[datetime.datetime | datetime.date]:
-    key = _rule_cache_key(dtstart, rrule, rdate, exdate)
     with _RECURRENCE_CACHE_LOCK:
         if key in _RECURRENCE_CACHE:
             _RECURRENCE_CACHE.move_to_end(key)
@@ -287,13 +283,14 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
     debug. This wrapper is meant to assist with that.
     """
 
-    _converter: Callable[
-        [Iterable[datetime.date | datetime.datetime]],
-        Iterable[datetime.date | datetime.datetime],
-    ]
-    _defloat: Callable[
-        [datetime.datetime | datetime.date], datetime.datetime | datetime.date
-    ]
+    _converter: (
+        Callable[
+            [Iterable[datetime.date | datetime.datetime]],
+            Iterable[datetime.date | datetime.datetime],
+        ]
+        | None
+    )
+    _defloat_dates: bool
 
     def __init__(
         self,
@@ -312,21 +309,17 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
         # comparisons between exdate/rdate as a date in the rruleset will
         # be in the right format.
         if not isinstance(dtstart, datetime.datetime):
-            self._converter = AllDayConverter
+            self._converter = _AllDayConverter
         elif dtstart.tzinfo is not None and not isinstance(
             dtstart.tzinfo, datetime.timezone
         ):
             dtstart_fold1 = dtstart if dtstart.fold == 1 else None
             self._converter = lambda x: _DstGapConverter(x, dtstart_fold1)
         else:
-            self._converter = lambda x: x
-        if (
-            isinstance(self._dtstart, datetime.datetime)
-            and self._dtstart.tzinfo is None
-        ):
-            self._defloat = _defloat
-        else:
-            self._defloat = lambda x: x
+            self._converter = None
+        self._defloat_dates = (
+            isinstance(dtstart, datetime.datetime) and dtstart.tzinfo is None
+        )
 
     def _ruleset(self) -> Iterable[datetime.datetime | datetime.date]:
         """Combine rule occurrences with explicit dates and exclusions."""
@@ -340,6 +333,11 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
         if isinstance(self._dtstart, datetime.datetime):
             dates = [resolve_dst_gap(d) for d in dates]
 
+        rules = (
+            [self._converter(rule) for rule in self._rrule]
+            if self._converter is not None
+            else self._rrule
+        )
         if (
             is_aware(self._dtstart)
             and (
@@ -350,19 +348,15 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
             and _all_aware(dates)
             and _all_aware(self._exdate)
         ):
-            return _InstantMergedRuleset(
-                [self._converter(rule) for rule in self._rrule],
-                dates,
-                self._exdate,
-            )
+            return _InstantMergedRuleset(rules, dates, self._exdate)
 
         ruleset = rrule.rruleset()
-        for rule in self._rrule:
-            ruleset.rrule(self._converter(rule))  # ty: ignore[invalid-argument-type]
+        for rule in rules:
+            ruleset.rrule(rule)  # ty: ignore[invalid-argument-type]
         for rdate in dates:
-            ruleset.rdate(self._defloat(rdate))  # ty: ignore[invalid-argument-type]
+            ruleset.rdate(_defloat(rdate) if self._defloat_dates else rdate)  # ty: ignore[invalid-argument-type]
         for exdate in self._exdate:
-            ruleset.exdate(self._defloat(exdate))  # ty: ignore[invalid-argument-type]
+            ruleset.exdate(_defloat(exdate) if self._defloat_dates else exdate)  # ty: ignore[invalid-argument-type]
         return ruleset
 
     def __iter__(self) -> Iterator[datetime.datetime | datetime.date]:
@@ -382,6 +376,8 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
         if any(isinstance(r, Period) for r in self._rdate):
             return None
         try:
+            # Subtract 2 days so cross-zone offset differences (< 48h), DST shifts, and
+            # date/datetime boundary rounding never bisect past a match.
             safe_cutoff = cutoff - datetime.timedelta(days=2)
         except OverflowError:
             return None
@@ -398,20 +394,14 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
     def _iter_cached(
         self, cutoff: datetime.datetime | datetime.date | None
     ) -> Iterator[datetime.datetime | datetime.date]:
-        cached = _get_cached_ruleset(
-            self._dtstart,
-            self._rrule,
-            self._rdate,
-            self._exdate,
-            self._ruleset,
-        )
+        key = _rule_cache_key(self._dtstart, self._rrule, self._rdate, self._exdate)
+        cached = _get_cached_ruleset(key, self._ruleset)
         try:
             if cutoff is not None and type(cutoff) is type(self._dtstart):
                 yield from cached.iter_from(cutoff)
             else:
                 yield from cached
         except (TypeError, ValueError, OverflowError) as err:
-            key = _rule_cache_key(self._dtstart, self._rrule, self._rdate, self._exdate)
             with _RECURRENCE_CACHE_LOCK:
                 _RECURRENCE_CACHE.pop(key, None)
             raise RecurrenceError(

@@ -321,3 +321,11 @@ def test_inverted_timespan_predicates_return_false() -> None:
     assert not inverted.starts_within(window)
     assert not inverted.ends_within(window)
     assert not inverted.intersects(inverted)
+
+
+def test_timespan_repr() -> None:
+    """repr(Timespan) includes class name, start, and end with timezone and fold."""
+    start = datetime.datetime(2023, 11, 5, 1, 30, tzinfo=LOS_ANGELES, fold=1)
+    end = datetime.datetime(2023, 11, 5, 2, 30, tzinfo=LOS_ANGELES)
+    span = Timespan(start, end)
+    assert repr(span) == f"Timespan(start={start!r}, end={end!r})"
