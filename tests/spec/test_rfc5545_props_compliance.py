@@ -450,10 +450,6 @@ def test_rfc5545_request_status_rejects_malformed_parts(bad_value: str) -> None:
 
 
 @pytest.mark.spec_invariant("I-W-020")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 5545 §3.8.8.3 gap: RequestStatus.statcode is float so 3-level codes like 2.0.1 fail to parse",
-)
 def test_rfc5545_request_status_three_level_statcode_roundtrip() -> None:
     """RFC 5545 §3.8.8.3 / RFC 5546 §3.6: 3-level statcode (2.0.1) parses and round-trips."""
     ics_before = (
@@ -477,10 +473,6 @@ def test_rfc5545_request_status_three_level_statcode_roundtrip() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-020")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 5545 §3.8.8.3 gap: RequestStatus drops LANGUAGE parameter on round-trip",
-)
 def test_rfc5545_request_status_preserves_language_param() -> None:
     """RFC 5545 §3.8.8.3: REQUEST-STATUS preserves LANGUAGE parameter on round-trip."""
     ics_before = (

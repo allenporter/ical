@@ -126,9 +126,10 @@ def test_request_status_escaped_delimiters() -> None:
         value=r"2.0;Success\, fallback\; ok;KEY=VAL\;OTHER=1",
     )
     rs = RequestStatus.__parse_property_value__(prop)
-    assert rs.statcode == 2.0
+    assert rs.statcode == "2.0"
     assert rs.statdesc == "Success, fallback; ok"
     assert rs.exdata == "KEY=VAL;OTHER=1"
+    assert rs.language is None
 
     encoded = RequestStatus.__encode_property_json__(rs)
     assert encoded == r"2.0;Success\, fallback\; ok;KEY=VAL\;OTHER=1"
@@ -137,6 +138,66 @@ def test_request_status_escaped_delimiters() -> None:
         ParsedProperty(name="request-status", value=encoded)
     )
     assert roundtripped == rs
+
+
+@pytest.mark.parametrize(
+    "statcode",
+    [
+        pytest.param("2.0.1", id="three-level"),
+        pytest.param("2.10", id="trailing-zero"),
+    ],
+)
+def test_request_status_preserves_statcode_and_language(statcode: str) -> None:
+    """RequestStatus preserves hierarchical statcodes, trailing zeros, and LANGUAGE."""
+    prop = ParsedProperty(
+        name="request-status",
+        value=f"{statcode};Success",
+        params=[ParsedPropertyParameter(name="LANGUAGE", values=["en"])],
+    )
+    rs = RequestStatus.__parse_property_value__(prop)
+    assert rs.statcode == statcode
+    assert rs.language == "en"
+
+    encoded = RequestStatus.__encode_property__(rs)
+    assert encoded.value == f"{statcode};Success"
+    assert encoded.params == [ParsedPropertyParameter(name="LANGUAGE", values=["en"])]
+
+
+@pytest.mark.parametrize(
+    ("value", "params"),
+    [
+        pytest.param("2;Success", None, id="single-level-statcode"),
+        pytest.param("2.0.1.4;Too deep", None, id="four-level-statcode"),
+        pytest.param("2.;Trailing dot", None, id="trailing-dot"),
+        pytest.param("2.0;   ", None, id="blank-statdesc"),
+        pytest.param("2.0;Success;", None, id="empty-exdata"),
+        pytest.param(
+            "2.0;Success",
+            [ParsedPropertyParameter(name="LANGUAGE", values=[""])],
+            id="empty-language",
+        ),
+        pytest.param(
+            "2.0;Success",
+            [
+                ParsedPropertyParameter(name="LANGUAGE", values=["en"]),
+                ParsedPropertyParameter(name="LANGUAGE", values=["fr"]),
+            ],
+            id="duplicate-language",
+        ),
+        pytest.param(
+            "2.0;Success",
+            [ParsedPropertyParameter(name="LANGUAGE", values=["en", "fr"])],
+            id="multi-valued-language",
+        ),
+    ],
+)
+def test_request_status_rejects_invalid_values(
+    value: str, params: list[ParsedPropertyParameter] | None
+) -> None:
+    """RequestStatus rejects malformed statcodes, empty fields, and invalid LANGUAGE params."""
+    prop = ParsedProperty(name="request-status", value=value, params=params)
+    with pytest.raises(ValueError):
+        RequestStatus.__parse_property_value__(prop)
 
 
 def test_parse_property_lowercase_value_param() -> None:
