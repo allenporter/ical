@@ -58,7 +58,7 @@ from ._store_recur import (
 from .calendar import Calendar
 from .event import Event
 from .exceptions import EventStoreError, StoreError, TodoStoreError
-from ._iter_rrule import as_rrule
+from ._iter_rrule import as_rrule, rule_is_expandable
 from .list import todo_list_view
 from .timezone import Timezone
 from .todo import Todo, TodoStatus
@@ -321,6 +321,7 @@ class GenericStore(Generic[_T]):
             # Deleting from the first instance onward removes the entire series
             # (master and all standalone overrides).
             recurrence_id = None
+        self._check_instances_editable(uid, recurrence_id)
 
         is_taf_delete = (
             recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE
@@ -385,6 +386,21 @@ class GenericStore(Generic[_T]):
         # Cascade-delete PARENT-related children only when the entire UID is removed.
         if not any(item.uid == uid for item in self._items):
             self._cascade_delete_children(uid)
+
+    def _check_instances_editable(self, uid: str, recurrence_id: str | None) -> None:
+        """Reject instance-level changes to a series that can't be expanded."""
+        if recurrence_id is None:
+            return
+        master = self._find_master(uid)
+        if (
+            master is not None
+            and (rule := master.rrule) is not None
+            and not rule_is_expandable(rule)
+        ):
+            raise self._exc(
+                f"Cannot change an instance of {uid!r}: its RSCALE={rule.rscale} "
+                "calendar system is not supported"
+            )
 
     def _find_master(self, uid: str) -> _T | None:
         """Return the master component (recurrence_id is None) for uid, if any."""
@@ -576,6 +592,7 @@ class GenericStore(Generic[_T]):
             # the entire series in place (no split needed).
             first_instance_rid = recurrence_id
             recurrence_id = None
+        self._check_instances_editable(uid, recurrence_id)
 
         include_exdates = (
             recurrence_id is not None and recurrence_range == Range.THIS_AND_FUTURE

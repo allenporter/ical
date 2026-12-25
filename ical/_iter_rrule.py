@@ -15,6 +15,7 @@ from dateutil import rrule
 from ._iter_cache import LazyCachedIterable
 from ._iter_combinators import SeekableIterable
 from .exceptions import CalendarParseError, RecurrenceError
+from .types._rscale import is_dateutil_expandable
 from .types.period import Period
 from .types.recur import Frequency, Recur
 from .util import comparable_in_series, is_aware, resolve_dst_gap, to_utc
@@ -112,6 +113,35 @@ class _UtcToZoneIterable(Iterable[datetime.datetime]):
         return str(self._rule)
 
 
+def rule_is_expandable(rule: Recur) -> bool:
+    """Return True if the rule produces more than its first occurrence."""
+    return is_dateutil_expandable(rule.rscale, rule.skip, rule.by_month)
+
+
+class FirstOccurrenceIterable(Iterable[datetime.datetime]):
+    """Occurrences of a rule that cannot be expanded.
+
+    Only the first occurrence (DTSTART) is produced, in the form
+    `dateutil.rrule` would use, so the rest of the pipeline is unchanged.
+    """
+
+    def __init__(self, rule: Recur, dtstart: datetime.datetime | datetime.date):
+        """Initialize FirstOccurrenceIterable."""
+        self._rule = rule
+        self._dtstart = dtstart
+
+    def __iter__(self) -> Iterator[datetime.datetime]:
+        """Yield the first occurrence."""
+        if isinstance(self._dtstart, datetime.datetime):
+            yield self._dtstart
+        else:
+            yield datetime.datetime.combine(self._dtstart, datetime.time())
+
+    def __str__(self) -> str:
+        """Return the rule string for recurrence cache keys."""
+        return self._rule.as_rrule_str()
+
+
 def build_rrule(
     rule: Recur, dtstart: datetime.datetime | datetime.date
 ) -> Iterable[datetime.datetime | datetime.date]:
@@ -123,6 +153,8 @@ def build_rrule(
     `RulesetIterable` use this helper instead so pure sub-daily DST rules
     step in UTC and convert each occurrence back to `dtstart`'s timezone.
     """
+    if not rule_is_expandable(rule):
+        return FirstOccurrenceIterable(rule, dtstart)
     try:
         if (
             isinstance(dtstart, datetime.datetime)

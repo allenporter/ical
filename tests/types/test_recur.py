@@ -25,9 +25,11 @@ from ical.timezone import Observance, Timezone
 from ical.todo import Todo
 from ical.types.recur import (
     Frequency,
+    MonthValue,
     Range,
     Recur,
     RecurrenceId,
+    Skip,
     Weekday,
     WeekdayValue,
 )
@@ -1699,3 +1701,178 @@ def test_recurrence_id_keeps_local_tzinfo_when_not_ambiguous_fold1(
     assert parsed_rid == expected_str
     assert parsed_rid is not None
     assert parsed_rid.tzinfo == ny
+
+
+@pytest.mark.parametrize(
+    ("rrule", "expected"),
+    [
+        (
+            "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;BYMONTHDAY=8;SKIP=FORWARD",
+            "FREQ=YEARLY;BYMONTHDAY=8;BYMONTH=5L;RSCALE=HEBREW;SKIP=FORWARD",
+        ),
+        (
+            "rscale=islamic-civil;FREQ=YEARLY;BYMONTH=9",
+            "FREQ=YEARLY;BYMONTH=9;RSCALE=ISLAMIC-CIVIL",
+        ),
+        (
+            "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5l",
+            "FREQ=YEARLY;BYMONTH=5L;RSCALE=HEBREW",
+        ),
+        (
+            "RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=OMIT",
+            "FREQ=YEARLY;RSCALE=GREGORIAN;SKIP=OMIT",
+        ),
+    ],
+    ids=[
+        "hebrew-leap-month",
+        "lowercase-name",
+        "lowercase-leap-suffix",
+        "gregorian-omit",
+    ],
+)
+def test_rscale_round_trip(rrule: str, expected: str) -> None:
+    """RSCALE, SKIP and leap months survive parsing and serializing."""
+    assert Recur.from_rrule(rrule).as_rrule_str() == expected
+
+
+def test_rscale_fields_are_typed() -> None:
+    """RSCALE and SKIP are typed fields rather than extra values."""
+    recur = Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;SKIP=BACKWARD")
+    assert recur.rscale == "HEBREW"
+    assert recur.skip is Skip.BACKWARD
+    assert recur.by_month == [MonthValue(5, leap=True)]
+    assert recur.model_extra == {}
+
+
+def test_plain_by_month_stays_int() -> None:
+    """A BYMONTH value without a leap marker is a plain int."""
+    recur = Recur.from_rrule("FREQ=YEARLY;BYMONTH=4")
+    assert recur.by_month == [4]
+    assert type(recur.by_month[0]) is int
+
+
+@pytest.mark.parametrize(
+    ("rrule", "expected"),
+    [
+        ("FREQ=YEARLY;BYMONTH=+5", [5]),
+        ("FREQ=YEARLY;BYMONTH=012", [12]),
+    ],
+    ids=["plus-sign", "leading-zeros"],
+)
+def test_by_month_lenient_integer_forms(rrule: str, expected: list[int]) -> None:
+    """BYMONTH accepts a leading plus sign and leading zeros as integers."""
+    assert Recur.from_rrule(rrule).by_month == expected
+
+
+@pytest.mark.parametrize(
+    "rrule",
+    [
+        "FREQ=YEARLY;SKIP=FORWARD",
+        "FREQ=YEARLY;BYMONTH=5L",
+        "FREQ=YEARLY;BYMONTH=13",
+        "RSCALE=GREGORIAN;FREQ=YEARLY;BYMONTH=13",
+        "RSCALE=;FREQ=YEARLY",
+        "RSCALE=HE BREW;FREQ=YEARLY",
+        "RSCALE=HEBREW;FREQ=YEARLY;SKIP=SIDEWAYS",
+        "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=0",
+        "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=L",
+    ],
+    ids=[
+        "skip-without-rscale",
+        "leap-without-rscale",
+        "month-13-without-rscale",
+        "gregorian-month-13",
+        "empty-rscale",
+        "rscale-with-space",
+        "bad-skip",
+        "month-zero",
+        "bare-leap",
+    ],
+)
+def test_invalid_rscale_parts(rrule: str) -> None:
+    """Invalid RSCALE related rule parts are rejected."""
+    with pytest.raises(ValueError):
+        Recur.from_rrule(rrule)
+
+
+def test_rscale_relaxes_gregorian_month_range() -> None:
+    """RSCALE lifts the Gregorian upper bound on BYMONTH."""
+    assert Recur.from_rrule("RSCALE=ETHIOPIC;FREQ=YEARLY;BYMONTH=13").by_month == [13]
+
+
+@pytest.mark.parametrize(
+    "rrule",
+    [
+        "RSCALE=HEBREW;FREQ=DAILY;BYHOUR=99",
+        "RSCALE=HEBREW;FREQ=DAILY;BYMINUTE=60",
+    ],
+    ids=["byhour", "byminute"],
+)
+def test_rscale_keeps_time_of_day_bounds(rrule: str) -> None:
+    """Time-of-day parts do not depend on the calendar, so keep their bounds."""
+    with pytest.raises(ValueError):
+        Recur.from_rrule(rrule)
+
+
+@pytest.mark.parametrize(
+    ("rrule", "field", "expected"),
+    [
+        ("RSCALE=HEBREW;FREQ=YEARLY;BYYEARDAY=380", "by_year_day", [380]),
+        ("RSCALE=HEBREW;FREQ=MONTHLY;BYMONTHDAY=35", "by_month_day", [35]),
+    ],
+    ids=["byyearday", "bymonthday"],
+)
+def test_rscale_relaxes_calendar_dependent_bounds(
+    rrule: str, field: str, expected: list[int]
+) -> None:
+    """Calendar dependent parts accept values beyond the Gregorian range."""
+    assert Recur.from_rrule(rrule).model_dump()[field] == expected
+
+
+def test_as_rrule_rejects_rscale() -> None:
+    """A rule dateutil cannot expand raises instead of expanding as Gregorian."""
+    with pytest.raises(ValueError, match="RSCALE=HEBREW"):
+        Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY").as_rrule(
+            datetime.datetime(2024, 1, 1)
+        )
+
+
+def test_explicit_none_rscale() -> None:
+    """An explicit None RSCALE means the rule has no calendar system."""
+    assert Recur(freq=Frequency.YEARLY, rscale=None).rscale is None
+
+
+def test_month_value_rejects_zero() -> None:
+    """A month value must be at least 1."""
+    with pytest.raises(ValueError, match="at least 1"):
+        MonthValue(0)
+
+
+def test_skip_str() -> None:
+    """Skip serializes as its RFC 7529 token."""
+    assert str(Skip.BACKWARD) == "BACKWARD"
+
+
+def test_by_month_accepts_dumped_leap_month() -> None:
+    """A leap month dumped to a dict validates back into a MonthValue."""
+    recur = Recur.model_validate(
+        {"freq": "YEARLY", "rscale": "HEBREW", "by_month": [{"month": 5, "leap": True}]}
+    )
+    assert recur.by_month == [MonthValue(5, leap=True)]
+
+
+def test_by_month_rejects_non_list() -> None:
+    """BYMONTH must be a list of months."""
+    with pytest.raises(ValidationError):
+        Recur.model_validate({"freq": "YEARLY", "by_month": 5})
+
+
+def test_non_leap_month_value_normalizes_to_int() -> None:
+    """A MonthValue in by_month always names a leap month."""
+    assert Recur(freq=Frequency.YEARLY, by_month=[MonthValue(5)]).by_month == [5]
+
+
+def test_by_month_rejects_malformed_dict() -> None:
+    """A dict that is not a month value fails validation, not with a TypeError."""
+    with pytest.raises(ValidationError):
+        Recur.model_validate({"freq": "YEARLY", "by_month": [{"bogus": 1}]})

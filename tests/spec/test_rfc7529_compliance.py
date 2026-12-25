@@ -135,7 +135,6 @@ def test_rfc7529_rejects_leap_and_extended_bymonth_without_rscale_control(
 
 
 @pytest.mark.spec_invariant("I-W-022")
-@pytest.mark.xfail(strict=True, reason=_XFAIL_REASON)
 def test_rfc7529_rejects_skip_without_rscale() -> None:
     """RFC 7529 §4: SKIP MUST NOT be present unless RSCALE is present."""
     ics = (
@@ -156,7 +155,6 @@ def test_rfc7529_rejects_skip_without_rscale() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-022")
-@pytest.mark.xfail(strict=True, reason=_XFAIL_REASON)
 def test_rfc7529_rejects_invalid_skip_value() -> None:
     """RFC 7529 §4: SKIP only permits OMIT, BACKWARD, or FORWARD."""
     ics = (
@@ -200,7 +198,6 @@ def test_rfc7529_rscale_and_skip_roundtrip_control() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-022")
-@pytest.mark.xfail(strict=True, reason=_XFAIL_REASON)
 @pytest.mark.parametrize(
     ("uid", "dtstart", "rrule"),
     [
@@ -533,7 +530,6 @@ def test_rfc7529_itip_request_status_2_10_roundtrip() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-024")
-@pytest.mark.xfail(strict=True, reason=_XFAIL_REASON)
 def test_rfc7529_rejects_cldr_underscore_rscale() -> None:
     """RFC 7529 §5: CLDR calendar system names never contain '_'."""
     ics = (
