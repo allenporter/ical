@@ -44,6 +44,40 @@ class FieldTypeInfo:
     """Whether the field is Optional."""
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class PropertySpec:
+    """Declarative wire-level parse and encode rules for a component field."""
+
+    explicit_value_type: str | None = None
+    """`VALUE` parameter type to emit on serialization (e.g. `DURATION`)."""
+
+    distinct_param: str | None = None
+    """Parameter name whose values must be distinct across repeated properties."""
+
+
+def get_property_spec(field: FieldInfo) -> PropertySpec | None:
+    """Return the `PropertySpec` attached to a model field, if any."""
+    for meta in field.metadata:
+        if isinstance(meta, PropertySpec):
+            return meta
+    return None
+
+
+def _validate_distinct_param(
+    name: str, items: list[ParsedProperty], param_name: str
+) -> None:
+    """Reject repeated properties that share a case-insensitive parameter value."""
+    seen: set[str | None] = set()
+    for prop in items:
+        val = prop.get_parameter_value(param_name)
+        key = val.casefold() if val is not None else None
+        if key in seen:
+            raise ValueError(
+                f"Multiple {name.upper()} properties must have distinct {param_name.upper()} values"
+            )
+        seen.add(key)
+
+
 # Repeated values can either be specified as multiple separate values, but
 # also some values support repeated values within a single value with a
 # comma delimiter, listed here.
@@ -195,6 +229,13 @@ class Registry:
             raise ValueError(f"Unable to determine field type for field: {name}")
         if len(items) > 1 and not type_info.is_repeated:
             raise ValueError(f"Expected one value for field: {name}")
+
+        if (
+            (spec := get_property_spec(field)) is not None
+            and spec.distinct_param is not None
+            and len(items) > 1
+        ):
+            _validate_distinct_param(name, items, spec.distinct_param)
 
         items = expand_property_items(name, items)
 

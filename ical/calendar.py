@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 import logging
-from typing import Any, Self
+from typing import Annotated, Any, Self
 
 from pydantic import (
     Field,
@@ -21,8 +21,8 @@ from .freebusy import FreeBusy
 from .journal import Journal
 from .parse_context import get_parse_context, with_timezones
 from .types import ExtraComponent, ExtraProperty, Uri, Image
-from .parsing.property import ParsedProperty, ParsedPropertyParameter
-from .parsing.component import ParsedComponent
+from .types.data_types import PropertySpec
+from .parsing.property import ParsedProperty
 from .timeline import Timeline, calendar_timeline
 from .timezone import Timezone, TimezoneModel, build_tzinfos
 from .todo import Todo
@@ -71,10 +71,14 @@ class Calendar(ComponentModel):
     """Specifies the default timezone for the calendar."""
 
     # RFC 7986 Section 4 calendar properties
-    name: list[str] = Field(default_factory=list)
+    name: Annotated[list[str], PropertySpec(distinct_param="LANGUAGE")] = Field(
+        default_factory=list
+    )
     """Specifies the user-friendly name of the calendar. Can be specified multiple times in different languages."""
 
-    description: list[str] = Field(default_factory=list)
+    description: Annotated[list[str], PropertySpec(distinct_param="LANGUAGE")] = Field(
+        default_factory=list
+    )
     """Specifies the description of the calendar. Can be specified multiple times in different languages."""
 
     uid: str | None = None
@@ -89,9 +93,9 @@ class Calendar(ComponentModel):
     categories: list[str] = Field(default_factory=list)
     """Specifies category keywords/labels associated with the calendar."""
 
-    refresh_interval: datetime.timedelta | None = Field(
-        alias="refresh-interval", default=None
-    )
+    refresh_interval: Annotated[
+        datetime.timedelta | None, PropertySpec(explicit_value_type="DURATION")
+    ] = Field(alias="refresh-interval", default=None)
     """Specifies a suggested minimum time interval for a client to wait before pulling updates from the calendar source (e.g. PT1H)."""
 
     source: Uri | None = None
@@ -200,32 +204,6 @@ class Calendar(ComponentModel):
         if has_attendee:
             raise ValueError("ATTENDEE must not be specified when METHOD is PUBLISH")
         return self
-
-    @model_validator(mode="before")
-    @classmethod
-    def _validate_localized_text_languages(cls, values: Any) -> Any:
-        """Reject duplicate LANGUAGE values across multiple NAME/DESCRIPTION properties."""
-        if not isinstance(values, dict):
-            return values
-        for prop_name in ("name", "description"):
-            raw_props = values.get(prop_name)
-            if not (
-                isinstance(raw_props, list)
-                and len(raw_props) > 1
-                and isinstance(raw_props[0], ParsedProperty)
-            ):
-                continue
-            langs = [
-                lang.casefold()
-                if (lang := prop.get_parameter_value("LANGUAGE")) is not None
-                else None
-                for prop in raw_props
-            ]
-            if len(langs) != len(set(langs)):
-                raise ValueError(
-                    f"Multiple {prop_name.upper()} properties must have distinct LANGUAGE values"
-                )
-        return values
 
     @model_validator(mode="wrap")
     @classmethod
@@ -346,17 +324,3 @@ class Calendar(ComponentModel):
                 )
 
         return tzinfos, default_tzinfo, updated_timezones
-
-    def __encode_component__(self, name: str) -> ParsedComponent:
-        """Encode this calendar, emitting the required VALUE=DURATION on REFRESH-INTERVAL."""
-        component = super().__encode_component__(name)
-        if self.refresh_interval is not None:
-            for prop in component.properties:
-                if prop.name == "refresh-interval":
-                    # RFC 7986 §5.7: REFRESH-INTERVAL has no default value type.
-                    prop.params = [
-                        ParsedPropertyParameter(name="VALUE", values=["DURATION"]),
-                        *(prop.params or ()),
-                    ]
-                    break
-        return component

@@ -1,12 +1,15 @@
 import datetime
 import pytest
-from typing import List, Any, cast
+from typing import Annotated, Any, List, cast
+from pydantic import BaseModel
 from ical.types import RequestStatus
 from ical.types.data_types import (
     DATA_TYPE,
+    PropertySpec,
     Registry,
     _expand_repeated_property,
     expand_property_items,
+    get_property_spec,
 )
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
@@ -208,3 +211,65 @@ def test_parse_property_lowercase_value_param() -> None:
         params=[ParsedPropertyParameter(name="VALUE", values=["date"])],
     )
     assert DATA_TYPE.parse_property(datetime.date, prop) == datetime.date(2025, 5, 1)
+
+
+def test_property_spec_distinct_param_accepts_distinct_values() -> None:
+    """PropertySpec(distinct_param=...) accepts omitted plus distinct parameter values."""
+
+    class _Model(BaseModel):
+        labels: Annotated[list[str], PropertySpec(distinct_param="LANGUAGE")]
+
+    field = _Model.model_fields["labels"]
+    assert get_property_spec(field) == PropertySpec(distinct_param="LANGUAGE")
+    props = [
+        ParsedProperty(name="labels", value="Default"),
+        ParsedProperty(
+            name="labels",
+            value="French",
+            params=[ParsedPropertyParameter(name="LANGUAGE", values=["fr"])],
+        ),
+    ]
+    assert DATA_TYPE.parse_field(field, "labels", props) == ["Default", "French"]
+
+
+@pytest.mark.parametrize(
+    "props",
+    [
+        pytest.param(
+            [
+                ParsedProperty(
+                    name="labels",
+                    value="A",
+                    params=[ParsedPropertyParameter(name="LANGUAGE", values=["en"])],
+                ),
+                ParsedProperty(
+                    name="labels",
+                    value="B",
+                    params=[ParsedPropertyParameter(name="LANGUAGE", values=["EN"])],
+                ),
+            ],
+            id="case-insensitive-duplicate",
+        ),
+        pytest.param(
+            [
+                ParsedProperty(name="labels", value="A"),
+                ParsedProperty(name="labels", value="B"),
+            ],
+            id="duplicate-omitted",
+        ),
+    ],
+)
+def test_property_spec_distinct_param_rejects_duplicates(
+    props: list[ParsedProperty],
+) -> None:
+    """PropertySpec(distinct_param=...) rejects duplicate parameter values."""
+
+    class _Model(BaseModel):
+        labels: Annotated[list[str], PropertySpec(distinct_param="LANGUAGE")]
+
+    field = _Model.model_fields["labels"]
+    with pytest.raises(
+        ValueError,
+        match="Multiple LABELS properties must have distinct LANGUAGE values",
+    ):
+        DATA_TYPE.parse_field(field, "labels", props)
