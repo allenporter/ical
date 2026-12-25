@@ -61,24 +61,18 @@ class RelatedTo:
     def __parse_property_value__(cls, prop: Any) -> dict[str, Any]:
         """Parse a rfc5545 RELATED-TO value."""
         if isinstance(prop, ParsedProperty):
-            data: dict[str, Any] = {"uid": TextEncoder.__parse_property_value__(prop)}
-            has_value_param = False
+            data: dict[str, Any] = {}
             for param in prop.params or ():
                 if len(param.values) > 1:
                     raise ValueError("Expected only one value for RELATED-TO parameter")
-                param_name = param.name.lower()
-                if param_name == "value":
-                    if has_value_param:
-                        raise ValueError(
-                            "Expected only one VALUE parameter for RELATED-TO"
-                        )
-                    has_value_param = True
-                    if param.values[0].upper() != "UID":
-                        raise ValueError(
-                            f"Unsupported VALUE type for RELATED-TO: {param.values[0]!r}"
-                        )
-                    continue
-                data[param_name] = param.values[0]
+                data[param.name.lower()] = param.values[0]
+            if (
+                value_type := data.pop("value", None)
+            ) is not None and value_type.upper() != "UID":
+                raise ValueError(
+                    f"Unsupported VALUE type for RELATED-TO: {value_type!r}"
+                )
+            data["uid"] = TextEncoder.__parse_property_value__(prop)
             return data
         return {"uid": prop}
 

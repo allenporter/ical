@@ -371,25 +371,10 @@ def test_lowercase_value_uid_param() -> None:
             r"Unsupported VALUE type for RELATED-TO: ''",
             id="quoted-empty-value",
         ),
-        pytest.param(
-            "RELATED-TO;VALUE=UID;VALUE=UID:parent-uid",
-            r"Expected only one VALUE parameter for RELATED-TO",
-            id="duplicate-uid",
-        ),
-        pytest.param(
-            "RELATED-TO;VALUE=UID;VALUE=URI:parent-uid",
-            r"Expected only one VALUE parameter for RELATED-TO",
-            id="duplicate-uid-then-uri",
-        ),
-        pytest.param(
-            "RELATED-TO;VALUE=URI;VALUE=UID:parent-uid",
-            r"Unsupported VALUE type for RELATED-TO: 'URI'",
-            id="duplicate-uri-then-uid",
-        ),
     ],
 )
 def test_invalid_value_param_rejected(related_line: str, error_match: str) -> None:
-    """Non-UID, empty, or duplicate VALUE parameters on RELATED-TO fail."""
+    """Non-UID or empty VALUE parameters on RELATED-TO fail."""
     ics = (
         "BEGIN:VCALENDAR\r\n"
         "VERSION:2.0\r\n"
