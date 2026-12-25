@@ -491,7 +491,7 @@ def _check_attendee_node(
     allowed = frozenset({"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY", "VALARM"})
     if node.kind not in allowed:
         errors.append(f"{prop_path}: ATTENDEE is not permitted in {node.kind}")
-    if is_publish:
+    if is_publish and node.kind != "VALARM":
         errors.append(
             f"{prop_path}: ATTENDEE must not be specified when METHOD:PUBLISH"
         )

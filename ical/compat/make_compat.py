@@ -43,6 +43,7 @@ def enable_compat_mode(ics: str) -> Generator[str]:
         inverted_dtend=True,
         allow_invalid_dates=True,
         allow_missing_alarm_description=True,
+        allow_nonstandard_attendees=True,
         duration=True,
         duration_dtend=True,
         dtstart_dtend=True,

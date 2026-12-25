@@ -179,6 +179,27 @@ class Calendar(ComponentModel):
             normalize_recurrence_ids(self.events)
         return self
 
+    @model_validator(mode="after")
+    def _validate_publish_has_no_attendees(self) -> Self:
+        """Reject ATTENDEE properties when METHOD is PUBLISH per RFC 5545 §3.8.4.1."""
+        if (
+            get_parse_context().compat.allow_nonstandard_attendees
+            or self.method is None
+            or self.method.strip().upper() != "PUBLISH"
+        ):
+            return self
+        # RFC 5546 §3.1.3 permits ATTENDEE inside ACTION:EMAIL VALARM even when
+        # METHOD is PUBLISH, so only check top-level calendar components.
+        has_attendee = (
+            any(c.attendees for c in self.events)
+            or any(c.attendees for c in self.todos)
+            or any(c.attendees for c in self.journal)
+            or any(c.attendees for c in self.freebusy)
+        )
+        if has_attendee:
+            raise ValueError("ATTENDEE must not be specified when METHOD is PUBLISH")
+        return self
+
     @model_validator(mode="wrap")
     @classmethod
     def _propagate_timezones(
