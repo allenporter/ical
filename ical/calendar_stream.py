@@ -39,7 +39,7 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from pydantic import ConfigDict, Field
+from pydantic import Field
 
 from .calendar import Calendar
 from .component import ComponentModel
