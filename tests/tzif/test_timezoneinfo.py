@@ -687,3 +687,32 @@ def test_tzif_ignores_parse_context() -> None:
     assert "Eastern Standard Time" in timezoneinfo.available_timezones(
         include_extended=True
     )
+
+
+def test_timezone_sets_are_cached_frozensets() -> None:
+    """native_timezones and available_timezones return cached frozenset instances."""
+    native = timezoneinfo.native_timezones()
+    extended = timezoneinfo.available_timezones(include_extended=True)
+
+    assert isinstance(native, frozenset)
+    assert isinstance(extended, frozenset)
+    assert timezoneinfo.native_timezones() is native
+    assert timezoneinfo.available_timezones() is native
+    assert timezoneinfo.available_timezones(include_extended=False) is native
+    assert timezoneinfo.available_timezones(include_extended=True) is extended
+    assert native < extended
+
+
+def test_read_tzdata_timezones_missing_package_returns_empty_frozenset() -> None:
+    """Missing tzdata package falls back to an empty cached frozenset."""
+    timezoneinfo._read_tzdata_timezones.cache_clear()
+    try:
+        with patch(
+            "importlib.resources.files", side_effect=ModuleNotFoundError("tzdata")
+        ):
+            result = timezoneinfo._read_tzdata_timezones()
+    finally:
+        timezoneinfo._read_tzdata_timezones.cache_clear()
+
+    assert isinstance(result, frozenset)
+    assert result == frozenset()
