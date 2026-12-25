@@ -283,10 +283,6 @@ def test_rfc5545_vjournal_multiple_description_roundtrip() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-019")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 5545 §3.8.1.6 gap: Geo does not validate latitude [-90, 90] or longitude [-180, 180] bounds",
-)
 def test_rfc5545_geo_rejects_out_of_range_coordinates() -> None:
     """RFC 5545 §3.8.1.6: GEO rejects out-of-range latitude/longitude coordinates."""
     ics = (
