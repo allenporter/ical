@@ -20,6 +20,29 @@ T = TypeVar("T")
 _ComparableT = TypeVar("_ComparableT", bound=_SupportsLt)
 
 
+class _CacheLimitExceeded(Exception):
+    """Raised when a capped `LazyCachedIterable` would have to store another item.
+
+    Attributes:
+        cached_count: Number of items already stored in the cache.
+        next_item: The first source item that did not fit, when one was pulled.
+        remaining: The rest of the in-flight source iterator, when available.
+            It is `None` when the overflow happened in another iterator, so the
+            caller can only re-read the source from `cached_count` onward.
+    """
+
+    def __init__(
+        self,
+        cached_count: int,
+        next_item: Any = None,
+        remaining: Iterator[Any] | None = None,
+    ) -> None:
+        super().__init__(cached_count)
+        self.cached_count = cached_count
+        self.next_item = next_item
+        self.remaining = remaining
+
+
 class LazyCachedIterable(Iterable[_ComparableT]):
     """A lazily materialized, append-only cached stream over an underlying iterable.
 
@@ -37,23 +60,38 @@ class LazyCachedIterable(Iterable[_ComparableT]):
     - Advancing the underlying generator `_iter` and appending to `_cache`
       is serialized by `_lock`. The lock is never held across `yield` so
       paused or abandoned iterators do not block other threads or deadlock.
+    - With `max_items` set, the cache stores at most that many items. Pulling
+      one item more raises `_CacheLimitExceeded` carrying that item and the
+      rest of the in-flight source iterator, and drops the source iterator so
+      nothing is pinned. The cache is then overflowed: any later request past
+      the cached prefix raises `_CacheLimitExceeded` with `remaining=None`,
+      and the caller is expected to bypass the cache and re-read the source.
     """
 
-    def __init__(self, source: Iterable[_ComparableT]) -> None:
+    def __init__(
+        self, source: Iterable[_ComparableT], *, max_items: int | None = None
+    ) -> None:
         """Initialize LazyCachedIterable.
 
         Args:
             source: The underlying iterable to consume and cache lazily.
+            max_items: Maximum number of items to keep in the cache. When
+                reached, further items raise `_CacheLimitExceeded` instead of
+                being stored.
         """
         self._source = source
+        self._max_items = max_items
         self._cache: list[_ComparableT] = []
         self._iter: Iterator[_ComparableT] | None = None
         self._exhausted = False
+        self._overflowed = False
         self._error: Exception | None = None
         self._lock = threading.Lock()
 
     def _advance_locked(self) -> bool:
         """Advance the underlying iterator by one item while holding `self._lock`."""
+        if self._overflowed:
+            raise _CacheLimitExceeded(len(self._cache))
         if self._iter is None:
             self._iter = iter(self._source)
         try:
@@ -67,6 +105,11 @@ class LazyCachedIterable(Iterable[_ComparableT]):
             self._exhausted = True
             self._iter = None
             raise
+        if self._max_items is not None and len(self._cache) >= self._max_items:
+            self._overflowed = True
+            remaining = self._iter
+            self._iter = None
+            raise _CacheLimitExceeded(len(self._cache), val, remaining)
         self._cache.append(val)
         return True
 
@@ -104,9 +147,11 @@ class LazyCachedIterable(Iterable[_ComparableT]):
                     val = self._cache[idx]
                 elif self._error is not None:
                     raise self._error
-                elif self._exhausted or not self._advance_locked():
+                elif self._exhausted:
                     return
                 else:
+                    if not self._advance_locked():
+                        return
                     val = self._cache[idx]
             yield val
             idx += 1
@@ -119,7 +164,7 @@ class LazyCachedIterable(Iterable[_ComparableT]):
 
     def copy_empty(self) -> Self:
         """Return an independent copy with an empty cache."""
-        return type(self)(self._source)
+        return type(self)(self._source, max_items=self._max_items)
 
     def __deepcopy__(self, memo: dict[int, Any]) -> Self:
         """Return an independent copy with an empty cache."""
