@@ -264,7 +264,7 @@ cal.journal.append(
     Journal(
         summary="Sprint 12 Retrospective",
         start=datetime.date(2026, 6, 5),
-        description="Cut release latency in half.",
+        description=["Cut release latency in half."],
         status=JournalStatus.FINAL,
     )
 )

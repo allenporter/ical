@@ -251,10 +251,6 @@ def test_rfc5545_descriptive_and_relationship_properties_roundtrip() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-019")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 5545 §3.8.1.5 gap: Journal.description is scalar str | None and rejects multiple DESCRIPTION properties",
-)
 def test_rfc5545_vjournal_multiple_description_roundtrip() -> None:
     """RFC 5545 §3.8.1.5: VJOURNAL allows multiple DESCRIPTION properties."""
     ics_before = (
