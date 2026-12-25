@@ -21,6 +21,7 @@ import calendar
 import datetime
 import enum
 import io
+import itertools
 import logging
 import struct
 from dataclasses import dataclass
@@ -201,28 +202,23 @@ def _validate_leap_seconds(leap_seconds: list[LeapSecond]) -> None:
     """Validate RFC 8536 §3.2 leap-second occurrence and correction invariants."""
     if not leap_seconds:
         return
-    first = leap_seconds[0]
-    if first.occurrence < 0:
+    if leap_seconds[0].occurrence < 0:
         raise ValueError(
-            f"First leap-second occurrence must be nonnegative, got {first.occurrence}"
+            f"First leap-second occurrence must be nonnegative, got {leap_seconds[0].occurrence}"
         )
-    if first.correction not in (-1, 1):
+    if leap_seconds[0].correction not in (-1, 1):
         raise ValueError(
-            f"First leap-second correction must be -1 or 1, got {first.correction}"
+            f"First leap-second correction must be -1 or 1, got {leap_seconds[0].correction}"
         )
-    prev = first
-    for curr in leap_seconds[1:]:
+    for prev, curr in itertools.pairwise(leap_seconds):
         if curr.occurrence - prev.occurrence < _MIN_LEAP_SPACING:
             raise ValueError(
-                f"Leap-second occurrence {curr.occurrence} must be at least "
-                f"{_MIN_LEAP_SPACING} seconds after {prev.occurrence}"
+                f"Leap-second occurrence {curr.occurrence} too close to {prev.occurrence}"
             )
         if abs(curr.correction - prev.correction) != 1:
             raise ValueError(
-                f"Leap-second correction {curr.correction} must differ by 1 "
-                f"from {prev.correction}"
+                f"Leap-second correction {curr.correction} must differ by 1 from {prev.correction}"
             )
-        prev = curr
 
 
 def _decode_designation(tz_designations: bytes, idx: int) -> str:
@@ -346,11 +342,6 @@ def _parse_v2_footer(buf: io.BytesIO) -> Rule | None:
     return None
 
 
-def _timedelta_seconds(delta: datetime.timedelta) -> int:
-    """Return exact integer seconds for `delta` without floating-point rounding."""
-    return delta.days * 86400 + delta.seconds
-
-
 def _rule_point_utc_seconds(
     point: RuleDate | RuleDay, year: int, prior_utoff: int
 ) -> int:
@@ -359,17 +350,20 @@ def _rule_point_utc_seconds(
         base_date = _rule_date_for_year(point, year)
     else:
         # Jn (1..365): Feb 29 is never counted, so days >= 60 shift by +1 in leap years.
-        ordinal = point.day_of_year + (
-            1 if calendar.isleap(year) and point.day_of_year >= 60 else 0
+        shift = int(calendar.isleap(year) and point.day_of_year >= 60)
+        base_date = datetime.date(year, 1, 1) + datetime.timedelta(
+            days=point.day_of_year + shift - 1
         )
-        base_date = datetime.date(year, 1, 1) + datetime.timedelta(days=ordinal - 1)
-    epoch_days = (base_date - _UNIX_EPOCH_DATE).days
-    return epoch_days * 86400 + _timedelta_seconds(point.time) - prior_utoff
+    return (
+        (base_date - _UNIX_EPOCH_DATE).days * 86400
+        + int(point.time.total_seconds())
+        - prior_utoff
+    )
 
 
 def _evaluate_rule_at(rule: Rule, unix_seconds: int) -> tuple[int, bool, str] | None:
     """Evaluate a POSIX TZ rule at `unix_seconds` -> `(utoff, isdst, designation)`."""
-    std_utoff = _timedelta_seconds(rule.std.offset)
+    std_utoff = int(rule.std.offset.total_seconds())
     if rule.dst is None:
         return (std_utoff, False, rule.std.name)
     if rule.dst_start is None or rule.dst_end is None:
@@ -380,38 +374,25 @@ def _evaluate_rule_at(rule: Rule, unix_seconds: int) -> tuple[int, bool, str] | 
         ).year
     except (OverflowError, OSError, ValueError):
         return None
-    # Skip years 1 and 9999 so checking adjacent years never leaves Python's date range.
-    if approx_year <= 1 or approx_year >= 9999:
-        return None
 
-    dst_utoff = _timedelta_seconds(rule.dst.offset)
-    dst_start = rule.dst_start
-    dst_end = rule.dst_end
-    years = (approx_year - 1, approx_year, approx_year + 1)
-
-    if _rule_point_utc_seconds(
-        dst_start, approx_year, std_utoff
-    ) <= _rule_point_utc_seconds(dst_end, approx_year, dst_utoff):
-        # Check the union of DST intervals rather than sorting events so overlapping
-        # extended-hour rules (e.g. J1/0,J365/26) cannot invert start/end order.
-        in_dst = any(
-            _rule_point_utc_seconds(dst_start, yr, std_utoff)
-            <= unix_seconds
-            < _rule_point_utc_seconds(dst_end, yr, dst_utoff)
-            for yr in years
+    dst_utoff = int(rule.dst.offset.total_seconds())
+    intervals = [
+        (
+            _rule_point_utc_seconds(rule.dst_start, yr, std_utoff),
+            _rule_point_utc_seconds(rule.dst_end, yr, dst_utoff),
         )
+        for yr in range(max(1, approx_year - 1), min(9999, approx_year + 1) + 1)
+    ]
+    # Northern Hemisphere: DST is [start, end); Southern Hemisphere wraps year boundary, so STD is [end, start).
+    if intervals[0][0] <= intervals[0][1]:
+        in_dst = any(start <= unix_seconds < end for start, end in intervals)
     else:
-        # Southern Hemisphere: DST wraps across the year boundary, so STD is [end, start).
-        in_dst = not any(
-            _rule_point_utc_seconds(dst_end, yr, dst_utoff)
-            <= unix_seconds
-            < _rule_point_utc_seconds(dst_start, yr, std_utoff)
-            for yr in years
-        )
-
-    if in_dst:
-        return (dst_utoff, True, rule.dst.name)
-    return (std_utoff, False, rule.std.name)
+        in_dst = not any(end <= unix_seconds < start for start, end in intervals)
+    return (
+        (dst_utoff, True, rule.dst.name)
+        if in_dst
+        else (std_utoff, False, rule.std.name)
+    )
 
 
 def _validate_footer_consistency(
@@ -421,23 +402,20 @@ def _validate_footer_consistency(
     if not transitions:
         return
     last = transitions[-1]
-    leapcorr = 0
-    for leap in leap_seconds:
-        if leap.occurrence <= last.transition_time:
-            leapcorr = leap.correction
-        else:
-            break
+    leapcorr = next(
+        (
+            ls.correction
+            for ls in reversed(leap_seconds)
+            if ls.occurrence <= last.transition_time
+        ),
+        0,
+    )
     # RFC 8536 §3.2: UNIX leap time = UNIX time + LEAPCORR.
     evaluated = _evaluate_rule_at(rule, last.transition_time - leapcorr)
-    if evaluated is None:
-        return
-    f_utoff, f_isdst, f_desig = evaluated
-    if f_utoff != last.utoff or f_isdst != last.dst or f_desig != last.designation:
+    expected = (last.utoff, last.dst, last.designation)
+    if evaluated is not None and evaluated != expected:
         raise ValueError(
-            f"V2+ footer TZ rule evaluates to "
-            f"(utoff={f_utoff}, isdst={int(f_isdst)}, designation={f_desig!r}) "
-            f"at last transition {last.transition_time}, inconsistent with "
-            f"last transition type (utoff={last.utoff}, isdst={int(last.dst)}, designation={last.designation!r})"
+            f"V2+ footer TZ rule {evaluated} inconsistent with last transition {expected}"
         )
 
 
