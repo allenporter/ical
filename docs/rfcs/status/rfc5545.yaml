@@ -322,7 +322,7 @@ sections:
         summary: Parse and serialize ATTENDEE, CONTACT, ORGANIZER, and URL properties with standard parameters.
         status: partial
         maturity: basic
-        details: Verified by I-W-019; ATTENDEE component/method restrictions (forbidden parameters on VFREEBUSY/VALARM and ATTENDEE in METHOD:PUBLISH, Section 3.8.4.1) are unenforced and xfailed in test_rfc5545_props_compliance.py.
+        details: ATTENDEE group-scheduling parameter prohibitions on VFREEBUSY/VALARM and ATTENDEE rejection under METHOD:PUBLISH (Section 3.8.4.1) are now enforced, but ATTENDEE is not restricted to ACTION:EMAIL VALARMs, duplicate CalAddress parameters are overwritten instead of rejected, and URI syntax is not enforced on ATTENDEE/ORGANIZER/URL.
         invariants:
           - I-W-019
 

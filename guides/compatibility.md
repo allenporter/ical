@@ -54,6 +54,7 @@ The table below summarizes every flag in `ical.parse_context.CompatOptions` and 
 | `VALUE=DATE` with time suffix (`allow_invalid_dates`) | Raises `CalendarParseError` | Strips `T...` suffix before parsing `YYYYMMDD` (All) | Drops any time-of-day portion on a `DATE` field |
 | Missing `T`, trailing `T`, or repeated `-` in `DURATION` (`duration`) | Raises `CalendarParseError` | Parses relaxed syntax and normalizes on output (All) | Accepts common typos; still rejects `-P`/`+P`/`PT`/`-PT`/`+PT` or mixed signs (bare `P` parses as zero duration) |
 | `DISPLAY` `VALARM` missing `DESCRIPTION` (`allow_missing_alarm_description`) | Raises `CalendarParseError` | Defaults `description` to `""` (All) | Produces an empty notification description on re-serialization |
+| Non-standard `ATTENDEE` usage (`allow_nonstandard_attendees`) | Raises `CalendarParseError` | Allows `ATTENDEE` under `METHOD:PUBLISH` and group-scheduling params on `VFREEBUSY`/`VALARM` (All) | Relaxes RFC 5545 §3.8.4.1 attendee restrictions; mutating `Calendar`/`FreeBusy`/`Alarm` fields outside compat scope re-runs strict validation |
 | Floating `DTSTART` with UTC `UNTIL` (`floating_dtstart_until`) | Raises `CalendarParseError` | Strips `tzinfo` from `UNTIL` (All) | Interprets UTC `UNTIL` wall-clock digits as floating local time |
 | Windows `TZID` without `VTIMEZONE` (`extended_timezones`) | Raises `CalendarParseError` | Maps Windows `TZID` to IANA zone (All) | Uses canonical CLDR territory zone when no `VTIMEZONE` is present |
 | Unrecognized custom `TZID` (`allow_invalid_timezones`) | Raises `CalendarParseError` | Falls back to naive `datetime` (`tzinfo=None`) (**Exchange only**) | Drops timezone info; event becomes floating local time |
@@ -64,7 +65,7 @@ The table below summarizes every flag in `ical.parse_context.CompatOptions` and 
 
 Rather than offering a blanket lenient switch that disables validation everywhere, `enable_compat_mode(ics)` splits its options into two tiers:
 
-1. Nine broadly safe fixups enabled for **every** calendar, regardless of `PRODID` (including feeds with non-Exchange `PRODID`s or no `PRODID` line at all): `same_day_dtend`, `inverted_dtend`, `allow_invalid_dates`, `allow_missing_alarm_description`, `duration`, `duration_dtend`, `dtstart_dtend`, `floating_dtstart_until`, and `extended_timezones`.
+1. Ten broadly safe fixups enabled for **every** calendar, regardless of `PRODID` (including feeds with non-Exchange `PRODID`s or no `PRODID` line at all): `same_day_dtend`, `inverted_dtend`, `allow_invalid_dates`, `allow_missing_alarm_description`, `allow_nonstandard_attendees`, `duration`, `duration_dtend`, `dtstart_dtend`, `floating_dtstart_until`, and `extended_timezones`.
 2. Two higher-risk fixups enabled only when the `PRODID` header contains `"Microsoft Exchange Server"`: `allow_invalid_timezones` and `exchange_midnight_recurrence_id`. (`dtstart_until` is retained only as a backwards-compatible no-op and is not set by `enable_compat_mode()`.)
 
 The active `CompatOptions` dataclass lives inside `ParseContext`, which is stored in a `contextvars.ContextVar`. Entering a compatibility context manager never mutates global state, so concurrent threads and `asyncio` tasks stay isolated and nested scopes compose cleanly.
@@ -133,6 +134,10 @@ With `duration` enabled, `ical` accepts all three variants and normalizes them t
 ### `DISPLAY` `VALARM` Missing `DESCRIPTION` (`allow_missing_alarm_description`)
 
 RFC 5545 Section 3.6.6 requires a `DESCRIPTION` property on every `VALARM` with `ACTION:DISPLAY`. Some external feeds (such as municipal waste calendars) omit `DESCRIPTION`, which fails strict parsing. With `allow_missing_alarm_description` enabled, `ical` defaults a missing `DESCRIPTION` on `DISPLAY` alarms to `""` so the calendar parses and re-serializes to valid RFC 5545 output. `EMAIL` alarms still require both `DESCRIPTION` and `SUMMARY`.
+
+### Non-Standard `ATTENDEE` Usage (`allow_nonstandard_attendees`)
+
+RFC 5545 Section 3.8.4.1 forbids `ATTENDEE` properties on top-level components (`VEVENT`, `VTODO`, `VJOURNAL`, `VFREEBUSY`) when `METHOD:PUBLISH` is set, and forbids group-scheduling parameters (`CN`, `CUTYPE`, `DELEGATED-FROM`, `DELEGATED-TO`, `DIR`, `MEMBER`, `PARTSTAT`, `ROLE`, `RSVP`, `SENT-BY`) on `ATTENDEE` inside `VFREEBUSY` or `VALARM`. Published subscription feeds from Google Calendar and Microsoft Exchange/Office 365 routinely include `ATTENDEE` properties on `METHOD:PUBLISH` events, and some clients emit `CN`/`PARTSTAT` on `VALARM` or `VFREEBUSY` attendees. With `allow_nonstandard_attendees` enabled, `ical` accepts these calendars without raising `CalendarParseError`. Because compatibility options are scoped to parsing, directly mutating `Calendar`, `FreeBusy`, or `Alarm` fields outside the compatibility context will re-run strict validation.
 
 ### Floating `DTSTART` With UTC `UNTIL` (`floating_dtstart_until`)
 

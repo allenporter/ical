@@ -10,9 +10,6 @@ across `VCALENDAR`, `VEVENT`, `VTODO`, `VJOURNAL`, `VFREEBUSY`, `VALARM`, and
   `COMMENT`, `DESCRIPTION`, `GEO`, `LOCATION`, `RESOURCES`, `SUMMARY`) and §3.8.4
   relationship properties (`ATTENDEE`, `CONTACT`, `ORGANIZER`, `URL`).
 - `I-W-020`: §3.8.8.3 `REQUEST-STATUS` (and RFC 5546 §3.6 cross-RFC status replies).
-
-Pairs passing controls with burnable `@pytest.mark.xfail(strict=True)` tests for
-verified `ical` gaps.
 """
 
 from __future__ import annotations
@@ -294,10 +291,6 @@ def test_rfc5545_geo_rejects_out_of_range_coordinates() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-019")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 5545 §3.8.4.1 gap: VFREEBUSY ATTENDEE does not reject forbidden group-scheduling parameters",
-)
 def test_rfc5545_vfreebusy_attendee_rejects_forbidden_params() -> None:
     """RFC 5545 §3.8.4.1: ATTENDEE in VFREEBUSY MUST NOT carry ROLE/CN/PARTSTAT/RSVP parameters."""
     ics = (
@@ -316,10 +309,6 @@ def test_rfc5545_vfreebusy_attendee_rejects_forbidden_params() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-019")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 5545 §3.8.4.1 gap: VALARM ATTENDEE does not reject forbidden group-scheduling parameters",
-)
 def test_rfc5545_valarm_attendee_rejects_forbidden_params() -> None:
     """RFC 5545 §3.8.4.1: ATTENDEE in VALARM MUST NOT carry PARTSTAT/RSVP/ROLE/CN parameters."""
     ics = (
@@ -345,10 +334,6 @@ def test_rfc5545_valarm_attendee_rejects_forbidden_params() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-019")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 5545 §3.8.4.1 gap: METHOD:PUBLISH does not reject ATTENDEE properties",
-)
 def test_rfc5545_method_publish_rejects_attendee() -> None:
     """RFC 5545 §3.8.4.1: ATTENDEE MUST NOT be specified when publishing (METHOD:PUBLISH)."""
     ics = (

@@ -15,6 +15,7 @@ from freezegun import freeze_time
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.compat import enable_compat_mode
 from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.parse_context import with_timezones
@@ -860,3 +861,113 @@ def test_propagate_timezones_uses_custom_vtimezone_for_x_wr_timezone() -> None:
     assert isinstance(dtstart, datetime.datetime)
     assert isinstance(dtstart.tzinfo, IcsTimezoneInfo)
     assert dtstart.utcoffset() == datetime.timedelta(hours=2)
+
+
+@pytest.mark.parametrize(
+    "component_block",
+    [
+        pytest.param(
+            "BEGIN:VEVENT\r\nUID:p1\r\nDTSTAMP:20250501T080000Z\r\n"
+            "DTSTART:20250501T090000Z\r\nATTENDEE:mailto:bob@example.com\r\nEND:VEVENT\r\n",
+            id="vevent",
+        ),
+        pytest.param(
+            "BEGIN:VTODO\r\nUID:p2\r\nDTSTAMP:20250501T080000Z\r\n"
+            "ATTENDEE:mailto:bob@example.com\r\nEND:VTODO\r\n",
+            id="vtodo",
+        ),
+        pytest.param(
+            "BEGIN:VJOURNAL\r\nUID:p3\r\nDTSTAMP:20250501T080000Z\r\n"
+            "ATTENDEE:mailto:bob@example.com\r\nEND:VJOURNAL\r\n",
+            id="vjournal",
+        ),
+        pytest.param(
+            "BEGIN:VFREEBUSY\r\nUID:p4\r\nDTSTAMP:20250501T080000Z\r\n"
+            "ATTENDEE:mailto:bob@example.com\r\nEND:VFREEBUSY\r\n",
+            id="vfreebusy",
+        ),
+    ],
+)
+def test_method_publish_rejects_attendee_across_components(
+    component_block: str,
+) -> None:
+    """RFC 5545 §3.8.4.1 rejects ATTENDEE in top-level components when METHOD is PUBLISH."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "METHOD: publish \r\n"
+        f"{component_block}"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError, match="METHOD is PUBLISH"):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.parametrize(
+    ("method_line", "component_block"),
+    [
+        pytest.param(
+            "METHOD:REQUEST\r\n",
+            "BEGIN:VEVENT\r\nUID:ok1\r\nDTSTAMP:20250501T080000Z\r\n"
+            "DTSTART:20250501T090000Z\r\nATTENDEE:mailto:bob@example.com\r\nEND:VEVENT\r\n",
+            id="method-request-vevent",
+        ),
+        pytest.param(
+            "",
+            "BEGIN:VEVENT\r\nUID:ok2\r\nDTSTAMP:20250501T080000Z\r\n"
+            "DTSTART:20250501T090000Z\r\nATTENDEE:mailto:bob@example.com\r\nEND:VEVENT\r\n",
+            id="no-method-vevent",
+        ),
+        pytest.param(
+            "METHOD:PUBLISH\r\n",
+            "BEGIN:VEVENT\r\nUID:ok3\r\nDTSTAMP:20250501T080000Z\r\n"
+            "DTSTART:20250501T090000Z\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\n"
+            "TRIGGER:-PT5M\r\nSUMMARY:S\r\nDESCRIPTION:D\r\n"
+            "ATTENDEE:mailto:bob@example.com\r\nEND:VALARM\r\nEND:VEVENT\r\n",
+            id="publish-vevent-email-valarm",
+        ),
+        pytest.param(
+            "METHOD:PUBLISH\r\n",
+            "BEGIN:VTODO\r\nUID:ok4\r\nDTSTAMP:20250501T080000Z\r\n"
+            "BEGIN:VALARM\r\nACTION:EMAIL\r\nTRIGGER:-PT5M\r\nSUMMARY:S\r\n"
+            "DESCRIPTION:D\r\nATTENDEE:mailto:bob@example.com\r\n"
+            "END:VALARM\r\nEND:VTODO\r\n",
+            id="publish-vtodo-email-valarm",
+        ),
+    ],
+)
+def test_method_and_valarm_attendee_allowed(
+    method_line: str, component_block: str
+) -> None:
+    """ATTENDEE is permitted under non-PUBLISH methods and inside EMAIL VALARM under PUBLISH."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        f"{method_line}"
+        f"{component_block}"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert cal.events or cal.todos
+
+
+def test_method_publish_compat_mode_allows_attendee() -> None:
+    """Compat mode allows ATTENDEE on METHOD:PUBLISH feeds (e.g. Google/Outlook)."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "METHOD:PUBLISH\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:pub-compat-1\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "ATTENDEE:mailto:bob@example.com\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with enable_compat_mode(ics) as compat_ics:
+        cal = IcsCalendarStream.calendar_from_ics(compat_ics)
+    assert len(cal.events[0].attendees) == 1

@@ -133,6 +133,7 @@ def test_make_compat_always_enabled_flags() -> None:
         assert dtstart_dtend_compat.is_dtstart_dtend_compat_enabled()
         assert timezone_compat.is_extended_timezones_enabled()
         assert get_parse_context().compat.allow_missing_alarm_description
+        assert get_parse_context().compat.allow_nonstandard_attendees
         assert get_parse_context().compat.floating_dtstart_until
 
 

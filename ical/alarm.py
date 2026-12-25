@@ -11,6 +11,7 @@ from .parse_context import get_parse_context
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .types import Attachment, CalAddress, CaseInsensitiveEnum, ExtraProperty
+from .types.cal_address import validate_no_group_scheduling_params
 from .util import normalize_datetime, to_utc
 
 
@@ -105,6 +106,14 @@ class Alarm(ComponentModel):
     """Associate a document object with the alarm."""
 
     extras: list[ExtraProperty] = Field(default_factory=list)
+
+    @field_validator("attendees", mode="after")
+    @classmethod
+    def _validate_attendees(cls, values: list[CalAddress]) -> list[CalAddress]:
+        """Reject forbidden group-scheduling parameters on VALARM ATTENDEE."""
+        if get_parse_context().compat.allow_nonstandard_attendees:
+            return values
+        return validate_no_group_scheduling_params(values, "VALARM")
 
     @field_validator("trigger", mode="after")
     @classmethod
