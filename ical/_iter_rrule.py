@@ -15,6 +15,7 @@ from dateutil import rrule
 from ._iter_cache import LazyCachedIterable
 from ._iter_combinators import SeekableIterable
 from .exceptions import CalendarParseError, RecurrenceError
+from .types._rscale import is_dateutil_expandable
 from .types.period import Period
 from .types.recur import Frequency, Recur
 from .util import comparable_in_series, is_aware, resolve_dst_gap, to_utc
@@ -114,7 +115,7 @@ class _UtcToZoneIterable(Iterable[datetime.datetime]):
 
 def rule_is_expandable(rule: Recur) -> bool:
     """Return True if the rule produces more than its first occurrence."""
-    return rule.is_dateutil_compatible
+    return is_dateutil_expandable(rule.rscale, rule.skip, rule.by_month)
 
 
 class FirstOccurrenceIterable(Iterable[datetime.datetime]):

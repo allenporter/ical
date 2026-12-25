@@ -61,6 +61,7 @@ from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.util import parse_date_and_datetime, to_utc
 from ical.tzif import timezoneinfo
 
+from ._rscale import is_dateutil_expandable
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE, serialize_field
 from .date import DATE_REGEX, DateEncoder
@@ -685,24 +686,9 @@ class Recur(BaseModel):
                     )
         return self
 
-    @property
-    def is_dateutil_compatible(self) -> bool:
-        """Return True if `dateutil` can expand this rule exactly.
-
-        Rules without RSCALE, and Gregorian rules that omit invalid dates and
-        have no leap months, follow the RFC 5545 semantics `dateutil` implements.
-        """
-        if self.rscale is None:
-            return True
-        return (
-            self.rscale == "GREGORIAN"
-            and self.skip in (None, Skip.OMIT)
-            and not any(isinstance(val, MonthValue) for val in self.by_month)
-        )
-
     def as_rrule(self, dtstart: datetime.datetime | datetime.date) -> rrule.rrule:
         """Create a dateutil rrule for the specified event."""
-        if not self.is_dateutil_compatible:
+        if not is_dateutil_expandable(self.rscale, self.skip, self.by_month):
             raise ValueError(
                 f"RRULE with RSCALE={self.rscale} cannot be expanded by dateutil"
             )
@@ -713,7 +699,7 @@ class Recur(BaseModel):
         if self.by_weekday:
             byweekday = [weekday.as_rrule_weekday() for weekday in self.by_weekday]
 
-        # `is_dateutil_compatible` rejects leap months, so this drops nothing.
+        # `is_dateutil_expandable` rejects leap months, so this drops nothing.
         bymonth = [month for month in self.by_month if isinstance(month, int)]
 
         wkst = None
