@@ -66,6 +66,7 @@ def encode_binary_or_uri(
     *,
     content: bytes | None,
     uri: Uri | None,
+    emit_value_uri: bool,
 ) -> ParsedProperty:
     """Encode a URI or base64 binary property model into a ParsedProperty."""
     overrides: dict[str, str] | None = None
@@ -76,6 +77,8 @@ def encode_binary_or_uri(
         overrides = {"VALUE": "BINARY", "ENCODING": "BASE64"}
     elif uri is not None:
         encoded_value = str(uri)
+        if emit_value_uri:
+            overrides = {"VALUE": "URI"}
     else:
         encoded_value = ""
 

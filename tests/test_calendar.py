@@ -508,9 +508,7 @@ def test_rfc7986_calendar_properties() -> None:
     assert "SOURCE:http://example.com/source.ics" in output_ics
     assert "COLOR:turquoise" in output_ics
     assert (
-        "IMAGE;FMTTYPE=image/png;DISPLAY=BADGE:http://example.com/badge.png"
-        in output_ics
-        or "IMAGE;DISPLAY=BADGE;FMTTYPE=image/png:http://example.com/badge.png"
+        "IMAGE;FMTTYPE=image/png;DISPLAY=BADGE;VALUE=URI:http://example.com/badge.pn\n g"
         in output_ics
     )
     assert (

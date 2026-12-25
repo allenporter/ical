@@ -729,12 +729,13 @@ def test_rfc7986_event_properties() -> None:
     output_ics = IcsCalendarStream.calendar_to_ics(calendar)
     assert "COLOR:blue" in output_ics
     assert (
-        "IMAGE;DISPLAY=THUMBNAIL;FMTTYPE=image/jpeg:http://example.com/event.jpg"
-        in output_ics
-        or "IMAGE;FMTTYPE=image/jpeg;DISPLAY=THUMBNAIL:http://example.com/event.jpg"
+        "IMAGE;FMTTYPE=image/jpeg;DISPLAY=THUMBNAIL;VALUE=URI:http://example.com/eve\n nt.jpg"
         in output_ics
     )
-    assert "IMAGE;DISPLAY=x-custom-display:http://example.com/custom.jpg" in output_ics
+    assert (
+        "IMAGE;DISPLAY=x-custom-display;VALUE=URI:http://example.com/custom.jpg"
+        in output_ics
+    )
     assert (
         "CONFERENCE;VALUE=URI;FEATURE=AUDIO,VIDEO;LABEL=Zoom Meeting:https://zoom.us\n /j/123456"
         in output_ics

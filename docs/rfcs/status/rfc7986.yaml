@@ -69,7 +69,7 @@ sections:
         status: partial
         maturity: basic
         invariants: [I-W-016]
-        details: ical.types.Image parses and encodes URI and base64 BINARY values with FMTTYPE/ALTREP/DISPLAY parameters, but URI serialization omits VALUE=URI when value_attr is unset and media type is not restricted to image/*.
+        details: ical.types.Image emits VALUE=URI for URIs, ENCODING=BASE64 and VALUE=BINARY for inline bytes, and restricts FMTTYPE to image/*; parsing does not yet reject missing VALUE=URI/VALUE=BINARY, duplicate FMTTYPE/ALTREP/VALUE/ENCODING parameters, ENCODING with VALUE=URI, or mismatched VALUE=BINARY/ENCODING=BASE64.
 
   - id: "5.11"
     title: CONFERENCE Property
@@ -89,7 +89,7 @@ sections:
         status: partial
         maturity: basic
         invariants: [I-W-016]
-        details: Display inherits ExtensibleEnum (BADGE, THUMBNAIL, FULLSIZE, plus unknown tokens), but Image.display defaults to None rather than BADGE when omitted and rejects comma-separated multi-value DISPLAY lists.
+        details: Image.display defaults to Display.BADGE, supports single and comma-separated multi-value DISPLAY lists, and preserves unknown tokens via ExtensibleEnum; duplicate DISPLAY parameters and non-iana-token characters are not yet rejected.
 
   - id: "6.4"
     title: LABEL Property Parameter

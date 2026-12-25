@@ -132,3 +132,54 @@ def test_copy_and_validate_binary_image() -> None:
     updated_twice = updated.copy_and_validate({})
     assert isinstance(updated_twice, FakeImageModel)
     assert updated_twice.image[0].content == raw_bytes
+
+
+def test_image_encode_uri_without_value_attr_emits_value_uri() -> None:
+    """Test that encoding a URI image without VALUE emits VALUE=URI and omits default DISPLAY."""
+    img = Image(uri=Uri("https://example.com/logo.png"))
+    assert img.display == Display.BADGE
+    encoded = Image.__encode_property__(img)
+    assert encoded.value == "https://example.com/logo.png"
+    assert encoded.params is not None
+    assert [(p.name, p.values) for p in encoded.params] == [("VALUE", ["URI"])]
+
+
+@pytest.mark.parametrize("fmttype", ["image/svg+xml", "IMAGE/WEBP"])
+def test_image_accepts_valid_fmttype(fmttype: str) -> None:
+    """Test that Image accepts image/* media types case-insensitively."""
+    assert (
+        Image(uri=Uri("https://example.com/logo.png"), format_type=fmttype).format_type
+        == fmttype
+    )
+
+
+@pytest.mark.parametrize("fmttype", ["text/plain", "image/"])
+def test_image_rejects_non_image_fmttype(fmttype: str) -> None:
+    """Test that Image rejects non-image/* FMTTYPE values."""
+    with pytest.raises(ValidationError, match="image/\\*"):
+        Image(uri=Uri("https://example.com/logo.png"), format_type=fmttype)
+
+
+def test_image_display_multi_value_encoding() -> None:
+    """Test validating and encoding a multi-value DISPLAY list."""
+    img = Image.model_validate(
+        {"uri": "https://example.com/logo.png", "display": ["BADGE", "THUMBNAIL"]}
+    )
+    assert img.display == [Display.BADGE, Display.THUMBNAIL]
+    encoded = Image.__encode_property__(img)
+    assert encoded.params is not None
+    assert [(p.name, p.values) for p in encoded.params] == [
+        ("DISPLAY", ["BADGE", "THUMBNAIL"]),
+        ("VALUE", ["URI"]),
+    ]
+
+
+def test_image_rejects_repeated_single_value_param() -> None:
+    """Test that non-list parameters like FMTTYPE reject comma-separated multi-values."""
+    with pytest.raises(ValidationError, match="Unexpected repeated property parameter"):
+        Image.model_validate(
+            {
+                "value": "https://example.com/logo.png",
+                "params": [{"name": "FMTTYPE", "values": ["image/png", "image/jpeg"]}],
+            }
+        )

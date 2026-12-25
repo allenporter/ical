@@ -46,6 +46,9 @@ class Attachment(BaseModel):
     @classmethod
     def __encode_property__(cls, value: Attachment) -> ParsedProperty:
         """Encode the property."""
-        return encode_binary_or_uri(value, content=value.content, uri=value.uri)
+        # RFC 5545 §3.8.1.1: ATTACH defaults to VALUE=URI.
+        return encode_binary_or_uri(
+            value, content=value.content, uri=value.uri, emit_value_uri=False
+        )
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
