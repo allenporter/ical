@@ -85,7 +85,7 @@ class Journal(ComponentModel):
     comment: list[str] = Field(default_factory=list)
     contacts: list[str] = Field(alias="contact", default_factory=list)
     created: datetime.datetime | None = None
-    description: str | None = None
+    description: list[str] = Field(default_factory=list)
     # Has an alias of 'start'
     dtstart: DateOrDateTime | None = Field(default=None)
     exdate: ExDateList = Field(default_factory=list)

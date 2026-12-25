@@ -161,3 +161,26 @@ def test_journal_timespan_of_honors_dst_elapsed_duration() -> None:
     span = journal.timespan_of(ny)
     assert span.duration == datetime.timedelta(hours=1)
     assert span.end == datetime.datetime(2025, 3, 9, 3, 30, tzinfo=ny)
+
+
+def test_journal_multiple_descriptions_roundtrip_with_params() -> None:
+    """VJOURNAL preserves multiple DESCRIPTION entries, commas, and parameters."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VJOURNAL\r\n"
+        "UID:j-multi-desc\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "SUMMARY:Notes\r\n"
+        "DESCRIPTION;LANGUAGE=en:First\\, entry\r\n"
+        'DESCRIPTION;ALTREP="https://example.com/2":Second entry\r\n'
+        "END:VJOURNAL\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert cal.journal[0].description == ["First, entry", "Second entry"]
+
+    output = IcsCalendarStream.calendar_to_ics(cal)
+    assert r"DESCRIPTION;LANGUAGE=en:First\, entry" in output
+    assert 'DESCRIPTION;ALTREP="https://example.com/2":Second entry' in output
