@@ -44,6 +44,7 @@ from .types.data_types import (
     DATA_TYPE,
     expand_property_items,
     get_field_type_info,
+    get_property_spec,
     serialize_field,
 )
 from .types.extra import ExtraComponent, encode_extra_component, parse_extra_component
@@ -683,6 +684,7 @@ class ComponentModel(BaseModel):
             key = field.alias or field_name
             values = value if isinstance(value, list) else [value]
             annotation = get_field_type_info(field.annotation).annotation
+            spec = get_property_spec(field)
             key_params = property_params.get(key)
             for idx, item in enumerate(values):
                 if isinstance(item, ComponentModel):
@@ -690,6 +692,18 @@ class ComponentModel(BaseModel):
                 elif isinstance(item, ExtraComponent):
                     parent.components.append(encode_extra_component(item))
                 elif prop := DATA_TYPE.encode_property(key, annotation, item):
+                    if spec is not None and spec.explicit_value_type is not None:
+                        has_value = bool(
+                            prop.params
+                            and any(p.name.upper() == ATTR_VALUE for p in prop.params)
+                        )
+                        if not has_value:
+                            prop.params = [
+                                ParsedPropertyParameter(
+                                    name=ATTR_VALUE, values=[spec.explicit_value_type]
+                                ),
+                                *(prop.params or ()),
+                            ]
                     if (
                         key_params
                         and idx < len(key_params)

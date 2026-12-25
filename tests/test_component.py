@@ -5,7 +5,7 @@ import datetime
 import logging
 import pickle
 from types import MappingProxyType
-from typing import Any
+from typing import Annotated, Any
 import zoneinfo
 
 from pydantic import ValidationError
@@ -25,6 +25,7 @@ from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.recurrence import Recurrences
 from ical.todo import Todo
 from ical.types import Frequency, Period, Recur
+from ical.types.data_types import PropertySpec
 
 
 def test_encode_component() -> None:
@@ -1328,3 +1329,31 @@ END:VCALENDAR"""
     output = IcsCalendarStream.calendar_to_ics(cal)
     assert "LABEL=" not in output
     assert "CONFERENCE;VALUE=URI:https://meet.example.com/room" in output
+
+
+def test_property_spec_explicit_value_type_emits_once() -> None:
+    """PropertySpec(explicit_value_type=...) prepends VALUE without duplicating it."""
+
+    class _Model(ComponentModel):
+        interval: Annotated[
+            datetime.timedelta, PropertySpec(explicit_value_type="DURATION")
+        ]
+        day: Annotated[datetime.date, PropertySpec(explicit_value_type="DATE")]
+
+    model = _Model(
+        interval=datetime.timedelta(hours=1),
+        day=datetime.date(2025, 5, 1),
+    )
+    encoded = model.__encode_component_root__()
+    assert encoded.properties == [
+        ParsedProperty(
+            name="interval",
+            value="PT1H",
+            params=[ParsedPropertyParameter(name="VALUE", values=["DURATION"])],
+        ),
+        ParsedProperty(
+            name="day",
+            value="20250501",
+            params=[ParsedPropertyParameter(name="VALUE", values=["DATE"])],
+        ),
+    ]
