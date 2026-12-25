@@ -18,8 +18,7 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.compat import enable_compat_mode
 from ical.event import Event
 from ical.exceptions import CalendarParseError
-from ical.parse_context import with_timezones
-from ical.parsing.component import parse_content
+from ical.parse_context import retain_raw_properties, with_timezones
 from ical.parsing.property import ParsedProperty
 from ical.timezone import IcsTimezoneInfo, Observance, Timezone
 from ical.types.date_time import DateTimeEncoder
@@ -770,7 +769,6 @@ def test_vtimezone_parsed_once_without_mutating_parsed_properties() -> None:
             "END:VCALENDAR",
         ]
     )
-    parsed_component = parse_content(ics)[0]
     orig_parse = Observance.__init__
     observance_calls = 0
 
@@ -779,8 +777,8 @@ def test_vtimezone_parsed_once_without_mutating_parsed_properties() -> None:
         observance_calls += 1
         orig_parse(self, **data)
 
-    with patch.object(Observance, "__init__", counting_init):
-        cal = Calendar._from_parsed_component(parsed_component)
+    with patch.object(Observance, "__init__", counting_init), retain_raw_properties():
+        cal = IcsCalendarStream.calendar_from_ics(ics)
 
     # VTIMEZONE observance was parsed once, not twice.
     assert observance_calls == 1
@@ -789,9 +787,7 @@ def test_vtimezone_parsed_once_without_mutating_parsed_properties() -> None:
         2026, 7, 9, 9, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=2))
     )
     # ParsedPropertyParameter.values was not mutated into a tzinfo object.
-    vevent = next(c for c in parsed_component.components if c.name == "vevent")
-    dtstart_prop = next(p for p in vevent.properties if p.name == "dtstart")
-    tzid_param = dtstart_prop.get_parameter("TZID")
+    tzid_param = cal.events[0].raw_properties["dtstart"][0].get_parameter("TZID")
     assert tzid_param is not None
     assert tzid_param.values == ["Custom/MyZone"]
 
