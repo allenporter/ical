@@ -45,7 +45,6 @@ from .calendar import Calendar
 from .component import ComponentModel
 from .parsing.component import (
     EncodeOptions,
-    ParsedComponent,
     encode_content,
     parse_content,
 )
@@ -100,11 +99,17 @@ class CalendarStream(ComponentModel):
         components = parse_content(content)
         if strict and not components:
             raise CalendarParseError("Calendar stream is empty")
-        root = ParsedComponent(name="stream", components=components)
-        result = cls._component_to_dict(root, strict=strict)
-        result.setdefault("vcalendar", [])
-        _LOGGER.debug("Parsing object %s", result)
-        return cls(**result)
+        calendars: list[Calendar] = []
+        for component in components:
+            if component.name == "vcalendar":
+                calendars.append(
+                    Calendar._from_parsed_component(component, strict=strict)
+                )
+            elif strict:
+                raise CalendarParseError(
+                    f"Unsupported component {component.name.upper()} inside STREAM"
+                )
+        return cls(calendars=calendars)
 
     @classmethod
     async def from_url(

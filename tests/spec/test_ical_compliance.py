@@ -253,7 +253,7 @@ def _vtimezone_offset_violations(
 ) -> list[str]:
     """Return RFC 5545 §3.6.5 offset mismatches between emitted VTIMEZONEs and ZoneInfo.
 
-    Calendar._propagate_timezones prefers native ZoneInfo over embedded VTIMEZONEs
+    Calendar._from_parsed_component prefers native ZoneInfo over embedded VTIMEZONEs
     on parse, so round-tripping through ical alone cannot detect broken VTIMEZONE
     definitions. Evaluating IcsTimezoneInfo.from_timezone directly closes that gap.
     """

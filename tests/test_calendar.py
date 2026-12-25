@@ -770,7 +770,7 @@ def test_vtimezone_parsed_once_without_mutating_parsed_properties() -> None:
             "END:VCALENDAR",
         ]
     )
-    parsed = parse_content(ics)[0].as_dict()
+    parsed_component = parse_content(ics)[0]
     orig_parse = Observance.__init__
     observance_calls = 0
 
@@ -780,7 +780,7 @@ def test_vtimezone_parsed_once_without_mutating_parsed_properties() -> None:
         orig_parse(self, **data)
 
     with patch.object(Observance, "__init__", counting_init):
-        cal = Calendar.model_validate(parsed)
+        cal = Calendar._from_parsed_component(parsed_component)
 
     # VTIMEZONE observance was parsed once, not twice.
     assert observance_calls == 1
@@ -789,14 +789,8 @@ def test_vtimezone_parsed_once_without_mutating_parsed_properties() -> None:
         2026, 7, 9, 9, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=2))
     )
     # ParsedPropertyParameter.values was not mutated into a tzinfo object.
-    vevents = parsed["vevent"]
-    assert isinstance(vevents, list)
-    vevent = vevents[0]
-    assert isinstance(vevent, dict)
-    dtstart_props = vevent["dtstart"]
-    assert isinstance(dtstart_props, list)
-    dtstart_prop = dtstart_props[0]
-    assert isinstance(dtstart_prop, ParsedProperty)
+    vevent = next(c for c in parsed_component.components if c.name == "vevent")
+    dtstart_prop = next(p for p in vevent.properties if p.name == "dtstart")
     tzid_param = dtstart_prop.get_parameter("TZID")
     assert tzid_param is not None
     assert tzid_param.values == ["Custom/MyZone"]
