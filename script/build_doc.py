@@ -71,10 +71,22 @@ GUIDE_SPECS: list[GuideSpec] = [
         path=GUIDES_SRC_DIR / "recurrence.md",
     ),
     GuideSpec(
+        slug="recurrence-editing",
+        title="Recurrence Editing & Overrides",
+        section="Technical Articles",
+        path=GUIDES_SRC_DIR / "recurrence-editing.md",
+    ),
+    GuideSpec(
         slug="timezone",
-        title="Timezones, DST Folds & TZif",
+        title="Timezones & DST Folds",
         section="Technical Articles",
         path=GUIDES_SRC_DIR / "timezone.md",
+    ),
+    GuideSpec(
+        slug="tzif",
+        title="TZif & Changing Timezone Rules",
+        section="Technical Articles",
+        path=GUIDES_SRC_DIR / "tzif.md",
     ),
     GuideSpec(
         slug="verification",

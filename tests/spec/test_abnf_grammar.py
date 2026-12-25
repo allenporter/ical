@@ -4,9 +4,9 @@ Verifies:
 1. The standalone pyparsing RFC 5545 §3.1 ABNF grammar and wire-format checker
    (CRLF, 75-octet UTF-8 folding, balanced BEGIN/END).
 2. Differential parsing parity between the clean-room ABNF oracle and
-   ``ical.parsing.property.parse_contentlines`` across all golden ``.ics``
+   `ical.parsing.property.parse_contentlines` across all golden `.ics`
    fixtures and invalid syntax inputs.
-3. ABNF & wire-format compliance of ``ical``'s serialized ``.ics`` output
+3. ABNF & wire-format compliance of `ical`'s serialized `.ics` output
    across all spec scenarios and synthetic edge-case calendars.
 """
 
@@ -242,6 +242,7 @@ def test_differential_invalid_syntax_rejected_by_both(line: str) -> None:
         list(parse_contentlines([line]))
 
 
+@pytest.mark.spec_invariant("I-W-001")
 @pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
 def test_ical_serialized_spec_scenarios_match_abnf(
     rule_id: str, idx: int, name: str, scenario: dict[str, object]
@@ -255,6 +256,7 @@ def test_ical_serialized_spec_scenarios_match_abnf(
     )
 
 
+@pytest.mark.spec_invariant("I-W-001")
 def test_ical_serialized_edge_case_calendar_matches_abnf() -> None:
     """Serialized calendars with long text, emoji, alarms, and quoted params match ABNF."""
     cal = Calendar()
@@ -285,6 +287,7 @@ def test_ical_serialized_edge_case_calendar_matches_abnf() -> None:
     assert violations == []
 
 
+@pytest.mark.spec_invariant("I-W-001")
 @pytest.mark.xfail(
     strict=True,
     reason="RFC 5545 §3.1 gap: default ical encoder emits LF; opt-in via EncodeOptions(crlf=True)",
@@ -304,6 +307,7 @@ def test_ical_encoder_emits_crlf_line_endings() -> None:
     assert violations == []
 
 
+@pytest.mark.spec_invariant("I-W-001")
 def test_ical_encoder_crlf_option_emits_rfc5545_wire_format() -> None:
     """ical's serialized ICS with EncodeOptions(crlf=True) satisfies CRLF and 75-octet folding."""
     cal = Calendar()
@@ -313,13 +317,16 @@ def test_ical_encoder_crlf_option_emits_rfc5545_wire_format() -> None:
             description="Line 1\nLine 2; with, comma and \\backslash",
             dtstart=datetime.date(2025, 5, 1),
             dtend=datetime.date(2025, 5, 2),
+            attendees=[CalAddress(uri="mailto:a@b.com", common_name="Foo\r\nBar\rBaz")],
         )
     )
     ics = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    assert "CN=Foo^nBar^nBaz" in ics
     violations = validate_ics_wire_format(ics, require_crlf=True, max_octets=75)
     assert violations == []
 
 
+@pytest.mark.spec_invariant("I-W-001")
 def test_ical_encoder_folds_utf8_within_75_octets() -> None:
     """ical's serialized ICS output should fold multi-byte UTF-8 lines within 75 octets."""
     cal = Calendar()

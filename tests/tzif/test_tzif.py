@@ -1,7 +1,9 @@
 """Tests for the tzif library."""
 
 import datetime
+import random
 import struct
+from unittest.mock import patch
 
 import pytest
 
@@ -123,6 +125,35 @@ def test_isstdcnt_isutccnt_indexed_by_transition_type() -> None:
     assert info.transitions[2].isutccnt is False
 
 
+def test_isstd_isutc_flags_mixed_presence() -> None:
+    """Verify isutccnt defaults to False when only isstdcnt is present."""
+    header = struct.pack(">4sc15x6I", b"TZif", b"\x00", 0, 2, 0, 2, 2, 8)
+    body = (
+        struct.pack(">2l", 100, 200)
+        + struct.pack(">2B", 0, 1)
+        + struct.pack(">l?B", -18000, False, 0)
+        + struct.pack(">l?B", -14400, True, 4)
+        + b"STD\x00DST\x00"
+        + struct.pack(">2?", True, False)
+    )
+    info = tzif.read_tzif(header + body)
+    assert [(t.isstdcnt, t.isutccnt) for t in info.transitions] == [
+        (True, False),
+        (False, False),
+    ]
+
+
+def test_isstd_isutc_flags_omitted_default_false() -> None:
+    """Verify omitted isstdcnt and isutccnt both default to False."""
+    header = struct.pack(">4sc15x6I", b"TZif", b"\x00", 0, 0, 0, 1, 1, 4)
+    body = struct.pack(">lB", 100, 0) + struct.pack(">l?B", 0, False, 0) + b"UTC\x00"
+    info = tzif.read_tzif(header + body)
+    assert (info.transitions[0].isstdcnt, info.transitions[0].isutccnt) == (
+        False,
+        False,
+    )
+
+
 def _build_v1_tzif(
     *,
     version: bytes = b"\x00",
@@ -187,12 +218,53 @@ def _build_v1_tzif(
             "out of bounds",
             id="designation-index-oob",
         ),
+        pytest.param(
+            struct.pack(">4sc15x6I", b"TZif", b"\x00", 0, 0, 0, 1, 1, 4)
+            + struct.pack(">lB", 100, 1)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00",
+            "transition_type out of bounds",
+            id="transition-type-oob",
+        ),
+        pytest.param(
+            struct.pack(">4sc15x6I", b"TZif", b"\x00", 1, 1, 0, 1, 1, 4)
+            + struct.pack(">lB", 100, 0)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00"
+            + struct.pack(">?", False)
+            + struct.pack(">?", True),
+            "isutccnt was True but isstdcnt was False",
+            id="isutc-without-isstd-referenced",
+        ),
+        pytest.param(
+            struct.pack(">4sc15x6I", b"TZif", b"\x00", 1, 1, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00"
+            + struct.pack(">?", False)
+            + struct.pack(">?", True),
+            "isutccnt was True but isstdcnt was False",
+            id="isutc-without-isstd-unreferenced",
+        ),
+        pytest.param(
+            _build_v1_tzif(designations=b"\xff\xfe\x00"),
+            "not valid UTF-8",
+            id="invalid-utf8-designation",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00\n\xff\xfe\n",
+            "Failed to decode TZ footer as UTF-8",
+            id="invalid-utf8-footer",
+        ),
     ],
 )
 def test_malformed_tzif_raises_value_error(payload: bytes, match: str) -> None:
     """Verify truncated, corrupted, or malformed TZif buffers raise ValueError (#704)."""
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(ValueError, match=match) as exc_info:
         tzif.read_tzif(payload)
+    assert not isinstance(exc_info.value, UnicodeDecodeError)
 
 
 @pytest.mark.parametrize(
@@ -223,3 +295,187 @@ def test_v2_mismatched_header_version_and_overflow_footer_raise_value_error() ->
     valid_v2 = struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
     with pytest.raises(ValueError, match="TZ rule offset out of range"):
         tzif.read_tzif(v1_block + valid_v2 + v2_body + b"\nEST99999999999\n")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(
+            _build_v1_tzif(designations=b"\xff\xfe\x00\x00", timecnt=1),
+            id="invalid-utf8-designation",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00\n\xff\xfe\n",
+            id="invalid-utf8-footer",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00\nEST5EDT,M0.1.0,M11.1.0\n",
+            id="invalid-footer-month-0",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00\nEST5EDT,M3.9.0,M11.1.0\n",
+            id="invalid-footer-week-9",
+        ),
+    ],
+)
+def test_corrupted_tzif_surfaces_as_timezone_info_error(payload: bytes) -> None:
+    """Malformed TZif payloads raise ValueError in read_tzif and TimezoneInfoError via timezoneinfo.read."""
+    with pytest.raises(ValueError) as exc_info:
+        tzif.read_tzif(payload)
+    assert not isinstance(exc_info.value, UnicodeDecodeError)
+
+    with (
+        patch(
+            "ical.tzif.timezoneinfo._read_tzdata_timezones", return_value={"Fuzz/Zone"}
+        ),
+        patch("ical.tzif.timezoneinfo._find_tzfile", return_value="/fake/tzif"),
+        patch("builtins.open") as mock_open,
+    ):
+        mock_open.return_value.__enter__.return_value.read.return_value = payload
+        timezoneinfo._read_cache.cache_clear()
+        with pytest.raises(timezoneinfo.TimezoneInfoError):
+            timezoneinfo.read("Fuzz/Zone")
+        timezoneinfo._read_cache.cache_clear()
+
+
+def test_adversarial_tzif_binary_mutation_fuzz() -> None:
+    """Deterministic binary fuzzing of TZif payloads only raises ValueError, never struct.error/IndexError/OverflowError."""
+    v1_block = _build_v1_tzif(version=b"2", timecnt=1)
+    v2_header = struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 1, 1, 4)
+    v2_body = (
+        struct.pack(">qB", 1000, 0)
+        + struct.pack(">l?B", -18000, False, 0)
+        + b"EST\x00\nEST5EDT,M3.2.0,M11.1.0\n"
+    )
+    seed_payload = v1_block + v2_header + v2_body
+    rng = random.Random(927)
+
+    for _ in range(300):
+        buf = bytearray(seed_payload)
+        mode = rng.randrange(4)
+        if mode == 0:
+            # Random truncation
+            buf = buf[: rng.randrange(len(buf))]
+        elif mode == 1:
+            # Random byte flips
+            for _ in range(rng.randint(1, 8)):
+                buf[rng.randrange(len(buf))] = rng.randrange(256)
+        elif mode == 2:
+            # Corrupt header counts with extreme values
+            field_offset = rng.choice([20, 24, 28, 32, 36, 40])
+            buf[field_offset : field_offset + 4] = struct.pack(
+                ">I", rng.choice([0, 1, 255, 65535, 0x7FFFFFFF, 0xFFFFFFFF])
+            )
+        else:
+            # Completely random bytes (sometimes with TZif magic prefix)
+            prefix = b"TZif" if rng.random() < 0.5 else b""
+            buf = bytearray(prefix + rng.randbytes(rng.randint(0, 120)))
+
+        try:
+            info = tzif.read_tzif(bytes(buf))
+        except ValueError:
+            continue
+        if info.rule is not None:
+            tz = timezoneinfo.TzInfo(info.rule)
+            tz.utcoffset(datetime.datetime(2025, 6, 15, 12, 0))
+
+
+def test_read_tzif_rule_matches_read_tzif() -> None:
+    """Verify read_tzif_rule returns the same rule as read_tzif across all datablock sections."""
+    # Include non-zero timecnt, typecnt, leapcnt, isstdcnt, and isutccnt in both
+    # V1 and V2 blocks so every term of the datablock skip calculation is exercised.
+    v1_header = struct.pack(">4sc15x6I", b"TZif", b"2", 2, 2, 1, 2, 2, 8)
+    v1_body = (
+        struct.pack(">2l", 100, 200)
+        + struct.pack(">2B", 0, 1)
+        + struct.pack(">l?B", -18000, False, 0)
+        + struct.pack(">l?B", -14400, True, 4)
+        + b"EST\x00EDT\x00"
+        + struct.pack(">ll", 150, 1)
+        + struct.pack(">2?", True, False)
+        + struct.pack(">2?", True, False)
+    )
+    v2_header = struct.pack(">4sc15x6I", b"TZif", b"2", 2, 2, 1, 1, 2, 8)
+    v2_body = (
+        struct.pack(">q", 1000)
+        + struct.pack(">B", 1)
+        + struct.pack(">l?B", -18000, False, 0)
+        + struct.pack(">l?B", -14400, True, 4)
+        + b"EST\x00EDT\x00"
+        + struct.pack(">ql", 500, 1)
+        + struct.pack(">2?", True, False)
+        + struct.pack(">2?", True, False)
+    )
+    v1_block = v1_header + v1_body
+    payload = v1_block + v2_header + v2_body + b"\nEST5EDT,M3.2.0,M11.1.0\n"
+
+    assert tzif.read_tzif_rule(payload) == tzif.read_tzif(payload).rule
+    assert tzif.read_tzif_rule(_build_v1_tzif(version=b"\x00", timecnt=1)) is None
+    assert tzif.read_tzif_rule(v1_block + v2_header + v2_body + b"\n\n") is None
+
+
+@pytest.mark.parametrize(
+    ("payload", "match"),
+    [
+        pytest.param(
+            b"TZif2\x00", "Unexpected end of TZif data", id="truncated-header"
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"\x00", timecnt=1)[:-1],
+            "Unexpected end of TZif data",
+            id="truncated-v1-datablock",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=1)[:-1],
+            "Unexpected end of TZif data",
+            id="truncated-v1-in-v2",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 1, 1, 4)
+            + b"\x00" * 4,
+            "Unexpected end of TZif data",
+            id="truncated-v2-datablock",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"\x00", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00\nEST5\n",
+            "Mismatched TZif V2\\+ header version",
+            id="mismatched-v2-version",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00EST5",
+            "Failed to read TZ footer",
+            id="malformed-footer",
+        ),
+        pytest.param(
+            _build_v1_tzif(version=b"2", timecnt=0)
+            + struct.pack(">4sc15x6I", b"TZif", b"2", 0, 0, 0, 0, 1, 4)
+            + struct.pack(">l?B", 0, False, 0)
+            + b"UTC\x00\n\xff\xfe\n",
+            "Failed to decode TZ footer as UTF-8",
+            id="invalid-utf8-footer",
+        ),
+    ],
+)
+def test_read_tzif_rule_malformed_raises_value_error(
+    payload: bytes, match: str
+) -> None:
+    """Verify read_tzif_rule rejects truncated or malformed TZif buffers."""
+    with pytest.raises(ValueError, match=match) as exc_info:
+        tzif.read_tzif_rule(payload)
+    assert not isinstance(exc_info.value, UnicodeDecodeError)

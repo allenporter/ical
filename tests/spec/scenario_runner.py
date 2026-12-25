@@ -1,17 +1,28 @@
-"""Declarative Scenario Runner and Assertion Projection Layer for Spec Vectors.
+"""Declarative Scenario Loader, Runner, and Assertion Projection Layer for Spec Vectors.
 
-Executes `MiniScenarioVector` operations against the clean-room `ReferenceStore`
-(using `policy_from_modes(scenario.get("modes"))` when `policy` is omitted) and
-projects canonical complete store/timeline outputs onto the concise field subsets
-asserted in each rule JSON scenario.
+Loads compact layer-grouped scenarios from `tests/spec/scenarios/L1..L5.json`, executes
+their operations against the clean-room `ReferenceStore` (using
+`policy_from_modes(scenario.get("modes"))` when `policy` is omitted), and projects
+canonical complete store/timeline outputs onto the concise field subsets asserted in
+each scenario.
 """
 
 from __future__ import annotations
 
+import pathlib
 from typing import Any
 
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    field_validator,
+    model_validator,
+)
+
 from .checks.harness import StoreBackend
-from .operation_schema import scenario_operations
+from .operation_schema import scenario_operations, validate_operation_dict
 from .oracle.canonical import DEFAULT_DTSTAMP
 from .oracle.policy import PolicyConfig, StoreError, policy_from_modes
 from .oracle.temporal import (
@@ -24,9 +35,87 @@ from .oracle.temporal import (
 )
 from .oracle.store import ReferenceStore
 
+SCENARIOS_DIR = pathlib.Path(__file__).resolve().parent / "scenarios"
+
 _TEMPORAL_SCALAR_KEYS = frozenset(
     {"dtstart", "dtend", "due", "dtstamp", "created", "last_modified", "completed"}
 )
+
+
+class ScenarioVector(BaseModel):
+    """Self-contained declarative spec scenario stored in `scenarios/L*.json`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rule_id: str
+    name: str
+    description: str
+    modes: dict[str, str] = Field(default_factory=dict)
+    legacy_input: bool = False
+    initial_components: list[dict[str, Any]]
+    operation: dict[str, Any] | None = None
+    operations: list[dict[str, Any]] | None = None
+    expected_components: list[dict[str, Any]] | None = None
+    expected_timeline: list[dict[str, Any]]
+
+    @field_validator("operation")
+    @classmethod
+    def _check_operation_schema(
+        cls, val: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        return validate_operation_dict(val) if val is not None else None
+
+    @field_validator("operations")
+    @classmethod
+    def _check_operations_schema(
+        cls, val: list[dict[str, Any]] | None
+    ) -> list[dict[str, Any]] | None:
+        if val is None:
+            return None
+        if not val:
+            raise ValueError("operations must contain at least one step")
+        validated = [validate_operation_dict(step) for step in val]
+        if len(validated) > 1 and any(step.get("op") == "expand" for step in validated):
+            raise ValueError("'expand' is not allowed inside multi-step operations")
+        return validated
+
+    @model_validator(mode="after")
+    def _check_scenario_contract(self) -> ScenarioVector:
+        if (self.operation is None) == (self.operations is None):
+            raise ValueError("Specify exactly one of 'operation' or 'operations'")
+        ops = self.operations if self.operations is not None else [self.operation]
+        if self.expected_components is None and not (
+            len(ops) == 1 and ops[0] is not None and ops[0].get("op") == "expand"
+        ):
+            raise ValueError("expected_components may only be null for op='expand'")
+        policy_from_modes(self.modes)
+        return self
+
+
+_SCENARIO_LIST_ADAPTER = TypeAdapter(list[ScenarioVector])
+
+
+def load_scenarios(
+    scenarios_dir: pathlib.Path = SCENARIOS_DIR,
+) -> list[tuple[str, int, str, dict[str, Any]]]:
+    """Load all `(rule_id, scenario_idx, scenario_name, scenario_dict)` tuples from `scenarios/`."""
+    scenarios: list[tuple[str, int, str, dict[str, Any]]] = []
+    idx_by_rule: dict[str, int] = {}
+    for child in sorted(scenarios_dir.glob("*.json")):
+        for scen in _SCENARIO_LIST_ADAPTER.validate_json(
+            child.read_text(encoding="utf-8")
+        ):
+            idx = idx_by_rule.get(scen.rule_id, 0)
+            idx_by_rule[scen.rule_id] = idx + 1
+            scenarios.append(
+                (
+                    scen.rule_id,
+                    idx,
+                    scen.name,
+                    scen.model_dump(exclude={"rule_id"}),
+                )
+            )
+    return scenarios
 
 
 def _dispatch_delete(store: StoreBackend, op: dict[str, Any]) -> None:
@@ -243,7 +332,7 @@ def _project_timeline(
 def execute_scenario(
     scenario: dict[str, Any], policy: PolicyConfig | None = None
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Execute a declarative MiniScenarioVector against ReferenceStore."""
+    """Execute a declarative ScenarioVector against ReferenceStore."""
     init_comps = scenario.get("initial_components", [])
     eff_policy = (
         policy if policy is not None else policy_from_modes(scenario.get("modes"))

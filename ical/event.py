@@ -18,19 +18,28 @@ import dataclasses
 import datetime
 import logging
 from collections.abc import Iterable
-from typing import Annotated, Any, Self
+from typing import Any, Self
 
-from pydantic import BeforeValidator, Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from ical.parse_context import get_parse_context
+from ical.parsing.component import ParsedComponent
 
 from .alarm import Alarm
 from .component import (
     ComponentModel,
+    DateOrDateTime,
+    ExDateList,
+    RDateList,
+    add_rdate_period_value_param,
+    validate_component_list,
     validate_duration_unit,
+    validate_uid_non_empty,
+    validate_uid_present,
     validate_until_dtstart,
     validate_recurrence_dates,
 )
+from .location import Location
 from ._iter_rrule import as_rrule
 from .timespan import Timespan
 from .types import (
@@ -48,7 +57,6 @@ from .types import (
     RequestStatus,
     Uri,
     RelatedTo,
-    Period,
 )
 from .util import (
     add_elapsed_duration,
@@ -56,9 +64,6 @@ from .util import (
     dtstamp_factory,
     elapsed_duration,
     normalize_datetime,
-    parse_date_and_datetime,
-    parse_date_and_datetime_list,
-    parse_rdate_list,
     to_utc,
     uid_factory,
 )
@@ -119,27 +124,18 @@ class Event(ComponentModel):
     as other parsing methods.
     """
 
-    dtstamp: Annotated[
-        datetime.date | datetime.datetime,
-        BeforeValidator(parse_date_and_datetime),
-    ] = Field(default_factory=lambda: dtstamp_factory())
+    dtstamp: DateOrDateTime = Field(default_factory=lambda: dtstamp_factory())
     """Specifies the date and time the event was created."""
 
     uid: str = Field(default_factory=lambda: uid_factory())
     """A globally unique identifier for the event."""
 
     # Has an alias of 'start'
-    dtstart: Annotated[
-        datetime.date | datetime.datetime | None,
-        BeforeValidator(parse_date_and_datetime),
-    ] = Field(default=None)
+    dtstart: DateOrDateTime | None = Field(default=None)
     """The start time or start day of the event."""
 
     # Has an alias of 'end'
-    dtend: Annotated[
-        datetime.date | datetime.datetime | None,
-        BeforeValidator(parse_date_and_datetime),
-    ] = None
+    dtend: DateOrDateTime | None = None
     """The end time or end day of the event.
 
     This may be specified as an explicit date. Alternatively, a duration
@@ -238,10 +234,7 @@ class Event(ComponentModel):
     sure all instances have the same start time regardless of time zone changing.
     """
 
-    rdate: Annotated[
-        list[datetime.date | datetime.datetime | Period],
-        BeforeValidator(parse_rdate_list),
-    ] = Field(default_factory=list)
+    rdate: RDateList = Field(default_factory=list)
     """Defines the list of date/time values for recurring events.
 
     Can appear along with the rrule property to define a set of repeating occurrences of the
@@ -250,10 +243,7 @@ class Event(ComponentModel):
     and rdate properties then excluding any times specified by exdate.
     """
 
-    exdate: Annotated[
-        list[datetime.date | datetime.datetime],
-        BeforeValidator(parse_date_and_datetime_list),
-    ] = Field(default_factory=list)
+    exdate: ExDateList = Field(default_factory=list)
     """Defines the list of exceptions for recurring events.
 
     The exception dates are used in computing the recurrence set. The recurrence set is
@@ -301,6 +291,22 @@ class Event(ComponentModel):
     alarm: list[Alarm] = Field(alias="valarm", default_factory=list)
     """A grouping of reminder alarms for the event."""
 
+    @field_validator("alarm", mode="before")
+    @classmethod
+    def _isolate_alarms(cls, value: Any) -> Any:
+        """Skip invalid VALARM subcomponents when partial parsing is enabled."""
+        if (
+            not get_parse_context().skip_invalid_components
+            or not isinstance(value, list)
+            or not value
+            or not isinstance(value[0], dict)
+        ):
+            return value
+        return validate_component_list(Alarm, value, "VALARM")
+
+    locations: list[Location] = Field(alias="vlocation", default_factory=list)
+    """Structured locations associated with the event (RFC 9073 §7.2)."""
+
     def __init__(self, **data: Any) -> None:
         """Initialize a Calendar Event.
 
@@ -312,6 +318,12 @@ class Event(ComponentModel):
         if "end" in data:
             data["dtend"] = data.pop("end")
         super().__init__(**data)
+
+    def __encode_component__(self, name: str) -> ParsedComponent:
+        """Encode event component with VALUE=PERIOD on Period RDATE entries."""
+        return add_rdate_period_value_param(
+            super().__encode_component__(name), self.rdate
+        )
 
     @property
     def start(self) -> datetime.datetime | datetime.date:
@@ -444,6 +456,10 @@ class Event(ComponentModel):
         """
         return as_rrule(self.rrule, self.rdate, self.exdate, self.dtstart)
 
+    _validate_uid_present = model_validator(mode="before")(validate_uid_present)
+    _validate_uid_non_empty = field_validator("uid", mode="after")(
+        validate_uid_non_empty
+    )
     _validate_until_dtstart = model_validator(mode="after")(validate_until_dtstart)
     _validate_recurrence_dates = model_validator(mode="after")(
         validate_recurrence_dates
@@ -461,16 +477,22 @@ class Event(ComponentModel):
             if not isinstance(dtend, datetime.datetime):
                 if get_parse_context().compat.dtstart_dtend:
                     if dtend == dtstart.date():
-                        self.dtend = datetime.datetime.combine(
-                            dtend + datetime.timedelta(days=1),
-                            datetime.time.min,
-                            tzinfo=dtstart.tzinfo,
+                        self._set_field_unvalidated(
+                            "dtend",
+                            datetime.datetime.combine(
+                                dtend + datetime.timedelta(days=1),
+                                datetime.time.min,
+                                tzinfo=dtstart.tzinfo,
+                            ),
                         )
                     else:
-                        self.dtend = datetime.datetime.combine(
-                            dtend,
-                            datetime.time.min,
-                            tzinfo=dtstart.tzinfo,
+                        self._set_field_unvalidated(
+                            "dtend",
+                            datetime.datetime.combine(
+                                dtend,
+                                datetime.time.min,
+                                tzinfo=dtstart.tzinfo,
+                            ),
                         )
                 else:
                     _LOGGER.debug("Unexpected data types for values: %s", self)
@@ -483,9 +505,11 @@ class Event(ComponentModel):
         ):
             if get_parse_context().compat.dtstart_dtend:
                 if dtend.time() == datetime.time.min:
-                    self.dtend = dtend.date()
+                    self._set_field_unvalidated("dtend", dtend.date())
                 else:
-                    self.dtend = dtend.date() + datetime.timedelta(days=1)
+                    self._set_field_unvalidated(
+                        "dtend", dtend.date() + datetime.timedelta(days=1)
+                    )
             else:
                 raise ValueError(
                     f"Unexpected dtstart value '{dtstart}' was date but "
@@ -510,7 +534,7 @@ class Event(ComponentModel):
         if dtstart.tzinfo is not None and dtend.tzinfo is None:
             raise ValueError(f"Expected end datetime with timezone but was {dtend}")
         if (fixed_end := disambiguate_fall_back_end(dtstart, dtend)) is not dtend:
-            self.dtend = fixed_end
+            self._set_field_unvalidated("dtend", fixed_end)
         return self
 
     @model_validator(mode="after")
@@ -530,7 +554,7 @@ class Event(ComponentModel):
                     dtend,
                     dtstart,
                 )
-                self.dtend = None
+                self._set_field_unvalidated("dtend", None)
             else:
                 raise ValueError(
                     f"End time {dtend} must not be earlier than start time {dtstart}"
@@ -552,7 +576,7 @@ class Event(ComponentModel):
                     self.dtend,
                     self.duration,
                 )
-                self.duration = None
+                self._set_field_unvalidated("duration", None)
             else:
                 raise ValueError("Only one of dtend or duration may be set.")
         return self
@@ -567,7 +591,9 @@ class Event(ComponentModel):
             and self.dtend
             and self.dtend == self.dtstart
         ):
-            self.dtend = self.dtstart + datetime.timedelta(days=1)
+            self._set_field_unvalidated(
+                "dtend", self.dtstart + datetime.timedelta(days=1)
+            )
         return self
 
     _validate_duration_unit = model_validator(mode="after")(validate_duration_unit)

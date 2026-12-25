@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import bisect
 import datetime
-import functools
 import heapq
 import itertools
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from typing import Any, Generic, TypeVar, cast
+from typing import Any, Generic, Self, TypeVar
 
+from ._iter_cache import _SupportsLt
 from .timespan import Timespan
 from .util import normalize_datetime, to_utc
 
 T = TypeVar("T")
 K = TypeVar("K")
+_ComparableT = TypeVar("_ComparableT", bound=_SupportsLt)
 
 ItemAdapter = Callable[[datetime.datetime | datetime.date], T]
 """An adapter for an object in a sorted container (iterator).
@@ -72,16 +73,16 @@ SpanOrderedItem = SortableItem[Timespan, T]
 class SeekableIterable(Iterable[T]):
     """An iterable that supports fast-forwarding past a lower bound.
 
-    ``iter_after`` is a conservative optimization hint: implementations may
-    skip historical items known to end on or before ``cutoff``, while still
+    `iter_after` is a conservative optimization hint: implementations may
+    skip historical items known to end on or before `cutoff`, while still
     yielding some earlier items when exact bounds cannot be determined ahead
-    of time. ``cutoff`` may carry any ``tzinfo`` (including ``datetime.UTC``)
+    of time. `cutoff` may carry any `tzinfo` (including `datetime.UTC`)
     or be naive for floating streams. Callers must still apply their own range
     predicates.
     """
 
     def iter_after(self, cutoff: datetime.datetime) -> Iterator[T]:
-        """Return an iterator guaranteed to include all items ending after ``cutoff``."""
+        """Return an iterator guaranteed to include all items ending after `cutoff`."""
         raise NotImplementedError
 
 
@@ -145,7 +146,7 @@ class RecurIterable(SeekableIterable[T]):
             yield self._item_cb(dtvalue)
 
     def _start_cutoff(self, cutoff: datetime.datetime) -> datetime.datetime | None:
-        """Shift ``cutoff`` back by event duration to include in-progress occurrences."""
+        """Shift `cutoff` back by event duration to include in-progress occurrences."""
         if not self._duration or self._duration <= datetime.timedelta(0):
             return cutoff
         # Subtract duration in UTC so DST transitions do not skew the elapsed lookback,
@@ -157,7 +158,7 @@ class RecurIterable(SeekableIterable[T]):
             return None
 
     def iter_after(self, cutoff: datetime.datetime) -> Iterator[T]:
-        """Return an iterator fast-forwarded toward occurrences ending after ``cutoff``."""
+        """Return an iterator fast-forwarded toward occurrences ending after `cutoff`."""
         dt_iter: Iterable[datetime.datetime | datetime.date] = self._recur
         if (
             isinstance(self._recur, SeekableIterable)
@@ -168,28 +169,23 @@ class RecurIterable(SeekableIterable[T]):
             yield self._item_cb(dtvalue)
 
 
-class MergedIterable(SeekableIterable[T]):
+class MergedIterable(SeekableIterable[_ComparableT]):
     """An iterator that merges results from underlying sorted iterables."""
 
-    def __init__(self, iters: Sequence[Iterable[T]]) -> None:
+    def __init__(self, iters: Sequence[Iterable[_ComparableT]]) -> None:
         """Initialize MergedIterable."""
         self._iters = iters
 
-    def __iter__(self) -> Iterator[T]:
-        return heapq.merge(*cast(list[Iterator[Any]], [iter(it) for it in self._iters]))
+    def __iter__(self) -> Iterator[_ComparableT]:
+        return heapq.merge(*[iter(it) for it in self._iters])
 
-    def iter_after(self, cutoff: datetime.datetime) -> Iterator[T]:
-        """Return a merged iterator fast-forwarded toward ``cutoff``."""
+    def iter_after(self, cutoff: datetime.datetime) -> Iterator[_ComparableT]:
+        """Return a merged iterator fast-forwarded toward `cutoff`."""
         return heapq.merge(
-            *cast(
-                list[Iterator[Any]],
-                [
-                    it.iter_after(cutoff)
-                    if isinstance(it, SeekableIterable)
-                    else iter(it)
-                    for it in self._iters
-                ],
-            )
+            *[
+                it.iter_after(cutoff) if isinstance(it, SeekableIterable) else iter(it)
+                for it in self._iters
+            ]
         )
 
 
@@ -198,55 +194,91 @@ def _iter_sorted_after(
     start_idx: int,
     cutoff_utc: datetime.datetime,
 ) -> Iterator[SpanOrderedItem[T]]:
-    """Yield items from ``items[start_idx:]`` active at or starting on/after ``cutoff_utc``."""
+    """Yield items from `items[start_idx:]` active at or starting on/after `cutoff_utc`."""
     for item in itertools.islice(items, start_idx, None):
         if item.key.end_utc > cutoff_utc or item.key.start_utc >= cutoff_utc:
             yield item
+
+
+def _build_prefix_max_bound(
+    sorted_items: Sequence[SpanOrderedItem[T]],
+) -> list[datetime.datetime]:
+    """Build a monotonic prefix-max upper bound index for sorted items."""
+    prefix_max_bound: list[datetime.datetime] = []
+    running_max: datetime.datetime | None = None
+    for item in sorted_items:
+        # Include start_utc in the bound so zero-duration and inverted
+        # (end < start) spans are never skipped by bisect_left.
+        bound = max(item.key.start_utc, item.key.end_utc)
+        if running_max is None or bound > running_max:
+            running_max = bound
+        prefix_max_bound.append(running_max)
+    return prefix_max_bound
 
 
 class SortedItemIterable(SeekableIterable[SpanOrderedItem[T]]):
     """Iterable that returns sortable items in sorted order.
 
     This is useful when iterating over a subset of non-recurring events. Items
-    are sorted once on first access and indexed with a monotonic prefix-max
-    upper bound so ``iter_after`` seeks in ``O(log N)`` via ``bisect`` without
-    re-sorting.
+    are sorted once on first access (or indexed directly via :meth:`from_sorted`)
+    with a monotonic prefix-max upper bound so `iter_after` seeks in
+    `O(log N)` via `bisect` without re-sorting. Callables passed to
+    `__init__` should be repeatable because concurrent first access is not
+    locked.
     """
 
     def __init__(
         self,
         iterable: Callable[[], Iterable[SpanOrderedItem[T]]],
-        tzinfo: datetime.tzinfo,
+        tzinfo: datetime.tzinfo | None,
     ) -> None:
         """Initialize SortedItemIterable."""
         self._iterable = iterable
         self._tzinfo = tzinfo
+        self._cached_index: (
+            tuple[list[SpanOrderedItem[T]], list[datetime.datetime]] | None
+        ) = None
 
-    @functools.cached_property
-    def _indexed(
+    @classmethod
+    def from_sorted(
+        cls,
+        items: Iterable[SpanOrderedItem[T]],
+        tzinfo: datetime.tzinfo | None,
+    ) -> Self:
+        """Create a SortedItemIterable from already-sorted items without re-sorting.
+
+        Callers must ensure `items` are already in ascending `Timespan`
+        (`(start_utc, end_utc)`) order.
+        """
+        sorted_items = list(items)
+        # Skip __init__ so from_sorted does not retain a dead source callable.
+        instance = cls.__new__(cls)
+        instance._tzinfo = tzinfo
+        instance._cached_index = (
+            sorted_items,
+            _build_prefix_max_bound(sorted_items),
+        )
+        return instance
+
+    def _get_indexed(
         self,
     ) -> tuple[list[SpanOrderedItem[T]], list[datetime.datetime]]:
-        """Sort items once and build a monotonic prefix-max upper bound index."""
-        sorted_items = sorted(self._iterable())
-        prefix_max_bound: list[datetime.datetime] = []
-        running_max: datetime.datetime | None = None
-        for item in sorted_items:
-            # Include start_utc in the bound so zero-duration and inverted
-            # (end < start) spans are never skipped by bisect_left.
-            bound = max(item.key.start_utc, item.key.end_utc)
-            if running_max is None or bound > running_max:
-                running_max = bound
-            prefix_max_bound.append(running_max)
-        return sorted_items, prefix_max_bound
+        """Sort items once and cache the result with its prefix-max seek index."""
+        indexed = self._cached_index
+        if indexed is None:
+            sorted_items = sorted(self._iterable())
+            indexed = (sorted_items, _build_prefix_max_bound(sorted_items))
+            self._cached_index = indexed
+        return indexed
 
     def __iter__(self) -> Iterator[SpanOrderedItem[T]]:
         """Return an iterator as a traversal over events in chronological order."""
-        sorted_items, _ = self._indexed
+        sorted_items, _ = self._get_indexed()
         return iter(sorted_items)
 
     def iter_after(self, cutoff: datetime.datetime) -> Iterator[SpanOrderedItem[T]]:
-        """Return an iterator of items ending after ``cutoff`` in sorted order."""
+        """Return an iterator of items ending after `cutoff` in sorted order."""
         cutoff_utc = to_utc(normalize_datetime(cutoff, self._tzinfo))
-        sorted_items, prefix_max_bound = self._indexed
+        sorted_items, prefix_max_bound = self._get_indexed()
         start_idx = bisect.bisect_left(prefix_max_bound, cutoff_utc)
         return _iter_sorted_after(sorted_items, start_idx, cutoff_utc)

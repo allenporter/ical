@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ical.parsing.property import ParsedProperty
+
 from .data_types import DATA_TYPE
 from .text import TextEncoder
 
@@ -29,3 +31,8 @@ class Geo:
     def __encode_property_json__(cls, value: Geo) -> str:
         """Serialize as an ICS value."""
         return f"{value.lat};{value.lng}"
+
+    @classmethod
+    def __encode_property__(cls, value: Geo) -> ParsedProperty:
+        """Encode a Geo value as a ParsedProperty."""
+        return ParsedProperty(name="", value=cls.__encode_property_json__(value))

@@ -1,0 +1,79 @@
+{
+  "id": "I-W-011",
+  "title": "RFC 6868 Caret Parameter Value Escaping Is Valid and Preserves Logical Values",
+  "scope": "WIRE",
+  "authority": "RFC_6868",
+  "citations": [
+    {
+      "doc": "rfc6868.txt",
+      "section": "Section 3",
+      "line_start": 131,
+      "line_end": 138,
+      "verbatim_quote": "When generating iCalendar or vCard parameter values, the following\napply:\n\no  formatted text line breaks are encoded into ^n (U+005E, U+006E)\n\no  the ^ character (U+005E) is encoded into ^^ (U+005E, U+005E)\n\no  the \" character (U+0022) is encoded into ^' (U+005E, U+0027)"
+    },
+    {
+      "doc": "rfc6868.txt",
+      "section": "Section 3",
+      "line_start": 140,
+      "line_end": 155,
+      "verbatim_quote": "When parsing iCalendar or vCard parameter values, the following\napply:\n\no  the character sequence ^n (U+005E, U+006E) is decoded into an\n   appropriate formatted line break according to the type of system\n   being used\n\no  the character sequence ^^ (U+005E, U+005E) is decoded into the ^\n   character (U+005E)\n\no  the character sequence ^' (U+005E, U+0027) is decoded into the \"\n   character (U+0022)\n\no  if a ^ (U+005E) character is followed by any character other than\n   the ones above, parsers MUST leave both the ^ and the following\n   character in place"
+    }
+  ],
+  "statement": "Every generated ICS parameter value uses valid RFC 5545 ABNF without unescaped double-quotes or raw line breaks, encodes every circumflex as ^n, ^^, or ^' (never leaving bare or unrecognized ^ sequences on the wire), and preserves every decoded parameter value from the input ICS including unrecognized ^ sequences left verbatim during parsing.",
+  "rationale": "RFC 6868 Section 3 defines ^n, ^^, and ^' so parameter values can represent newlines, carets, and double-quotes without breaking RFC 5545 ABNF, while requiring parsers to pass unknown ^ sequences through verbatim so existing data is not corrupted.",
+  "check": "wire_rfc6868_caret_parameter_escaping",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valid_caret_escapes_unquoted_and_quoted",
+      "description": "Valid ^', ^n, and ^^ escapes in both unquoted and quoted parameter values survive round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=George Herman ^'Babe^' Ruth:mailto:babe@example.com\r\nX-NOTE;X-ADDR=\"Line1^nLine2, ^^quote^'\":ok\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=George Herman ^'Babe^' Ruth:mailto:babe@example.com\r\nX-NOTE;X-ADDR=\"Line1^nLine2, ^^quote^'\":ok\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unknown_caret_sequence_passed_through_and_reencoded",
+      "description": "Unrecognized ^x and trailing ^ in input are preserved verbatim when parsed and encoded as ^^ on serialization.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=foo^xbar:mailto:a@example.com\r\nX-TAG;X-RAW=trail^:val\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=foo^^xbar:mailto:a@example.com\r\nX-TAG;X-RAW=trail^^:val\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "multi_value_parameter_with_caret_escapes",
+      "description": "Multi-valued parameter with comma-separated quoted and unquoted caret-escaped values.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e3\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nX-ITEM;X-META=a^'b,\"c^nline2,e^^f\":val\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "unescaped_dquote_in_param_value",
+      "description": "Raw double-quote inside a parameter value violates RFC 5545 ABNF and RFC 6868 encoding.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:n1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=\"George \"Babe\" Ruth\":mailto:babe@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unescaped_newline_in_param_value",
+      "description": "Raw CRLF line break inside a parameter value instead of ^n breaks the contentline.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:n2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=\"Line1\r\nLine2\":mailto:a@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unrecognized_caret_escape_in_generated_output",
+      "description": "Generated output emits raw ^x instead of escaping the literal caret as ^^x.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:n3\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=foo^xbar:mailto:a@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dangling_caret_in_generated_output",
+      "description": "Generated output leaves a dangling trailing ^ instead of encoding it as ^^.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:n4\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=trail^:mailto:a@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unknown_caret_sequence_dropped_on_roundtrip",
+      "description": "Parser stripped unrecognized ^x instead of leaving both characters in place.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:n5\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=foo^xbar:mailto:a@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:n5\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=foobar:mailto:a@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "caret_escape_double_encoded_on_roundtrip",
+      "description": "Double-encoding ^^ into ^^^^ corrupts the logical caret parameter value on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:n6\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=a^^b:mailto:a@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:n6\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=a^^^^b:mailto:a@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

@@ -7,10 +7,13 @@ import zoneinfo
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
+
 from ical.exceptions import CalendarParseError
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.compat.recurrence_id_compat import enable_recurrence_id_compat
 from ical.event import Event
 from ical.parsing.component import parse_content
 from ical.types.recur import Frequency, Recur, RecurrenceId
@@ -565,3 +568,165 @@ def test_normalize_recurrence_ids_handles_malformed_exdate() -> None:
     )
     normalize_recurrence_ids([master, override])
     assert override.recurrence_id == "20250502T000000"
+
+
+@pytest.mark.parametrize(
+    "rrule_str",
+    [
+        pytest.param("FREQ=MONTHLY;BYDAY=53MO;COUNT=1", id="monthly-byday-53"),
+        pytest.param("FREQ=MONTHLY;BYDAY=-6MO;COUNT=1", id="monthly-byday-neg-6"),
+        pytest.param(
+            "FREQ=YEARLY;BYMONTH=2;BYDAY=53MO;COUNT=1", id="yearly-bymonth-byday-53"
+        ),
+        pytest.param(
+            "FREQ=YEARLY;BYMONTH=12;BYDAY=-6FR;COUNT=1", id="yearly-bymonth-byday-neg-6"
+        ),
+    ],
+)
+def test_impossible_monthly_byday_occurrence_rejected(rrule_str: str) -> None:
+    """Monthly BYDAY ordinals outside -5..5 are rejected cleanly instead of crashing dateutil."""
+    with pytest.raises(ValidationError, match="Monthly BYDAY occurrence"):
+        Recur.from_rrule(rrule_str)
+
+    ics = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Test//EN\n"
+        "BEGIN:VEVENT\nUID:1\nDTSTART:20250101T090000Z\nDTEND:20250101T100000Z\n"
+        f"RRULE:{rrule_str}\nSUMMARY:Bad\nEND:VEVENT\nEND:VCALENDAR"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.parametrize(
+    "until_str",
+    [
+        pytest.param("99991231", id="date-until-year-9999"),
+        pytest.param("99991231T230000", id="floating-until-year-9999"),
+    ],
+)
+def test_until_utc_conversion_overflow_raises_parse_error(until_str: str) -> None:
+    """UNTIL overflowing datetime.max when converted to UTC raises CalendarParseError."""
+    ics = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Test//EN\n"
+        "BEGIN:VEVENT\nUID:1\n"
+        "DTSTART;TZID=America/New_York:99991231T230000\n"
+        "DTEND;TZID=America/New_York:99991231T233000\n"
+        f"RRULE:FREQ=DAILY;UNTIL={until_str}\n"
+        "SUMMARY:Edge\nEND:VEVENT\nEND:VCALENDAR"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_year_9999_negative_offset_event_raises_parse_error() -> None:
+    """Event with year-9999 negative-offset datetime fails validation cleanly with CalendarParseError."""
+    ics = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Test//EN\n"
+        "BEGIN:VEVENT\nUID:1\n"
+        "DTSTART;TZID=America/New_York:99991231T230000\n"
+        "DTEND;TZID=America/New_York:99991231T233000\n"
+        "SUMMARY:Edge\nEND:VEVENT\nEND:VCALENDAR"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_observance_extreme_until_clamps_without_overflow() -> None:
+    """VTIMEZONE observance with UNTIL at year 9999 clamps cleanly without OverflowError."""
+    ics = (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Test//EN\n"
+        "BEGIN:VTIMEZONE\nTZID:Custom/Extreme\n"
+        "BEGIN:STANDARD\nDTSTART:20200101T000000\nTZOFFSETFROM:+0500\nTZOFFSETTO:+0500\n"
+        "RRULE:FREQ=YEARLY;UNTIL=99991231T230000Z\nEND:STANDARD\n"
+        "END:VTIMEZONE\n"
+        "BEGIN:VEVENT\nUID:1\nDTSTART;TZID=Custom/Extreme:20250101T090000\n"
+        "DTEND;TZID=Custom/Extreme:20250101T100000\nSUMMARY:Test\nEND:VEVENT\n"
+        "END:VCALENDAR"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert len(list(cal.timeline)) == 1
+
+
+def test_normalize_recurrence_ids_handles_unconstructible_rrule() -> None:
+    """An unconstructible RRULE (build_rrule raising RecurrenceError) is skipped cleanly."""
+    master = Event.model_construct(
+        uid="bad-build",
+        dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+        rrule=Recur.from_rrule("FREQ=HOURLY;INTERVAL=4;BYHOUR=2"),
+        rdate=[],
+        exdate=[],
+        recurrence_id=None,
+    )
+    override = Event.model_construct(
+        uid="bad-build",
+        dtstart=datetime.datetime(2025, 5, 2, 11, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 2, 12, 0, tzinfo=datetime.UTC),
+        rrule=None,
+        rdate=[],
+        exdate=[],
+        recurrence_id=RecurrenceId("20250502T000000Z", tzinfo=datetime.UTC),
+    )
+    normalize_recurrence_ids([master, override])
+    assert override.recurrence_id == "20250502T000000Z"
+
+
+def test_normalize_recurrence_ids_unknown_tzid_ignores_default_tzinfo() -> None:
+    """An exception with an unrecognized TZID is not promoted via X-WR-TIMEZONE."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "VERSION:2.0\n"
+        "PRODID:-//Test//EN\n"
+        "X-WR-TIMEZONE:America/New_York\n"
+        "BEGIN:VEVENT\n"
+        "UID:unknown-tz@example.com\n"
+        "DTSTART;TZID=America/New_York:20261029T080000\n"
+        "DURATION:PT30M\n"
+        "RRULE:FREQ=DAILY;COUNT=3\n"
+        "SUMMARY:Original\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:unknown-tz@example.com\n"
+        "RECURRENCE-ID;TZID=Invalid/NonExistent:20261030T000000\n"
+        "DTSTART;TZID=America/New_York:20261030T100000\n"
+        "DURATION:PT30M\n"
+        "SUMMARY:Exception\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR"
+    )
+    with enable_recurrence_id_compat():
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+    rid = calendar.events[1].recurrence_id
+    assert rid == "20261030T000000"
+    assert rid is not None
+    assert rid.tzinfo is None
+    assert len(list(calendar.timeline)) == 4
+
+
+def test_normalize_recurrence_ids_leaves_inline_param_instance_intact() -> None:
+    """Directly constructed RecurrenceId instances with inline params are not stripped."""
+    chicago = zoneinfo.ZoneInfo("America/Chicago")
+    raw_rid = "TZID=America/Chicago;RANGE=THISANDFUTURE:20261030T000000"
+    master = Event(
+        uid="inline-rid@example.com",
+        summary="Original",
+        dtstart=datetime.datetime(2026, 10, 29, 8, 0, tzinfo=chicago),
+        duration=datetime.timedelta(minutes=30),
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+    )
+    override = Event(
+        uid="inline-rid@example.com",
+        summary="Exception",
+        dtstart=datetime.datetime(2026, 10, 30, 10, 0, tzinfo=chicago),
+        duration=datetime.timedelta(minutes=30),
+        recurrence_id=RecurrenceId(raw_rid),
+    )
+    normalize_recurrence_ids([master, override])
+    assert override.recurrence_id == raw_rid
+    calendar = Calendar(events=[master, override])
+    assert [(str(e.start), e.summary) for e in calendar.timeline] == [
+        ("2026-10-29 08:00:00-05:00", "Original"),
+        ("2026-10-30 08:00:00-05:00", "Original"),
+        ("2026-10-30 10:00:00-05:00", "Exception"),
+        ("2026-10-31 08:00:00-05:00", "Original"),
+    ]

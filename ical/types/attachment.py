@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import dataclasses
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 from ical.parsing.property import ParsedProperty
 
-from .data_types import DATA_TYPE, encode_model_property_params
-from .parsing import parse_parameter_values
+from ._binary_uri import encode_base64, encode_binary_or_uri, parse_binary_or_uri
+from .data_types import DATA_TYPE
 from .uri import Uri
 
 
@@ -24,7 +21,7 @@ class Attachment(BaseModel):
     """The attachment as a uri."""
 
     content: bytes | None = None
-    """The attachment as base64-encoded binary data."""
+    """The attachment as raw binary data (base64-encoded on the wire)."""
 
     fmttype: str | None = Field(alias="FMTTYPE", default=None)
     """The format type of the attachment."""
@@ -35,73 +32,20 @@ class Attachment(BaseModel):
     encoding: str | None = Field(alias="ENCODING", default=None)
     """The encoding parameter."""
 
-    @model_validator(mode="before")
-    @classmethod
-    def parse_attachment(cls, values: dict[str, Any]) -> dict[str, Any]:
-        """Parse attachment values."""
-        if not isinstance(values, dict):
-            return values
-
-        values = parse_parameter_values(cls, values)
-
-        # Determine if it's binary or URI
-        value = values.pop("value", None)
-        if (
-            value is not None
-            and values.get("uri") is None
-            and values.get("content") is None
-        ):
-            value_type = values.get("VALUE")
-            encoding = values.get("ENCODING")
-            if (isinstance(value_type, str) and value_type.upper() == "BINARY") or (
-                isinstance(encoding, str) and encoding.upper() == "BASE64"
-            ):
-                try:
-                    # Strip whitespaces/newlines from the base64 content
-                    clean_value = "".join(value.split())
-                    rem = len(clean_value) % 4
-                    if rem > 0:
-                        clean_value += "=" * (4 - rem)
-                    values["content"] = base64.b64decode(clean_value)
-                except binascii.Error as err:
-                    raise ValueError(
-                        f"Failed to decode base64 binary attachment: {err}"
-                    ) from err
-            else:
-                values["uri"] = Uri(value)
-        return values
+    _parse_attachment = model_validator(mode="before")(parse_binary_or_uri)
 
     @field_serializer("content", when_used="json")
     def serialize_content(self, content: bytes | None) -> str | None:
         """Serialize content to base64 string."""
         if content is None:
             return None
-        return base64.b64encode(content).decode("ascii")
+        return encode_base64(content)
 
     __parse_property_value__ = dataclasses.asdict
 
     @classmethod
-    def __encode_property__(cls, model_data: dict[str, Any]) -> ParsedProperty:
+    def __encode_property__(cls, value: Attachment) -> ParsedProperty:
         """Encode the property."""
-        content = model_data.pop("content", None)
-        uri = model_data.pop("uri", None)
-
-        if content is not None:
-            if isinstance(content, bytes):
-                value = base64.b64encode(content).decode("ascii")
-            else:
-                value = content
-            model_data["VALUE"] = "BINARY"
-            model_data["ENCODING"] = "BASE64"
-        elif uri is not None:
-            value = str(uri)
-        else:
-            value = ""
-
-        return ParsedProperty(
-            name="",
-            value=value,
-            params=encode_model_property_params(cls.model_fields, model_data),
-        )
+        return encode_binary_or_uri(value, content=value.content, uri=value.uri)
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)

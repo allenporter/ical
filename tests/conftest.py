@@ -3,13 +3,30 @@
 from collections.abc import Generator
 import dataclasses
 import json
+import os
 from typing import Any
 from unittest.mock import patch
 
+from hypothesis import settings
 from pydantic_core import to_jsonable_python
 import pytest
 
 PRODID = "-//example//1.2.3"
+
+
+def register_hypothesis_profile() -> None:
+    """Register and load the deterministic CI Hypothesis profile."""
+    max_examples = 500 if os.environ.get("ICAL_EXHAUSTIVE_SPEC") == "1" else 100
+    settings.register_profile(
+        "ci",
+        derandomize=True,
+        deadline=None,
+        max_examples=max_examples,
+    )
+    settings.load_profile("ci")
+
+
+register_hypothesis_profile()
 
 
 class DataclassEncoder(json.JSONEncoder):

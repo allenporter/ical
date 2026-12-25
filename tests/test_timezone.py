@@ -6,6 +6,7 @@ from collections.abc import Generator
 import copy
 import datetime
 import inspect
+from unittest.mock import patch
 import zoneinfo
 from typing import Any, cast
 
@@ -82,6 +83,54 @@ def test_timezone_observence_start_time_validation() -> None:
             tz_name=["est"],
             rrule=TEST_RECUR,
         )
+
+
+@pytest.mark.parametrize(
+    "rdate_value",
+    [
+        pytest.param(datetime.datetime(2026, 3, 29, 2, tzinfo=datetime.UTC), id="utc"),
+        pytest.param(
+            datetime.datetime(
+                2026,
+                3,
+                29,
+                2,
+                tzinfo=datetime.timezone(datetime.timedelta(hours=2)),
+            ),
+            id="fixed-offset",
+        ),
+    ],
+)
+def test_observance_rdate_rejects_aware_datetime(
+    rdate_value: datetime.datetime,
+) -> None:
+    """Observance RDATE must be naive local time per RFC 5545 §3.6.5."""
+    with pytest.raises(CalendarParseError, match=r"RDATE must be in local time format"):
+        Observance(
+            start=datetime.datetime(2025, 3, 30, 2, 0),
+            tz_offset_to=UtcOffset(datetime.timedelta(hours=2)),
+            tz_offset_from=UtcOffset(datetime.timedelta(hours=1)),
+            rdate=[rdate_value],
+        )
+
+
+def test_observance_rdate_rejects_aware_datetime_from_ics() -> None:
+    """Parsing a VTIMEZONE observance with a UTC RDATE raises CalendarParseError."""
+    ics_content = """BEGIN:VCALENDAR
+PRODID:-//Test//EN
+VERSION:2.0
+BEGIN:VTIMEZONE
+TZID:Custom/AwareRdate
+BEGIN:STANDARD
+DTSTART:20251026T030000
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+RDATE:20261025T030000Z
+END:STANDARD
+END:VTIMEZONE
+END:VCALENDAR"""
+    with pytest.raises(CalendarParseError, match=r"RDATE must be in local time format"):
+        IcsCalendarStream.calendar_from_ics(ics_content)
 
 
 @freeze_time("2022-08-22 12:30:00")
@@ -183,6 +232,36 @@ def test_invalid_tzif_key() -> None:
         Timezone.from_tzif("invalid")
 
 
+@pytest.mark.parametrize(
+    ("tz_str", "expected_offset"),
+    [
+        pytest.param("EST5EDT", datetime.timedelta(hours=-5), id="dst-without-dates"),
+        pytest.param(
+            "<+0330>-3:30<+0430>,J79/24,J263/24",
+            datetime.timedelta(hours=3, minutes=30),
+            id="dst-with-julian-days",
+        ),
+    ],
+)
+def test_from_tzif_dst_without_rule_dates_uses_std_offset_for_tz_offset_from(
+    tz_str: str,
+    expected_offset: datetime.timedelta,
+) -> None:
+    """Rules with DST but no RuleDate transitions emit standard-only offsets."""
+    with patch(
+        "ical.tzif.timezoneinfo.read_rule",
+        return_value=tz_rule.parse_tz_rule(tz_str),
+    ):
+        vtz = Timezone.from_tzif("Custom/NoRuleDate")
+
+    assert vtz.daylight == []
+    assert len(vtz.standard) == 1
+    assert vtz.standard[0].tz_offset_to.offset == expected_offset
+    assert vtz.standard[0].tz_offset_from.offset == expected_offset
+    ics_tz = IcsTimezoneInfo.from_timezone(vtz)
+    assert ics_tz.utcoffset(datetime.datetime(2005, 6, 15, 12, 0)) == expected_offset
+
+
 @freeze_time("2022-08-22 12:30:00")
 def test_clear_old_dtstamp(mock_prodid: Generator[None, None, None]) -> None:
     """Verify a timezone created from a tzif timezone info with a fixed offset"""
@@ -227,10 +306,10 @@ def test_clear_old_dtstamp(mock_prodid: Generator[None, None, None]) -> None:
 def _customized_timezone() -> Timezone:
     """Build a Microsoft "Customized Time Zone" style embedded VTIMEZONE.
 
-    These are emitted by Office 365/Exchange with the observance ``DTSTART`` in
-    year 1601 and an unbounded ``YEARLY`` recurrence. They are kept as an
-    embedded timezone (rather than mapped to a named ``TzInfo``), so offsets are
-    resolved through ``Timezone.get_observance``.
+    These are emitted by Office 365/Exchange with the observance `DTSTART` in
+    year 1601 and an unbounded `YEARLY` recurrence. They are kept as an
+    embedded timezone (rather than mapped to a named `TzInfo`), so offsets are
+    resolved through `Timezone.get_observance`.
     """
     last_sunday = [WeekdayValue(Weekday.SUNDAY, occurrence=-1)]
     return Timezone(
@@ -443,6 +522,14 @@ def test_ics_timezone_info_pre_onset_fallback() -> None:
     # First transition is 2010-03-14 02:00 EST -> 03:00 EDT
     pre = datetime.datetime(2010, 3, 14, 1, 30, tzinfo=ics_tz)
     assert (pre.utcoffset(), pre.tzname()) == (datetime.timedelta(hours=-5), "EST")
+
+
+def test_ics_timezone_info_none_datetime_returns_none() -> None:
+    """IcsTimezoneInfo honors datetime.tzinfo contract for dt=None."""
+    ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif("America/New_York"))
+    assert ics_tz.utcoffset(None) is None
+    assert ics_tz.dst(None) is None
+    assert ics_tz.tzname(None) is None
 
 
 def test_ics_timezone_info_first_transition_spring_gap() -> None:
@@ -1182,3 +1269,156 @@ END:VCALENDAR"""
         IcsCalendarStream.calendar_from_ics(ics_content)
     assert exc_info.value.detailed_error is not None
     assert "dtstart" in exc_info.value.detailed_error
+
+
+def test_from_tzinfo_iana_and_custom_ics_timezone() -> None:
+    """Timezone.from_tzinfo builds from IANA ZoneInfo and deep-copies IcsTimezoneInfo."""
+    ny = Timezone.from_tzinfo(zoneinfo.ZoneInfo("America/New_York"))
+    assert ny.tz_id == "America/New_York"
+
+    custom = _customized_timezone()
+    copied = Timezone.from_tzinfo(IcsTimezoneInfo.from_timezone(custom))
+    assert copied.tz_id == custom.tz_id
+    assert copied is not custom
+    assert copied.standard is not custom.standard
+
+
+@pytest.mark.parametrize(
+    ("tzinfo", "match"),
+    [
+        (
+            datetime.timezone(datetime.timedelta(hours=-5)),
+            r"Fixed-offset datetime\.timezone \(UTC-05:00\) is not supported",
+        ),
+        (
+            datetime.UTC,
+            r"Fixed-offset datetime\.timezone \(UTC\) is not supported",
+        ),
+        (
+            IcsTimezoneInfo.from_timezone(
+                Timezone(
+                    tzid=" ",
+                    standard=[
+                        Observance(
+                            dtstart=datetime.datetime(2020, 1, 1, 0, 0),
+                            tzoffsetfrom=UtcOffset(datetime.timedelta(0)),
+                            tzoffsetto=UtcOffset(datetime.timedelta(0)),
+                        )
+                    ],
+                )
+            ),
+            r"TZID cannot be empty or contain control characters",
+        ),
+    ],
+    ids=["fixed_offset", "utc", "blank_tzid"],
+)
+def test_from_tzinfo_rejects_invalid_timezones(
+    tzinfo: datetime.tzinfo,
+    match: str,
+) -> None:
+    """Timezone.from_tzinfo raises TimezoneInfoError for unsupported tzinfo values."""
+    with pytest.raises(TimezoneInfoError, match=match):
+        Timezone.from_tzinfo(tzinfo)
+
+
+@pytest.mark.parametrize("deep", [False, True], ids=["shallow", "deep"])
+def test_timezone_model_copy_resets_cache(deep: bool) -> None:
+    """model_copy does not alias the original timezone's observance cache."""
+    tz = Timezone.from_tzif("Asia/Tokyo")
+    probe = datetime.datetime(2024, 1, 15, 12, 0)
+    assert tz.get_observance(probe) is not None
+    orig_timeline = tz._observance_timeline
+    assert orig_timeline is not None
+
+    copied = tz.model_copy(deep=deep)
+    assert copied._observance_timeline is None
+    assert tz._observance_timeline is orig_timeline
+
+    copied_obs = copied.get_observance(probe)
+    assert copied_obs is not None
+    assert copied_obs.observance.tz_offset_to.offset == datetime.timedelta(hours=9)
+    assert copied._observance_timeline is not None
+    assert copied._observance_timeline is not orig_timeline
+
+
+def test_timezone_copy_resets_cache() -> None:
+    """copy.copy clears the observance cache so reassigned observances take effect."""
+    tz = Timezone.from_tzif("Asia/Tokyo")
+    probe = datetime.datetime(2024, 1, 15, 12, 0)
+    assert tz.get_observance(probe) is not None
+    orig_timeline = tz._observance_timeline
+    assert orig_timeline is not None
+
+    copied = copy.copy(tz)
+    assert copied._observance_timeline is None
+    assert tz._observance_timeline is orig_timeline
+
+    copied.standard = [
+        Observance(
+            dtstart=datetime.datetime(2010, 1, 1, 0, 0),
+            tzoffsetfrom=UtcOffset(datetime.timedelta(hours=5)),
+            tzoffsetto=UtcOffset(datetime.timedelta(hours=5)),
+        )
+    ]
+    assert IcsTimezoneInfo.from_timezone(copied).utcoffset(probe) == datetime.timedelta(
+        hours=5
+    )
+    assert IcsTimezoneInfo.from_timezone(tz).utcoffset(probe) == datetime.timedelta(
+        hours=9
+    )
+
+
+@pytest.mark.parametrize("deep", [False, True], ids=["shallow", "deep"])
+def test_timezone_model_copy_update_standard_rebuilds_observances(deep: bool) -> None:
+    """model_copy(update={'standard': ...}) rebuilds offsets from the updated standard."""
+    tz = Timezone.from_tzif("Asia/Tokyo")
+    probe = datetime.datetime(2024, 1, 15, 12, 0)
+    assert tz.get_observance(probe) is not None
+    orig_timeline = tz._observance_timeline
+    assert orig_timeline is not None
+
+    new_standard = [
+        Observance(
+            dtstart=datetime.datetime(2010, 1, 1, 0, 0),
+            tzoffsetfrom=UtcOffset(datetime.timedelta(hours=5)),
+            tzoffsetto=UtcOffset(datetime.timedelta(hours=5)),
+        )
+    ]
+    copied = tz.model_copy(update={"standard": new_standard}, deep=deep)
+    assert copied._observance_timeline is None
+    assert tz._observance_timeline is orig_timeline
+
+    copied_tzinfo = IcsTimezoneInfo.from_timezone(copied)
+    assert copied_tzinfo.utcoffset(probe) == datetime.timedelta(hours=5)
+    assert datetime.datetime(2024, 1, 15, 12, 0, tzinfo=datetime.UTC).astimezone(
+        copied_tzinfo
+    ).utcoffset() == datetime.timedelta(hours=5)
+    assert IcsTimezoneInfo.from_timezone(tz).utcoffset(probe) == datetime.timedelta(
+        hours=9
+    )
+
+
+@pytest.mark.parametrize("deep", [False, True], ids=["shallow", "deep"])
+def test_timezone_model_copy_update_daylight_rebuilds_observances(deep: bool) -> None:
+    """model_copy(update={'daylight': ...}) rebuilds offsets from the updated daylight."""
+    tz = Timezone.from_tzif("America/New_York")
+    summer_probe = datetime.datetime(2024, 7, 15, 12, 0)
+    assert tz.get_observance(summer_probe) is not None
+    orig_timeline = tz._observance_timeline
+    assert orig_timeline is not None
+
+    new_daylight = [
+        tz.daylight[0].model_copy(
+            update={"tz_offset_to": UtcOffset(datetime.timedelta(hours=-3))}
+        )
+    ]
+    copied = tz.model_copy(update={"daylight": new_daylight}, deep=deep)
+    assert copied._observance_timeline is None
+    assert tz._observance_timeline is orig_timeline
+
+    assert IcsTimezoneInfo.from_timezone(copied).utcoffset(
+        summer_probe
+    ) == datetime.timedelta(hours=-3)
+    assert IcsTimezoneInfo.from_timezone(tz).utcoffset(
+        summer_probe
+    ) == datetime.timedelta(hours=-4)

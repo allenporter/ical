@@ -1,4 +1,4 @@
-"""Verification tests for SpecRule JSON files, RFC citations, and operation schemas."""
+"""Verification tests for RFC citations, scenario vectors, and operation schemas."""
 
 from __future__ import annotations
 
@@ -8,32 +8,8 @@ import pytest
 from pydantic import ValidationError
 
 from .operation_schema import scenario_operations, validate_operation_dict
-from .scenario_runner import execute_scenario
-from .schema import (
-    MiniScenarioVector,
-    RULES_DIR,
-    SpecRule,
-    load_modes,
-    load_rules_from_path,
-    verify_rule,
-)
-
-ALL_RULES = load_rules_from_path(RULES_DIR)
-ALL_MODES = load_modes()
-
-
-def test_rule_ids_are_unique() -> None:
-    """Verify that rules are discovered and every rule has a unique ID."""
-    assert ALL_RULES
-    ids = [r.id for r in ALL_RULES]
-    assert len(ids) == len(set(ids))
-
-
-@pytest.mark.parametrize("rule", ALL_RULES, ids=[r.id for r in ALL_RULES])
-def test_spec_rule_citations_and_clean_room(rule: SpecRule) -> None:
-    """Verify RFC citation grounding and clean-room independence for each SpecRule."""
-    errors = verify_rule(rule, modes=ALL_MODES)
-    assert not errors, f"Rule {rule.id} failed verification: {errors}"
+from .scenario_runner import ScenarioVector, execute_scenario
+from .schema import RfcCitation, verify_citation
 
 
 @pytest.mark.parametrize(
@@ -59,50 +35,91 @@ def test_operation_schema_rejects_legacy_aliases_and_unknown_keys(
         validate_operation_dict(bad_op)
 
 
+def test_verify_citation_accepts_grounded_quote() -> None:
+    """verify_citation accepts a verbatim quote within the cited RFC line window."""
+    citation = RfcCitation(
+        doc="rfc5545.txt",
+        section="Section 3.6.2",
+        line_start=3151,
+        line_end=3154,
+        verbatim_quote="; The following are REQUIRED, ; but MUST NOT occur more than once. ; dtstamp / uid /",
+    )
+    assert verify_citation(citation) == []
+
+
 @pytest.mark.parametrize(
-    "fields",
+    ("citation_kwargs", "expected_error"),
     [
-        pytest.param({}, id="neither_operation_nor_operations"),
         pytest.param(
             {
-                "operation": {"op": "delete", "uid": "u1"},
-                "operations": [{"op": "delete", "uid": "u1"}],
+                "doc": "rfc0000.txt",
+                "section": "Section 1",
+                "line_start": 1,
+                "line_end": 5,
+                "verbatim_quote": "This quote is long enough to pass length checks.",
             },
-            id="both_operation_and_operations",
+            "Unknown doc",
+            id="unknown_doc",
         ),
-        pytest.param({"operations": []}, id="empty_operations"),
         pytest.param(
             {
-                "operations": [
-                    {"op": "expand"},
-                    {"op": "delete", "uid": "u1"},
-                ]
+                "doc": "rfc5545.txt",
+                "section": "Section 1",
+                "line_start": 10,
+                "line_end": 5,
+                "verbatim_quote": "This quote is long enough to pass length checks.",
             },
-            id="expand_inside_multistep_operations",
+            "line_start (10) > line_end (5)",
+            id="inverted_line_range",
+        ),
+        pytest.param(
+            {
+                "doc": "rfc5545.txt",
+                "section": "Section 1",
+                "line_start": 1,
+                "line_end": 999999,
+                "verbatim_quote": "This quote is long enough to pass length checks.",
+            },
+            "out of bounds",
+            id="out_of_bounds_line_end",
+        ),
+        pytest.param(
+            {
+                "doc": "rfc5545.txt",
+                "section": "Section 3.6.2",
+                "line_start": 3151,
+                "line_end": 3154,
+                "verbatim_quote": "dtstamp / uid",
+            },
+            "too short",
+            id="quote_too_short",
+        ),
+        pytest.param(
+            {
+                "doc": "rfc5545.txt",
+                "section": "Section 3.6.2",
+                "line_start": 3151,
+                "line_end": 3154,
+                "verbatim_quote": "This text does not appear in lines 3151 through 3154.",
+            },
+            "verbatim_quote not found",
+            id="quote_mismatch",
         ),
     ],
 )
-def test_mini_scenario_vector_rejects_invalid_operation_shapes(
-    fields: dict[str, Any],
+def test_verify_citation_rejects_invalid_citations(
+    citation_kwargs: dict[str, Any], expected_error: str
 ) -> None:
-    """MiniScenarioVector requires exactly one valid operation or non-empty operations list."""
-    with pytest.raises(ValidationError):
-        MiniScenarioVector.model_validate(
-            {
-                "name": "bad_shape",
-                "description": "Invalid operation shape",
-                "initial_components": [],
-                "expected_components": [],
-                "expected_timeline": [],
-                **fields,
-            }
-        )
+    """verify_citation flags unknown docs, bad line ranges, short quotes, and mismatches."""
+    errors = verify_citation(RfcCitation(**citation_kwargs))
+    assert any(expected_error in err for err in errors)
 
 
 def test_multistep_scenario_executes_sequence_and_per_step_expected_error() -> None:
     """Multi-step scenarios run each step in order and honor per-step expect_error."""
-    scenario = MiniScenarioVector.model_validate(
+    scenario = ScenarioVector.model_validate(
         {
+            "rule_id": "R-TEST-001",
             "name": "multistep_edit_error_and_delete",
             "description": "Edit an instance, reject an invalid edit atomically, then delete another.",
             "initial_components": [
@@ -162,8 +179,57 @@ def test_multistep_scenario_executes_sequence_and_per_step_expected_error() -> N
             ],
         }
     )
-    scen_dict = scenario.model_dump()
+    scen_dict = scenario.model_dump(exclude={"rule_id"})
     assert len(scenario_operations(scen_dict)) == 3
     actual_comps, actual_tl = execute_scenario(scen_dict)
     assert actual_comps == scen_dict["expected_components"]
     assert actual_tl == scen_dict["expected_timeline"]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        pytest.param({}, id="neither_operation_nor_operations"),
+        pytest.param(
+            {
+                "operation": {"op": "delete", "uid": "u1"},
+                "operations": [{"op": "delete", "uid": "u1"}],
+            },
+            id="both_operation_and_operations",
+        ),
+        pytest.param({"operations": []}, id="empty_operations"),
+        pytest.param(
+            {
+                "operations": [
+                    {"op": "expand"},
+                    {"op": "delete", "uid": "u1"},
+                ]
+            },
+            id="expand_inside_multistep_operations",
+        ),
+        pytest.param(
+            {"operation": {"op": "delete", "uid": "u1"}, "expected_components": None},
+            id="null_expected_components_for_non_expand",
+        ),
+        pytest.param(
+            {
+                "operation": {"op": "delete", "uid": "u1"},
+                "modes": {"unknown_mode": "X"},
+            },
+            id="unknown_policy_mode",
+        ),
+    ],
+)
+def test_scenario_vector_rejects_invalid_shapes(fields: dict[str, Any]) -> None:
+    """ScenarioVector validates operation shape, null expected_components, and modes."""
+    payload: dict[str, Any] = {
+        "rule_id": "R-TEST-001",
+        "name": "bad_shape",
+        "description": "Invalid scenario shape",
+        "initial_components": [],
+        "expected_components": [],
+        "expected_timeline": [],
+        **fields,
+    }
+    with pytest.raises(ValidationError):
+        ScenarioVector.model_validate(payload)

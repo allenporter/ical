@@ -2,13 +2,16 @@
 
 import datetime
 from importlib import resources
+from pathlib import Path
+import subprocess
+import sys
 from typing import Any
 from unittest.mock import patch
 import zoneinfo
 
 import pytest
 
-
+from ical.compat import timezone_compat
 from ical.tzif import timezoneinfo, tz_rule
 
 
@@ -190,9 +193,9 @@ def test_tzinfo(
         assert tz_info.tzname(value) == expected_tzname, f"For {dtstart}"
         assert tz_info.utcoffset(value) == expected_offset, f"For {dtstart}"
 
-    assert not tz_info.utcoffset(None)
-    assert not tz_info.tzname(None)
-    assert not tz_info.dst(None)
+    assert tz_info.utcoffset(None) is None
+    assert tz_info.tzname(None) is None
+    assert tz_info.dst(None) is None
 
 
 def test_rrule_str() -> None:
@@ -240,7 +243,7 @@ def test_read_tzinfo_value_error() -> None:
         patch("ical.tzif.timezoneinfo._read_tzdata_timezones", return_value=["X/Y"]),
         patch("ical.tzif.timezoneinfo._find_tzfile"),
         patch(
-            "ical.tzif.timezoneinfo.read_tzif",
+            "ical.tzif.timezoneinfo.read_tzif_rule",
             side_effect=ValueError("zoneinfo file did not contain magic header"),
         ),
         pytest.raises(
@@ -250,49 +253,193 @@ def test_read_tzinfo_value_error() -> None:
         timezoneinfo.read_tzinfo("X/Y")
 
 
-def test_dst_caches_transitions_per_year() -> None:
-    """TzInfo.dst() should compute year transitions at most once per year.
+def test_read_tzinfo_missing_rule_raises_error() -> None:
+    """Verify read_tzinfo raises TimezoneInfoError when a zone has no POSIX rule."""
+    with (
+        patch("ical.tzif.timezoneinfo._read_tzdata_timezones", return_value=["X/V1"]),
+        patch("ical.tzif.timezoneinfo._find_tzfile"),
+        patch("ical.tzif.timezoneinfo.read_tzif_rule", return_value=None),
+        pytest.raises(
+            timezoneinfo.TimezoneInfoError, match="Unable create TzInfo: X/V1"
+        ),
+    ):
+        timezoneinfo.read_tzinfo("X/V1")
 
-    Direct unit-level guard on the cache: with the as_rrule() helper
-    spied on, calling dst() many times across only two distinct years
-    must trigger at most two rrule constructions per transition rule
-    (one for dst_start, one for dst_end), regardless of the number of
-    dst() calls.
+
+def test_read_rule_tzdata_file_not_found_raises_error() -> None:
+    """Verify missing tzdata zone files fall through and raise when absent on disk."""
+    with (
+        patch(
+            "ical.tzif.timezoneinfo._read_tzdata_timezones",
+            return_value={"America/Nonexistent_Zone"},
+        ),
+        pytest.raises(
+            timezoneinfo.TimezoneInfoError,
+            match="Unable to find timezone data for America/Nonexistent_Zone",
+        ),
+    ):
+        timezoneinfo.read_rule("America/Nonexistent_Zone")
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        pytest.param("America/Custom_Fallback", id="existing-tzdata-subpackage"),
+        pytest.param("Custom/Fallback", id="missing-tzdata-subpackage"),
+    ],
+)
+def test_read_falls_back_to_tzpath_when_missing_from_tzdata(
+    key: str, tmp_path: Path
+) -> None:
+    """Verify zones absent from tzdata fall back to local TZPATH files."""
+    tzfile = tmp_path / key
+    tzfile.parent.mkdir(parents=True, exist_ok=True)
+    tzfile.write_bytes(
+        resources.files("tzdata.zoneinfo.America").joinpath("New_York").read_bytes()
+    )
+
+    original_tzpath = zoneinfo.TZPATH
+    zoneinfo.reset_tzpath([str(tmp_path)])
+    timezoneinfo._read_system_timezones.cache_clear()
+    timezoneinfo._find_tzfile.cache_clear()
+    timezoneinfo._read_cache.cache_clear()
+    try:
+        result = timezoneinfo.read(key)
+    finally:
+        zoneinfo.reset_tzpath(original_tzpath)
+        timezoneinfo._read_system_timezones.cache_clear()
+        timezoneinfo._find_tzfile.cache_clear()
+        timezoneinfo._read_cache.cache_clear()
+
+    assert result.rule is not None
+    assert result.rule.std.name == "EST"
+    assert result.rule.dst is not None
+    assert result.rule.dst.name == "EDT"
+
+
+def test_read_tzdata_value_error_raises_error() -> None:
+    """Verify corrupt tzdata payloads still raise a tzdata module error."""
+    timezoneinfo._read_cache.cache_clear()
+    try:
+        with (
+            patch(
+                "ical.tzif.timezoneinfo.read_tzif",
+                side_effect=ValueError("bad tzif"),
+            ),
+            pytest.raises(
+                timezoneinfo.TimezoneInfoError,
+                match="Unable to load tzdata module: America/New_York",
+            ),
+        ):
+            timezoneinfo.read("America/New_York")
+    finally:
+        timezoneinfo._read_cache.cache_clear()
+
+
+def test_import_preloads_rules_only_without_runtime_disk_io() -> None:
+    """Importing timezoneinfo preloads footer rules for zero-I/O runtime lookups.
+
+    Verifies in a fresh interpreter (independent of test order) that after
+    import, `read_rule`, `read_tzinfo`, and `Timezone.from_tzif` perform
+    no filesystem or package-resource reads, while full `read` still loads
+    transitions on demand.
     """
+    script = """
+import builtins
+from importlib import resources
+from ical.timezone import Timezone
+from ical.tzif import timezoneinfo
+
+def _block_io(*args, **kwargs):
+    raise RuntimeError("unexpected runtime disk I/O")
+
+builtins.open = _block_io
+resources.files = _block_io
+
+rule = timezoneinfo.read_rule("America/Los_Angeles")
+assert rule is not None and rule.std.name == "PST"
+
+tz_info = timezoneinfo.read_tzinfo("America/Los_Angeles")
+assert str(tz_info) == "America/Los_Angeles"
+
+vtimezone = Timezone.from_tzif("America/Los_Angeles")
+assert vtimezone.tz_id == "America/Los_Angeles"
+
+try:
+    timezoneinfo.read("America/Los_Angeles")
+except RuntimeError as err:
+    assert "unexpected runtime disk I/O" in str(err)
+else:
+    raise AssertionError("expected full read() to load transitions on demand")
+"""
+    subprocess.run([sys.executable, "-c", script], check=True)
+
+
+def test_dst_caches_transitions_per_year() -> None:
+    """TzInfo.dst() should compute year transitions at most once per (rule_date, year)."""
     tz = timezoneinfo.read_tzinfo("America/Los_Angeles")
-
-    original_as_rrule = tz_rule.RuleDate.as_rrule
-    call_count = 0
-
-    def counting_as_rrule(self, dtstart=None):  # type: ignore[no-untyped-def]
-        nonlocal call_count
-        call_count += 1
-        return original_as_rrule(self, dtstart)
-
-    with patch.object(tz_rule.RuleDate, "as_rrule", counting_as_rrule):
+    timezoneinfo._get_rule_date_transition.cache_clear()
+    try:
         # Hammer dst() with many datetimes in only two distinct years.
         for _ in range(1000):
             tz.dst(datetime.datetime(2024, 3, 15, 12, 0, 0))
             tz.dst(datetime.datetime(2024, 11, 15, 12, 0, 0))
             tz.dst(datetime.datetime(2025, 3, 15, 12, 0, 0))
             tz.dst(datetime.datetime(2025, 11, 15, 12, 0, 0))
+        info = timezoneinfo._get_rule_date_transition.cache_info()
+    finally:
+        timezoneinfo._get_rule_date_transition.cache_clear()
 
-    # Two distinct years * two transition rules (dst_start + dst_end) = 4.
-    assert call_count <= 4, (
-        f"RuleDate.as_rrule called {call_count} times; expected <= 4 "
-        "(once per (year, transition)). The per-year cache in "
-        "TzInfo.dst() appears to be broken, which causes severe "
-        "performance regressions for large calendars."
-    )
+    # Two distinct years * two transition rules (dst_start + dst_end) = 4 misses;
+    # 1000 iterations * 4 dst() calls * 2 transitions = 8000 total lookups.
+    assert info.misses == 4
+    assert info.hits == 7996
+
+
+@pytest.mark.parametrize(
+    ("tz_str", "transition"),
+    [
+        pytest.param(
+            "STD0DST-1,M2.5.4/2,M10.5.0/2",
+            datetime.datetime(2024, 2, 29, 2, 0),
+            id="leap-feb-5th-thursday",
+        ),
+        pytest.param(
+            "STD0DST-1,M2.5.0/2,M10.5.0/2",
+            datetime.datetime(2024, 2, 25, 2, 0),
+            id="leap-feb-4th-sunday",
+        ),
+        pytest.param(
+            "STD0DST-1,M2.5.6/2,M10.5.0/2",
+            datetime.datetime(2025, 2, 22, 2, 0),
+            id="non-leap-feb-4th-saturday",
+        ),
+        pytest.param(
+            "STD0DST-1,M3.3.1/2,M10.5.0/2",
+            datetime.datetime(2024, 3, 18, 2, 0),
+            id="week-3-monday",
+        ),
+    ],
+)
+def test_tzinfo_rule_date_calendar_edges(
+    tz_str: str,
+    transition: datetime.datetime,
+) -> None:
+    """Verify TzInfo DST transitions for February leap/non-leap and week-3 rules."""
+    tz = timezoneinfo.TzInfo(tz_rule.parse_tz_rule(tz_str))
+    before = transition - datetime.timedelta(minutes=1)
+    after = transition + datetime.timedelta(hours=1)
+    assert tz.utcoffset(before) == datetime.timedelta(0)
+    assert tz.utcoffset(after) == datetime.timedelta(hours=1)
 
 
 @pytest.mark.benchmark(min_rounds=1, warmup=False)
 def test_benchmark_dst_repeated_calls(benchmark: Any) -> None:
     """Benchmark TzInfo.dst() across repeated calls within the same year.
 
-    With the per-year cache in place, ``dst()`` should be effectively
+    With the per-year cache in place, `dst()` should be effectively
     O(1) after the first call for a given year. Without it, every call
-    rebuilt two ``dateutil.rrule.rrule`` instances. This benchmark
+    rebuilt two `dateutil.rrule.rrule` instances. This benchmark
     exercises the hot path and is intended to surface regressions in
     the cache.
     """
@@ -407,11 +554,11 @@ _TZDATA_ZONES = sorted(
 def test_tzinfo_posix_rule_parity_with_zoneinfo(key: str) -> None:
     """Verify our timezone rules agree with Python's ZoneInfo for every IANA zone.
 
-    Checks each timezone bundled in ``tzdata`` around its daylight-saving
+    Checks each timezone bundled in `tzdata` around its daylight-saving
     transitions (plus four dates across the year) to catch off-by-one-day or
     offset bugs. Uses year 2090 so both implementations are running their
     recurring rule (after all hardcoded historical/Ramadan transition tables
-    end), and loads ``ZoneInfo`` from the same ``tzdata`` files to avoid
+    end), and loads `ZoneInfo` from the same `tzdata` files to avoid
     mismatches with the host OS timezone database.
     """
     result = timezoneinfo.read(key)
@@ -486,3 +633,57 @@ def test_tzinfo_local_fold_parity_with_zoneinfo(key: str) -> None:
                         (wall.isoformat(), fold, d_tz.utcoffset(), d_zi.utcoffset())
                     )
     assert mismatches == [], f"{key} local fold mismatches: {mismatches[:5]}"
+
+
+def test_resolve_tzinfo_extended_returns_zoneinfo() -> None:
+    """Extended Windows aliases resolve to historically accurate ZoneInfo."""
+    tz = timezoneinfo.resolve_tzinfo("Eastern Standard Time", extended=True)
+    assert isinstance(tz, zoneinfo.ZoneInfo)
+    assert tz.key == "America/New_York"
+    # Pre-2007 US DST ended on the last Sunday of October; a POSIX-footer-only
+    # TzInfo would wrongly report EDT (-04:00) on 2005-11-01.
+    historical = datetime.datetime(2005, 11, 1, 12, 0, tzinfo=tz)
+    assert historical.utcoffset() == datetime.timedelta(hours=-5)
+
+
+def test_resolve_tzinfo_allow_invalid() -> None:
+    """resolve_tzinfo returns None when allow_invalid=True and raises otherwise."""
+    assert timezoneinfo.resolve_tzinfo("Invalid/Zone", allow_invalid=True) is None
+    with pytest.raises(
+        timezoneinfo.TimezoneInfoError, match="Unable to resolve timezone: Invalid/Zone"
+    ):
+        timezoneinfo.resolve_tzinfo("Invalid/Zone")
+
+
+def test_tzif_ignores_parse_context() -> None:
+    """Low-level tzif functions require explicit flags rather than reading ParseContext."""
+    with (
+        timezone_compat.enable_extended_timezones(),
+        timezone_compat.enable_allow_invalid_timezones(),
+    ):
+        with pytest.raises(timezoneinfo.TimezoneInfoError):
+            timezoneinfo.read("Eastern Standard Time")
+        with pytest.raises(timezoneinfo.TimezoneInfoError):
+            timezoneinfo.read_tzinfo("Eastern Standard Time")
+        with pytest.raises(timezoneinfo.TimezoneInfoError):
+            timezoneinfo.resolve_tzinfo("Eastern Standard Time")
+        with pytest.raises(timezoneinfo.TimezoneInfoError):
+            timezoneinfo.resolve_tzinfo("Invalid/Zone")
+        assert "Eastern Standard Time" not in timezoneinfo.available_timezones()
+
+    assert timezoneinfo.read("Eastern Standard Time", extended=True).rule is not None
+    assert (
+        str(timezoneinfo.read_tzinfo("Eastern Standard Time", extended=True))
+        == "America/New_York"
+    )
+    assert (
+        str(
+            timezoneinfo.read_tzinfo(
+                "Eastern Standard Time", resolved_key_as_name=False, extended=True
+            )
+        )
+        == "Eastern Standard Time"
+    )
+    assert "Eastern Standard Time" in timezoneinfo.available_timezones(
+        include_extended=True
+    )

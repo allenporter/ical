@@ -21,14 +21,14 @@ from .common import (
     is_legacy_segment,
     is_override,
 )
-from .registry import check_state, check_transition
+from .registry import ALGEBRAIC_INVARIANTS, check_state, check_transition
 from .schema import SpecInvariant, load_invariants
 from ..operation_schema import scenario_operations
 from ..oracle.canonical import DEFAULT_DTSTAMP
 from ..oracle.policy import PolicyConfig, StoreError
 from ..oracle.store import ReferenceStore
 
-ALL_INVARIANTS: list[SpecInvariant] = load_invariants()
+ALL_INVARIANTS: list[SpecInvariant] = [*load_invariants(), *ALGEBRAIC_INVARIANTS]
 _SIMPLE_OPS = {"add": "add", "add_todo": "add", "edit": "edit", "delete": "delete"}
 
 

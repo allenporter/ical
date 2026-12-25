@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Generator
 import datetime
 import itertools
 import json
+import logging
 import sys
 import textwrap
 import pathlib
@@ -19,9 +20,17 @@ from syrupy import SnapshotAssertion
 
 from ical.calendar import Calendar
 from ical.calendar_stream import CalendarStream, EncodeOptions, IcsCalendarStream
+from ical.compat import (
+    CompatOptions,
+    allow_partial_parse,
+    enable_compat_mode,
+    with_compat_options,
+)
+from ical.component import ComponentModel
 from ical.event import Event
 from ical.exceptions import CalendarFetchError, CalendarParseError
 from ical.store import TodoStore
+from ical.types import ExtraComponent, ExtraProperty, ExtraPropertyParameter
 
 MAX_ITERATIONS = 30
 TESTDATA_PATH = pathlib.Path("tests/testdata/")
@@ -245,9 +254,10 @@ def test_invalid_ics(content: str) -> None:
     """
     with pytest.raises(
         CalendarParseError,
-        match=r"^Calendar contents are not valid ICS format, see the detailed_error for more information$",
-    ):
+        match=r"^Calendar contents are not valid ICS format, see the detailed_error for more information \(line \d+\)$",
+    ) as exc_info:
         IcsCalendarStream.calendar_from_ics(content)
+    assert exc_info.value.line_number in (1, 2)
 
 
 def test_component_failure() -> None:
@@ -543,3 +553,980 @@ def test_calendar_stream_ics_crlf_multi_calendar() -> None:
     assert "END:VCALENDAR\r\nBEGIN:VCALENDAR\r\n" in crlf_ics
     assert "\r\n\r\n" not in crlf_ics
     assert len(CalendarStream.from_ics(crlf_ics).calendars) == 2
+
+
+def test_parse_error_reports_uid_for_invalid_event() -> None:
+    """Validation error on a VEVENT includes its UID in message and attribute."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "UID:good-1\n"
+        "DTSTART:20260501T090000Z\n"
+        "DTEND:20260501T100000Z\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:abc-123\n"
+        "DTSTART:NOT-A-DATE\n"
+        "DTEND:20260501T100000Z\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with pytest.raises(CalendarParseError) as exc_info:
+        IcsCalendarStream.calendar_from_ics(ics)
+    assert exc_info.value.uid == "abc-123"
+    assert "(uid=abc-123)" in str(exc_info.value)
+
+
+def test_parse_error_reports_uid_for_invalid_vtodo_dtstart() -> None:
+    """Malformed VTODO DTSTART still raises CalendarParseError with UID."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VTODO\n"
+        "UID:todo-42\n"
+        "DTSTART:NOT-A-DATE\n"
+        "END:VTODO\n"
+        "END:VCALENDAR\n"
+    )
+    with pytest.raises(CalendarParseError) as exc_info:
+        IcsCalendarStream.calendar_from_ics(ics)
+    assert exc_info.value.uid == "todo-42"
+    assert "(uid=todo-42)" in str(exc_info.value)
+
+
+def test_direct_model_error_includes_uid() -> None:
+    """Direct Event construction error includes UID context."""
+    with pytest.raises(CalendarParseError) as exc_info:
+        Event(
+            uid="direct-1",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0),
+            dtend=datetime.date(2026, 5, 2),
+        )
+    assert exc_info.value.uid == "direct-1"
+    assert exc_info.value.line_number is None
+    assert "(uid=direct-1)" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    ("bad_component", "expected_log"),
+    [
+        pytest.param(
+            "BEGIN:VEVENT\n"
+            "UID:bad-event-dtstart\n"
+            "DTSTART:NOT-A-DATE\n"
+            "DTEND:20260501T100000Z\n"
+            "END:VEVENT\n",
+            "Skipping invalid VEVENT component (uid=bad-event-dtstart)",
+            id="vevent-bad-dtstart",
+        ),
+        pytest.param(
+            "BEGIN:VEVENT\nDTSTART:NOT-A-DATE\nDTEND:20260501T100000Z\nEND:VEVENT\n",
+            "Skipping invalid VEVENT component:",
+            id="vevent-missing-uid",
+        ),
+        pytest.param(
+            "BEGIN:VEVENT\n"
+            "UID:bad-event-until\n"
+            "DTSTART:20260501T090000\n"
+            "DTEND:20260501T100000\n"
+            "RRULE:FREQ=DAILY;UNTIL=20260510T090000Z\n"
+            "END:VEVENT\n",
+            "Skipping invalid VEVENT component (uid=bad-event-until)",
+            id="vevent-floating-dtstart-utc-until",
+        ),
+        pytest.param(
+            "BEGIN:VEVENT\n"
+            "UID:bad-event-rrule\n"
+            "DTSTART:20260501T090000Z\n"
+            "DTEND:20260501T100000Z\n"
+            "RRULE:FREQ=BOGUS\n"
+            "END:VEVENT\n",
+            "Skipping invalid VEVENT component (uid=bad-event-rrule)",
+            id="vevent-bad-rrule",
+        ),
+        pytest.param(
+            "BEGIN:VTODO\nUID:bad-todo\nDTSTART:NOT-A-DATE\nEND:VTODO\n",
+            "Skipping invalid VTODO component (uid=bad-todo)",
+            id="vtodo-bad-dtstart",
+        ),
+        pytest.param(
+            "BEGIN:VJOURNAL\nUID:bad-journal\nDTSTART:NOT-A-DATE\nEND:VJOURNAL\n",
+            "Skipping invalid VJOURNAL component (uid=bad-journal)",
+            id="vjournal-bad-dtstart",
+        ),
+        pytest.param(
+            "BEGIN:VFREEBUSY\nUID:bad-fb\nDTSTART:20260501T090000\nEND:VFREEBUSY\n",
+            "Skipping invalid VFREEBUSY component (uid=bad-fb)",
+            id="vfreebusy-non-utc",
+        ),
+    ],
+)
+def test_allow_partial_parse_isolates_component_failures(
+    bad_component: str,
+    expected_log: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Malformed top-level components are skipped and logged while siblings survive."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        f"{bad_component}"
+        "BEGIN:VEVENT\n"
+        "UID:good-event\n"
+        "DTSTART:20260502T090000Z\n"
+        "DTEND:20260502T100000Z\n"
+        "SUMMARY:Surviving Event\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    # Strict default still raises CalendarParseError.
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+    with caplog.at_level(logging.WARNING), allow_partial_parse():
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.summary for e in calendar.timeline] == ["Surviving Event"]
+    assert expected_log in caplog.text
+
+
+def test_allow_partial_parse_isolates_overflow_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Date/timezone OverflowError inside one VEVENT is skipped rather than crashing."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "UID:bad-overflow\n"
+        "DTSTART;TZID=Asia/Tokyo:00010101T000000\n"
+        "DTEND;TZID=Asia/Tokyo:00010101T010000\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:good-event\n"
+        "DTSTART:20260502T090000Z\n"
+        "DTEND:20260502T100000Z\n"
+        "SUMMARY:Surviving Event\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with caplog.at_level(logging.WARNING), allow_partial_parse():
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.summary for e in calendar.timeline] == ["Surviving Event"]
+    assert "Skipping invalid VEVENT component (uid=bad-overflow)" in caplog.text
+
+
+def test_allow_partial_parse_drops_invalid_valarm_and_keeps_event(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A malformed VALARM is dropped while its enclosing VEVENT and valid alarms survive."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "UID:event-with-alarms\n"
+        "DTSTART:20260501T090000Z\n"
+        "DTEND:20260501T100000Z\n"
+        "SUMMARY:Important Meeting\n"
+        "BEGIN:VALARM\n"
+        "ACTION:DISPLAY\n"
+        "TRIGGER:-PT15M\n"
+        "END:VALARM\n"
+        "BEGIN:VALARM\n"
+        "UID:alarm-bad-param\n"
+        "ACTION:DISPLAY\n"
+        "DESCRIPTION:Broken trigger\n"
+        "TRIGGER;RELATED=START,END:-PT5M\n"
+        "END:VALARM\n"
+        "BEGIN:VALARM\n"
+        "ACTION:DISPLAY\n"
+        "DESCRIPTION:Good reminder\n"
+        "TRIGGER:-PT10M\n"
+        "END:VALARM\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+    with caplog.at_level(logging.WARNING), allow_partial_parse():
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.summary for e in calendar.timeline] == ["Important Meeting"]
+    assert [a.description for a in calendar.events[0].alarm] == ["Good reminder"]
+    assert "Skipping invalid VALARM component:" in caplog.text
+    assert "Skipping invalid VALARM component (uid=alarm-bad-param)" in caplog.text
+
+
+def test_allow_partial_parse_drops_invalid_valarm_and_keeps_todo(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A malformed VALARM inside a VTODO is dropped while the VTODO survives."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VTODO\n"
+        "UID:todo-with-alarm\n"
+        "SUMMARY:Buy Milk\n"
+        "BEGIN:VALARM\n"
+        "ACTION:DISPLAY\n"
+        "TRIGGER:-PT15M\n"
+        "END:VALARM\n"
+        "END:VTODO\n"
+        "END:VCALENDAR\n"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+    with caplog.at_level(logging.WARNING), allow_partial_parse():
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert [t.summary for t in calendar.todos] == ["Buy Milk"]
+    assert calendar.todos[0].alarms == []
+    assert "Skipping invalid VALARM component:" in caplog.text
+
+
+def test_allow_partial_parse_malformed_vtimezone_falls_back_to_iana(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Broken VTIMEZONE is skipped; IANA TZID falls back while custom TZID fails."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VTIMEZONE\n"
+        "TZID:America/Chicago\n"
+        "END:VTIMEZONE\n"
+        "BEGIN:VTIMEZONE\n"
+        "TZID:Custom/Broken\n"
+        "END:VTIMEZONE\n"
+        "BEGIN:VEVENT\n"
+        "UID:iana-event\n"
+        "DTSTART;TZID=America/Chicago:20260501T090000\n"
+        "DTEND;TZID=America/Chicago:20260501T100000\n"
+        "SUMMARY:Chicago Event\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:custom-broken-event\n"
+        "DTSTART;TZID=Custom/Broken:20260501T090000\n"
+        "DTEND;TZID=Custom/Broken:20260501T100000\n"
+        "SUMMARY:Unresolvable Event\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with caplog.at_level(logging.WARNING), allow_partial_parse():
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.summary for e in calendar.timeline] == ["Chicago Event"]
+    dtstart = calendar.events[0].dtstart
+    assert isinstance(dtstart, datetime.datetime)
+    assert str(dtstart.tzinfo) == "America/Chicago"
+    assert "Skipping invalid VTIMEZONE component (tzid=America/Chicago)" in caplog.text
+    assert "Skipping invalid VTIMEZONE component (tzid=Custom/Broken)" in caplog.text
+    assert "Skipping invalid VEVENT component (uid=custom-broken-event)" in caplog.text
+
+
+def test_allow_partial_parse_valid_custom_vtimezone_with_x_wr_timezone() -> None:
+    """Valid custom VTIMEZONE resolves via X-WR-TIMEZONE alongside skipped events."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "X-WR-TIMEZONE:Custom/MyZone\n"
+        "BEGIN:VTIMEZONE\n"
+        "TZID:Custom/MyZone\n"
+        "BEGIN:STANDARD\n"
+        "DTSTART:19701101T020000\n"
+        "TZOFFSETFROM:+0300\n"
+        "TZOFFSETTO:+0200\n"
+        "END:STANDARD\n"
+        "END:VTIMEZONE\n"
+        "BEGIN:VEVENT\n"
+        "UID:custom-tz-event\n"
+        "DTSTART:20260501T090000\n"
+        "DTEND:20260501T100000\n"
+        "SUMMARY:Custom Zone Event\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:bad-event\n"
+        "DTSTART:NOT-A-DATE\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with allow_partial_parse():
+        cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert [tz.tz_id for tz in cal.timezones] == ["Custom/MyZone"]
+    assert [e.summary for e in cal.timeline] == ["Custom Zone Event"]
+    dtstart = cal.events[0].dtstart
+    assert isinstance(dtstart, datetime.datetime)
+    assert dtstart.utcoffset() == datetime.timedelta(hours=2)
+
+
+def test_allow_partial_parse_x_wr_timezone_fallback_after_broken_vtimezone() -> None:
+    """Malformed VTIMEZONE for X-WR-TIMEZONE falls back to synthesized TZif zone."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "X-WR-TIMEZONE:America/Chicago\n"
+        "BEGIN:VTIMEZONE\n"
+        "TZID:America/Chicago\n"
+        "END:VTIMEZONE\n"
+        "BEGIN:VEVENT\n"
+        "UID:floating-event\n"
+        "DTSTART:20260501T090000\n"
+        "DTEND:20260501T100000\n"
+        "SUMMARY:Floating In Chicago\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with allow_partial_parse():
+        cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert [tz.tz_id for tz in cal.timezones] == ["America/Chicago"]
+    dtstart = cal.events[0].dtstart
+    assert isinstance(dtstart, datetime.datetime)
+    assert str(dtstart.tzinfo) == "America/Chicago"
+
+
+def test_allow_partial_parse_keeps_orphaned_recurrence_override() -> None:
+    """When a recurring master fails validation, its valid RECURRENCE-ID override survives."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "UID:series-1\n"
+        "DTSTART:20260501T090000Z\n"
+        "DTEND:20260501T100000Z\n"
+        "RRULE:FREQ=INVALID\n"
+        "SUMMARY:Broken Master\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:series-1\n"
+        "RECURRENCE-ID:20260502T090000Z\n"
+        "DTSTART:20260502T110000Z\n"
+        "DTEND:20260502T120000Z\n"
+        "SUMMARY:Standalone Override\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with allow_partial_parse():
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.summary for e in calendar.timeline] == ["Standalone Override"]
+    reparsed = IcsCalendarStream.calendar_from_ics(
+        IcsCalendarStream.calendar_to_ics(calendar)
+    )
+    assert [e.summary for e in reparsed.timeline] == ["Standalone Override"]
+
+
+def test_allow_partial_parse_composes_with_enable_compat_mode() -> None:
+    """allow_partial_parse composes with enable_compat_mode without enabling it by default."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//Microsoft Exchange Server 2010//EN\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "UID:ex-series\n"
+        "DTSTART:20260501T090000Z\n"
+        "DTEND:20260501T100000Z\n"
+        "RRULE:FREQ=DAILY;COUNT=3\n"
+        "SUMMARY:Master\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:ex-series\n"
+        "RECURRENCE-ID:20260502T000000Z\n"
+        "DTSTART:20260502T110000Z\n"
+        "DTEND:20260502T120000Z\n"
+        "SUMMARY:Moved\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:ex-bad\n"
+        "DTSTART:NOT-A-DATE\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    # enable_compat_mode alone remains strict on unrecoverable components.
+    with pytest.raises(CalendarParseError), enable_compat_mode(ics):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+    with enable_compat_mode(ics), allow_partial_parse():
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.summary for e in calendar.timeline] == ["Master", "Moved", "Master"]
+
+
+@pytest.mark.parametrize(
+    ("header_lines", "match"),
+    [
+        pytest.param(
+            "X-WR-TIMEZONE:America/New_York\nX-WR-TIMEZONE:Europe/London\n",
+            "Expected one value for field",
+            id="duplicate-x-wr-timezone",
+        ),
+        pytest.param(
+            "LAST-MODIFIED:NOT-A-DATE\n",
+            "Failed to parse CALENDAR",
+            id="invalid-last-modified",
+        ),
+        pytest.param(
+            "VTIMEZONE:bogus\n",
+            "VTIMEZONE must be a component block",
+            id="vtimezone-as-property",
+        ),
+        pytest.param(
+            "VEVENT:bogus\n",
+            "VEVENT must be a component block",
+            id="vevent-as-property",
+        ),
+    ],
+)
+def test_allow_partial_parse_rejects_invalid_calendar_header(
+    header_lines: str, match: str
+) -> None:
+    """Invalid VCALENDAR headers and component-named properties still raise."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        f"{header_lines}"
+        "BEGIN:VEVENT\n"
+        "UID:good\n"
+        "DTSTART:20260501T090000Z\n"
+        "DTEND:20260501T100000Z\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with pytest.raises(CalendarParseError, match=match), allow_partial_parse():
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_allow_partial_parse_multi_calendar_stream() -> None:
+    """CalendarStream.from_ics isolates bad components independently per calendar."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "UID:bad-1\n"
+        "DTSTART:NOT-A-DATE\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:good-1\n"
+        "DTSTART:20260501T090000Z\n"
+        "DTEND:20260501T100000Z\n"
+        "SUMMARY:Cal 1 Event\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "UID:good-2\n"
+        "DTSTART:20260502T090000Z\n"
+        "DTEND:20260502T100000Z\n"
+        "SUMMARY:Cal 2 Event\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with allow_partial_parse():
+        stream = CalendarStream.from_ics(ics)
+    assert [[e.summary for e in cal.timeline] for cal in stream.calendars] == [
+        ["Cal 1 Event"],
+        ["Cal 2 Event"],
+    ]
+
+
+def test_ics_calendar_stream_inherits_component_model_config() -> None:
+    """IcsCalendarStream inherits ComponentModel.model_config unchanged."""
+    assert IcsCalendarStream.model_config == ComponentModel.model_config
+    stream = IcsCalendarStream(calendars=[Calendar()])
+    assert len(stream.calendars) == 1
+
+
+_UNKNOWN_SUBCOMPONENTS_ICS = textwrap.dedent(
+    """\
+    BEGIN:VCALENDAR
+    PRODID:-//example//1.2.3
+    VERSION:2.0
+    BEGIN:VAVAILABILITY
+    UID:avail-1
+    X-A:first
+    X-B;LANGUAGE=en:second
+    X-A:third
+    BEGIN:AVAILABLE
+    UID:slot-1
+    DTSTART:20260101T090000Z
+    END:AVAILABLE
+    END:VAVAILABILITY
+    BEGIN:VPOLL
+    END:VPOLL
+    BEGIN:VEVENT
+    UID:ev-1
+    DTSTART:20260101T100000Z
+    DTEND:20260101T110000Z
+    SUMMARY:Standup
+    END:VEVENT
+    END:VCALENDAR"""
+)
+
+
+def test_unknown_subcomponents_preserved_and_round_tripped_ics() -> None:
+    """Unknown VCALENDAR sub-components preserve order, nesting, and ICS output."""
+    calendar = IcsCalendarStream.calendar_from_ics(_UNKNOWN_SUBCOMPONENTS_ICS)
+    assert [e.summary for e in calendar.timeline] == ["Standup"]
+    assert calendar.extra_components == [
+        ExtraComponent(
+            name="vavailability",
+            properties=[
+                ExtraProperty(name="uid", value="avail-1"),
+                ExtraProperty(name="x-a", value="first"),
+                ExtraProperty(
+                    name="x-b",
+                    value="second",
+                    params=[ExtraPropertyParameter(name="LANGUAGE", values=["en"])],
+                ),
+                ExtraProperty(name="x-a", value="third"),
+            ],
+            components=[
+                ExtraComponent(
+                    name="available",
+                    properties=[
+                        ExtraProperty(name="uid", value="slot-1"),
+                        ExtraProperty(name="dtstart", value="20260101T090000Z"),
+                    ],
+                )
+            ],
+        ),
+        ExtraComponent(name="vpoll"),
+    ]
+
+    output_ics = IcsCalendarStream.calendar_to_ics(calendar)
+    reparsed = IcsCalendarStream.calendar_from_ics(output_ics)
+    assert reparsed.extra_components == calendar.extra_components
+    assert (
+        "BEGIN:VAVAILABILITY\nUID:avail-1\nX-A:first\nX-B;LANGUAGE=en:second\nX-A:third"
+        in output_ics
+    )
+    assert "BEGIN:VPOLL\nEND:VPOLL" in output_ics
+
+
+def test_unknown_subcomponents_round_trip_crlf() -> None:
+    """CRLF encoding preserves unknown sub-components with CRLF delimiters."""
+    calendar = IcsCalendarStream.calendar_from_ics(_UNKNOWN_SUBCOMPONENTS_ICS)
+    crlf_ics = IcsCalendarStream.calendar_to_ics(
+        calendar, options=EncodeOptions(crlf=True)
+    )
+    assert "BEGIN:VAVAILABILITY\r\nUID:avail-1\r\n" in crlf_ics
+    assert "\n" not in crlf_ics.replace("\r\n", "")
+    assert IcsCalendarStream.calendar_from_ics(crlf_ics).extra_components == (
+        calendar.extra_components
+    )
+
+
+def test_unknown_subcomponents_round_trip_json() -> None:
+    """JSON serialization preserves extra_components and omits it when unset."""
+    calendar = IcsCalendarStream.calendar_from_ics(_UNKNOWN_SUBCOMPONENTS_ICS)
+    data = json.loads(
+        IcsCalendarStream(vcalendar=[calendar]).model_dump_json(
+            exclude_unset=True, exclude_none=True
+        )
+    )
+    validated_stream = CalendarStream.model_validate(data)
+    assert validated_stream.calendars[0].extra_components == calendar.extra_components
+
+    plain_calendar = IcsCalendarStream.calendar_from_ics(ICS_CONTENT)
+    plain_data = json.loads(
+        plain_calendar.model_dump_json(exclude_unset=True, exclude_none=True)
+    )
+    assert "extra_components" not in plain_data
+
+
+def test_unknown_subcomponents_preserved_by_copy_and_validate() -> None:
+    """copy_and_validate preserves extra_components on Calendar."""
+    calendar = IcsCalendarStream.calendar_from_ics(_UNKNOWN_SUBCOMPONENTS_ICS)
+    copied = calendar.copy_and_validate({})
+    assert copied.extra_components == calendar.extra_components
+
+
+def test_unknown_subcomponents_do_not_collide_with_calendar_fields() -> None:
+    """Unknown sub-components sharing property or field names are kept distinct."""
+    ics = textwrap.dedent(
+        """\
+        BEGIN:VCALENDAR
+        PRODID:-//example//1.2.3
+        VERSION:2.0
+        NAME:Team
+        X-FOO:prop-val
+        BEGIN:NAME
+        UID:name-comp
+        END:NAME
+        BEGIN:EVENTS
+        UID:events-comp
+        END:EVENTS
+        BEGIN:X-FOO
+        UID:foo-comp
+        END:X-FOO
+        BEGIN:VEVENT
+        UID:ev-1
+        DTSTART:20260101T100000Z
+        DTEND:20260101T110000Z
+        SUMMARY:Real Event
+        END:VEVENT
+        END:VCALENDAR"""
+    )
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert calendar.name == ["Team"]
+    assert calendar.extras == [ExtraProperty(name="x-foo", value="prop-val")]
+    assert [e.summary for e in calendar.events] == ["Real Event"]
+    assert [c.name for c in calendar.extra_components] == ["name", "events", "x-foo"]
+
+
+def test_default_from_ics_ignores_stray_root_component() -> None:
+    """Default non-strict parsing continues to ignore non-VCALENDAR root components."""
+    ics = textwrap.dedent(
+        """\
+        BEGIN:VCALENDAR
+        PRODID:-//example//1.2.3
+        VERSION:2.0
+        END:VCALENDAR
+        BEGIN:VEVENT
+        UID:stray-1
+        END:VEVENT"""
+    )
+    stream = CalendarStream.from_ics(ics)
+    assert len(stream.calendars) == 1
+
+
+@pytest.mark.parametrize(
+    ("content", "match"),
+    [
+        pytest.param("", "Calendar stream is empty", id="empty-string"),
+        pytest.param("\r\n\r\n", "Calendar stream is empty", id="blank-lines"),
+        pytest.param(
+            "BEGIN:VEVENT\nUID:root-event\nEND:VEVENT\n",
+            "Unsupported component VEVENT inside STREAM",
+            id="non-vcalendar-root-only",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\nEND:VCALENDAR\n"
+            "BEGIN:VEVENT\nUID:stray\nEND:VEVENT\n",
+            "Unsupported component VEVENT inside STREAM",
+            id="vcalendar-plus-stray-root-vevent",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:VAVAILABILITY\nUID:avail-1\nEND:VAVAILABILITY\n"
+            "END:VCALENDAR\n",
+            "Unsupported component VAVAILABILITY inside VCALENDAR",
+            id="unknown-vavailability",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:X-CUSTOM\nUID:custom-1\nEND:X-CUSTOM\n"
+            "END:VCALENDAR\n",
+            "Unsupported component X-CUSTOM inside VCALENDAR",
+            id="unknown-x-component",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:V_BAD\nEND:V_BAD\n"
+            "END:VCALENDAR\n",
+            "Unsupported component V_BAD inside VCALENDAR",
+            id="invalid-component-name",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "VEVENT:bogus\n"
+            "END:VCALENDAR\n",
+            "VEVENT must be a component block",
+            id="component-named-property",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:VEVENT\nUID:ev-1\nDTSTART:20260101T100000Z\n"
+            "BEGIN:X-SUB\nEND:X-SUB\nEND:VEVENT\nEND:VCALENDAR\n",
+            "Unsupported component X-SUB inside VEVENT",
+            id="nested-unknown-subcomponent-in-vevent",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:VEVENT\nUID:ev-1\nDTSTART:20260101T100000Z\n"
+            "VALARM:bogus\nEND:VEVENT\nEND:VCALENDAR\n",
+            "VALARM must be a component block",
+            id="nested-component-named-property-in-vevent",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\nEND:VCALENDAR\n"
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:VPOLL\nEND:VPOLL\nEND:VCALENDAR\n",
+            "Unsupported component VPOLL inside VCALENDAR",
+            id="second-calendar-unknown-component",
+        ),
+    ],
+)
+def test_strict_from_ics_rejects_invalid_envelopes(content: str, match: str) -> None:
+    """strict=True rejects empty streams, bad roots, and unknown VCALENDAR entries."""
+    with pytest.raises(CalendarParseError, match=match):
+        CalendarStream.from_ics(content, strict=True)
+    with pytest.raises(CalendarParseError, match=match):
+        IcsCalendarStream.calendar_from_ics(content, strict=True)
+
+
+_STRICT_VALID_ICS = textwrap.dedent(
+    """\
+    BEGIN:VCALENDAR
+    PRODID:-//example//1.2.3
+    VERSION:2.0
+    X-WR-CALNAME:Work
+    BEGIN:VEVENT
+    UID:ev-1
+    DTSTART:20260101T100000Z
+    DTEND:20260101T110000Z
+    SUMMARY:Strict Event
+    END:VEVENT
+    END:VCALENDAR"""
+)
+
+
+def test_strict_from_ics_accepts_valid_calendar() -> None:
+    """strict=True accepts a valid VCALENDAR with unknown properties."""
+    calendar = IcsCalendarStream.calendar_from_ics(_STRICT_VALID_ICS, strict=True)
+    assert [e.summary for e in calendar.timeline] == ["Strict Event"]
+    assert calendar.extras == [ExtraProperty(name="x-wr-calname", value="Work")]
+
+
+def test_strict_from_ics_multiple_calendars() -> None:
+    """strict=True accepts multi-calendar streams only via CalendarStream.from_ics."""
+    multi_ics = f"{_STRICT_VALID_ICS}\n{_STRICT_VALID_ICS}\n"
+    stream = CalendarStream.from_ics(multi_ics, strict=True)
+    assert len(stream.calendars) == 2
+    with pytest.raises(CalendarParseError, match="more than one calendar"):
+        IcsCalendarStream.calendar_from_ics(multi_ics, strict=True)
+
+
+def test_strict_from_ics_composes_with_allow_partial_parse() -> None:
+    """strict=True still rejects unknown components while partial parse skips bad events."""
+    unknown_ics = (
+        "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+        "BEGIN:VPOLL\nEND:VPOLL\nEND:VCALENDAR\n"
+    )
+    with pytest.raises(CalendarParseError, match="VPOLL"), allow_partial_parse():
+        IcsCalendarStream.calendar_from_ics(unknown_ics, strict=True)
+
+    bad_event_ics = (
+        "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+        "BEGIN:VEVENT\nUID:bad\nDTSTART:NOT-A-DATE\nEND:VEVENT\n"
+        "BEGIN:VEVENT\nUID:good\nDTSTART:20260101T100000Z\n"
+        "DTEND:20260101T110000Z\nSUMMARY:Good\nEND:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with allow_partial_parse():
+        calendar = IcsCalendarStream.calendar_from_ics(bad_event_ics, strict=True)
+    assert [e.summary for e in calendar.timeline] == ["Good"]
+
+
+_STRICT_UID_COMPONENTS = [
+    pytest.param(
+        "VEVENT",
+        "events",
+        "DTSTART:20260501T090000Z\nDTEND:20260501T100000Z\n",
+        id="vevent",
+    ),
+    pytest.param("VTODO", "todos", "SUMMARY:Task\n", id="vtodo"),
+    pytest.param("VJOURNAL", "journal", "SUMMARY:Note\n", id="vjournal"),
+    pytest.param(
+        "VFREEBUSY",
+        "freebusy",
+        "DTSTART:20260501T090000Z\nDTEND:20260501T100000Z\n",
+        id="vfreebusy",
+    ),
+]
+
+
+def _wrap_ics_component(component_type: str, body: str) -> str:
+    return (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        f"BEGIN:{component_type}\n"
+        f"{body}"
+        f"END:{component_type}\n"
+        "END:VCALENDAR\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("component_type", "attr", "extra_lines"), _STRICT_UID_COMPONENTS
+)
+def test_default_parsing_still_synthesizes_uid(
+    component_type: str, attr: str, extra_lines: str
+) -> None:
+    """By default (allow_missing_uid=True), missing UID synthesizes a non-empty UID."""
+    cal = IcsCalendarStream.calendar_from_ics(
+        _wrap_ics_component(component_type, extra_lines)
+    )
+    components = getattr(cal, attr)
+    assert len(components) == 1
+    assert components[0].uid
+
+
+@pytest.mark.parametrize(
+    ("component_type", "_attr", "extra_lines"), _STRICT_UID_COMPONENTS
+)
+def test_strict_uid_rejects_missing_uid(
+    component_type: str, _attr: str, extra_lines: str
+) -> None:
+    """allow_missing_uid=False rejects VEVENT, VTODO, VJOURNAL, and VFREEBUSY without UID."""
+    ics = _wrap_ics_component(component_type, extra_lines)
+    with (
+        pytest.raises(CalendarParseError, match="UID is required"),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.parametrize(
+    ("uid_line", "match"),
+    [
+        pytest.param("UID:\n", "UID must not be empty", id="empty"),
+        pytest.param("UID:   \n", "UID must not be empty", id="spaces-only"),
+        pytest.param("UID:\t\n", "UID must not be empty", id="tab-only"),
+        pytest.param("UID:\\n\n", "UID must not be empty", id="escaped-newline"),
+        pytest.param(
+            "UID;VALUE=TEXT:\n", "UID must not be empty", id="value-text-empty"
+        ),
+        pytest.param("UID;VALUE=URI:\n", "UID must not be empty", id="value-uri-empty"),
+        pytest.param(
+            "UID;VALUE=INTEGER:123\n",
+            "Input should be a valid string",
+            id="value-integer",
+        ),
+        pytest.param(
+            "UID:first\nUID:second\n",
+            "Expected one value for field: uid",
+            id="duplicate-uid",
+        ),
+    ],
+)
+def test_strict_uid_rejects_invalid_uid_lines(uid_line: str, match: str) -> None:
+    """allow_missing_uid=False rejects empty, blank, non-string, and duplicate UIDs."""
+    ics = _wrap_ics_component(
+        "VEVENT",
+        f"{uid_line}DTSTART:20260501T090000Z\nDTEND:20260501T100000Z\n",
+    )
+    with (
+        pytest.raises(CalendarParseError, match=match),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.parametrize(
+    ("uid_line", "expected_uid"),
+    [
+        pytest.param("UID:valid-id@example.com\n", "valid-id@example.com", id="plain"),
+        pytest.param("UID:\\;\n", ";", id="escaped-semicolon"),
+        pytest.param(
+            "UID;VALUE=TEXT:explicit-text\n", "explicit-text", id="value-text"
+        ),
+        pytest.param(
+            "UID;VALUE=URI:urn:uuid:12345678-1234-1234-1234-123456789abc\n",
+            "urn:uuid:12345678-1234-1234-1234-123456789abc",
+            id="value-uri",
+        ),
+        pytest.param("UID:  keep-spaces  \n", "  keep-spaces  ", id="padded-preserved"),
+        pytest.param(
+            "UID:long-folded-\r\n uid-value\r\n",
+            "long-folded-uid-value",
+            id="folded-line",
+        ),
+    ],
+)
+def test_strict_uid_accepts_and_roundtrips_valid_uid(
+    uid_line: str, expected_uid: str
+) -> None:
+    """Valid explicit UIDs parse verbatim and round-trip under allow_missing_uid=False."""
+    ics = _wrap_ics_component(
+        "VEVENT",
+        f"{uid_line}DTSTART:20260501T090000Z\nDTEND:20260501T100000Z\n",
+    )
+    with with_compat_options(CompatOptions(allow_missing_uid=False)):
+        cal = IcsCalendarStream.calendar_from_ics(ics)
+        assert cal.events[0].uid == expected_uid
+        reparsed = IcsCalendarStream.calendar_from_ics(
+            IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+        )
+    assert reparsed.events[0].uid == expected_uid
+
+
+def test_strict_uid_allows_vcalendar_without_uid() -> None:
+    """VCALENDAR UID remains optional per RFC 7986 §5.3 under allow_missing_uid=False."""
+    ics = _wrap_ics_component(
+        "VEVENT",
+        "UID:evt-1\nDTSTART:20260501T090000Z\nDTEND:20260501T100000Z\n",
+    )
+    with with_compat_options(CompatOptions(allow_missing_uid=False)):
+        cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert cal.uid is None
+    assert cal.events[0].uid == "evt-1"
+
+
+def test_strict_uid_preserved_across_timezone_and_compat_scopes() -> None:
+    """Calendar timezone propagation and enable_compat_mode preserve allow_missing_uid=False."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//Microsoft Exchange Server 2010//EN\n"
+        "VERSION:2.0\n"
+        "X-WR-TIMEZONE:America/Chicago\n"
+        "BEGIN:VEVENT\n"
+        "DTSTART:20260501T090000\n"
+        "DTEND:20260501T100000\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with (
+        pytest.raises(CalendarParseError, match="UID is required"),
+        enable_compat_mode(ics),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_strict_uid_composes_with_allow_partial_parse(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """allow_partial_parse skips UID-less components while keeping valid siblings."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "DTSTART:20260501T090000Z\n"
+        "DTEND:20260501T100000Z\n"
+        "SUMMARY:Missing UID\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:\n"
+        "DTSTART:20260501T110000Z\n"
+        "DTEND:20260501T120000Z\n"
+        "SUMMARY:Empty UID\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:good-1\n"
+        "DTSTART:20260502T090000Z\n"
+        "DTEND:20260502T100000Z\n"
+        "SUMMARY:Valid Event\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with (
+        caplog.at_level(logging.WARNING),
+        allow_partial_parse(),
+        with_compat_options(CompatOptions(allow_missing_uid=False)),
+    ):
+        cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.summary for e in cal.timeline] == ["Valid Event"]
+    assert "UID is required" in caplog.text
+    assert "UID must not be empty" in caplog.text

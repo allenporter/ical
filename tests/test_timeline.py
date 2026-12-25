@@ -1,5 +1,6 @@
 """Tests for the timeline library."""
 
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 import datetime
 import random
@@ -12,6 +13,7 @@ import pytest
 
 import ical._iter_rrule as iter_rrule_mod
 import ical.iter as iter_mod
+import ical.timeline as timeline_mod
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.compat import enable_compat_mode
@@ -20,6 +22,7 @@ from ical.journal import Journal
 from ical.types.recur import Recur
 from ical.tzif import timezoneinfo
 from ical.timeline import generic_timeline, materialize_timeline, calendar_timeline
+from ical.timespan import Timespan
 
 TZ = zoneinfo.ZoneInfo("America/Regina")
 
@@ -320,7 +323,7 @@ def test_materialize_timeline_no_stop_max_events() -> None:
 def _build_office_style_ics(num_events: int) -> str:
     """Build a synthetic ICS using an Office 365-style 'Pacific Standard Time'
 
-    VTIMEZONE plus ``num_events`` non-overlapping VEVENTs spanning several
+    VTIMEZONE plus `num_events` non-overlapping VEVENTs spanning several
     years. The TZID is mapped by ical's compat layer to a posix-rule
     TzInfo, which is the code path that exhibited the regression.
     """
@@ -376,9 +379,9 @@ def _build_office_style_ics(num_events: int) -> str:
 def test_benchmark_office365_extended_timezone_timeline(
     num_events: int, benchmark: Any
 ) -> None:
-    """Benchmark ``timeline.active_after()`` on an Office 365-style ICS.
+    """Benchmark `timeline.active_after()` on an Office 365-style ICS.
 
-    Builds a synthetic ICS using the non-IANA ``Pacific Standard Time``
+    Builds a synthetic ICS using the non-IANA `Pacific Standard Time`
     TZID (which the ical compat layer maps to a posix-rule TzInfo) and
     measures how long it takes to fetch the next active event. This is
     the user-facing scenario that motivated the per-year DST transition
@@ -1190,7 +1193,7 @@ def test_rdate_only_series_override_of_dtstart_repeated_in_utc() -> None:
 
 
 def _build_non_recurring_calendar(num_events: int) -> Calendar:
-    """Build a calendar with ``num_events`` non-recurring events across several years."""
+    """Build a calendar with `num_events` non-recurring events across several years."""
     cal = Calendar()
     base = datetime.datetime(2020, 1, 1, 9, 0, tzinfo=datetime.UTC)
     for i in range(num_events):
@@ -1381,3 +1384,144 @@ def test_materialize_timeline_is_seekable() -> None:
             datetime.datetime(2025, 5, 7, 9, 0, tzinfo=datetime.UTC)
         )
     ] == ["Day 7"]
+
+
+def test_timeline_public_exports() -> None:
+    """ical.timeline.__all__ exports the public timeline helpers."""
+    assert set(timeline_mod.__all__) == {
+        "Timeline",
+        "calendar_timeline",
+        "generic_timeline",
+        "materialize_timeline",
+    }
+
+
+def test_materialize_timeline_queries() -> None:
+    """Materialized timelines answer overlapping, included, on_date, and active_after."""
+    events = [
+        Event(
+            summary="Multi-day",
+            start=datetime.datetime(2025, 5, 1, 22, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2025, 5, 3, 2, 0, tzinfo=datetime.UTC),
+        ),
+        Event(
+            summary="Day 2 Morning",
+            start=datetime.datetime(2025, 5, 2, 9, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+        ),
+        Event(
+            summary="Day 3 Afternoon",
+            start=datetime.datetime(2025, 5, 3, 14, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2025, 5, 3, 15, 0, tzinfo=datetime.UTC),
+        ),
+    ]
+    tl = calendar_timeline(events, datetime.UTC)
+    mat = tl.materialize(
+        datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC),
+        stop=datetime.datetime(2025, 5, 4, 0, 0, tzinfo=datetime.UTC),
+    )
+    day2_start = datetime.datetime(2025, 5, 2, 0, 0, tzinfo=datetime.UTC)
+    day3_start = datetime.datetime(2025, 5, 3, 0, 0, tzinfo=datetime.UTC)
+
+    assert [e.summary for e in mat.overlapping(day2_start, day3_start)] == [
+        "Multi-day",
+        "Day 2 Morning",
+    ]
+    assert [e.summary for e in mat.included(day2_start, day3_start)] == [
+        "Day 2 Morning"
+    ]
+    assert [e.summary for e in mat.on_date(datetime.date(2025, 5, 2))] == [
+        "Multi-day",
+        "Day 2 Morning",
+    ]
+    assert [
+        e.summary
+        for e in mat.active_after(
+            datetime.datetime(2025, 5, 2, 12, 0, tzinfo=datetime.UTC)
+        )
+    ] == ["Multi-day", "Day 3 Afternoon"]
+
+
+def test_materialize_timeline_empty_queries_and_seekable() -> None:
+    """Empty materialized timelines (including inverted windows) stay seekable and empty."""
+    events = [
+        Event(
+            summary="Event",
+            start=datetime.datetime(2025, 5, 2, 9, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2025, 5, 2, 10, 0, tzinfo=datetime.UTC),
+        )
+    ]
+    tl = calendar_timeline(events, datetime.UTC)
+    start = datetime.datetime(2025, 5, 3, 0, 0, tzinfo=datetime.UTC)
+    earlier = datetime.datetime(2025, 5, 2, 0, 0, tzinfo=datetime.UTC)
+    mat = materialize_timeline(tl, start, stop=earlier)
+
+    assert isinstance(mat._iterable, iter_mod.SeekableIterable)
+    assert list(mat.overlapping(earlier, start)) == []
+    assert list(mat.included(earlier, start)) == []
+    assert list(mat.on_date(datetime.date(2025, 5, 2))) == []
+    assert list(mat.active_after(earlier)) == []
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_timeline_materialize_non_positive_max_events_short_circuits(
+    limit: int,
+) -> None:
+    """Non-positive max_number_of_events returns empty without iterating the source."""
+    pulled = False
+
+    class _TrackingIterable:
+        def __iter__(self) -> Iterator[iter_mod.SpanOrderedItem[Event]]:
+            nonlocal pulled
+            pulled = True
+            return iter(())
+
+    tl: iter_mod.SortableItemTimeline[Event] = iter_mod.SortableItemTimeline(
+        _TrackingIterable(), datetime.UTC
+    )
+    mat = tl.materialize(
+        datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC),
+        max_number_of_events=limit,
+    )
+    assert list(mat) == []
+    assert not pulled
+
+
+def test_timeline_materialize_stops_at_max_events_without_extra_pull() -> None:
+    """materialize() stops immediately after collecting max_number_of_events items."""
+    pulled = 0
+
+    class _CountingIterable:
+        def __iter__(self) -> Iterator[iter_mod.SpanOrderedItem[Event]]:
+            nonlocal pulled
+            for hour in range(5):
+                pulled += 1
+                start = datetime.datetime(2025, 5, 1, 8 + hour, 0, tzinfo=datetime.UTC)
+                end = start + datetime.timedelta(hours=1)
+                ev = Event(summary=f"Event {hour}", start=start, end=end)
+                yield iter_mod.SortableItemValue(Timespan(start, end), ev)
+
+    tl: iter_mod.SortableItemTimeline[Event] = iter_mod.SortableItemTimeline(
+        _CountingIterable(), datetime.UTC
+    )
+    mat = tl.materialize(
+        datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC),
+        stop=datetime.datetime(2025, 5, 2, 0, 0, tzinfo=datetime.UTC),
+        max_number_of_events=2,
+    )
+    assert [e.summary for e in mat] == ["Event 0", "Event 1"]
+    assert pulled == 2
+
+
+def test_materialize_timeline_preserves_none_tzinfo() -> None:
+    """Materializing and querying a tzinfo=None timeline with aware bounds skips local_timezone."""
+    start = datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC)
+    stop = datetime.datetime(2025, 5, 2, 0, 0, tzinfo=datetime.UTC)
+    tl: iter_mod.SortableItemTimeline[Event] = iter_mod.SortableItemTimeline([], None)
+    with patch(
+        "ical.util.local_timezone", side_effect=AssertionError("local_timezone called")
+    ):
+        mat = materialize_timeline(tl, start, stop=stop)
+        assert list(mat.overlapping(start, stop)) == []
+        assert list(mat.active_after(start)) == []
+        assert list(mat) == []

@@ -18,7 +18,7 @@ import enum
 import logging
 from dataclasses import dataclass
 from typing import Annotated, Any, Self
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from pydantic import (
     BeforeValidator,
@@ -36,6 +36,7 @@ from .iter import (
     RecurIterable,
     RulesetIterable,
 )
+from .parse_context import get_parse_context
 from .types import ExtraProperty, Recur, Uri, UtcOffset
 from .tzif import timezoneinfo, tz_rule
 from .util import parse_date_and_datetime_list
@@ -58,7 +59,7 @@ _DAY = datetime.timedelta(days=1)
 
 
 def _add_clamped(dt: datetime.datetime, delta: datetime.timedelta) -> datetime.datetime:
-    """Return ``dt + delta``, clamped to ``[datetime.min, datetime.max]``."""
+    """Return `dt + delta`, clamped to `[datetime.min, datetime.max]`."""
     try:
         return dt + delta
     except OverflowError:
@@ -117,9 +118,10 @@ class Observance(ComponentModel):
             and isinstance(rrule.until, datetime.datetime)
             and rrule.until.tzinfo is not None
         ):
-            local_until = (
-                rrule.until.astimezone(datetime.UTC) + self.tz_offset_from.offset
-            ).replace(tzinfo=None)
+            local_until = _add_clamped(
+                rrule.until.astimezone(datetime.UTC).replace(tzinfo=None),
+                self.tz_offset_from.offset,
+            )
             rrule = rrule.model_copy(update={"until": local_until})
         return RulesetIterable(
             self.start_datetime,
@@ -135,6 +137,17 @@ class Observance(ComponentModel):
         if value.utcoffset() is not None:
             raise ValueError(f"Start time must be in local time format: {value}")
         return value
+
+    @field_validator("rdate")
+    @classmethod
+    def verify_rdate_local_time(
+        cls, values: list[datetime.date | datetime.datetime]
+    ) -> list[datetime.date | datetime.datetime]:
+        """Validate that rdate values are specified in local time."""
+        for value in values:
+            if isinstance(value, datetime.datetime) and value.tzinfo is not None:
+                raise ValueError(f"RDATE must be in local time format: {value}")
+        return values
 
 
 class _ObservanceType(enum.StrEnum):
@@ -229,14 +242,11 @@ class Timezone(ComponentModel):
     @classmethod
     def from_tzif(cls, key: str, start: datetime.datetime = _TZ_START) -> Timezone:
         """Create a new Timezone from a tzif data source."""
-        info = timezoneinfo.read(key)
-        rule = info.rule
+        rule = timezoneinfo.read_rule(
+            key, extended=bool(get_parse_context().compat.extended_timezones)
+        )
         if not rule:
             raise ValueError("Unsupported timezoneinfo had no rule")
-
-        dst_offset = rule.std.offset
-        if rule.dst:
-            dst_offset = rule.dst.offset
 
         if (
             rule.dst
@@ -247,7 +257,7 @@ class Timezone(ComponentModel):
                 Observance(
                     tz_name=[rule.std.name],
                     tz_offset_to=UtcOffset(offset=rule.std.offset),
-                    tz_offset_from=UtcOffset(offset=dst_offset),
+                    tz_offset_from=UtcOffset(offset=rule.dst.offset),
                     rrule=Recur.from_rrule(rrule_str),
                     dtstart=obs_start,
                 )
@@ -268,12 +278,39 @@ class Timezone(ComponentModel):
                 Observance(
                     tz_name=[rule.std.name],
                     tz_offset_to=UtcOffset(offset=rule.std.offset),
-                    tz_offset_from=UtcOffset(offset=dst_offset),
+                    tz_offset_from=UtcOffset(offset=rule.std.offset),
                     dtstart=start,
                 )
             ]
             daylight = []
         return Timezone(tzid=key, standard=standard, daylight=daylight)
+
+    @classmethod
+    def from_tzinfo(cls, tzinfo: datetime.tzinfo) -> Timezone:
+        """Create a Timezone component from a datetime.tzinfo.
+
+        Returns an independent copy when given an `IcsTimezoneInfo`, or builds
+        a `Timezone` from TZif data for IANA timezones. Raises
+        `TimezoneInfoError` for fixed-offset `datetime.timezone` values,
+        invalid `TZID` strings, or unknown timezones.
+        """
+        if isinstance(tzinfo, datetime.timezone):
+            raise timezoneinfo.TimezoneInfoError(
+                f"Fixed-offset datetime.timezone ({tzinfo}) is not supported; "
+                "convert to datetime.UTC or an IANA zoneinfo.ZoneInfo."
+            )
+        key = (
+            tzinfo.timezone.tz_id
+            if isinstance(tzinfo, IcsTimezoneInfo)
+            else str(tzinfo)
+        )
+        if not key.strip() or any(ord(ch) < 32 or ord(ch) == 127 for ch in key):
+            raise timezoneinfo.TimezoneInfoError(
+                "TZID cannot be empty or contain control characters"
+            )
+        if isinstance(tzinfo, IcsTimezoneInfo):
+            return copy.deepcopy(tzinfo.timezone)
+        return cls.from_tzif(key)
 
     def _observances(
         self,
@@ -301,13 +338,13 @@ class Timezone(ComponentModel):
     def _prior_observance(self, cur_info: _ObservanceInfo) -> _ObservanceInfo | None:
         """Infer the observance active before the first cached transition (index 0).
 
-        A ``VTIMEZONE`` only records transitions starting at each observance's
-        ``DTSTART`` (for example, ``Timezone.from_tzif`` begins in 2010), so
+        A `VTIMEZONE` only records transitions starting at each observance's
+        `DTSTART` (for example, `Timezone.from_tzif` begins in 2010), so
         lookups preceding the earliest transition or falling in its spring-forward
-        gap have no prior entry in ``_observance_timeline``. RFC 5545 records the
-        preceding offset in ``TZOFFSETFROM``; this looks up a matching observance
-        (preferring the opposite ``DAYLIGHT``/``STANDARD`` type) so pre-onset
-        queries still resolve offset, ``tzname``, and ``dst()``.
+        gap have no prior entry in `_observance_timeline`. RFC 5545 records the
+        preceding offset in `TZOFFSETFROM`; this looks up a matching observance
+        (preferring the opposite `DAYLIGHT`/`STANDARD` type) so pre-onset
+        queries still resolve offset, `tzname`, and `dst()`.
         """
         target = cur_info.observance.tz_offset_from.offset
         if cur_info.observance_type == _ObservanceType.STANDARD:
@@ -327,13 +364,13 @@ class Timezone(ComponentModel):
         return None
 
     def get_observance(self, value: datetime.datetime) -> _ObservanceInfo | None:
-        """Return the observance active at local wall-clock ``value``.
+        """Return the observance active at local wall-clock `value`.
 
-        Queries ``timeline.overlapping(value - 1d, value + 1d)`` (guaranteed to
+        Queries `timeline.overlapping(value - 1d, value + 1d)` (guaranteed to
         include any relevant transition since every UTC offset is < 1 day), then
         selects the latest transition in chronological UTC order whose PEP 495
-        cutoff has been reached: ``max(0, delta)`` for ``fold=0`` (pre-transition
-        offset across folds and gaps) and ``min(0, delta)`` for ``fold=1``
+        cutoff has been reached: `max(0, delta)` for `fold=0` (pre-transition
+        offset across folds and gaps) and `min(0, delta)` for `fold=1`
         (post-transition offset).
         """
         if value.tzinfo is not None:
@@ -362,7 +399,7 @@ class Timezone(ComponentModel):
     def fromutc_offset_and_fold(
         self, utc_naive: datetime.datetime
     ) -> tuple[datetime.timedelta, int]:
-        """Return ``(utc_offset, fold)`` for a naive UTC timestamp."""
+        """Return `(utc_offset, fold)` for a naive UTC timestamp."""
         timeline = self._timeline()
         transition = timeline.active_at(utc_naive)
         if transition is None:
@@ -377,6 +414,29 @@ class Timezone(ComponentModel):
         delta = transition.info.offset_delta
         fold = 1 if delta < _ZERO and utc_naive + offset < transition.local_onset else 0
         return offset, fold
+
+    def __copy__(self) -> Self:
+        """Return a shallow copy of this timezone."""
+        result = super().__copy__()
+        # Clear the cached timeline so the copy rebuilds on lookup rather than aliasing stale transitions.
+        result._observance_timeline = None
+        return result
+
+    def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Self:
+        """Return an independent deep copy of this timezone."""
+        result = super().__deepcopy__(memo)
+        # Clear the cached timeline so the copy rebuilds from its own copied observances.
+        result._observance_timeline = None
+        return result
+
+    def model_copy(
+        self, *, update: Mapping[str, Any] | None = None, deep: bool = False
+    ) -> Self:
+        """Return a copy of this timezone with optional field updates."""
+        result = super().model_copy(update=update, deep=deep)
+        # Reset here too in case a Pydantic version's model_copy bypasses __copy__/__deepcopy__.
+        result._observance_timeline = None
+        return result
 
     @model_validator(mode="after")
     def parse_required_timezoneinfo(self) -> Self:
@@ -401,6 +461,11 @@ class IcsTimezoneInfo(datetime.tzinfo):
         """Initialize IcsTimezoneInfo."""
         self._timezone = timezone
 
+    @property
+    def timezone(self) -> Timezone:
+        """Return the backing Timezone model."""
+        return self._timezone
+
     def __deepcopy__(self, memo: Any) -> IcsTimezoneInfo:
         """Return a deep copy of the timezone object."""
         return IcsTimezoneInfo(
@@ -412,9 +477,11 @@ class IcsTimezoneInfo(datetime.tzinfo):
         """Create a new instance of an IcsTimezoneInfo."""
         return cls(timezone)
 
-    def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta:
+    def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
         """Return offset of local time from UTC, as a timedelta object."""
-        if not dt or not (obs := self._get_observance(dt)):
+        if dt is None:
+            return None
+        if not (obs := self._get_observance(dt)):
             return _ZERO
         return obs.observance.tz_offset_to.offset
 
@@ -430,16 +497,17 @@ class IcsTimezoneInfo(datetime.tzinfo):
 
     def dst(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
         """Return the daylight saving time (DST) adjustment, if applicable."""
+        if dt is None:
+            return None
         if (
-            not dt
-            or not (obs := self._get_observance(dt))
+            not (obs := self._get_observance(dt))
             or obs.observance_type != _ObservanceType.DAYLIGHT
         ):
             return _ZERO
         return obs.offset_delta
 
     def fromutc(self, dt: datetime.datetime) -> datetime.datetime:
-        """Convert a datetime with UTC wall fields and ``tzinfo=self`` to local time."""
+        """Convert a datetime with UTC wall fields and `tzinfo=self` to local time."""
         if not isinstance(dt, datetime.datetime):
             raise TypeError("fromutc() requires a datetime argument")
         if dt.tzinfo is not self:
@@ -472,3 +540,26 @@ class TimezoneModel(ComponentModel):
 
     timezones: list[Timezone] = Field(alias="vtimezone", default_factory=list)
     """Timezones associated with this calendar."""
+
+
+def build_tzinfos(timezones: list[Timezone]) -> dict[str, datetime.tzinfo]:
+    """Build a TZID-to-tzinfo lookup map from parsed VTIMEZONE components."""
+    extended = bool(get_parse_context().compat.extended_timezones)
+    native_tzids = timezoneinfo.native_timezones()
+    system_tzids = timezoneinfo.available_timezones(include_extended=extended)
+    tzinfos: dict[str, datetime.tzinfo] = {}
+    for timezone in timezones:
+        if timezone.tz_id in native_tzids:
+            continue
+        if timezone.tz_id in system_tzids:
+            try:
+                tzinfos[timezone.tz_id] = timezoneinfo.read_tzinfo(
+                    timezone.tz_id,
+                    resolved_key_as_name=False,
+                    extended=extended,
+                )
+            except timezoneinfo.TimezoneInfoError:
+                tzinfos[timezone.tz_id] = IcsTimezoneInfo.from_timezone(timezone)
+        else:
+            tzinfos[timezone.tz_id] = IcsTimezoneInfo.from_timezone(timezone)
+    return tzinfos

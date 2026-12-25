@@ -12,18 +12,20 @@ python-dateutil==4.0.0
 freezegun==1.5.5
 pydantic==2.14.4
 pytest-benchmark==5.3.1
-types-python-dateutil==2.9.0.20261218
+types-python-dateutil==2.9.0.20261223
 wheel==0.48.0
 PyYAML==6.0.5
-types-PyYAML==6.0.12.20261220
+types-PyYAML==6.0.12.20261223
 syrupy==7.0.4
 
 # emoji is a dev only dependency used by script/update_emoji.py
 emoji==2.16.0
 # tzlocal is a dev only dependency used by script/update_tzlocal.py
 tzlocal==5.4.5
-# pyparsing is a dev only dependency used by tests/spec/abnf_grammar.py for RFC 5545 ABNF verification
+# pyparsing is a dev only dependency used by tests/spec/checks/abnf.py for RFC 5545 ABNF verification
 pyparsing==3.3.4
+# hypothesis is a dev only dependency used for property-based spec tests
+hypothesis==6.178.0
 
 # aiohttp is the optional dependency backing the `ical[async]` extra, and
 # pytest-aiohttp/pytest-asyncio are used to test it.

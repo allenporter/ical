@@ -85,9 +85,39 @@ def test_windows_timezone_non_exchange_prodid_strict_vs_compat() -> None:
         calendar = IcsCalendarStream.calendar_from_ics(compat_ics)
 
     assert len(calendar.events) == 1
+    assert isinstance(calendar.events[0].start, datetime.datetime)
+    assert isinstance(calendar.events[0].start.tzinfo, zoneinfo.ZoneInfo)
+    assert calendar.events[0].start.tzinfo.key == "Europe/Berlin"
     assert calendar.events[0].start == datetime.datetime(
         2026, 9, 17, 13, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin")
     )
     assert calendar.events[0].end == datetime.datetime(
         2026, 9, 17, 14, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin")
     )
+
+
+def test_x_wr_timezone_extended_compat() -> None:
+    """X-WR-TIMEZONE with a Windows alias resolves to ZoneInfo and builds VTIMEZONE."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "VERSION:2.0\n"
+        "PRODID:-//Test//EN\n"
+        "X-WR-TIMEZONE:Eastern Standard Time\n"
+        "BEGIN:VEVENT\n"
+        "UID:x-wr-windows-tz\n"
+        "DTSTAMP:20260810T115442Z\n"
+        "DTSTART:20260917T130000\n"
+        "DTEND:20260917T140000\n"
+        "SUMMARY:Floating with Windows X-WR-TIMEZONE\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+
+    with timezone_compat.enable_extended_timezones():
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+
+    assert len(calendar.events) == 1
+    assert isinstance(calendar.events[0].start, datetime.datetime)
+    assert isinstance(calendar.events[0].start.tzinfo, zoneinfo.ZoneInfo)
+    assert calendar.events[0].start.tzinfo.key == "America/New_York"
+    assert [tz.tz_id for tz in calendar.timezones] == ["Eastern Standard Time"]

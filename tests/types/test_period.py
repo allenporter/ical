@@ -146,18 +146,24 @@ def test_period_invalid_part_count() -> None:
 
 def test_encode_period_errors() -> None:
     """Test period encoding error cases."""
-    # 1. Non-dict input
-    assert Period.__encode_property__("not a dict") is None
+    # 1. Non-Period input
+    assert Period.__encode_property__("not a period") is None
 
     # 2. Missing start
     with pytest.raises(ValueError, match="Invalid period object missing start"):
-        Period.__encode_property__({"end": "20220808T120000"})
+        Period.__encode_property__(
+            Period.model_construct(
+                start=None, end=datetime.datetime(2022, 8, 8, 12, 0, 0)
+            )
+        )
 
     # 3. Missing both end and duration
     with pytest.raises(
         ValueError, match="Invalid period missing both end and duration"
     ):
-        Period.__encode_property__({"start": "20220808T100000"})
+        Period.__encode_property__(
+            Period.model_construct(start=datetime.datetime(2022, 8, 8, 10, 0, 0))
+        )
 
 
 def test_period_validation_non_dict() -> None:
@@ -255,25 +261,62 @@ def test_period_validation_errors() -> None:
             end=datetime.datetime(2022, 8, 7, 7, 0, 0, tzinfo=tz_la),
         )
 
-    with pytest.raises(
-        ValueError, match="Period start and end have mismatched timezones"
-    ):
-        Period.__encode_property__(
-            {
-                "start": {"VALUE": "20220807T060000", "TZID": "America/New_York"},
-                "end": {"VALUE": "20220807T040000", "TZID": "America/Los_Angeles"},
-            }
-        )
 
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        pytest.param(
+            datetime.datetime(
+                2022, 8, 7, 6, 0, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            datetime.datetime(
+                2022, 8, 7, 4, 0, 0, tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")
+            ),
+            id="different-iana-zones",
+        ),
+        pytest.param(
+            datetime.datetime(2022, 8, 7, 10, 0, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2022, 8, 7, 6, 0, 0),
+            id="utc-vs-naive",
+        ),
+        pytest.param(
+            datetime.datetime(2022, 8, 7, 10, 0, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2022, 8, 7, 10, 30, 0, tzinfo=zoneinfo.ZoneInfo("UTC")),
+            id="datetime-utc-vs-zoneinfo-utc",
+        ),
+        pytest.param(
+            datetime.datetime(
+                2023,
+                11,
+                5,
+                1,
+                30,
+                0,
+                tzinfo=zoneinfo.ZoneInfo("America/New_York"),
+                fold=0,
+            ),
+            datetime.datetime(
+                2023,
+                11,
+                5,
+                1,
+                30,
+                0,
+                tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles"),
+                fold=1,
+            ),
+            id="mismatched-zones-with-ambiguous-fold1",
+        ),
+    ],
+)
+def test_encode_period_mismatched_timezones(
+    start: datetime.datetime, end: datetime.datetime
+) -> None:
+    """Period encoding rejects mismatched timezones before fold=1 UTC coercion."""
     with pytest.raises(
         ValueError, match="Period start and end have mismatched timezones"
     ):
-        Period.__encode_property__(
-            {
-                "start": "20220807T100000Z",
-                "end": "20220807T060000",
-            }
-        )
+        Period.__encode_property__(Period.model_construct(start=start, end=end))
 
 
 def test_period_dst_fallback_disambiguation_end_value_and_encode() -> None:
@@ -334,3 +377,15 @@ def test_period_dst_fallback_disambiguation_end_value_and_encode() -> None:
         2023, 11, 5, 1, 15, tzinfo=la, fold=1
     )
     assert dur_period.end_value.fold == 1
+
+
+def test_period_model_dump_ics_context_coerces_ambiguous_fold1_to_utc() -> None:
+    """ICS-context JSON dump coerces both endpoints to UTC when one is ambiguous fold=1."""
+    la = zoneinfo.ZoneInfo("America/Los_Angeles")
+    period = Period(
+        start=datetime.datetime(2023, 11, 5, 1, 45, tzinfo=la, fold=0),
+        end=datetime.datetime(2023, 11, 5, 1, 15, tzinfo=la, fold=0),
+    )
+    dumped_ics = period.model_dump(mode="json", context={"ics": True})
+    assert dumped_ics["start"] == "20231105T084500Z"
+    assert dumped_ics["end"] == "20231105T091500Z"

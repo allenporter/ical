@@ -19,16 +19,17 @@ from ical.exceptions import CalendarParseError
 from .const import (
     ATTR_BEGIN,
     ATTR_END,
-    FOLD,
     FOLD_INDENT,
     FOLD_LEN,
     ATTR_BEGIN_LOWER,
     ATTR_END_LOWER,
 )
-from .property import ParsedProperty, parse_contentlines
+from .property import ParsedProperty
 
-FOLD_RE = re.compile(FOLD, flags=re.MULTILINE)
 LINES_RE = re.compile(r"\r?\n")
+# RFC 5545 components nest at most 3 levels deep (VCALENDAR -> VEVENT -> VALARM);
+# 64 gives ample headroom for extensions while staying well below Python's recursion limit.
+_MAX_COMPONENT_DEPTH = 64
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,7 @@ class ParsedComponent:
     properties: list[ParsedProperty] = field(default_factory=list)
     components: list[ParsedComponent] = field(default_factory=list)
 
-    def as_dict(self) -> dict[str, str | list[ParsedProperty | dict]]:
+    def as_dict(self) -> dict[str, list[ParsedProperty | dict]]:
         """Convert the component into a pydantic parseable dictionary."""
         result: dict[str, list[ParsedProperty | dict]] = {}
         for prop in self.properties:
@@ -69,10 +70,7 @@ class ParsedComponent:
         for component in self.components:
             result.setdefault(component.name, [])
             result[component.name].append(component.as_dict())
-        return {
-            "name": self.name,
-            **result,
-        }
+        return result
 
     def ics(self, *, options: EncodeOptions | None = None) -> str:
         """Encode a component as rfc5545 text.
@@ -122,6 +120,24 @@ def _fold(contentline: str) -> list[str]:
     return lines
 
 
+def _ics_format_error(detailed_error: str, line_number: int) -> CalendarParseError:
+    """Build a standard ICS syntax CalendarParseError for a source line."""
+    return CalendarParseError(
+        "Calendar contents are not valid ICS format, see the detailed_error for more information",
+        detailed_error=detailed_error,
+        line_number=line_number,
+    )
+
+
+def _parse_property_line(line_no: int, contentline: str) -> ParsedProperty:
+    """Parse a single unfolded content line into a ParsedProperty."""
+    try:
+        return ParsedProperty.from_ics(contentline)
+    except CalendarParseError as err:
+        detailed = f"{err}: {err.detailed_error}" if err.detailed_error else str(err)
+        raise _ics_format_error(detailed, line_no) from err
+
+
 def parse_content(content: str) -> list[ParsedComponent]:
     """Parse content into raw properties.
 
@@ -132,33 +148,45 @@ def parse_content(content: str) -> list[ParsedComponent]:
     minimum possible parsing into a dictionary of objects to get the right structure.
     All the more detailed parsing of the objects is handled by pydantic, elsewhere.
     """
-    lines = unfolded_lines(content)
-    properties = parse_contentlines(lines)
-
     stack: list[ParsedComponent] = [ParsedComponent(name="stream")]
-    for prop in properties:
+    begin_lines: list[int] = [0]
+    for line_no, contentline in _unfolded_lines_with_numbers(content):
+        if not contentline:
+            continue
+        prop = _parse_property_line(line_no, contentline)
         if prop.name == ATTR_BEGIN_LOWER:
+            if len(stack) - 1 >= _MAX_COMPONENT_DEPTH:
+                raise _ics_format_error(
+                    f"Component nesting depth exceeds maximum of {_MAX_COMPONENT_DEPTH}",
+                    line_no,
+                )
             stack.append(ParsedComponent(name=prop.value.lower()))
+            begin_lines.append(line_no)
         elif prop.name == ATTR_END_LOWER:
             if len(stack) <= 1:
-                raise CalendarParseError(
-                    "Calendar contents are not valid ICS format, see the detailed_error for more information",
-                    detailed_error=f"Unexpected '{prop.ics()}' without matching BEGIN",
+                raise _ics_format_error(
+                    f"Unexpected '{prop.ics()}' without matching BEGIN", line_no
                 )
             component = stack.pop()
+            begin_lines.pop()
             if prop.value.lower() != component.name:
-                raise CalendarParseError(
-                    "Calendar contents are not valid ICS format, see the detailed_error for more information",
-                    detailed_error=f"Unexpected '{prop}', expected {ATTR_END}:{component.name}",
+                raise _ics_format_error(
+                    f"Unexpected '{prop}', expected {ATTR_END}:{component.name}",
+                    line_no,
                 )
             stack[-1].components.append(component)
         else:
+            if len(stack) <= 1:
+                raise _ics_format_error(
+                    f"Unexpected property '{contentline}' outside BEGIN/END block",
+                    line_no,
+                )
             stack[-1].properties.append(prop)
 
     if len(stack) > 1:
-        raise CalendarParseError(
-            "Calendar contents are not valid ICS format, see the detailed_error for more information",
-            detailed_error=f"Unexpected end of input, missing {ATTR_END}:{stack[-1].name.upper()}",
+        raise _ics_format_error(
+            f"Unexpected end of input, missing {ATTR_END}:{stack[-1].name.upper()}",
+            begin_lines[-1],
         )
 
     return stack[0].components
@@ -179,7 +207,30 @@ def encode_content(
     return opts.sep.join(parts)
 
 
+def _unfolded_lines_with_numbers(
+    content: str,
+) -> Generator[tuple[int, str], None, None]:
+    """Read content, unfold RFC 5545 folded lines, and track 1-based start lines."""
+    raw_lines = LINES_RE.split(content)
+    current: str | None = None
+    start_line = 1
+    parts: list[str] | None = None
+    for line_no, raw_line in enumerate(raw_lines, start=1):
+        if current is not None and raw_line and raw_line[0] in (" ", "\t"):
+            if parts is None:
+                parts = [current]
+            parts.append(raw_line[1:])
+        else:
+            if current is not None:
+                yield start_line, "".join(parts) if parts is not None else current
+            current = raw_line
+            start_line = line_no
+            parts = None
+    if current is not None:
+        yield start_line, "".join(parts) if parts is not None else current
+
+
 def unfolded_lines(content: str) -> Generator[str, None, None]:
     """Read content and unfold lines."""
-    content = FOLD_RE.sub("", content)
-    yield from LINES_RE.split(content)
+    for _, line in _unfolded_lines_with_numbers(content):
+        yield line

@@ -37,11 +37,11 @@ class AllDayConverter(Iterable[datetime.date | datetime.datetime]):
 class _DstGapConverter(Iterable[datetime.date | datetime.datetime]):
     """Resolve spring-forward DST gaps and preserve an explicit dtstart fold=1.
 
-    ``dateutil.rrule`` drops ``dtstart.fold=1`` when ``dtstart`` falls in an
+    `dateutil.rrule` drops `dtstart.fold=1` when `dtstart` falls in an
     ambiguous DST fall-back hour, emitting the first occurrence an hour early
-    with ``fold=0``. Restoring ``dtstart_fold1`` on that wall-clock match
-    preserves ``dtstart``'s exact instant while leaving future ambiguous
-    fall-back occurrences at ``fold=0`` per RFC 5545 §3.3.5.
+    with `fold=0`. Restoring `dtstart_fold1` on that wall-clock match
+    preserves `dtstart`'s exact instant while leaving future ambiguous
+    fall-back occurrences at `fold=0` per RFC 5545 §3.3.5.
     """
 
     def __init__(
@@ -78,12 +78,12 @@ def _is_pure_subdaily(rule: Recur) -> bool:
     """Return True if rule repeats every N hours, minutes, or seconds.
 
     Used to decide whether to expand a rule in UTC rather than local wall-clock
-    time. ``dateutil.rrule`` steps in local wall time, which works for daily or
+    time. `dateutil.rrule` steps in local wall time, which works for daily or
     weekly rules (where "09:00 every day" should stay at 09:00 after a DST
     shift), but breaks for "every N hours/minutes/seconds" rules: on a
     fall-back day it skips the repeated hour (a 2-hour gap), and on a
     spring-forward day it collides on the skipped hour and drops an occurrence.
-    Rules with explicit ``BYHOUR``, ``BYMINUTE``, or ``BYSECOND`` parts are
+    Rules with explicit `BYHOUR`, `BYMINUTE`, or `BYSECOND` parts are
     pinned to wall-clock times and excluded.
     """
     return (
@@ -117,22 +117,27 @@ def build_rrule(
 ) -> Iterable[datetime.datetime | datetime.date]:
     """Build a recurrence iterable, stepping in UTC for pure sub-daily DST rules.
 
-    ``Recur.as_rrule`` is a public method that must keep returning a
-    ``dateutil.rrule.rrule`` object, which cannot step in UTC and convert back
+    `Recur.as_rrule` is a public method that must keep returning a
+    `dateutil.rrule.rrule` object, which cannot step in UTC and convert back
     to a local timezone on its own. Internal callers that feed
-    ``RulesetIterable`` use this helper instead so pure sub-daily DST rules
-    step in UTC and convert each occurrence back to ``dtstart``'s timezone.
+    `RulesetIterable` use this helper instead so pure sub-daily DST rules
+    step in UTC and convert each occurrence back to `dtstart`'s timezone.
     """
-    if (
-        isinstance(dtstart, datetime.datetime)
-        and dtstart.tzinfo is not None
-        and not isinstance(dtstart.tzinfo, datetime.timezone)
-        and _is_pure_subdaily(rule)
-    ):
-        return _UtcToZoneIterable(
-            rule.as_rrule(dtstart.astimezone(datetime.UTC)), dtstart.tzinfo
-        )
-    return rule.as_rrule(dtstart)
+    try:
+        if (
+            isinstance(dtstart, datetime.datetime)
+            and dtstart.tzinfo is not None
+            and not isinstance(dtstart.tzinfo, datetime.timezone)
+            and _is_pure_subdaily(rule)
+        ):
+            return _UtcToZoneIterable(
+                rule.as_rrule(dtstart.astimezone(datetime.UTC)), dtstart.tzinfo
+            )
+        return rule.as_rrule(dtstart)
+    except (ValueError, OverflowError) as err:
+        raise RecurrenceError(
+            f"Error constructing recurrence rule ({rule.as_rrule_str()}): {err!s}"
+        ) from err
 
 
 def _defloat(
@@ -226,7 +231,7 @@ def _all_aware(
 def _to_utc_pair(
     dt: datetime.datetime | datetime.date,
 ) -> tuple[datetime.datetime, datetime.datetime]:
-    """Return ``(utc_instant, dt)`` for an aware datetime, raising TypeError otherwise."""
+    """Return `(utc_instant, dt)` for an aware datetime, raising TypeError otherwise."""
     if not isinstance(dt, datetime.datetime) or dt.tzinfo is None:
         raise TypeError(
             f"can't compare {type(dt).__name__} ({dt!r}) with timezone-aware datetime"
@@ -367,7 +372,7 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
     def iter_after(
         self, cutoff: datetime.datetime
     ) -> Iterator[datetime.datetime | datetime.date]:
-        """Return an iterator fast-forwarded toward ``cutoff``."""
+        """Return an iterator fast-forwarded toward `cutoff`."""
         return self._iter_cached(self._coerce_cutoff(cutoff))
 
     def _coerce_cutoff(
@@ -405,7 +410,7 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
                 yield from cached.iter_from(cutoff)
             else:
                 yield from cached
-        except TypeError as err:
+        except (TypeError, ValueError, OverflowError) as err:
             key = _rule_cache_key(self._dtstart, self._rrule, self._rdate, self._exdate)
             with _RECURRENCE_CACHE_LOCK:
                 _RECURRENCE_CACHE.pop(key, None)
@@ -459,9 +464,9 @@ def has_occurrence(
     recur: Iterable[datetime.datetime | datetime.date],
     target: datetime.datetime | datetime.date,
 ) -> bool:
-    """Return True if ``target`` matches an occurrence in ``recur``.
+    """Return True if `target` matches an occurrence in `recur`.
 
-    Uses ``SeekableIterable.iter_after`` when available so checking membership
+    Uses `SeekableIterable.iter_after` when available so checking membership
     in long or sub-daily recurrence rules does not linearly scan from DTSTART.
     """
     target_is_dt = isinstance(target, datetime.datetime)

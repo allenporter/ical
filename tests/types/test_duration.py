@@ -7,6 +7,7 @@ import pytest
 from ical.component import ComponentModel
 from ical.exceptions import CalendarParseError
 from ical.parsing.property import ParsedProperty
+from ical.types.duration import DurationEncoder
 
 
 class FakeModel(ComponentModel):
@@ -65,21 +66,41 @@ def test_duration_zero_encoding() -> None:
     assert roundtripped.duration == datetime.timedelta(0)
 
 
+def test_bare_p_duration_parses_as_zero_and_encodes_pt0s() -> None:
+    """Test that bare P parses as zero duration and encodes PT0S."""
+    model = FakeModel.model_validate(
+        {"duration": [ParsedProperty(name="duration", value="P")]}
+    )
+    assert model.duration == datetime.timedelta(0)
+
+    component = model.__encode_component_root__()
+    assert component.properties == [ParsedProperty(name="duration", value="PT0S")]
+
+    roundtripped = FakeModel.model_validate({"duration": component.properties})
+    assert roundtripped.duration == datetime.timedelta(0)
+
+
 @pytest.mark.parametrize(
     "invalid_value",
     [
-        "P",
         "-P",
         "+P",
         "PT",
         "-PT",
+        "+PT",
         "P1DT",
         "P1000000000D",
     ],
 )
 def test_invalid_duration_values(invalid_value: str) -> None:
-    """Test that bare P/PT and overflowing durations raise CalendarParseError."""
+    """Test that signed bare P, bare PT, trailing T, and overflowing durations fail."""
     with pytest.raises((CalendarParseError, ValueError)):
         FakeModel.model_validate(
             {"duration": [ParsedProperty(name="duration", value=invalid_value)]}
         )
+
+
+def test_duration_encoder_ignores_non_timedelta_values() -> None:
+    """DurationEncoder returns None for values that are not timedeltas."""
+    assert DurationEncoder.__encode_property__("PT1H") is None
+    assert DurationEncoder.__encode_property__(datetime.datetime(2025, 1, 1)) is None

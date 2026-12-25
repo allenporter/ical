@@ -60,7 +60,8 @@ T = TypeVar("T")
 class SortableItemTimeline(Iterable[T]):
     """A set of components on a calendar.
 
-    Accepts any ``Iterable[SpanOrderedItem[T]]``. When passed a
+    Accepts any `Iterable[SpanOrderedItem[T]]` yielding items in ascending
+    `Timespan` order for accurate ordering and range queries. When passed a
     :class:`SeekableIterable`, range queries (such as :meth:`included`,
     :meth:`overlapping`, :meth:`start_after`, :meth:`active_after`, and
     :meth:`at_instant`) automatically use :meth:`SeekableIterable.iter_after`
@@ -76,9 +77,9 @@ class SortableItemTimeline(Iterable[T]):
         self._tzinfo = tzinfo
 
     def _iter_after(self, min_end: datetime.datetime) -> Iterable[SpanOrderedItem[T]]:
-        """Return an iterable fast-forwarded toward ``min_end`` when supported.
+        """Return an iterable fast-forwarded toward `min_end` when supported.
 
-        Does not strictly filter out items ending on or before ``min_end``;
+        Does not strictly filter out items ending on or before `min_end`;
         callers must still check their own range predicates.
         """
         if isinstance(self._iterable, SeekableIterable):
@@ -108,6 +109,32 @@ class SortableItemTimeline(Iterable[T]):
             elif item.key.start_utc >= timespan.end_utc:
                 break
 
+    def _iter_overlapping(
+        self,
+        start: datetime.date | datetime.datetime,
+        end: datetime.date | datetime.datetime,
+    ) -> Iterator[SpanOrderedItem[T]]:
+        """Yield span-ordered items active during `[start, end)`."""
+        timespan = Timespan.of(start, end, self._tzinfo)
+        if timespan.start_utc >= timespan.end_utc:
+            return
+        for item in self._iter_after(timespan.start):
+            if item.key.intersects(timespan):
+                yield item
+            elif item.key.start_utc >= timespan.end_utc:
+                break
+
+    def _iter_active_after(
+        self,
+        instant: datetime.datetime | datetime.date,
+    ) -> Iterator[SpanOrderedItem[T]]:
+        """Yield span-ordered items active after `instant`."""
+        instant_value = normalize_datetime(instant, self._tzinfo)
+        instant_utc = to_utc(instant_value)
+        for item in self._iter_after(instant_value):
+            if item.key.start_utc > instant_utc or item.key.end_utc > instant_utc:
+                yield item
+
     def overlapping(
         self,
         start: datetime.date | datetime.datetime,
@@ -117,14 +144,8 @@ class SortableItemTimeline(Iterable[T]):
 
         The end date is exclusive.
         """
-        timespan = Timespan.of(start, end, self._tzinfo)
-        if timespan.start_utc >= timespan.end_utc:
-            return
-        for item in self._iter_after(timespan.start):
-            if item.key.intersects(timespan):
-                yield item.item
-            elif item.key.start_utc >= timespan.end_utc:
-                break
+        for item in self._iter_overlapping(start, end):
+            yield item.item
 
     def start_after(
         self,
@@ -142,11 +163,47 @@ class SortableItemTimeline(Iterable[T]):
         instant: datetime.datetime | datetime.date,
     ) -> Iterator[T]:
         """Return an iterator containing events active after the specified time."""
-        instant_value = normalize_datetime(instant, self._tzinfo)
-        instant_utc = to_utc(instant_value)
-        for item in self._iter_after(instant_value):
-            if item.key.start_utc > instant_utc or item.key.end_utc > instant_utc:
-                yield item.item
+        for item in self._iter_active_after(instant):
+            yield item.item
+
+    def materialize(
+        self,
+        start: datetime.date | datetime.datetime,
+        stop: datetime.date | datetime.datetime | None = None,
+        max_number_of_events: int | None = None,
+    ) -> SortableItemTimeline[T]:
+        """Return a new timeline with matching items expanded into memory.
+
+        When `stop` is provided, includes items overlapping `[start, stop)`
+        (matching :meth:`overlapping`); when `stop` is `None`, includes
+        items active strictly after `start` (matching :meth:`active_after`).
+        Either `stop` or `max_number_of_events` must be specified to bound
+        the materialized timeline. The underlying stream must yield items in
+        ascending `Timespan` order for accurate ordering and range queries.
+        """
+        if stop is None and max_number_of_events is None:
+            raise ValueError("Either stop or max_number_of_events must be specified")
+        if max_number_of_events is not None and max_number_of_events <= 0:
+            return SortableItemTimeline(
+                SortedItemIterable.from_sorted([], self._tzinfo),
+                self._tzinfo,
+            )
+
+        if stop is not None:
+            span_iter = self._iter_overlapping(start, stop)
+        else:
+            span_iter = self._iter_active_after(start)
+
+        items: list[SortableItemValue[Timespan, T]] = []
+        for item in span_iter:
+            items.append(SortableItemValue(item.key, item.item))
+            if max_number_of_events is not None and len(items) >= max_number_of_events:
+                break
+
+        return SortableItemTimeline(
+            SortedItemIterable.from_sorted(items, self._tzinfo),
+            self._tzinfo,
+        )
 
     def at_instant(
         self,

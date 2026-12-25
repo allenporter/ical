@@ -1,0 +1,841 @@
+[
+  {
+    "rule_id": "R-L5-001",
+    "name": "add_initializes_sequence_created_dtstamp",
+    "description": "Adding a new VEVENT with unset sequence and created populates sequence=0 and created=dtstamp.",
+    "initial_components": [],
+    "operation": {
+      "op": "add",
+      "item": {
+        "uid": "evt-1",
+        "summary": "Planning",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "dtstamp": "2025-05-01T08:00:00Z"
+      }
+    },
+    "expected_components": [
+      {
+        "uid": "evt-1",
+        "summary": "Planning",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "sequence": 0,
+        "last_modified": null
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "evt-1",
+        "summary": "Planning",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "sequence": 0
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-002",
+    "name": "edit_increments_sequence_and_preserves_created_across_multiple_edits",
+    "description": "Editing an event twice increments sequence (0 -> 1 -> 2), updates dtstamp and last_modified to each edit timestamp, and preserves the original created timestamp T0.",
+    "initial_components": [
+      {
+        "uid": "evt-1",
+        "summary": "Initial",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "sequence": 0,
+        "last_modified": null
+      }
+    ],
+    "operations": [
+      {
+        "op": "edit",
+        "uid": "evt-1",
+        "patch": {
+          "summary": "Rev 1",
+          "dtstamp": "2025-05-01T08:10:00Z"
+        }
+      },
+      {
+        "op": "edit",
+        "uid": "evt-1",
+        "patch": {
+          "summary": "Rev 2",
+          "dtstamp": "2025-05-01T08:20:00Z"
+        }
+      }
+    ],
+    "expected_components": [
+      {
+        "uid": "evt-1",
+        "summary": "Rev 2",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "dtstamp": "2025-05-01T08:20:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "sequence": 2,
+        "last_modified": "2025-05-01T08:20:00Z"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "evt-1",
+        "summary": "Rev 2",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T10:00:00",
+        "sequence": 2
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-003",
+    "name": "partial_delete_updates_dtstamp_and_last_modified",
+    "description": "Deleting a single occurrence or THIS_AND_FUTURE updates the master component's revision timestamps in the store.",
+    "initial_components": [
+      {
+        "uid": "daily-1",
+        "summary": "Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "sequence": 0,
+        "last_modified": null
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "daily-1",
+      "recurrence_id": "20250502T090000",
+      "range": "NONE",
+      "now": "2025-05-01T12:00:00Z"
+    },
+    "expected_components": [
+      {
+        "uid": "daily-1",
+        "summary": "Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ],
+        "dtstamp": "2025-05-01T12:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "sequence": 1,
+        "last_modified": "2025-05-01T12:00:00Z"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "daily-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00"
+      },
+      {
+        "uid": "daily-1",
+        "recurrence_id": "20250503T090000",
+        "dtstart": "2025-05-03T09:00:00"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-003",
+    "name": "this_and_future_delete_updates_dtstamp_last_modified_and_sequence",
+    "description": "Deleting THIS_AND_FUTURE occurrences truncates RRULE UNTIL on the master component, increments sequence from 0 to 1, and updates dtstamp and last_modified while preserving created.",
+    "initial_components": [
+      {
+        "uid": "daily-2",
+        "summary": "Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "sequence": 0,
+        "last_modified": null
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "daily-2",
+      "recurrence_id": "20250503T090000",
+      "range": "THIS_AND_FUTURE",
+      "now": "2025-05-01T14:00:00Z"
+    },
+    "expected_components": [
+      {
+        "uid": "daily-2",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250503T085959",
+        "dtstamp": "2025-05-01T14:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "sequence": 1,
+        "last_modified": "2025-05-01T14:00:00Z"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "daily-2",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00"
+      },
+      {
+        "uid": "daily-2",
+        "recurrence_id": "20250502T090000",
+        "dtstart": "2025-05-02T09:00:00"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-004",
+    "name": "todo_status_transition_to_completed_sets_completed_timestamp",
+    "description": "Editing a VTODO's status from NEEDS-ACTION to COMPLETED sets completed to the edit's UTC dtstamp.",
+    "initial_components": [
+      {
+        "type": "VTODO",
+        "uid": "todo-1",
+        "summary": "File taxes",
+        "dtstart": "2025-05-01T09:00:00",
+        "due": "2025-05-02T09:00:00",
+        "status": "NEEDS-ACTION",
+        "completed": null
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "todo-1",
+      "patch": {
+        "status": "COMPLETED",
+        "dtstamp": "2025-05-01T15:00:00Z"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VTODO",
+        "uid": "todo-1",
+        "summary": "File taxes",
+        "dtstart": "2025-05-01T09:00:00",
+        "due": "2025-05-02T09:00:00",
+        "status": "COMPLETED",
+        "completed": "2025-05-01T15:00:00Z"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "todo-1",
+        "summary": "File taxes",
+        "status": "COMPLETED",
+        "completed": "2025-05-01T15:00:00Z"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-005",
+    "name": "add_event_utc_zero_offset_iana_timezone_registers_vtimezone",
+    "description": "Adding an event in Europe/London during winter (UTC+0) registers Europe/London in the calendar's timezones and preserves TZID.",
+    "initial_components": [],
+    "operation": {
+      "op": "add",
+      "item": {
+        "uid": "london-1",
+        "summary": "London Winter Meeting",
+        "dtstart": "2025-01-15T10:00:00+00:00[Europe/London]",
+        "dtend": "2025-01-15T11:00:00+00:00[Europe/London]"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VTIMEZONE",
+        "tz_id": "Europe/London"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "london-1",
+        "summary": "London Winter Meeting",
+        "dtstart": "DTSTART;TZID=Europe/London:20250115T100000",
+        "dtend": "DTEND;TZID=Europe/London:20250115T110000"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "london-1",
+        "summary": "London Winter Meeting",
+        "dtstart": "2025-01-15T10:00:00+00:00[Europe/London]"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-005",
+    "name": "add_event_with_dtend_and_exdate_timezones_registers_vtimezones",
+    "description": "Adding a UTC recurring event with DTEND and EXDATE in distinct IANA timezones registers VTIMEZONE components for all referenced TZIDs per RFC 5545 Section 3.2.19.",
+    "initial_components": [],
+    "operation": {
+      "op": "add",
+      "item": {
+        "uid": "multi-tz-recur-1",
+        "summary": "Multi-TZ Sync",
+        "dtstart": "2025-05-01T13:00:00Z",
+        "dtend": "2025-05-01T10:00:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-02T14:00:00+01:00[Europe/London]"
+        ]
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VTIMEZONE",
+        "tz_id": "America/New_York"
+      },
+      {
+        "type": "VTIMEZONE",
+        "tz_id": "Europe/London"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "multi-tz-recur-1",
+        "summary": "Multi-TZ Sync",
+        "dtstart": "2025-05-01T13:00:00Z",
+        "dtend": "2025-05-01T10:00:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-02T14:00:00+01:00[Europe/London]"
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "multi-tz-recur-1",
+        "recurrence_id": "20250501T130000Z",
+        "summary": "Multi-TZ Sync",
+        "dtstart": "2025-05-01T13:00:00Z"
+      },
+      {
+        "uid": "multi-tz-recur-1",
+        "recurrence_id": "20250503T130000Z",
+        "summary": "Multi-TZ Sync",
+        "dtstart": "2025-05-03T13:00:00Z"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-005",
+    "name": "rejected_mixed_timezone_add_leaves_calendar_unchanged",
+    "description": "Adding an event whose dtstart has a valid IANA timezone but dtend has an unresolvable fixed-offset timezone is rejected atomically without leaking a VTIMEZONE.",
+    "initial_components": [],
+    "operation": {
+      "op": "add",
+      "item": {
+        "uid": "mixed-tz-reject-1",
+        "summary": "Mixed TZ",
+        "dtstart": "TZID=America/New_York:20250501T090000",
+        "dtend": "2025-05-01T10:00:00-05:00"
+      },
+      "expect_error": true
+    },
+    "expected_components": [],
+    "expected_timeline": []
+  },
+  {
+    "rule_id": "R-L5-006",
+    "name": "todo_add_with_due_timezone_registers_vtimezone",
+    "description": "Adding a VTODO with only due set in an IANA timezone registers VTIMEZONE for that timezone. The expected dtstart (due - 1 day) reflects a store policy of deriving a default DTSTART from DUE; RFC 5545 defines no such default.",
+    "initial_components": [],
+    "operation": {
+      "op": "add_todo",
+      "item": {
+        "uid": "todo-tz-1",
+        "summary": "Submit report",
+        "due": "2025-01-15T10:00:00-05:00[America/New_York]"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VTIMEZONE",
+        "tz_id": "America/New_York"
+      },
+      {
+        "type": "VTODO",
+        "uid": "todo-tz-1",
+        "summary": "Submit report",
+        "dtstart": "2025-01-14T10:00:00-05:00[America/New_York]",
+        "due": "2025-01-15T10:00:00-05:00[America/New_York]"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "todo-tz-1",
+        "summary": "Submit report",
+        "dtstart": "2025-01-14T10:00:00-05:00[America/New_York]",
+        "due": "2025-01-15T10:00:00-05:00[America/New_York]"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-007",
+    "name": "full_delete_of_parent_cascades_to_parent_related_children",
+    "description": "Deleting a parent component with recurrence_id=None removes both the parent and any child components referencing it via RELTYPE=PARENT.",
+    "modes": {
+      "parent_delete_cascade_mode": "CASCADE_DELETE"
+    },
+    "initial_components": [
+      {
+        "uid": "parent-1",
+        "summary": "Parent task",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00"
+      },
+      {
+        "uid": "child-1",
+        "summary": "Subtask",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "related_to": [
+          {
+            "uid": "parent-1",
+            "reltype": "PARENT"
+          }
+        ]
+      },
+      {
+        "uid": "unrelated-1",
+        "summary": "Other task",
+        "dtstart": "2025-05-01T11:00:00",
+        "dtend": "2025-05-01T11:30:00"
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "parent-1",
+      "recurrence_id": null
+    },
+    "expected_components": [
+      {
+        "uid": "unrelated-1",
+        "summary": "Other task",
+        "dtstart": "2025-05-01T11:00:00",
+        "dtend": "2025-05-01T11:30:00"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "unrelated-1",
+        "summary": "Other task",
+        "dtstart": "2025-05-01T11:00:00"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-007",
+    "name": "delete_split_segment_does_not_cascade_across_next_or_first_links",
+    "description": "Under CASCADE_DELETE, deleting the first or second segment of a split series removes its RELTYPE=PARENT child but never cascades across RELTYPE=NEXT or RELTYPE=FIRST links to delete the other split segment.",
+    "modes": {
+      "parent_delete_cascade_mode": "CASCADE_DELETE"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "split-seg-1",
+        "summary": "Standup (Part 1)",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;UNTIL=20250502T085959",
+        "related_to": [
+          {
+            "uid": "split-seg-2",
+            "reltype": "NEXT"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "split-seg-2",
+        "summary": "Standup (Part 2)",
+        "dtstart": "2025-05-02T10:00:00",
+        "dtend": "2025-05-02T10:30:00",
+        "rrule": "FREQ=DAILY;COUNT=2",
+        "related_to": [
+          {
+            "uid": "split-seg-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "child-of-seg-1",
+        "summary": "Prep for Part 1",
+        "dtstart": "2025-05-01T08:30:00",
+        "dtend": "2025-05-01T09:00:00",
+        "related_to": [
+          {
+            "uid": "split-seg-1",
+            "reltype": "PARENT"
+          }
+        ]
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "split-seg-1",
+      "recurrence_id": null
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "split-seg-2",
+        "summary": "Standup (Part 2)",
+        "dtstart": "2025-05-02T10:00:00",
+        "dtend": "2025-05-02T10:30:00",
+        "rrule": "FREQ=DAILY;COUNT=2",
+        "related_to": [
+          {
+            "uid": "split-seg-1",
+            "reltype": "FIRST"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "split-seg-2",
+        "recurrence_id": "20250502T100000",
+        "dtstart": "2025-05-02T10:00:00",
+        "summary": "Standup (Part 2)"
+      },
+      {
+        "uid": "split-seg-2",
+        "recurrence_id": "20250503T100000",
+        "dtstart": "2025-05-03T10:00:00",
+        "summary": "Standup (Part 2)"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-008",
+    "name": "edit_parent_and_partial_delete_preserve_related_children",
+    "description": "Editing a parent series summary and deleting a single recurrence instance (Range.NONE) both preserve RELATED-TO (RELTYPE=PARENT) child components.",
+    "initial_components": [
+      {
+        "uid": "parent-uid",
+        "summary": "Parent series",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3"
+      },
+      {
+        "uid": "child-uid",
+        "summary": "Child event",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "related_to": [
+          {
+            "uid": "parent-uid",
+            "reltype": "PARENT"
+          }
+        ]
+      }
+    ],
+    "operations": [
+      {
+        "op": "edit",
+        "uid": "parent-uid",
+        "patch": {
+          "summary": "Parent series (renamed)"
+        }
+      },
+      {
+        "op": "delete",
+        "uid": "parent-uid",
+        "recurrence_id": "20250502T090000",
+        "range": "NONE"
+      }
+    ],
+    "expected_components": [
+      {
+        "uid": "parent-uid",
+        "summary": "Parent series (renamed)",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-02T09:00:00"
+        ]
+      },
+      {
+        "uid": "child-uid",
+        "summary": "Child event",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "related_to": [
+          {
+            "uid": "parent-uid",
+            "reltype": "PARENT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "parent-uid",
+        "summary": "Parent series (renamed)",
+        "dtstart": "2025-05-01T09:00:00"
+      },
+      {
+        "uid": "child-uid",
+        "summary": "Child event",
+        "dtstart": "2025-05-01T10:00:00"
+      },
+      {
+        "uid": "parent-uid",
+        "summary": "Parent series (renamed)",
+        "dtstart": "2025-05-03T09:00:00"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-009",
+    "name": "add_component_with_sibling_and_child_reltypes_is_accepted",
+    "description": "Adding an event whose RELATED-TO list includes SIBLING and CHILD relations succeeds and preserves both relations unchanged.",
+    "initial_components": [
+      {
+        "uid": "peer-1",
+        "summary": "Peer task",
+        "dtstart": "2025-05-01T08:00:00",
+        "dtend": "2025-05-01T08:30:00"
+      }
+    ],
+    "operation": {
+      "op": "add",
+      "item": {
+        "uid": "related-1",
+        "summary": "Related task",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "related_to": [
+          {
+            "uid": "peer-1",
+            "reltype": "SIBLING"
+          },
+          {
+            "uid": "sub-1",
+            "reltype": "CHILD"
+          }
+        ]
+      }
+    },
+    "expected_components": [
+      {
+        "uid": "peer-1",
+        "summary": "Peer task",
+        "dtstart": "2025-05-01T08:00:00",
+        "dtend": "2025-05-01T08:30:00"
+      },
+      {
+        "uid": "related-1",
+        "summary": "Related task",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "related_to": [
+          {
+            "uid": "peer-1",
+            "reltype": "SIBLING"
+          },
+          {
+            "uid": "sub-1",
+            "reltype": "CHILD"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "peer-1",
+        "summary": "Peer task",
+        "dtstart": "2025-05-01T08:00:00"
+      },
+      {
+        "uid": "related-1",
+        "summary": "Related task",
+        "dtstart": "2025-05-01T10:00:00"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-010",
+    "name": "full_delete_of_parent_detaches_parent_links_and_bumps_child_revision_metadata",
+    "description": "Under parent_delete_cascade_mode=DETACH_CHILDREN, deleting parent-1 keeps child-1, removes its PARENT link to parent-1 while keeping its SIBLING link to peer-1, and updates child-1's sequence, dtstamp, and last_modified.",
+    "modes": {
+      "parent_delete_cascade_mode": "DETACH_CHILDREN"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "parent-1",
+        "summary": "Parent project",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "child-1",
+        "summary": "Subtask",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "related_to": [
+          {
+            "uid": "parent-1",
+            "reltype": "PARENT"
+          },
+          {
+            "uid": "peer-1",
+            "reltype": "SIBLING"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "peer-1",
+        "summary": "Peer task",
+        "dtstart": "2025-05-01T11:00:00",
+        "dtend": "2025-05-01T11:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z"
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "parent-1",
+      "recurrence_id": null,
+      "now": "2025-05-01T12:00:00Z"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "child-1",
+        "summary": "Subtask",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "sequence": 1,
+        "dtstamp": "2025-05-01T12:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "last_modified": "2025-05-01T12:00:00Z",
+        "related_to": [
+          {
+            "uid": "peer-1",
+            "reltype": "SIBLING"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "peer-1",
+        "summary": "Peer task",
+        "dtstart": "2025-05-01T11:00:00",
+        "dtend": "2025-05-01T11:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "child-1",
+        "dtstart": "2025-05-01T10:00:00",
+        "summary": "Subtask",
+        "sequence": 1
+      },
+      {
+        "uid": "peer-1",
+        "dtstart": "2025-05-01T11:00:00",
+        "summary": "Peer task",
+        "sequence": 0
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-011",
+    "name": "full_delete_of_parent_leaves_child_and_related_to_unchanged",
+    "description": "Under parent_delete_cascade_mode=LEAVE_DANGLING, deleting parent-1 removes only parent-1 and keeps child-1 and its RELATED-TO link, sequence, and timestamps untouched.",
+    "modes": {
+      "parent_delete_cascade_mode": "LEAVE_DANGLING"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "parent-1",
+        "summary": "Parent project",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "child-1",
+        "summary": "Subtask",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "related_to": [
+          {
+            "uid": "parent-1",
+            "reltype": "PARENT"
+          }
+        ]
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "parent-1",
+      "recurrence_id": null,
+      "now": "2025-05-01T12:00:00Z"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "child-1",
+        "summary": "Subtask",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "related_to": [
+          {
+            "uid": "parent-1",
+            "reltype": "PARENT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "child-1",
+        "dtstart": "2025-05-01T10:00:00",
+        "summary": "Subtask",
+        "sequence": 0
+      }
+    ]
+  }
+]

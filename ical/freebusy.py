@@ -5,18 +5,23 @@
 from __future__ import annotations
 
 import datetime
-from typing import Annotated, Any, Self
+from typing import Any, Self
 
-from pydantic import BeforeValidator, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 
-from .component import ComponentModel
+from .component import (
+    ComponentModel,
+    DateOrDateTime,
+    validate_uid_non_empty,
+    validate_uid_present,
+)
+from .location import Location
 from .types import CalAddress, ExtraProperty, Period, RequestStatus, Uri
 from .util import (
     dtstamp_factory,
     elapsed_duration,
     normalize_datetime,
-    parse_date_and_datetime,
     uid_factory,
 )
 
@@ -31,10 +36,7 @@ def _is_utc(value: datetime.datetime) -> bool:
 class FreeBusy(ComponentModel):
     """A single free/busy entry on a calendar."""
 
-    dtstamp: Annotated[
-        datetime.date | datetime.datetime,
-        BeforeValidator(parse_date_and_datetime),
-    ] = Field(default_factory=lambda: dtstamp_factory())
+    dtstamp: DateOrDateTime = Field(default_factory=lambda: dtstamp_factory())
     """Last revision date."""
 
     uid: str = Field(default_factory=lambda: uid_factory())
@@ -50,17 +52,11 @@ class FreeBusy(ComponentModel):
     """Contact information associated with this component."""
 
     # Has an alias of 'start'
-    dtstart: Annotated[
-        datetime.date | datetime.datetime | None,
-        BeforeValidator(parse_date_and_datetime),
-    ] = Field(default=None)
+    dtstart: DateOrDateTime | None = Field(default=None)
     """Start of the time range covered by this component."""
 
     # Has an alias of 'end'
-    dtend: Annotated[
-        datetime.date | datetime.datetime | None,
-        BeforeValidator(parse_date_and_datetime),
-    ] = None
+    dtend: DateOrDateTime | None = None
     """End of the time range covered by this component."""
 
     freebusy: list[Period] = Field(default_factory=list)
@@ -83,6 +79,9 @@ class FreeBusy(ComponentModel):
 
     # Unknown or unsupported properties
     extras: list[ExtraProperty] = Field(default_factory=list)
+
+    locations: list[Location] = Field(alias="vlocation", default_factory=list)
+    """Structured locations associated with the free/busy entry (RFC 9073 §7.2)."""
 
     def __init__(self, **data: Any) -> None:
         """Initialize Event."""
@@ -122,6 +121,11 @@ class FreeBusy(ComponentModel):
         if not self.end or not self.start:
             return None
         return elapsed_duration(self.start, self.end)
+
+    _validate_uid_present = model_validator(mode="before")(validate_uid_present)
+    _validate_uid_non_empty = field_validator("uid", mode="after")(
+        validate_uid_non_empty
+    )
 
     @model_validator(mode="after")
     def _validate_dtstart_dtend(self) -> Self:

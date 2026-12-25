@@ -121,8 +121,5 @@
         }
       ]
     }
-  ],
-  "audit_notes": [
-    "Scenario vectors elide VTIMEZONE components unless the scenario is about them (schema convention), so this invariant is applied to complete store states only (applies_to_scenario_vectors=false)."
   ]
 }

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import datetime
+from unittest.mock import patch
 import zoneinfo
 
+from dateutil import rrule as dateutil_rrule
 import pytest
 from pydantic import ValidationError
 from typing import Any
@@ -12,11 +15,13 @@ from ical.exceptions import CalendarParseError
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.compat.date_compat import enable_allow_invalid_dates
 from ical.component import ComponentModel
 from ical.event import Event
 from ical.parse_context import with_timezones
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.timeline import Timeline
+from ical.timezone import Observance, Timezone
 from ical.todo import Todo
 from ical.types.recur import (
     Frequency,
@@ -26,6 +31,7 @@ from ical.types.recur import (
     Weekday,
     WeekdayValue,
 )
+from ical.types.utc_offset import UtcOffset
 
 
 def recur_timeline(event: Event) -> Timeline:
@@ -251,6 +257,105 @@ def test_recurrence_id_to_value_preserves_instance_tzinfo() -> None:
     assert result == datetime.datetime(2025, 5, 11, 2, 0, 0, tzinfo=ny_tz)
     assert isinstance(result, datetime.datetime)
     assert result.tzinfo == ny_tz
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected_tz"),
+    [
+        ("20250511T020000Z", datetime.UTC),
+        ("BADVALUET000000Z", None),
+        ("123456789012345Z", None),
+    ],
+    ids=["valid_utc", "bad_16_char_z", "digits_16_char_z"],
+)
+def test_recurrence_id_parse_utc_suffix_requires_valid_datetime(
+    raw: str, expected_tz: datetime.tzinfo | None
+) -> None:
+    """Only values matching the YYYYMMDDTHHMMSSZ pattern receive UTC tzinfo."""
+    rid = RecurrenceId.__parse_property_value__(raw)
+    assert rid == raw
+    assert rid.tzinfo is expected_tz
+
+
+def test_recurrence_id_to_value_keeps_datetime_under_allow_invalid_dates() -> None:
+    """allow_invalid_dates does not truncate DATE-TIME strings in RecurrenceId.to_value."""
+    with enable_allow_invalid_dates():
+        result = RecurrenceId.to_value("20250511T020000")
+    assert result == datetime.datetime(2025, 5, 11, 2, 0, 0)
+    assert isinstance(result, datetime.datetime)
+
+
+def test_recurrence_id_to_value_rejects_invalid_datetime_under_allow_invalid_dates() -> (
+    None
+):
+    """allow_invalid_dates does not accept malformed DATE-TIME strings as dates."""
+    with (
+        enable_allow_invalid_dates(),
+        pytest.raises(ValueError, match="DATE-TIME pattern"),
+    ):
+        RecurrenceId.to_value("20250511TINVALID")
+
+
+@pytest.mark.parametrize(
+    ("raw", "match"),
+    [
+        ("BADVALUET000000", "DATE-TIME pattern"),
+        ("not-a-date", "DATE pattern"),
+    ],
+    ids=["invalid_datetime", "invalid_date"],
+)
+def test_recurrence_id_to_value_invalid_values(raw: str, match: str) -> None:
+    """Invalid strings dispatch to the matching parser and raise ValueError."""
+    with pytest.raises(ValueError, match=match):
+        RecurrenceId.to_value(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected_tz"),
+    [
+        ("RANGE=THISANDFUTURE:20250511T020000", "America/New_York"),
+        ("TZID=America/Chicago:20250511T020000", "America/Chicago"),
+    ],
+    ids=["inline_range_keeps_instance_tz", "inline_tzid_wins"],
+)
+def test_recurrence_id_to_value_inline_params_tzinfo_precedence(
+    raw: str, expected_tz: str
+) -> None:
+    """Inline TZID overrides instance tzinfo while parameter-only prefixes keep it."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    rid = RecurrenceId(raw, tzinfo=ny)
+    result = RecurrenceId.to_value(rid)
+    assert result == datetime.datetime(
+        2025, 5, 11, 2, 0, 0, tzinfo=zoneinfo.ZoneInfo(expected_tz)
+    )
+
+
+def test_recurrence_id_to_value_inline_range_ignores_default_tzinfo() -> None:
+    """Ambient X-WR-TIMEZONE does not override instance or naive tzinfo on inline prefixes."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    chicago = zoneinfo.ZoneInfo("America/Chicago")
+    with with_timezones({}, default_tzinfo=ny):
+        aware = RecurrenceId.to_value(
+            RecurrenceId("RANGE=THISANDFUTURE:20250511T020000", tzinfo=chicago)
+        )
+        naive = RecurrenceId.to_value("RANGE=THISANDFUTURE:20250511T020000")
+    assert aware == datetime.datetime(2025, 5, 11, 2, 0, 0, tzinfo=chicago)
+    assert naive == datetime.datetime(2025, 5, 11, 2, 0, 0)
+    assert isinstance(naive, datetime.datetime)
+    assert naive.tzinfo is None
+
+
+def test_recur_as_rrule_empty_bysetpos_passes_none() -> None:
+    """Empty by_setpos is passed as None to dateutil.rrule like other by_* args."""
+    with patch(
+        "ical.types.recur.rrule.rrule", wraps=dateutil_rrule.rrule
+    ) as mock_rrule:
+        rule = Recur(freq=Frequency.DAILY, count=2).as_rrule(datetime.date(2025, 1, 1))
+    assert mock_rrule.call_args.kwargs["bysetpos"] is None
+    assert list(rule) == [
+        datetime.datetime(2025, 1, 1, 0, 0),
+        datetime.datetime(2025, 1, 2, 0, 0),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -918,6 +1023,201 @@ def test_recur_until_as_string(recur: Recur) -> None:
 
 
 @pytest.mark.parametrize(
+    ("until", "expected_rrule", "expected_until"),
+    [
+        (
+            datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=datetime.UTC),
+            "FREQ=DAILY;UNTIL=20250510T090000Z",
+            datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("UTC")),
+            "FREQ=DAILY;UNTIL=20250510T090000Z",
+            datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(
+                2025, 5, 10, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            "FREQ=DAILY;UNTIL=20250510T130000Z",
+            datetime.datetime(2025, 5, 10, 13, 0, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(
+                2025, 1, 10, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            "FREQ=DAILY;UNTIL=20250110T140000Z",
+            datetime.datetime(2025, 1, 10, 14, 0, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(
+                2025,
+                5,
+                10,
+                14,
+                30,
+                0,
+                tzinfo=datetime.timezone(datetime.timedelta(hours=5, minutes=30)),
+            ),
+            "FREQ=DAILY;UNTIL=20250510T090000Z",
+            datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(
+                2024,
+                11,
+                3,
+                1,
+                30,
+                0,
+                fold=0,
+                tzinfo=zoneinfo.ZoneInfo("America/New_York"),
+            ),
+            "FREQ=DAILY;UNTIL=20241103T053000Z",
+            datetime.datetime(2024, 11, 3, 5, 30, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(
+                2024,
+                11,
+                3,
+                1,
+                30,
+                0,
+                fold=1,
+                tzinfo=zoneinfo.ZoneInfo("America/New_York"),
+            ),
+            "FREQ=DAILY;UNTIL=20241103T063000Z",
+            datetime.datetime(2024, 11, 3, 6, 30, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            datetime.datetime(2025, 5, 10, 9, 0, 0),
+            "FREQ=DAILY;UNTIL=20250510T090000",
+            datetime.datetime(2025, 5, 10, 9, 0, 0),
+        ),
+        (
+            datetime.date(2025, 5, 10),
+            "FREQ=DAILY;UNTIL=20250510",
+            datetime.date(2025, 5, 10),
+        ),
+    ],
+    ids=[
+        "utc",
+        "zoneinfo_utc",
+        "new_york_edt",
+        "new_york_est",
+        "fixed_offset",
+        "fall_back_fold0",
+        "fall_back_fold1",
+        "naive_datetime",
+        "date",
+    ],
+)
+def test_recur_until_as_rrule_str_normalizes_aware_to_utc(
+    until: datetime.date | datetime.datetime,
+    expected_rrule: str,
+    expected_until: datetime.date | datetime.datetime,
+) -> None:
+    """Aware UNTIL values serialize as UTC 'Z' while floating and DATE stay unchanged."""
+    recur = Recur(freq=Frequency.DAILY, until=until)
+    rrule_str = recur.as_rrule_str()
+    assert rrule_str == expected_rrule
+    parsed = Recur.from_rrule(rrule_str)
+    assert parsed.until == expected_until
+    assert type(parsed.until) is type(expected_until)
+
+
+def test_event_zoneinfo_utc_until_ics_roundtrip() -> None:
+    """Event with ZoneInfo('UTC') UNTIL serializes as UTC 'Z' and round-trips."""
+    cal = Calendar(
+        events=[
+            Event(
+                summary="UTC meeting",
+                start=datetime.datetime(2025, 5, 1, 9, 0, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC),
+                rrule=Recur(
+                    freq=Frequency.DAILY,
+                    until=datetime.datetime(
+                        2025, 5, 10, 9, 0, 0, tzinfo=zoneinfo.ZoneInfo("UTC")
+                    ),
+                ),
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "RRULE:FREQ=DAILY;UNTIL=20250510T090000Z" in ics
+    parsed = IcsCalendarStream.calendar_from_ics(ics)
+    assert parsed.events[0].rrule is not None
+    parsed_until = parsed.events[0].rrule.until
+    assert parsed_until == datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=datetime.UTC)
+    assert isinstance(parsed_until, datetime.datetime)
+    assert parsed_until.tzinfo is datetime.UTC
+
+
+def test_observance_non_utc_until_ics_roundtrip() -> None:
+    """Observance with non-UTC aware UNTIL serializes as UTC 'Z' and round-trips."""
+    cal = Calendar(
+        timezones=[
+            Timezone(
+                tzid="Custom/Test",
+                standard=[
+                    Observance(
+                        dtstart=datetime.datetime(2020, 11, 1, 2, 0, 0),
+                        tzoffsetfrom=UtcOffset(datetime.timedelta(hours=-4)),
+                        tzoffsetto=UtcOffset(datetime.timedelta(hours=-5)),
+                        rrule=Recur(
+                            freq=Frequency.YEARLY,
+                            until=datetime.datetime(
+                                2025,
+                                11,
+                                2,
+                                1,
+                                0,
+                                0,
+                                tzinfo=zoneinfo.ZoneInfo("America/New_York"),
+                            ),
+                        ),
+                    )
+                ],
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "RRULE:FREQ=YEARLY;UNTIL=20251102T050000Z" in ics
+    parsed = IcsCalendarStream.calendar_from_ics(ics)
+    assert parsed.timezones[0].standard[0].rrule is not None
+    parsed_until = parsed.timezones[0].standard[0].rrule.until
+    assert parsed_until == datetime.datetime(2025, 11, 2, 5, 0, 0, tzinfo=datetime.UTC)
+    assert isinstance(parsed_until, datetime.datetime)
+    assert parsed_until.tzinfo is datetime.UTC
+
+
+def test_recur_model_dump_preserves_until_tzinfo_without_ics_context() -> None:
+    """Non-ICS model_dump and as_rrule_str leave Recur.until's original tzinfo intact."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    until = datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=ny)
+    recur = Recur(freq=Frequency.DAILY, until=until)
+    assert recur.as_rrule_str() == "FREQ=DAILY;UNTIL=20250510T130000Z"
+    assert recur.until == until
+    assert isinstance(recur.until, datetime.datetime)
+    assert recur.until.tzinfo == ny
+    dumped_until = recur.model_dump()["until"]
+    assert dumped_until == until
+    assert dumped_until.tzinfo == ny
+
+
+def test_recur_model_dump_ics_context_normalizes_until_to_utc() -> None:
+    """ICS-context JSON dump normalizes timezone-aware Recur.until to UTC."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    until = datetime.datetime(2025, 5, 10, 9, 0, 0, tzinfo=ny)
+    recur = Recur(freq=Frequency.DAILY, until=until)
+    assert (
+        recur.model_dump(mode="json", context={"ics": True})["until"]
+        == "20250510T130000Z"
+    )
+
+
+@pytest.mark.parametrize(
     "recur",
     [
         Recur(freq=Frequency.WEEKLY, byday=[WeekdayValue(Weekday.TUESDAY)]),
@@ -1308,3 +1608,94 @@ def test_recurrence_id_malformed_inline_params() -> None:
     assert RecurrenceId.__parse_property_value__(broken) == broken
     with pytest.raises(ValueError, match="Unable to parse inline RECURRENCE-ID"):
         RecurrenceId.to_value(broken)
+
+
+def _build_via_event_validation(value: datetime.datetime) -> RecurrenceId:
+    event = Event.model_validate(
+        {
+            "uid": "rid-fold-1",
+            "summary": "Override",
+            "dtstart": datetime.datetime(2026, 11, 1, 7, 0, tzinfo=datetime.UTC),
+            "dtend": datetime.datetime(2026, 11, 1, 8, 0, tzinfo=datetime.UTC),
+            "recurrence_id": value,
+        }
+    )
+    assert event.recurrence_id is not None
+    return event.recurrence_id
+
+
+@pytest.mark.parametrize(
+    "build_rid",
+    [RecurrenceId.from_value, _build_via_event_validation],
+    ids=["from_value", "event_model_validate"],
+)
+def test_recurrence_id_ambiguous_fold1_normalizes_to_utc(
+    build_rid: Callable[[datetime.datetime], RecurrenceId],
+) -> None:
+    """Ambiguous fold=1 datetimes normalize both text and tzinfo to UTC across entry points."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    fold1 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
+    expected_utc = datetime.datetime(2026, 11, 1, 6, 30, tzinfo=datetime.UTC)
+
+    rid = build_rid(fold1)
+    assert rid == "20261101T063000Z"
+    assert rid.tzinfo is datetime.UTC
+    assert RecurrenceId.to_value(rid) == expected_utc
+
+    cal = Calendar(
+        events=[
+            Event(
+                uid="rid-fold-1",
+                summary="Override",
+                dtstart=datetime.datetime(2026, 11, 1, 7, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2026, 11, 1, 8, 0, tzinfo=datetime.UTC),
+                recurrence_id=rid,
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "RECURRENCE-ID:20261101T063000Z" in ics
+    parsed_rid = IcsCalendarStream.calendar_from_ics(ics).events[0].recurrence_id
+    assert parsed_rid == "20261101T063000Z"
+    assert parsed_rid is not None
+    assert parsed_rid.tzinfo is datetime.UTC
+
+
+@pytest.mark.parametrize(
+    ("month", "day", "hour", "minute", "fold", "expected_str"),
+    [
+        (11, 1, 1, 30, 0, "20261101T013000"),
+        (6, 1, 12, 0, 1, "20260601T120000"),
+    ],
+    ids=["ambiguous_fold0", "unambiguous_fold1"],
+)
+def test_recurrence_id_keeps_local_tzinfo_when_not_ambiguous_fold1(
+    month: int, day: int, hour: int, minute: int, fold: int, expected_str: str
+) -> None:
+    """Ambiguous fold=0 and unambiguous fold=1 datetimes keep local TZID on validation."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    value = datetime.datetime(2026, month, day, hour, minute, tzinfo=ny, fold=fold)
+    event = Event.model_validate(
+        {
+            "uid": "rid-fold-local",
+            "summary": "Override",
+            "dtstart": value,
+            "dtend": value + datetime.timedelta(hours=1),
+            "recurrence_id": value,
+        }
+    )
+    rid = event.recurrence_id
+    assert rid == expected_str
+    assert rid is not None
+    assert rid.tzinfo == ny
+    round_tripped_value = RecurrenceId.to_value(rid)
+    assert round_tripped_value == value
+    assert isinstance(round_tripped_value, datetime.datetime)
+    assert round_tripped_value.utcoffset() == value.utcoffset()
+
+    ics = IcsCalendarStream.calendar_to_ics(Calendar(events=[event]))
+    assert f"RECURRENCE-ID;TZID=America/New_York:{expected_str}" in ics
+    parsed_rid = IcsCalendarStream.calendar_from_ics(ics).events[0].recurrence_id
+    assert parsed_rid == expected_str
+    assert parsed_rid is not None
+    assert parsed_rid.tzinfo == ny

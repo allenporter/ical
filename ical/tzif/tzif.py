@@ -21,14 +21,10 @@ import enum
 import io
 import logging
 import struct
-from collections import namedtuple
-from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cache
-from collections.abc import Sequence
 
 from .model import LeapSecond, TimezoneInfo, Transition
-from .tz_rule import parse_tz_rule
+from .tz_rule import Rule, parse_tz_rule
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -83,6 +79,28 @@ def _read_exact(buf: io.BytesIO, size: int) -> bytes:
             f"Unexpected end of TZif data: expected {size} bytes, got {remaining}"
         )
     return buf.read(size)
+
+
+def _skip_exact(buf: io.BytesIO, size: int) -> None:
+    """Advance buf by exactly size bytes or raise ValueError if truncated."""
+    remaining = buf.getbuffer().nbytes - buf.tell()
+    if size > remaining:
+        raise ValueError(
+            f"Unexpected end of TZif data: expected {size} bytes, got {remaining}"
+        )
+    buf.seek(size, io.SEEK_CUR)
+
+
+def _datablock_size(header: "_Header", version: _TZifVersion) -> int:
+    """Return the byte length of a TZif datablock (RFC 8536 §3.2)."""
+    return (
+        header.timecnt * (version.time_size + 1)
+        + header.typecnt * _LOCAL_TIME_RECORD_SIZE
+        + header.charcnt
+        + header.leapcnt * (version.time_size + 4)
+        + header.isstdcnt
+        + header.isutccnt
+    )
 
 
 @dataclass
@@ -154,40 +172,28 @@ class _Header:
         return _Header(version, isutccnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt)
 
 
-# A series of records specifying the local time type:
-#  - utoff (4 bytes): Number of seconds to add to UTC to determine local time
-#  - dst (1 byte): Indicates the time is DST (1) or standard (0)
-#  - idx (1 byte):  Offset index into the time zone designation octets (0-charcnt-1)
-# is the utoff (4 bytes), dst (1 byte), idx (1 byte).
-_LocalTimeType = namedtuple("_LocalTimeType", ["utoff", "dst", "idx"])
+def _read_flags(buf: io.BytesIO, count: int, total: int) -> tuple[bool, ...]:
+    """Read `count` boolean indicator bytes, or default to `total` False values."""
+    if count == 0:
+        return (False,) * total
+    return struct.unpack(f">{count}?", _read_exact(buf, count))
 
 
-def _new_transition(
-    transition_time: int,
-    time_type: int,
-    local_time_types: list[_LocalTimeType],
-    isstdcnt_types: list[bool],
-    isutccnt_types: list[bool],
-    get_tz_designations: Callable[[int], str],
-) -> Transition:
-    """Create a Transition record for a transition time and local time type."""
-    if time_type >= len(local_time_types):
+def _decode_designation(tz_designations: bytes, idx: int) -> str:
+    """Decode the NUL-terminated UTF-8 designation starting at `idx`."""
+    if idx >= len(tz_designations):
         raise ValueError(
-            f"transition_type out of bounds {time_type} >= {len(local_time_types)}"
+            f"Timezone designation index out of bounds: {idx} >= {len(tz_designations)}"
         )
-    isstd = isstdcnt_types[time_type]
-    isutc = isutccnt_types[time_type]
-    if isutc and not isstd:
-        raise ValueError("isutccnt was True but isstdcnt was False")
-    (utoff, dst, idx) = local_time_types[time_type]
-    return Transition(
-        transition_time,
-        utoff,
-        dst,
-        isstd,
-        isutc,
-        get_tz_designations(idx),
-    )
+    end = tz_designations.find(b"\x00", idx)
+    if end == -1:
+        raise ValueError(f"Timezone designation at index {idx} is not NUL-terminated")
+    try:
+        return tz_designations[idx:end].decode("UTF-8")
+    except UnicodeDecodeError as err:
+        raise ValueError(
+            f"Timezone designation at index {idx} is not valid UTF-8"
+        ) from err
 
 
 def _read_datablock(
@@ -203,38 +209,23 @@ def _read_datablock(
     # A series of integers specifying the type of local time of the corresponding
     # transition time. These are zero-based indices into the array of local
     # time type records. (from 0 to typecnt-1)
-    transition_types: Sequence[int] = []
+    transition_types: tuple[int, ...] = ()
     if header.timecnt > 0:
         transition_types = struct.unpack(
             f">{header.timecnt}B", _read_exact(buf, header.timecnt)
         )
 
-    local_time_types: list[_LocalTimeType] = [
-        _LocalTimeType._make(
-            struct.unpack(
-                _LOCAL_TIME_TYPE_STRUCT_FORMAT,
-                _read_exact(buf, _LOCAL_TIME_RECORD_SIZE),
-            )
+    # A series of records specifying the local time type
+    local_time_types: list[tuple[int, bool, int]] = [
+        struct.unpack(
+            _LOCAL_TIME_TYPE_STRUCT_FORMAT,
+            _read_exact(buf, _LOCAL_TIME_RECORD_SIZE),
         )
         for _ in range(header.typecnt)
     ]
 
     # An array of NUL-terminated time zone designation strings
     tz_designations = _read_exact(buf, header.charcnt)
-
-    @cache
-    def get_tz_designations(idx: int) -> str:
-        """Find the null terminated string starting at the specified index."""
-        if idx >= len(tz_designations):
-            raise ValueError(
-                f"Timezone designation index out of bounds: {idx} >= {len(tz_designations)}"
-            )
-        end = tz_designations.find(b"\x00", idx)
-        if end == -1:
-            raise ValueError(
-                f"Timezone designation at index {idx} is not NUL-terminated"
-            )
-        return tz_designations[idx:end].decode("UTF-8")
 
     leap_seconds: list[LeapSecond] = [
         LeapSecond._make(
@@ -248,34 +239,28 @@ def _read_datablock(
 
     # Standard/wall indicators determine if the transition times are standard time (1)
     # or wall clock time (0). Indexed by local time type (0 .. typecnt - 1).
-    isstdcnt_types: list[bool] = []
-    if header.isstdcnt > 0:
-        isstdcnt_types.extend(
-            struct.unpack(
-                f">{header.isstdcnt}?",
-                _read_exact(buf, header.isstdcnt),
-            )
-        )
-    isstdcnt_types.extend([False] * (header.typecnt - header.isstdcnt))
+    isstd_flags = _read_flags(buf, header.isstdcnt, header.typecnt)
 
     # UTC/local indicators determine if the transition times are UTC (1) or local time (0).
     # Indexed by local time type (0 .. typecnt - 1).
-    isutccnt_types: list[bool] = []
-    if header.isutccnt > 0:
-        isutccnt_types.extend(
-            struct.unpack(f">{header.isutccnt}?", _read_exact(buf, header.isutccnt))
+    isutc_flags = _read_flags(buf, header.isutccnt, header.typecnt)
+
+    # Resolve each local time type once rather than re-validating and decoding per transition.
+    resolved_types: list[tuple[int, bool, bool, bool, str]] = []
+    for (utoff, dst, idx), isstd, isutc in zip(
+        local_time_types, isstd_flags, isutc_flags, strict=True
+    ):
+        if isutc and not isstd:
+            raise ValueError("isutccnt was True but isstdcnt was False")
+        resolved_types.append(
+            (utoff, dst, isstd, isutc, _decode_designation(tz_designations, idx))
         )
-    isutccnt_types.extend([False] * (header.typecnt - header.isutccnt))
+
+    if transition_types and (bad := max(transition_types)) >= header.typecnt:
+        raise ValueError(f"transition_type out of bounds {bad} >= {header.typecnt}")
 
     transitions = [
-        _new_transition(
-            transition_time,
-            transition_type,
-            local_time_types,
-            isstdcnt_types,
-            isutccnt_types,
-            get_tz_designations,
-        )
+        Transition(transition_time, *resolved_types[transition_type])
         for transition_time, transition_type in zip(
             transition_times, transition_types, strict=True
         )
@@ -284,30 +269,61 @@ def _read_datablock(
     return (transitions, leap_seconds)
 
 
+def _read_v2_header(buf: io.BytesIO, v1_header: _Header) -> _Header:
+    """Skip the V1 datablock and read and validate the V2+ header (RFC 8536 §3.2)."""
+    _skip_exact(buf, _datablock_size(v1_header, _TZifVersion.V1))
+    v2_header = _Header.from_bytes(_read_exact(buf, _Header.SIZE))
+    if v2_header.version != v1_header.version:
+        raise ValueError(
+            f"Mismatched TZif V2+ header version: {v2_header.version!r} != {v1_header.version!r}"
+        )
+    return v2_header
+
+
+def _parse_v2_footer(buf: io.BytesIO) -> Rule | None:
+    """Parse the V2+ POSIX TZ footer (RFC 8536 §3.3 requires leading and trailing '\\n')."""
+    footer = buf.read()
+    try:
+        decoded = footer.decode("UTF-8")
+    except UnicodeDecodeError as err:
+        raise ValueError("Failed to decode TZ footer as UTF-8") from err
+    parts = decoded.split("\n")
+    if len(parts) != 3 or parts[0] != "" or parts[2] != "":
+        raise ValueError("Failed to read TZ footer")
+    if parts[1]:
+        return parse_tz_rule(parts[1])
+    return None
+
+
 def read_tzif(content: bytes) -> TimezoneInfo:
     """Read the TZif file and parse and return the timezone records."""
     buf = io.BytesIO(content)
 
     # V1 header and block
     header = _Header.from_bytes(_read_exact(buf, _Header.SIZE))
-    (transitions, leap_seconds) = _read_datablock(header, _TZifVersion.V1, buf)
     if header.version == _TZifVersion.V1.version:
+        (transitions, leap_seconds) = _read_datablock(header, _TZifVersion.V1, buf)
         return TimezoneInfo(transitions, leap_seconds)
 
-    # V2+ header and block
-    v2_header = _Header.from_bytes(_read_exact(buf, _Header.SIZE))
-    if v2_header.version != header.version:
-        raise ValueError(
-            f"Mismatched TZif V2+ header version: {v2_header.version!r} != {header.version!r}"
-        )
+    # V2+ header and block (skip V1 datablock per RFC 8536 §3.2)
+    v2_header = _read_v2_header(buf, header)
     (transitions, leap_seconds) = _read_datablock(v2_header, _TZifVersion.V2, buf)
+    return TimezoneInfo(transitions, leap_seconds, rule=_parse_v2_footer(buf))
 
-    # V2+ footer: RFC 8536 §3.3 requires leading and trailing '\n'
-    footer = buf.read()
-    parts = footer.decode("UTF-8").split("\n")
-    if len(parts) != 3 or parts[0] != "" or parts[2] != "":
-        raise ValueError("Failed to read TZ footer")
-    rule = None
-    if parts[1]:
-        rule = parse_tz_rule(parts[1])
-    return TimezoneInfo(transitions, leap_seconds, rule=rule)
+
+def read_tzif_rule(content: bytes) -> Rule | None:
+    """Read only the POSIX TZ footer rule from a TZif payload.
+
+    Returns None for V1-only files or files with an empty footer, and raises
+    ValueError if the headers, datablock lengths, or footer are malformed.
+    """
+    buf = io.BytesIO(content)
+    header = _Header.from_bytes(_read_exact(buf, _Header.SIZE))
+    if header.version == _TZifVersion.V1.version:
+        _skip_exact(buf, _datablock_size(header, _TZifVersion.V1))
+        return None
+
+    # Seek past V1 and V2+ transition datablocks to avoid allocating unused records.
+    v2_header = _read_v2_header(buf, header)
+    _skip_exact(buf, _datablock_size(v2_header, _TZifVersion.V2))
+    return _parse_v2_footer(buf)

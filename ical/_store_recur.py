@@ -13,7 +13,7 @@ from .event import Event
 from .exceptions import StoreError
 from ._iter_combinators import SeekableIterable
 from ._iter_rrule import as_rrule, has_occurrence
-from .timezone import Timezone
+from .timezone import IcsTimezoneInfo, Timezone
 from .todo import Todo
 from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType
 from .tzif.timezoneinfo import TimezoneInfoError
@@ -63,11 +63,13 @@ def collect_missing_timezones(
     timezones: list[Timezone],
     exc: type[StoreError],
 ) -> list[Timezone]:
-    """Resolve all VTIMEZONEs needed for item without mutating timezones.
+    """Return any VTIMEZONEs needed by item that are not already in timezones.
 
     Inspects dtstart, dtend/due, recurrence_id, rdate, and exdate so every
-    referenced TZID is covered (RFC 5545 §3.2.19) and any lookup failure
-    raises before the caller commits changes to calendar.timezones.
+    referenced TZID is covered (RFC 5545 §3.2.19) and any invalid or
+    unresolvable timezone raises exc before calendar.timezones is mutated.
+    Custom IcsTimezoneInfo definitions are copied when absent; non-UTC
+    fixed-offset datetime.timezone values raise exc.
     """
     candidates: list[datetime.datetime | datetime.date | None] = [item.dtstart]
     if isinstance(item, Event):
@@ -76,7 +78,12 @@ def collect_missing_timezones(
         candidates.append(item.due)
     if item.recurrence_id is not None:
         candidates.append(RecurrenceId.to_value(item.recurrence_id))
-    candidates.extend(rdate_start(rd) for rd in item.rdate)
+    for rd in item.rdate:
+        if isinstance(rd, Period):
+            candidates.append(rd.start)
+            candidates.append(rd.end)
+        else:
+            candidates.append(rd)
     candidates.extend(item.exdate)
 
     seen_ids = {tz.tz_id for tz in timezones}
@@ -84,18 +91,31 @@ def collect_missing_timezones(
     for dtvalue in candidates:
         if (
             not isinstance(dtvalue, datetime.datetime)
-            or not dtvalue.tzinfo
-            or dtvalue.tzinfo == datetime.UTC
+            or dtvalue.tzinfo is None
+            or (
+                isinstance(dtvalue.tzinfo, datetime.timezone)
+                and dtvalue.tzinfo == datetime.UTC
+            )
         ):
             continue
-        key = str(dtvalue.tzinfo)
-        if key in seen_ids:
+        tzinfo = dtvalue.tzinfo
+        key = (
+            tzinfo.timezone.tz_id
+            if isinstance(tzinfo, IcsTimezoneInfo)
+            else str(tzinfo)
+        )
+        # Skip already-registered TZIDs, except fixed-offset datetime.timezone
+        # which must always fail even if its name collides with a registered TZID.
+        if not isinstance(tzinfo, datetime.timezone) and key and key in seen_ids:
             continue
         try:
-            added.append(Timezone.from_tzif(key))
+            tz = Timezone.from_tzinfo(tzinfo)
         except TimezoneInfoError as err:
-            raise exc(f"No timezone information available for event: {key}") from err
-        seen_ids.add(key)
+            raise exc(
+                f"No timezone information available for event: {key}: {err}"
+            ) from err
+        added.append(tz)
+        seen_ids.add(tz.tz_id)
     return added
 
 
@@ -151,8 +171,8 @@ def aligned_recurrence_id(
 ) -> RecurrenceId:
     """Build a RecurrenceId preserving the series DTSTART value type and TZID.
 
-    For ambiguous fall-back ``fold=1`` occurrences, normalizes to UTC so the
-    stored RECURRENCE-ID uniquely distinguishes ``fold=1`` from ``fold=0``.
+    For ambiguous fall-back `fold=1` occurrences, normalizes to UTC so the
+    stored RECURRENCE-ID uniquely distinguishes `fold=1` from `fold=0`.
     """
     return RecurrenceId.from_value(
         align_recurrence_id_value(recurrence_id, ref_dtstart)
@@ -200,22 +220,27 @@ def shift_end_or_due(
     dtstart: datetime.datetime | datetime.date,
     partial_update: dict[str, Any],
 ) -> dict[str, Any]:
-    """Return dtend/due update aligned to dtstart using store_item's duration."""
-    if (
-        isinstance(store_item, Event)
-        and store_item.dtend
-        and "dtend" not in partial_update
-        and "duration" not in partial_update
-    ):
-        return {"dtend": add_elapsed_duration(dtstart, store_item.computed_duration)}
-    if (
-        isinstance(store_item, Todo)
-        and store_item.due
-        and "due" not in partial_update
-        and "duration" not in partial_update
-    ):
-        return {"due": add_elapsed_duration(dtstart, store_item.computed_duration)}
-    return {}
+    """Return dtend/due and duration updates aligned to dtstart from store_item.
+
+    Explicitly clears unused timing field(s) when neither the end field nor
+    duration is present in partial_update so inheriting from a different
+    timing source never retains a stale end or duration value.
+    """
+    if isinstance(store_item, Todo):
+        end_field, end_value = "due", store_item.due
+    else:
+        end_field, end_value = "dtend", store_item.dtend
+    if end_field in partial_update or "duration" in partial_update:
+        return {}
+    if end_value is not None:
+        return {
+            end_field: add_elapsed_duration(dtstart, store_item.computed_duration),
+            "duration": None,
+        }
+    return {
+        end_field: None,
+        "duration": store_item.duration,
+    }
 
 
 def _match_item(
@@ -582,7 +607,7 @@ def reanchor_first_instance_dtstart(
     """Re-anchor a first-instance THIS_AND_FUTURE shift when an RDATE precedes DTSTART.
 
     When the earliest occurrence is an RDATE before DTSTART, shifting that first
-    slot by ``delta`` shifts DTSTART by the same wall-clock ``delta`` rather
+    slot by `delta` shifts DTSTART by the same wall-clock `delta` rather
     than pulling DTSTART back to the RDATE's date.
     """
     old_slot = align_recurrence_id_value(first_instance_rid, store_dtstart)

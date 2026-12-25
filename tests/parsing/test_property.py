@@ -5,12 +5,14 @@ the same lower level components.
 """
 
 import pathlib
+import random
 
 import pytest
 from syrupy import SnapshotAssertion
 
 from ical.exceptions import CalendarParseError
 from ical.parsing.property import (
+    _MAX_PROPERTY_PARAM_VALUES,
     ParsedProperty,
     ParsedPropertyParameter,
     parse_contentlines,
@@ -44,6 +46,23 @@ def test_invalid_format(ics: str) -> None:
     """Test parsing invalid property format."""
     with pytest.raises(CalendarParseError):
         list(parse_contentlines([ics]))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("PROP;", id="after-property-name"),
+        pytest.param("0;", id="single-char-name"),
+        pytest.param("PROP;P=1;", id="after-param"),
+        pytest.param("PROP;P=1,2;", id="after-multi-value-param"),
+        pytest.param('PROP;P="a:b";', id="after-quoted-param-with-colon"),
+        pytest.param("PROP;P1=1;P2=2;", id="after-multiple-params"),
+    ],
+)
+def test_trailing_semicolon_without_colon_raises_parse_error(line: str) -> None:
+    """Contentlines ending in ';' without a ':' value delimiter raise CalendarParseError."""
+    with pytest.raises(CalendarParseError, match="missing ':' value delimiter"):
+        ParsedProperty.from_ics(line)
 
 
 @pytest.mark.parametrize(
@@ -218,22 +237,46 @@ def test_rfc6868_vcard_parameter_encoding() -> None:
 
 
 @pytest.mark.parametrize(
-    ("input_value", "expected_ics"),
+    ("input_value", "expected_ics", "expected_roundtrip"),
     [
-        ("^", "X-TEST;KEY=^^:VALUE"),
-        ("^n", "X-TEST-2;KEY=^^n:VALUE"),
-        ("a^", "X-TEST-3;KEY=a^^:VALUE"),
+        pytest.param("^", "X-TEST;KEY=^^:VALUE", "^", id="caret"),
+        pytest.param("^n", "X-TEST-2;KEY=^^n:VALUE", "^n", id="caret-n"),
+        pytest.param("a^", "X-TEST-3;KEY=a^^:VALUE", "a^", id="trailing-caret"),
+        pytest.param(
+            "Line1\r\nLine2",
+            "X-TEST-4;KEY=Line1^nLine2:VALUE",
+            "Line1\nLine2",
+            id="crlf",
+        ),
+        pytest.param(
+            "Line1\rLine2",
+            "X-TEST-5;KEY=Line1^nLine2:VALUE",
+            "Line1\nLine2",
+            id="bare-cr",
+        ),
+        pytest.param("^\r\n", "X-TEST-6;KEY=^^^n:VALUE", "^\n", id="caret-before-crlf"),
+        pytest.param(
+            "\r\n\r\n",
+            "X-TEST-7;KEY=^n^n:VALUE",
+            "\n\n",
+            id="consecutive-crlf",
+        ),
     ],
 )
-def test_rfc6868_caret_parameter_encoding(input_value: str, expected_ics: str) -> None:
-    """Test RFC 6868 circumflex escaping edge cases during encoding."""
+def test_rfc6868_caret_parameter_encoding(
+    input_value: str, expected_ics: str, expected_roundtrip: str
+) -> None:
+    """Test RFC 6868 circumflex escaping edge cases during encoding and round-trip."""
     prop_name = expected_ics.split(";")[0]
     prop = ParsedProperty(
         name=prop_name,
         value="VALUE",
         params=[ParsedPropertyParameter(name="KEY", values=[input_value])],
     )
-    assert prop.ics() == expected_ics
+    encoded = prop.ics()
+    assert encoded == expected_ics
+    reparsed = ParsedProperty.from_ics(encoded)
+    assert reparsed.get_parameter_value("KEY") == expected_roundtrip
 
 
 def test_lowercase_parameter_names() -> None:
@@ -256,3 +299,85 @@ def test_parameter_encoding_strips_control_chars() -> None:
         params=[ParsedPropertyParameter(name="CN", values=["Alice\x00\x07Smith"])],
     )
     assert prop.ics() == "ORGANIZER;CN=AliceSmith:mailto:a@b.com"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("SUMMARY:hello\x00world", id="nul-in-value"),
+        pytest.param("SUMMARY:hello\rworld", id="cr-in-value"),
+        pytest.param("SUMMARY;CN=a\x00b:hello", id="nul-in-param"),
+        pytest.param("SUMMARY;CN=a\x07b:hello", id="bell-in-param"),
+        pytest.param("SUMMARY:bad\ud800surrogate", id="surrogate-in-value"),
+        pytest.param("SUMMARY;CN=bad\udfff:hello", id="surrogate-in-param"),
+        pytest.param("BAD\ud800NAME:hello", id="surrogate-in-name"),
+    ],
+)
+def test_control_and_surrogate_chars_raise_parse_error(line: str) -> None:
+    """Embedded control bytes and lone UTF-16 surrogates are rejected with CalendarParseError."""
+    with pytest.raises(CalendarParseError):
+        ParsedProperty.from_ics(line)
+
+
+def test_parameter_value_count_boundary() -> None:
+    """Parameter values up to _MAX_PROPERTY_PARAM_VALUES succeed; more raise CalendarParseError."""
+    at_limit = "X-OK" + ";X-P=1" * _MAX_PROPERTY_PARAM_VALUES + ":value"
+    prop = ParsedProperty.from_ics(at_limit)
+    assert prop.params is not None
+    assert len(prop.params) == _MAX_PROPERTY_PARAM_VALUES
+
+    over_params = "X-HUGE" + ";X-P=1" * (_MAX_PROPERTY_PARAM_VALUES + 1) + ":value"
+    with pytest.raises(CalendarParseError, match="maximum"):
+        ParsedProperty.from_ics(over_params)
+
+    over_values = (
+        "X-HUGE;X-P=" + ",".join(["1"] * (_MAX_PROPERTY_PARAM_VALUES + 1)) + ":value"
+    )
+    with pytest.raises(CalendarParseError, match="maximum"):
+        ParsedProperty.from_ics(over_values)
+
+
+@pytest.mark.parametrize(
+    ("line", "expected_message"),
+    [
+        pytest.param(
+            "X-HUGE;X-P=" + ",".join(["1"] * _MAX_PROPERTY_PARAM_VALUES) + ",",
+            f"Property exceeds maximum of {_MAX_PROPERTY_PARAM_VALUES} parameter values",
+            id="max-values-before-eol",
+        ),
+        pytest.param(
+            "BAD.NAME;BAD.PARAM=1:VAL",
+            "Invalid property name 'BAD.NAME'",
+            id="property-name-before-param-name",
+        ),
+        pytest.param(
+            "X-TEST;bad.param=1:VAL",
+            "Invalid parameter name 'BAD.PARAM'",
+            id="lowercase-invalid-param-name-uppercased",
+        ),
+        pytest.param(
+            'X-TEST;X-P=a"b\x00c:VAL',
+            "improperly quoted",
+            id="quote-check-before-invalid-char-check",
+        ),
+    ],
+)
+def test_parse_line_error_precedence(line: str, expected_message: str) -> None:
+    """Validation and limit checks keep their existing precedence order."""
+    with pytest.raises(CalendarParseError) as exc_info:
+        ParsedProperty.from_ics(line)
+    assert expected_message in str(exc_info.value)
+
+
+def test_adversarial_property_line_fuzz() -> None:
+    """Deterministic fuzzing of property lines only yields ParsedProperty or CalendarParseError."""
+    rng = random.Random(927)
+    alphabet = list("ABCXYZ0123-;:=\",\x00\x07\r\t^n'\ud800é🎉")
+    for _ in range(300):
+        line = "".join(rng.choices(alphabet, k=rng.randint(0, 60)))
+        try:
+            prop = ParsedProperty.from_ics(line)
+        except CalendarParseError:
+            continue
+        encoded = prop.ics()
+        encoded.encode("utf-8")

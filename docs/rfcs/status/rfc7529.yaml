@@ -1,0 +1,103 @@
+---
+rfc: "RFC 7529"
+title: Non-Gregorian Recurrence Rules in the Internet Calendaring and Scheduling Core Object Specification (iCalendar)
+
+non_applicable_sections:
+  - id: "2"
+    reason: Boilerplate BCP 14 / RFC 2119 key words, ABNF, XML namespace, and illustrative date notation conventions.
+  - id: "8"
+    reason: xCal XML serialization (<rscale>, <skip>, <bymonth> in RFC 6321); ical implements the iCalendar text format only, not xCal.
+  - id: "9"
+    reason: "`ical` skips jCal (RFC 7265, #649) in favor of JSCalendar (RFC 8984, #650)."
+  - id: "10"
+    reason: CalDAV client/server protocol rules (RFC 4791) for advertising CALDAV:supported-rscale-set and HTTP 403 error responses, outside the scope of a local iCalendar parser/store library.
+  - id: "10.1"
+    reason: CalDAV CALDAV:supported-rscale-set WebDAV property definition and PROPFIND allprop behavior (RFC 4791 / RFC 4918), outside the scope of a local iCalendar parser/store library.
+
+sections:
+  - id: "4"
+    title: Extended RRULE Property
+    requirements:
+      - id: REQ-7529-4-1
+        summary: Parse and serialize the RSCALE recurrence rule part (iana-token or x-name, case-insensitive with uppercase preferred, including RSCALE=GREGORIAN to unlock SKIP for Gregorian leap days per Section 4.3.4) and extend numeric ranges of RECUR elements (e.g., BYMONTH, BYYEARDAY) according to the specified calendar system only when RSCALE is present.
+        status: not_implemented
+        maturity: none
+        issue: "#988"
+        invariants:
+          - I-W-022
+      - id: REQ-7529-4-2
+        summary: Parse and serialize the SKIP recurrence rule part (OMIT, BACKWARD, FORWARD; ABNF case-insensitive; default OMIT), including with RSCALE=GREGORIAN for Gregorian leap days (Section 4.3.4), and reject SKIP when RSCALE is absent (SKIP MUST NOT be present unless RSCALE is present).
+        status: not_implemented
+        maturity: none
+        issue: "#988"
+        invariants:
+          - I-W-022
+      - id: REQ-7529-4-3
+        summary: Convert DTSTART from Gregorian into the RSCALE calendar system to expand recurrence instances for any RRULE-bearing component (including VTIMEZONE per Section 1) and convert generated instances back to Gregorian while keeping DTSTART, UNTIL, DATE, DATE-TIME, PERIOD, RECURRENCE-ID, RDATE, and EXDATE values in Gregorian.
+        status: not_implemented
+        maturity: none
+        issue: "#988"
+        invariants:
+          - I-W-023
+
+  - id: "4.1"
+    title: Skipping Invalid Dates
+    requirements:
+      - id: REQ-7529-4.1-1
+        summary: Implement SKIP=OMIT (default, ignore invalid dates), SKIP=BACKWARD (move invalid month to previous valid month and invalid day-of-month to previous valid day), and SKIP=FORWARD (move invalid month to next valid month and invalid day-of-month to next valid day), reapplying day-of-month skip when a month skip produces an invalid day.
+        status: not_implemented
+        maturity: none
+        issue: "#988"
+        invariants:
+          - I-W-023
+      - id: REQ-7529-4.1-2
+        summary: Apply invalid-month SKIP immediately after BYMONTH (before BYWEEKNO, BYYEARDAY, and BYMONTHDAY) and invalid-day SKIP immediately after BYMONTHDAY (before BYDAY, BYHOUR, BYMINUTE, BYSECOND, BYSETPOS, COUNT, and UNTIL) in RFC 7529 Section 4.1 processing order.
+        status: not_implemented
+        maturity: none
+        issue: "#988"
+        invariants:
+          - I-W-023
+
+  - id: "4.2"
+    title: Handling Leap Months
+    requirements:
+      - id: REQ-7529-4.2-1
+        summary: Parse, validate, serialize, and evaluate monthnum values with the ABNF case-insensitive "L" leap-month suffix (e.g., BYMONTH=5L) only when RSCALE is present, identifying a leap month following regular month 1..N and mapping accurately to underlying calendar library month numbering (e.g., ICU Hebrew month 6 -> 5L and months 7..13 -> 6..12).
+        status: not_implemented
+        maturity: none
+        issue: "#988"
+        invariants:
+          - I-W-022
+
+  - id: "5"
+    title: Registering Calendar Systems
+    requirements:
+      - id: REQ-7529-5-1
+        summary: Validate RSCALE calendar system names against the Unicode CLDR calendar registry (case-insensitive, uppercase preferred, no "_" in CLDR names), resolve CLDR alias values equivalently, and map deprecated calendar names to preferred equivalents (e.g., ISLAMICC -> ISLAMIC-CIVIL).
+        status: not_implemented
+        maturity: none
+        issue: "#988"
+        invariants:
+          - I-W-024
+
+  - id: "6"
+    title: Compatibility
+    requirements:
+      - id: REQ-7529-6-1
+        summary: Reject or fail safely on unrecognized RSCALE elements or unsupported calendar system values; when rejecting a component (recommended option 2), all overridden components sharing the same UID MUST also be rejected (and if falling back to non-recurring under option 3, overridden components SHOULD be rejected).
+        status: not_implemented
+        maturity: none
+        issue: "#988"
+        invariants:
+          - I-W-024
+
+  - id: "7"
+    title: Use with iTIP
+    requirements:
+      - id: REQ-7529-7-1
+        summary: When receiving an iTIP message with an unsupported RSCALE calendar system, reject the iTIP message with REQUEST-STATUS 3.1 (SHOULD) or, if accepted and treated as non-recurring, return an iTIP reply with REQUEST-STATUS 2.8 or 2.10 (SHOULD).
+        status: not_implemented
+        maturity: none
+        issue: "#988"
+        invariants:
+          - I-W-024

@@ -27,7 +27,7 @@
     {
       "name": "valid_crlf_folded_utf8",
       "description": "Valid CRLF-delimited ICS stream with folded UTF-8 lines within 75 octets.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w1\r\nSUMMARY:Folded UTF-8 line\r\n  with emoji 🎉\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w1\r\nSUMMARY:Folded UTF-8 line\r\n  with emoji \ud83c\udf89\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }
   ],
   "negative_examples": [
@@ -39,8 +39,7 @@
     {
       "name": "utf8_octet_overflow",
       "description": "Multi-byte UTF-8 line under 75 characters but over 75 UTF-8 octets.",
-      "ics_after": "BEGIN:VCALENDAR\r\nSUMMARY:🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉\r\nEND:VCALENDAR\r\n"
+      "ics_after": "BEGIN:VCALENDAR\r\nSUMMARY:\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89\r\nEND:VCALENDAR\r\n"
     }
-  ],
-  "audit_notes": []
+  ]
 }

@@ -1,0 +1,102 @@
+---
+rfc: "RFC 7986"
+title: New Properties for iCalendar
+
+non_applicable_sections:
+  - id: "2"
+    reason: Boilerplate BCP 14 / RFC 2119 key words conventions.
+  - id: "7"
+    reason: Client/server security guidance (external URI dereferencing, HTTP polling throttling, and stripping MODERATOR codes on outbound invitations), outside the scope of a local parser/store library.
+  - id: "8"
+    reason: Transport-layer TLS privacy guidance for calendar subscriptions and ancillary URI fetches, outside the scope of a local parser/store library.
+
+sections:
+  - id: "4"
+    title: Modifications to Calendar Components
+    requirements:
+      - id: REQ-7986-4-1
+        summary: Support RFC 7986 single-valued and multi-valued extension properties on VCALENDAR, VEVENT, VTODO, and VJOURNAL.
+        status: implemented
+        maturity: basic
+        invariants: [I-W-015, I-W-016, I-W-017]
+        details: Calendar models uid, last_modified, url, refresh_interval, source, color, name, description, categories, and image; Event and Todo model color, conference, and image; Journal models color and image.
+
+  - id: "5.1"
+    title: NAME Property
+    requirements:
+      - id: REQ-7986-5.1-1
+        summary: Support multiple NAME properties on VCALENDAR, each representing a different language, with optional single-occurrence ALTREP and LANGUAGE parameters.
+        status: partial
+        maturity: basic
+        invariants: [I-W-015]
+        details: Wire round-tripping preserves ALTREP/LANGUAGE parameters on Calendar NAME, but Calendar.name exposes list[str] and does not enforce distinct LANGUAGE values per occurrence.
+
+  - id: "5.2"
+    title: DESCRIPTION Property
+    requirements:
+      - id: REQ-7986-5.2-1
+        summary: Support multiple DESCRIPTION properties on VCALENDAR, each representing a different language.
+        status: partial
+        maturity: basic
+        invariants: [I-W-015]
+        details: Wire round-tripping preserves LANGUAGE parameters on Calendar DESCRIPTION, but Calendar.description exposes list[str] and does not enforce distinct LANGUAGE values per occurrence.
+
+  - id: "5.3"
+    title: UID Property
+    requirements:
+      - id: REQ-7986-5.3-1
+        summary: Generated UID values MUST NOT include user/host/domain-identifying data and SHOULD be random UUIDs (or opaque iana-token values < 255 octets).
+        status: implemented
+        maturity: basic
+        invariants: [I-W-015]
+        details: ical.util.uid_factory generates RFC 4122 random UUIDv4 strings (< 255 octets, opaque iana-token syntax); linked to I-W-015 (kept at basic while I-W-015 carries xfail burndowns for Section 5.1/5.2/5.7).
+
+  - id: "5.7"
+    title: REFRESH-INTERVAL Property
+    requirements:
+      - id: REQ-7986-5.7-1
+        summary: REFRESH-INTERVAL MUST include VALUE=DURATION exactly once with a DURATION value.
+        status: partial
+        maturity: basic
+        invariants: [I-W-015]
+        details: Calendar.refresh_interval parses and serializes DURATION values, but serialization omits the required VALUE=DURATION parameter.
+
+  - id: "5.10"
+    title: IMAGE Property
+    requirements:
+      - id: REQ-7986-5.10-1
+        summary: IMAGE MUST carry a URI or inline BINARY image value with single-occurrence FMTTYPE, ALTREP, and DISPLAY parameters.
+        status: partial
+        maturity: basic
+        invariants: [I-W-016]
+        details: ical.types.Image parses and encodes URI and base64 BINARY values with FMTTYPE/ALTREP/DISPLAY parameters, but URI serialization omits VALUE=URI when value_attr is unset and media type is not restricted to image/*.
+
+  - id: "5.11"
+    title: CONFERENCE Property
+    requirements:
+      - id: REQ-7986-5.11-1
+        summary: CONFERENCE MUST specify VALUE=URI once and MAY specify single-occurrence FEATURE, LABEL, and LANGUAGE parameters.
+        status: implemented
+        maturity: basic
+        invariants: [I-W-017]
+        details: ical.types.Conference emits VALUE=URI on serialization and models FEATURE, LABEL, and LANGUAGE parameters on Event and Todo; kept at basic while I-W-017 carries the Section 6.4 LABEL xfail burndown.
+
+  - id: "6.1"
+    title: DISPLAY Property Parameter
+    requirements:
+      - id: REQ-7986-6.1-1
+        summary: DISPLAY parameter on IMAGE defaults to BADGE when omitted and preserves unrecognized x-name/iana-token values safely.
+        status: partial
+        maturity: basic
+        invariants: [I-W-016]
+        details: Display inherits ExtensibleEnum (BADGE, THUMBNAIL, FULLSIZE, plus unknown tokens), but Image.display defaults to None rather than BADGE when omitted and rejects comma-separated multi-value DISPLAY lists.
+
+  - id: "6.4"
+    title: LABEL Property Parameter
+    requirements:
+      - id: REQ-7986-6.4-1
+        summary: Clients MUST expect the LABEL parameter to appear on CONFERENCE and other properties.
+        status: partial
+        maturity: basic
+        invariants: [I-W-017]
+        details: LABEL is modeled on Conference and preserved on ExtraProperty, but is dropped on other typed properties (e.g. URL).

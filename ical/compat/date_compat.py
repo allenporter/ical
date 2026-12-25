@@ -15,4 +15,4 @@ def enable_allow_invalid_dates() -> Generator[None]:
 
 def is_allow_invalid_dates_enabled() -> bool:
     """Check if allowing invalid dates is enabled."""
-    return get_parse_context().compat.allow_invalid_dates
+    return bool(get_parse_context().compat.allow_invalid_dates)

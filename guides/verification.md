@@ -36,7 +36,7 @@ Below are the six steps used in `ical`, paired with a short e-commerce storefron
 
 LLMs are good at reading long specifications and pulling out rules, as long as you keep the scope small and verify that they are not inventing requirements. Breaking a large spec into small, self-contained rule chunks avoids asking an LLM to reason over the entire document at once, which is where misquotes and subtle omissions creep in. Each extracted rule should carry verbatim quotes and exact section and line references back to the source document, checked automatically in CI.
 
-In `ical`, every rule in `tests/spec/rules/` extracts one focused requirement and cites exact line ranges from bundled copies of RFC 5545, RFC 5546, RFC 8984, RFC 9253, and `draft-ietf-calext-jscalendar-icalendar` (for example, that `EXDATE` always takes precedence over `RRULE` and `RDATE`). A schema test verifies the quoted text byte-for-byte.
+In `ical`, tracked requirements in `docs/rfcs/status/` and invariants in `tests/spec/invariants/` extract focused requirements and cite exact line ranges from bundled copies of RFC 5545, RFC 5546, RFC 6868, RFC 7986, RFC 8536, RFC 8984, RFC 9073, RFC 9253, and `draft-ietf-calext-jscalendar-icalendar` (for example, that `EXDATE` always takes precedence over `RRULE` and `RDATE`). A schema test verifies the quoted text byte-for-byte.
 
 In an e-commerce storefront, rules would similarly cite specific sections of finance policy, PRDs, or payment gateway docs (for example, that cumulative partial refunds must not exceed the captured amount).
 
@@ -47,6 +47,8 @@ Every real spec has gray areas where two reasonable implementations will behave 
 In `ical`, when a single occurrence is edited, the store could either create only an override component (`RECURRENCE-ID`) or also add an `EXDATE` to the master. In `tests/spec/modes/`, this is an explicit two-option switch (`RFC_OVERRIDE_ONLY` vs. `LEGACY_DUAL_EXDATE`).
 
 In a storefront, if a customer buys two $30 items with a "$10 off orders over $50" promo (paying $50) and refunds one item, the policy switch decides between prorating the discount ($25 refund) or clawing it back below the minimum ($20 refund). Making those choices explicit gives product, finance, and engineering a short list of concrete decisions to sign off on before implementation.
+
+Keeping a reference model parameterized by several policy axes does not mean your test suite has to run the full Cartesian product of every combination. Five small switches multiply quickly into dozens of configurations, most of which exercise independent behaviors over and over. Testing each non-default policy along its own axis (with the other switches at their defaults) covers every mode at a fraction of the runtime, reserving multi-axis combinations for the few pairs that genuinely interact.
 
 ### 3. Write Small, Universal Invariants
 
@@ -119,9 +121,9 @@ Articles about "formal verification" often talk about very different tools, from
 | Bounded Model Checking | TLA+ (TLC), Quint, Alloy, Python BFS | Exhaustively checks every combination within finite bounds | Multi-step state machines (recurring edits, checkout/refunds, ACLs, distributed protocols) |
 | Deductive Formal Verification | Lean 4, Rocq, Verus, Dafny | Unbounded mathematical proofs over all inputs, checked by a proof kernel | Compilers, OS kernels, C/C++ memory safety at the binary/ISA level, cryptography |
 
-Each level targets a different kind of bug.
+Each level targets a different kind of bug, so it pays to match the technique to the layer you are verifying.
 
-Fuzzers like OSS-Fuzz throw millions of mutated byte streams at an entry point to catch crashes, parser hangs, and assertion failures. For `ical`'s `.ics` parser, fuzzing and Hypothesis round-trip tests are a much better fit than BFS because parsing is stateless.
+Fuzzers like OSS-Fuzz throw millions of mutated byte streams at an entry point to catch crashes, parser hangs, and assertion failures. For stateless layers like `ical`'s `.ics` parser, wire encoder, and binary `TZif` timezone reader, property-based testing with Hypothesis and fuzzing are a much better fit than BFS: there is no multi-step state machine to explore, and the real bugs live in malformed inputs, encoding edge cases, and round-trip mismatches.
 
 Deductive provers like Rocq or Verus prove universal theorems over compiled binaries or verified source code (for example, proving that a C library compiled to RISC-V can never trigger a memory-safety crash). That is overkill for Python application logic, where the bugs are business-rule contradictions rather than buffer overflows.
 
@@ -147,6 +149,32 @@ If an LLM helps write the rules, invariants, and reference model, the obvious ri
 3. Two independent encodings (declarative invariants vs. imperative reference model) fail in different ways, as the BFS run showed by catching a bug in each.
 4. A small human-reviewed core: instead of auditing thousands of lines of generated tests, a human only needs to review the 43 short invariant statements, the policy switches, and a handful of manual high-level tests (plus differential checks against an independent library or real-world data where available).
 
+## End-to-End Traceability
+
+Even a well-tested set of invariants can leave blind spots if it is disconnected from the full specification or from the live test suite. A complete verification chain links five artifacts together:
+
+`RFC section -> tracked requirement -> executable invariant -> live test -> known bugs`
+
+Each link closes a different failure mode:
+
+1. Accounting for every normative section stops quiet omissions. Reading a 150-page RFC and extracting rules for the parts you already know about makes it easy to miss obscure sections entirely. Scanning the bundled RFC text for normative keywords (`MUST`, `SHALL`, `REQUIRED`) and requiring every such section to appear in a status file, either mapped to tracked requirements or explicitly marked non-applicable with a reason (such as boilerplate terminology sections), guarantees 100% section accounting.
+2. Linking requirements to invariants makes coverage measurable. Tracking each requirement's implementation status and maturity (`none`, `experimental`, `basic`, `production_grade`) alongside its backing invariant IDs prevents orphaned invariants that nobody remembers why they exist, and exposes requirements that are implemented in code without any formal check behind them.
+3. Proving invariants run against live code prevents shelfware. An invariant with unit-level positive and negative examples only proves that the predicate works on synthetic data. Checking at test-collection time that every in-scope invariant is exercised by at least one live compliance test ensures the check actually runs against the production implementation.
+4. Tying strict `xfail` markers to requirement maturity keeps known bugs honest. When a compliance test uncovers a real bug that is not fixed yet, marking it with a strict `xfail` documents the failure and causes CI to alert you as soon as a later change fixes it. At the same time, blocking any requirement from claiming `production_grade` maturity while a backing invariant still has an `xfail` test keeps status claims aligned with reality.
+
+## Mechanical Gates and Semantic Review
+
+That traceability chain works best when you split verification into two distinct layers: fast mechanical gates in CI, and focused semantic review by humans (or adversarial reviewers).
+
+Mechanical gates are cheap, deterministic checks that run on every commit. In `ical`, linting and test collection verify verbatim RFC quotes, 100% normative section accounting, valid requirement-to-invariant links, zero unlinked invariants, live test coverage for every in-scope invariant, and the rule that `production_grade` requirements cannot rely on `xfail` tests. None of these checks require judgment, so automating them eliminates an entire class of bookkeeping drift.
+
+What mechanical gates cannot tell you is whether a check is semantically honest. A test suite can pass every structural gate while still hiding weak verification in two places:
+
+- The predicate checks a convenient subset of the rule rather than the whole `MUST` (for example, checking that a property is present while ignoring a required parameter constraint).
+- The live test data only exercises clean happy paths instead of the messy input matrix where real bugs hide (such as empty values, timezone boundaries, or unexpected combinations of properties).
+
+Automating the structural gates frees human reviewers from checking line numbers and cross-references by hand, so review time goes where it actually matters: auditing whether each predicate captures the full requirement and whether the test inputs really stress it.
+
 ## Running and Extending `tests/spec/`
 
 All spec verification commands run through `./script/test` (see [CONTRIBUTING.md](../CONTRIBUTING.md) for local environment setup):
@@ -164,8 +192,8 @@ All spec verification commands run through `./script/test` (see [CONTRIBUTING.md
 # Run only the BFS tests (store compliance and timeline half-open invariants)
 ./script/test tests/spec/test_ical_compliance.py tests/spec/test_invariant_timespan.py -k bfs
 
-# Sweep the full Cartesian product of policy configurations (as in weekly CI)
-ICAL_EXHAUSTIVE_SPEC=1 ./script/test tests/spec/
+# Check RFC normative section accounting and requirement-to-invariant traceability (also run by ./script/lint)
+./script/check-rfc-coverage --details
 ```
 
-When adding new rules, invariants, or compliance checks, see [tests/spec/AGENTS.md](../tests/spec/AGENTS.md) for the directory architecture and bridge constraints, and [ARCHITECTURE.md](../ARCHITECTURE.md) for how `ical`'s store, parser, and recurrence layers fit together. Rule JSON files live under `tests/spec/rules/`, invariant definitions under `tests/spec/invariants/`, and their Python predicates under `tests/spec/checks/`.
+When adding new scenarios, invariants, or compliance checks, see [tests/spec/AGENTS.md](../tests/spec/AGENTS.md) for the directory architecture and bridge constraints, and [ARCHITECTURE.md](../ARCHITECTURE.md) for how `ical`'s store, parser, and recurrence layers fit together. Declarative scenarios live under `tests/spec/scenarios/`, invariant definitions under `tests/spec/invariants/`, their Python predicates under `tests/spec/checks/`, and RFC coverage status files under `docs/rfcs/status/`.

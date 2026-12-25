@@ -1,0 +1,423 @@
+---
+rfc: "RFC 5545"
+title: Internet Calendaring and Scheduling Core Object Specification (iCalendar)
+
+non_applicable_sections:
+  - id: "2"
+    reason: Boilerplate BCP 14 / RFC 2119 key words and ABNF notation conventions.
+  - id: "5"
+    reason: Informative recommended practices for calendar user agents and scheduling workflows.
+  - id: "6"
+    reason: General internationalization guidelines for iCalendar deployments.
+  - id: "8.1"
+    reason: IANA media type registration for text/calendar.
+  - id: "8.2.1"
+    reason: IANA iCalendar elements registration procedure.
+  - id: "8.2.3"
+    reason: IANA registration template for iCalendar properties.
+  - id: "A.1"
+    reason: Informative summary of restrictions changed since RFC 2445.
+
+sections:
+  - id: "3.1"
+    covers: ["3.1.1", "3.1.2", "3.1.3", "3.1.4"]
+    title: Content Lines, Delimiters, Binary Content, and Character Set
+    requirements:
+      - id: REQ-5545-3.1-1
+        summary: Serialized ICS content lines MUST use CRLF line breaks, fold within 75 UTF-8 octets, conform to ABNF, and balance BEGIN/END tags.
+        status: partial
+        maturity: basic
+        details: Default calendar_to_ics emits LF line endings; strict CRLF wire output requires EncodeOptions(crlf=True).
+        invariants:
+          - I-W-001
+      - id: REQ-5545-3.1-2
+        summary: Support list/field separators, multi-value properties, inline binary content, and UTF-8 encoding.
+        status: implemented
+        maturity: basic
+        details: Verified by I-W-018 for UTF-8, list/field separators, URI parameter quoting, and inline BINARY/BASE64; maturity remains basic while shared I-W-018 has open UTC-OFFSET xfails under Section 3.3.14.
+        invariants:
+          - I-W-018
+
+  - id: "3.2"
+    covers: ["3.2.1", "3.2.3", "3.2.4", "3.2.5", "3.2.6", "3.2.7", "3.2.8", "3.2.9", "3.2.11", "3.2.12", "3.2.16", "3.2.18", "3.2.20"]
+    title: Property Parameters
+    requirements:
+      - id: REQ-5545-3.2-1
+        summary: Preserve standard, non-default VALUE, and extension (X-*) property parameters across ICS parse/serialize round-trips.
+        status: partial
+        maturity: basic
+        details: "I-W-002 verifies round-trip retention for covered parameter matrix cases, but gaps remain: unknown FBTYPE (3.2.9) is dropped to None instead of defaulting per RFC, unknown VALUE fixtures (3.2.20) are excluded from I-W-002, DELEGATED-FROM/DELEGATED-TO/MEMBER (3.2.4, 3.2.5, 3.2.11) lack matrix cases, and SENT-BY mailto:/quoted-URI rules (3.2.18) and unknown-enum fallback MUSTs (3.2.3, 3.2.12, 3.2.16) are not verified."
+        invariants:
+          - I-W-002
+
+  - id: "3.2.13"
+    title: Recurrence Identifier Range
+    requirements:
+      - id: REQ-5545-3.2.13-1
+        summary: RANGE parameter MUST only specify THISANDFUTURE and MUST only appear with RECURRENCE-ID.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-015
+      - id: REQ-5545-3.2.13-2
+        summary: Single-instance (RANGE omitted) edits and deletes affect only the targeted occurrence.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-T-001
+          - I-T-002
+      - id: REQ-5545-3.2.13-3
+        summary: THISANDFUTURE edits leave all prior occurrences unchanged.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-T-003
+
+  - id: "3.2.15"
+    title: Relationship Type
+    requirements:
+      - id: REQ-5545-3.2.15-1
+        summary: Support RELTYPE parameter (PARENT, CHILD, SIBLING, and extensible tokens) on RELATED-TO.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-W-002
+
+  - id: "3.2.19"
+    title: Time Zone Identifier
+    requirements:
+      - id: REQ-5545-3.2.19-1
+        summary: Every referenced TZID parameter on local DATE-TIME properties MUST have a unique matching VTIMEZONE component.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-K-006
+
+  - id: "3.3"
+    covers: ["3.3.1", "3.3.3", "3.3.6", "3.3.9", "3.3.12", "3.3.13", "3.3.14"]
+    title: Property Value Data Types
+    requirements:
+      - id: REQ-5545-3.3-1
+        summary: Parse and serialize BINARY, CAL-ADDRESS, DURATION, PERIOD, URI, and UTC-OFFSET value data types.
+        status: partial
+        maturity: basic
+        details: Verified by I-W-018; UtcOffset still accepts forbidden '-0000'/'-000000' and unsigned offsets (Section 3.3.14, xfailed in test_rfc5545_props_compliance.py).
+        invariants:
+          - I-W-018
+      - id: REQ-5545-3.3-2
+        summary: Support standalone TIME value data type (Section 3.3.12).
+        status: not_implemented
+        maturity: none
+
+  - id: "3.3.5"
+    title: Date-Time
+    requirements:
+      - id: REQ-5545-3.3.5-1
+        summary: Parse and serialize floating, UTC, and TZID-qualified DATE-TIME values in valid RFC 5545 syntax.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-012
+      - id: REQ-5545-3.3.5-2
+        summary: Serialized TZID-qualified DATE-TIME values MUST NOT land in non-existent spring-forward DST gaps.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-W-006
+
+  - id: "3.3.10"
+    title: Recurrence Rule
+    requirements:
+      - id: REQ-5545-3.3.10-1
+        summary: RRULE UNTIL form MUST match DTSTART value type and timezone form, and COUNT and UNTIL MUST NOT both appear.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-007
+          - I-C-009
+      - id: REQ-5545-3.3.10-2
+        summary: DATE DTSTART MUST NOT combine with BYHOUR/BYMINUTE/BYSECOND, and FREQ/INTERVAL/BYxxx parts MUST be mutually compatible.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-008
+          - I-C-013
+
+  - id: "3.3.11"
+    title: Text
+    requirements:
+      - id: REQ-5545-3.3.11-1
+        summary: TEXT property values MUST escape and unescape backslashes, commas, semicolons, and newlines losslessly on round-trip.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-W-004
+
+  - id: "3.4"
+    covers: ["3.7.2", "3.7.3", "3.7.4"]
+    title: iCalendar Object and Calendar Properties
+    requirements:
+      - id: REQ-5545-3.4-1
+        summary: VCALENDAR MUST include required PRODID and VERSION properties, optional METHOD, and valid component nesting.
+        status: partial
+        maturity: basic
+        details: I-W-005 verifies PRODID, VERSION, and component nesting, but METHOD (3.7.2) is parsed and serialized without iTIP method-token validation or invariant verification.
+        invariants:
+          - I-W-005
+      - id: REQ-5545-3.4-2
+        summary: ICS serialization round-trips MUST be idempotent without canonical property or parameter drift.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-W-003
+
+  - id: "3.6"
+    title: Calendar Components
+    requirements:
+      - id: REQ-5545-3.6-1
+        summary: VCALENDAR MUST contain valid standard components (VEVENT, VTODO, VJOURNAL, VFREEBUSY, VTIMEZONE) with valid nesting.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-W-005
+
+  - id: "3.6.1"
+    title: Event Component
+    requirements:
+      - id: REQ-5545-3.6.1-1
+        summary: VEVENT requires UID, DTSTAMP, and DTSTART (when METHOD is absent) and enforces DTEND/DURATION mutual exclusivity.
+        status: partial
+        maturity: basic
+        details: I-C-003 and I-C-012 verify DTEND/DURATION mutual exclusivity and well-formed temporal/RRULE syntax, but Event.dtstart remains optional even when VCALENDAR METHOD is absent, and no spec invariant currently verifies mandatory DTSTAMP presence on VEVENT.
+        invariants:
+          - I-C-003
+          - I-C-012
+
+  - id: "3.6.2"
+    title: To-Do Component
+    requirements:
+      - id: REQ-5545-3.6.2-1
+        summary: VTODO requires UID and DTSTAMP and enforces DUE/DURATION mutual exclusivity.
+        status: implemented
+        maturity: basic
+        details: I-C-001 and I-C-003 verify UID presence and DUE/DURATION mutual exclusivity, but no spec invariant currently verifies mandatory DTSTAMP presence on VTODO.
+        invariants:
+          - I-C-001
+          - I-C-003
+
+  - id: "3.6.3"
+    title: Journal Component
+    requirements:
+      - id: REQ-5545-3.6.3-1
+        summary: VJOURNAL satisfies RFC 5545 structural constraints and allowed STATUS values.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-W-010
+
+  - id: "3.6.4"
+    title: Free/Busy Component
+    requirements:
+      - id: REQ-5545-3.6.4-1
+        summary: VFREEBUSY satisfies RFC 5545 structural and UTC constraints.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-W-009
+
+  - id: "3.6.5"
+    covers: ["3.8.3.1", "3.8.3.2", "3.8.3.3", "3.8.3.4"]
+    title: Time Zone Component
+    requirements:
+      - id: REQ-5545-3.6.5-1
+        summary: VTIMEZONE MUST carry a unique TZID and at least one valid STANDARD or DAYLIGHT observance with DTSTART, TZOFFSETFROM, and TZOFFSETTO.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-W-007
+
+  - id: "3.6.6"
+    covers: ["3.8.6.1", "3.8.6.2", "3.8.6.3"]
+    title: Alarm Component
+    requirements:
+      - id: REQ-5545-3.6.6-1
+        summary: VALARM MUST appear only inside VEVENT/VTODO, enforce ACTION-specific required/forbidden properties, pair REPEAT with positive DURATION, and validate TRIGGER.
+        status: partial
+        maturity: basic
+        details: "Negative VALARM DURATION is intentionally preserved on round-trip for #477 compatibility (xfailed in golden fixture sweep)."
+        invariants:
+          - I-W-008
+
+  - id: "3.8.1.1"
+    covers: ["3.8.1.2", "3.8.1.3", "3.8.1.4", "3.8.1.5", "3.8.1.6", "3.8.1.7", "3.8.1.10", "3.8.1.12"]
+    title: Descriptive Component Properties
+    requirements:
+      - id: REQ-5545-3.8.1.1-1
+        summary: Parse and serialize ATTACH, CATEGORIES, CLASS, COMMENT, DESCRIPTION, GEO, LOCATION, RESOURCES, and SUMMARY with parameter and escaping fidelity.
+        status: partial
+        maturity: basic
+        details: Verified by I-W-019; gaps remain for multiple DESCRIPTION properties on VJOURNAL (Section 3.8.1.5) and out-of-range GEO coordinate bounds (Section 3.8.1.6), both xfailed in test_rfc5545_props_compliance.py.
+        invariants:
+          - I-W-019
+
+  - id: "3.8.1.11"
+    title: Status
+    requirements:
+      - id: REQ-5545-3.8.1.11-1
+        summary: Restrict STATUS, PRIORITY, PERCENT-COMPLETE, and TRANSP values to RFC 5545 per-component domains.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-014
+          - I-W-010
+
+  - id: "3.8.2.1"
+    title: Date-Time Completed
+    requirements:
+      - id: REQ-5545-3.8.2.1-1
+        summary: COMPLETED MUST be specified in UTC time format.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-002
+
+  - id: "3.8.2.2"
+    covers: ["3.8.2.3", "3.8.2.4"]
+    title: Date-Time Start, End, and Due
+    requirements:
+      - id: REQ-5545-3.8.2.2-1
+        summary: DTEND and DUE MUST match DTSTART value type and floating-ness and be strictly later than DTSTART.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-004
+          - I-C-005
+
+  - id: "3.8.2.5"
+    title: Duration
+    requirements:
+      - id: REQ-5545-3.8.2.5-1
+        summary: DURATION on VEVENT/VTODO MUST be positive, valid, and mutually exclusive with DTEND/DUE.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-003
+
+  - id: "3.8.2.6"
+    title: Free/Busy Time
+    requirements:
+      - id: REQ-5545-3.8.2.6-1
+        summary: FREEBUSY periods MUST use UTC format and valid FBTYPE parameters.
+        status: partial
+        maturity: basic
+        details: I-W-009 verifies FREEBUSY UTC period format, but does not check FBTYPE parameters and ical/types/period.py silently drops unknown FBTYPE values to None.
+        invariants:
+          - I-W-009
+
+  - id: "3.8.4.1"
+    covers: ["3.8.4.2", "3.8.4.3", "3.8.4.6"]
+    title: Attendee, Contact, Organizer, and URL Properties
+    requirements:
+      - id: REQ-5545-3.8.4.1-1
+        summary: Parse and serialize ATTENDEE, CONTACT, ORGANIZER, and URL properties with standard parameters.
+        status: partial
+        maturity: basic
+        details: Verified by I-W-019; ATTENDEE component/method restrictions (forbidden parameters on VFREEBUSY/VALARM and ATTENDEE in METHOD:PUBLISH, Section 3.8.4.1) are unenforced and xfailed in test_rfc5545_props_compliance.py.
+        invariants:
+          - I-W-019
+
+  - id: "3.8.4.4"
+    title: Recurrence ID
+    requirements:
+      - id: REQ-5545-3.8.4.4-1
+        summary: Enforce unique (UID, RECURRENCE-ID), at most one main component per UID, and a recurring main component of the same type for every override.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-K-001
+          - I-K-002
+          - I-K-003
+      - id: REQ-5545-3.8.4.4-2
+        summary: Override RECURRENCE-ID and DTSTART MUST match main DTSTART value type/floating-ness, and RECURRENCE-ID MUST be a candidate occurrence of the main.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-K-004
+          - I-K-005
+          - I-K-007
+
+  - id: "3.8.4.5"
+    title: Related To
+    requirements:
+      - id: REQ-5545-3.8.4.5-1
+        summary: Preserve RELATED-TO links and leave unrelated UIDs and non-cascaded relatives unchanged during store operations.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-T-010
+
+  - id: "3.8.4.7"
+    title: Unique Identifier
+    requirements:
+      - id: REQ-5545-3.8.4.7-1
+        summary: Every VEVENT and VTODO component MUST carry a non-empty UID.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-001
+
+  - id: "3.8.5.1"
+    covers: ["3.8.5.2"]
+    title: Exception and Recurrence Date-Times
+    requirements:
+      - id: REQ-5545-3.8.5.1-1
+        summary: EXDATE and RDATE values MUST align with DTSTART value type and floating-vs-zoned form.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-011
+
+  - id: "3.8.5.3"
+    title: Recurrence Rule Property
+    requirements:
+      - id: REQ-5545-3.8.5.3-1
+        summary: RRULE property syntax MUST be well-formed on recurring components.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-012
+
+  - id: "3.8.7.1"
+    covers: ["3.8.7.2", "3.8.7.3"]
+    title: Change Management Timestamps
+    requirements:
+      - id: REQ-5545-3.8.7.1-1
+        summary: CREATED, DTSTAMP, and LAST-MODIFIED MUST be UTC; CREATED is immutable and DTSTAMP/LAST-MODIFIED never move backwards.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-002
+          - I-T-005
+          - I-T-006
+
+  - id: "3.8.7.4"
+    title: Sequence Number
+    requirements:
+      - id: REQ-5545-3.8.7.4-1
+        summary: SEQUENCE MUST be a non-negative integer that increments monotonically on significant revisions.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-C-010
+          - I-T-005
+
+  - id: "3.8.8.3"
+    title: Request Status
+    requirements:
+      - id: REQ-5545-3.8.8.3-1
+        summary: Parse and serialize REQUEST-STATUS structured status codes, descriptions, and optional exception data.
+        status: partial
+        maturity: basic
+        details: Verified by I-W-020; RequestStatus.statcode is a float (so 3-level codes such as 2.0.1 fail to parse) and LANGUAGE parameters on REQUEST-STATUS are dropped on round-trip (xfailed in test_rfc5545_props_compliance.py).
+        invariants:
+          - I-W-020

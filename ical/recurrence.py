@@ -11,20 +11,20 @@ from __future__ import annotations
 import datetime
 import logging
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Annotated, Self
+from typing import TYPE_CHECKING, Self
 
-from pydantic import BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
-from .parsing.property import (
-    ParsedProperty,
-    parse_contentlines,
-)
+from .parsing.property import parse_contentlines
 from .parsing.component import ParsedComponent
 
-from .types.date_time import DateTimeEncoder
 from .types.recur import Frequency, Recur, RecurrenceId
 from .component import (
     ComponentModel,
+    DateOrDateTime,
+    ExDateList,
+    RDateList,
+    add_rdate_period_value_param,
     adjust_rule_until,
     align_recurrence_dates,
     validate_recurrence_dates,
@@ -32,13 +32,7 @@ from .component import (
 )
 from .exceptions import CalendarParseError, RecurrenceError
 from ._iter_rrule import RulesetIterable, build_rrule, has_occurrence
-from .util import (
-    parse_date_and_datetime,
-    parse_date_and_datetime_list,
-    parse_rdate_list,
-    resolve_dst_gap,
-)
-from .types.period import Period
+from .util import resolve_dst_gap
 
 if TYPE_CHECKING:
     from .event import Event
@@ -52,25 +46,16 @@ __all__ = ["Recurrences"]
 class Recurrences(ComponentModel):
     """A common set of recurrence related properties for calendar components."""
 
-    dtstart: Annotated[
-        datetime.date | datetime.datetime | None,
-        BeforeValidator(parse_date_and_datetime),
-    ] = None
+    dtstart: DateOrDateTime | None = None
     """The start date for the event."""
 
     rrule: list[Recur] = Field(default_factory=list)
     """The recurrence rule for the event."""
 
-    rdate: Annotated[
-        list[datetime.date | datetime.datetime | Period],
-        BeforeValidator(parse_rdate_list),
-    ] = Field(default_factory=list)
+    rdate: RDateList = Field(default_factory=list)
     """Dates for the event."""
 
-    exdate: Annotated[
-        list[datetime.date | datetime.datetime],
-        BeforeValidator(parse_date_and_datetime_list),
-    ] = Field(default_factory=list)
+    exdate: ExDateList = Field(default_factory=list)
     """Excluded dates for the event."""
 
     @classmethod
@@ -113,6 +98,12 @@ class Recurrences(ComponentModel):
             [build_rrule(rule, dtstart) for rule in rrule],
             rdate,
             exdate,
+        )
+
+    def __encode_component__(self, name: str) -> ParsedComponent:
+        """Encode recurrences component with VALUE=PERIOD on Period RDATE entries."""
+        return add_rdate_period_value_param(
+            super().__encode_component__(name), self.rdate
         )
 
     def ics(self) -> list[str]:
@@ -165,21 +156,11 @@ def _is_eligible_master(event: Event) -> bool:
     )
 
 
-def _has_occurrence(
-    dtstart: datetime.datetime,
-    rrule: Recur,
-    exdate: list[datetime.datetime | datetime.date],
-    candidate: datetime.datetime,
-) -> bool:
+def _has_occurrence(master: Event, candidate: datetime.datetime) -> bool:
     """Return True if candidate matches an occurrence of the master series."""
-    ruleset = RulesetIterable(
-        dtstart,
-        [build_rrule(rrule, dtstart)],
-        [],
-        exdate,
-    )
     try:
-        return has_occurrence(ruleset, candidate)
+        ruleset = master.as_rrule()
+        return ruleset is not None and has_occurrence(ruleset, candidate)
     except RecurrenceError:
         return False
 
@@ -206,7 +187,8 @@ def normalize_recurrence_ids(events: list[Event]) -> None:
         elif (
             event.recurrence_id is not None
             and not event.rrule
-            and str(event.recurrence_id).endswith(("T000000", "T000000Z"))
+            and ":" not in event.recurrence_id
+            and event.recurrence_id.endswith(("T000000", "T000000Z"))
         ):
             exceptions.append((event, event.recurrence_id))
 
@@ -223,16 +205,13 @@ def normalize_recurrence_ids(events: list[Event]) -> None:
             or master.rrule is None
         ):
             continue
-        raw_id = str(recurrence_id)
         try:
-            original = DateTimeEncoder.__parse_property_value__(
-                ParsedProperty(name="recurrence-id", value=raw_id)
-            )
+            original = RecurrenceId.to_value(recurrence_id)
         except ValueError:
             continue
-        if original.tzinfo is None and recurrence_id.tzinfo is not None:
-            original = original.replace(tzinfo=recurrence_id.tzinfo)
-        if not _same_timezone(original.tzinfo, master.dtstart.tzinfo):
+        if not isinstance(original, datetime.datetime) or not _same_timezone(
+            original.tzinfo, master.dtstart.tzinfo
+        ):
             continue
         candidate = resolve_dst_gap(
             original.replace(
@@ -242,9 +221,9 @@ def normalize_recurrence_ids(events: list[Event]) -> None:
             )
         )
         # Verify this day is actually part of the series, including its bounds.
-        if not _has_occurrence(master.dtstart, master.rrule, master.exdate, candidate):
+        if not _has_occurrence(master, candidate):
             continue
-        suffix = "Z" if raw_id.endswith("Z") else ""
+        suffix = "Z" if recurrence_id.endswith("Z") else ""
         event.recurrence_id = RecurrenceId(
             f"{candidate.strftime('%Y%m%dT%H%M%S')}{suffix}",
             tzinfo=recurrence_id.tzinfo,

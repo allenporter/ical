@@ -6,38 +6,40 @@ objects on the list and they are only shown once. A list does not repeat
 forever.
 """
 
+from __future__ import annotations
+
 import datetime
 from collections.abc import Generator
-import logging
 
 from .todo import Todo
 from .recur_adapter import items_by_uid, merge_and_expand_items
-from .util import local_timezone
+from .util import local_timezone, normalize_datetime, to_utc
 
 # Not part of the public API
 __all__: list[str] = []
 
-_LOGGER = logging.getLogger(__name__)
-
 
 def _pick_todo(todos: list[Todo], dtstart: datetime.datetime) -> Todo | None:
-    """Pick a todo to return in a list from a list of recurring todos.
+    """Pick the active todo from items sharing a single UID as of `dtstart`.
 
-    The items passed in must all be for the same original todo (either a
-    single todo or instance of a recurring todo including any edits). An
-    edited instance of a recurring todo has a recurrence-id that is
-    different from the original todo. This function will return the
-    next todo that is incomplete and has the latest due date.
+    Returns the latest item or recurrence occurrence starting at or before
+    `dtstart`, using `dtstart.tzinfo` (or the local timezone if naive) to
+    anchor all-day, floating, due-only, and dateless items. Returns `None` if
+    no occurrences remain (for example, when all occurrences are excluded).
     """
+    tzinfo = dtstart.tzinfo or local_timezone()
+    dtstart_utc = to_utc(normalize_datetime(dtstart, tzinfo))
     # For a recurring todo, the dtstart is after the last due date. Therefore
     # we can sort items by dtstart and pick the last one that hasn't happened
-    root_iter = merge_and_expand_items(todos, dtstart.tzinfo or local_timezone())
+    root_iter = merge_and_expand_items(todos, tzinfo)
 
     it = iter(root_iter)
     if (last := next(it, None)) is None:
         return None
+    # Compare pre-normalized Timespan keys in UTC to avoid materializing Todo
+    # copies per occurrence and to anchor all-day/floating items in tzinfo.
     while cur := next(it, None):
-        if cur.item.start_datetime is None or cur.item.start_datetime > dtstart:
+        if cur.key.start_utc > dtstart_utc:
             break
         last = cur
     return last.item

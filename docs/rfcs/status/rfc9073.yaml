@@ -1,0 +1,81 @@
+---
+rfc: "RFC 9073"
+title: Event Publishing Extensions to iCalendar
+
+non_applicable_sections:
+  - id: "1.1"
+    reason: Boilerplate BCP 14 / RFC 2119 key words conventions.
+  - id: "10.2"
+    reason: User-agent privacy policy against broadcasting participant location data without consent, outside the scope of a local calendar parser/store library.
+  - id: "11.2"
+    reason: IANA Expert Review registration procedures for Participant Types and Resource Types registries.
+
+sections:
+  - id: "5.1"
+    title: Order
+    requirements:
+      - id: REQ-9073-5.1-1
+        summary: Support ORDER parameter (>= 1, default ordered last) only on multi-instance properties.
+        status: not_implemented
+        maturity: none
+
+  - id: "5.3"
+    title: Derived
+    requirements:
+      - id: REQ-9073-5.3-1
+        summary: Support DERIVED parameter and prevent client updates to properties marked DERIVED=TRUE.
+        status: not_implemented
+        maturity: none
+
+  - id: "6.2"
+    title: Participant Type
+    requirements:
+      - id: REQ-9073-6.2-1
+        summary: Require PARTICIPANT-TYPE exactly once within a PARTICIPANT component.
+        status: not_implemented
+        maturity: none
+
+  - id: "6.5"
+    title: Styled-Description
+    requirements:
+      - id: REQ-9073-6.5-1
+        summary: Support STYLED-DESCRIPTION with required VALUE=URI|TEXT, DERIVED cardinality rules, and ignoring unknown value types.
+        status: not_implemented
+        maturity: none
+
+  - id: "6.6"
+    title: Structured-Data
+    requirements:
+      - id: REQ-9073-6.6-1
+        summary: Support STRUCTURED-DATA property with FMTTYPE and SCHEMA required for TEXT or BINARY values and optional for URI values.
+        status: not_implemented
+        maturity: none
+        details: STRUCTURED-DATA is not modeled as a dedicated property; unknown properties are preserved as ExtraProperty (including on Location.extras) without validating FMTTYPE/SCHEMA.
+
+  - id: "7.1"
+    covers: ["7.1.1"]
+    title: Participant and Schedulable Participant
+    requirements:
+      - id: REQ-9073-7.1-1
+        summary: Support PARTICIPANT component with required PARTICIPANT-TYPE and UID and ATTENDEE/CALENDAR-ADDRESS scheduling rules.
+        status: not_implemented
+        maturity: none
+
+  - id: "7.2"
+    title: Location
+    requirements:
+      - id: REQ-9073-7.2-1
+        summary: Support VLOCATION component with required UID, optional single-valued DESCRIPTION/GEO/LOCATION-TYPE/NAME, and multi-valued STRUCTURED-DATA/IANA properties.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-W-012
+        details: Modeled by ical.location.Location (VLOCATION) on Event, Todo, Journal, and FreeBusy with required UID, single-valued NAME/DESCRIPTION/GEO/LOCATION-TYPE, and extras for STRUCTURED-DATA and IANA properties; verified against I-W-012 across live wire round-trip, model-encoding, and negative-canary tests.
+
+  - id: "7.3"
+    title: Resource
+    requirements:
+      - id: REQ-9073-7.3-1
+        summary: Support VRESOURCE component with required UID, optional single-valued DESCRIPTION/GEO/NAME/RESOURCE-TYPE, and multi-valued STRUCTURED-DATA/IANA properties.
+        status: not_implemented
+        maturity: none

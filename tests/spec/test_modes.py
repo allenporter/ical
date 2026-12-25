@@ -1,4 +1,4 @@
-"""Tests for the PolicyMode registry and rule/scenario mode scoping."""
+"""Tests for the PolicyMode registry and scenario mode coverage."""
 
 from __future__ import annotations
 
@@ -7,21 +7,12 @@ import enum
 
 import pytest
 
-from .oracle.policy import PolicyConfig
-from .schema import (
-    MiniScenarioVector,
-    RULES_DIR,
-    SpecRule,
-    effective_scenario_modes,
-    load_modes,
-    load_rules_from_path,
-    mode_coverage,
-    verify_mode,
-    verify_mode_scoping,
-)
+from .oracle.policy import PolicyConfig, single_axis_policies
+from .scenario_runner import load_scenarios
+from .schema import load_modes, verify_mode
 
 MODES = load_modes()
-RULES = load_rules_from_path(RULES_DIR)
+SCENARIOS = load_scenarios()
 
 
 @pytest.mark.parametrize("mode_id", sorted(MODES))
@@ -41,17 +32,27 @@ def test_policy_config_matches_mode_registry() -> None:
         assert {m.value for m in enum_cls} == {opt.id for opt in mode.options}
 
 
-def test_policy_combination_count() -> None:
-    """The five recorded modes span 2 * 2 * 2 * 2 * 3 = 48 policy combinations."""
-    combos = 1
-    for mode in MODES.values():
-        combos *= len(mode.options)
-    assert (len(MODES), combos) == (5, 48)
+def test_single_axis_policies_cover_every_mode_option() -> None:
+    """Single-axis policies cover the base config plus every alternative mode option."""
+    policies = single_axis_policies()
+    expected_count = 1 + sum(len(mode.options) - 1 for mode in MODES.values())
+    assert len(MODES) == 5
+    assert len(policies) == expected_count
+    for mode_id, mode in MODES.items():
+        seen = {getattr(policy, mode_id).value for policy in policies}
+        assert seen == {opt.id for opt in mode.options}
 
 
 def test_every_mode_option_is_exercised_by_a_scenario() -> None:
-    """Every option of every recorded PolicyMode is exercised by at least one rule/scenario."""
-    coverage = mode_coverage(RULES, MODES)
+    """Every option of every recorded PolicyMode is exercised by at least one scenario."""
+    coverage: dict[str, dict[str, list[str]]] = {
+        mode_id: {opt.id: [] for opt in mode.options} for mode_id, mode in MODES.items()
+    }
+    for rule_id, _idx, scen_name, scen in SCENARIOS:
+        for mode_id, option_id in scen.get("modes", {}).items():
+            coverage.get(mode_id, {}).setdefault(option_id, []).append(
+                f"{rule_id}::{scen_name}"
+            )
     uncovered = [
         f"{mode_id}.{opt_id}"
         for mode_id, options in coverage.items()
@@ -59,65 +60,3 @@ def test_every_mode_option_is_exercised_by_a_scenario() -> None:
         if not refs
     ]
     assert not uncovered, f"Uncovered policy mode options: {uncovered}"
-
-
-def _rule(**kwargs: object) -> SpecRule:
-    base = RULES[0].model_dump()
-    base.update(kwargs)
-    return SpecRule.model_validate(base)
-
-
-def _scenario(modes: dict[str, str]) -> MiniScenarioVector:
-    return RULES[0].scenarios[0].model_copy(update={"modes": modes})
-
-
-def test_scoping_rejects_unknown_mode_and_option() -> None:
-    """Typos in mode or option ids are reported."""
-    rule = _rule(applies_under={"no_such_mode": ["X"]})
-    assert any("unknown mode" in e for e in verify_mode_scoping(rule, MODES))
-    rule = _rule(applies_under={"split_future_override_mode": ["NOPE"]})
-    assert any("unknown options" in e for e in verify_mode_scoping(rule, MODES))
-
-
-def test_scoping_rejects_redundant_all_options() -> None:
-    """Listing every option is equivalent to mode-independence and must be omitted."""
-    rule = _rule(
-        applies_under={
-            "split_future_override_mode": ["DISCARD", "MIGRATE_TO_FUTURE_SERIES"]
-        }
-    )
-    assert any("lists every option" in e for e in verify_mode_scoping(rule, MODES))
-
-
-def test_scoping_rejects_scenario_pin_outside_rule_scope() -> None:
-    """A scenario cannot pin an option its rule does not apply under."""
-    rule = _rule(applies_under={"split_future_override_mode": ["DISCARD"]})
-    rule.scenarios = [
-        _scenario({"split_future_override_mode": "MIGRATE_TO_FUTURE_SERIES"})
-    ]
-    assert any(
-        "outside the rule's applies_under" in e
-        for e in verify_mode_scoping(rule, MODES)
-    )
-
-
-def test_effective_scenario_modes_combines_rule_and_scenario() -> None:
-    """Scenario pins narrow the rule's scope; other modes remain as the rule declares."""
-    rule = _rule(
-        applies_under={
-            "parent_delete_cascade_mode": [
-                "CASCADE_DELETE",
-                "DETACH_CHILDREN",
-            ]
-        }
-    )
-    scen = _scenario(
-        {
-            "parent_delete_cascade_mode": "CASCADE_DELETE",
-            "split_future_override_mode": "DISCARD",
-        }
-    )
-    assert effective_scenario_modes(rule, scen) == {
-        "parent_delete_cascade_mode": ["CASCADE_DELETE"],
-        "split_future_override_mode": ["DISCARD"],
-    }

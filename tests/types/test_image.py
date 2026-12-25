@@ -45,19 +45,56 @@ def test_image_parse_invalid_base64_error() -> None:
 
 def test_image_encode_empty() -> None:
     """Test that encoding an empty image yields an empty value."""
-    encoded = Image.__encode_property__({})
+    encoded = Image.__encode_property__(Image())
     assert encoded.value == ""
+    assert encoded.params is None
 
 
 def test_image_encode_raw_bytes() -> None:
     """Test that encoding raw bytes dynamically base64-encodes the content."""
-    encoded_bytes = Image.__encode_property__({"content": b"hello"})
+    img = Image(content=b"hello", VALUE="URI", ENCODING="8BIT")
+    encoded_bytes = Image.__encode_property__(img)
     assert encoded_bytes.value == "aGVsbG8="
+    assert encoded_bytes.params is not None
+    assert [(p.name, p.values) for p in encoded_bytes.params] == [
+        ("ENCODING", ["BASE64"]),
+        ("VALUE", ["BINARY"]),
+    ]
+    assert img.content == b"hello"
+    assert img.encoding == "8BIT"
+    assert img.value_attr == "URI"
+
+
+def test_image_encode_uri_with_params() -> None:
+    """Test that encoding a URI image preserves declared parameter order."""
+    img = Image(
+        uri=Uri("http://example.com/logo.png"),
+        ENCODING="8BIT",
+        FMTTYPE="image/png",
+        ALTREP=Uri("http://example.com/logo.svg"),
+        DISPLAY=Display.THUMBNAIL,
+        VALUE="URI",
+    )
+    encoded = Image.__encode_property__(img)
+    assert encoded.value == "http://example.com/logo.png"
+    assert encoded.params is not None
+    assert [(p.name, p.values) for p in encoded.params] == [
+        ("ENCODING", ["8BIT"]),
+        ("FMTTYPE", ["image/png"]),
+        ("ALTREP", ["http://example.com/logo.svg"]),
+        ("DISPLAY", ["THUMBNAIL"]),
+        ("VALUE", ["URI"]),
+    ]
 
 
 def test_image_serialize_content_none() -> None:
     """Test that serializing None content returns None."""
     assert Image().serialize_content(None) is None
+
+
+def test_image_serialize_content_json_binary() -> None:
+    """Test that JSON-mode serialization encodes binary image content to base64."""
+    assert Image(content=b"hello").model_dump(mode="json")["content"] == "aGVsbG8="
 
 
 def test_image_altrep_parameter() -> None:

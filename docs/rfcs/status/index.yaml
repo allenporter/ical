@@ -1,0 +1,45 @@
+---
+- rfc: "RFC 5545"
+  file: rfc5545.yaml
+  local_txt_gz: tests/spec/rfcs/rfc5545.txt.gz
+  title: Internet Calendaring and Scheduling Core Object Specification (iCalendar)
+
+- rfc: "RFC 5546"
+  file: rfc5546.yaml
+  local_txt_gz: tests/spec/rfcs/rfc5546.txt.gz
+  title: iCalendar Transport-Independent Interoperability Protocol (iTIP)
+
+- rfc: "RFC 6868"
+  file: rfc6868.yaml
+  local_txt_gz: tests/spec/rfcs/rfc6868.txt.gz
+  title: Parameter Value Encoding in iCalendar and vCard
+
+- rfc: "RFC 7529"
+  file: rfc7529.yaml
+  local_txt_gz: tests/spec/rfcs/rfc7529.txt.gz
+  title: Non-Gregorian Recurrence Rules in the Internet Calendaring and Scheduling Core Object Specification (iCalendar)
+
+- rfc: "RFC 7986"
+  file: rfc7986.yaml
+  local_txt_gz: tests/spec/rfcs/rfc7986.txt.gz
+  title: New Properties for iCalendar
+
+- rfc: "RFC 8536"
+  file: rfc8536.yaml
+  local_txt_gz: tests/spec/rfcs/rfc8536.txt.gz
+  title: The Time Zone Information Format (TZif)
+
+- rfc: "RFC 8984"
+  file: rfc8984.yaml
+  local_txt_gz: tests/spec/rfcs/rfc8984.txt.gz
+  title: "JSCalendar: A JSON Representation of Calendar Data"
+
+- rfc: "RFC 9073"
+  file: rfc9073.yaml
+  local_txt_gz: tests/spec/rfcs/rfc9073.txt.gz
+  title: Event Publishing Extensions to iCalendar
+
+- rfc: "RFC 9253"
+  file: rfc9253.yaml
+  local_txt_gz: tests/spec/rfcs/rfc9253.txt.gz
+  title: Support for iCalendar Relationships

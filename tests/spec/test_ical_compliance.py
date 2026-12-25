@@ -1,34 +1,33 @@
 """Compliance, invariant, and differential test suite for ical's EventStore/TodoStore.
 
 Runs all spec scenarios compatible with `ICAL_POLICY` against `IcalStoreBackend`:
-1. Rule scenario vector compliance (`expected_components`, `expected_timeline`).
-2. All `I-*` state and transition invariants via `CheckedStore(store_factory=IcalStoreBackend)`.
-3. Differential timeline & `.ics` round-trip parity against `ReferenceStore(policy=ICAL_POLICY)`.
-4. Bounded BFS multi-step model checking against `ReferenceStore(policy=ICAL_POLICY)`.
+1. Unified single-pass compliance per scenario (`expected_components`/`expected_timeline`,
+   `I-C/K/T` state and transition invariants via `CheckedStore`, differential parity against
+   `ReferenceStore(policy=ICAL_POLICY)`, `.ics` round-trip and VTIMEZONE offset fidelity,
+   and `I-W-002..008` wire invariants).
+2. `VTODO` mirror pass verifying `TodoStore` parity, invariants, and `.ics` round-trip.
+3. Bounded BFS multi-step model checking against `ReferenceStore(policy=ICAL_POLICY)`.
 """
 
 from __future__ import annotations
 
 import copy
 import datetime
-from collections import deque
 from typing import Any
 import zoneinfo
 
 import pytest
 
 from ical.calendar import Calendar
+from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 from ical.recurrence import Recurrences
 from ical.timezone import IcsTimezoneInfo
 from ical.types import Period
 
 from .ical_bridge import (
-    ICAL_ERROR_TYPES,
-    ICAL_POLICY,
     IcalStoreBackend,
     execute_scenario_on_both,
-    execute_scenario_on_ical,
     expand_ical_timeline,
     format_ical_dt,
     ical_compatible_scenarios,
@@ -38,12 +37,27 @@ from .ical_bridge import (
 )
 from .checks.common import CheckContext
 from .checks.harness import ALL_INVARIANTS
-from .checks.registry import check_state, run_state_check
+from .checks.registry import check_state, run_state_check, run_wire_check
+from .checks.wire import WirePair
 from .operation_schema import scenario_operations
-from .oracle.policy import StoreError
-from .oracle.temporal import format_temporal_like, parse_temporal, shift_wall_clock
-from .oracle.store import ReferenceStore
-from .scenario_runner import dispatch_scenario_operations
+from .oracle.temporal import parse_temporal
+from .scenario_runner import _project_components, _project_timeline
+from .state_explorer import BFS_SEEDS, ExploredState, bfs_explore
+
+_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
+_INV_UNTIL_MATCHES_DTSTART = _INV_BY_ID["I-C-007"]
+_INV_EXDATE_RDATE_ALIGN = _INV_BY_ID["I-C-011"]
+_WIRE_PAIR_INVARIANTS = (
+    _INV_BY_ID["I-W-002"],
+    _INV_BY_ID["I-W-003"],
+    _INV_BY_ID["I-W-004"],
+)
+_WIRE_SINGLE_INVARIANTS = (
+    _INV_BY_ID["I-W-005"],
+    _INV_BY_ID["I-W-006"],
+    _INV_BY_ID["I-W-007"],
+    _INV_BY_ID["I-W-008"],
+)
 
 COMPATIBLE_SCENARIOS = ical_compatible_scenarios()
 SCENARIO_PARAMS = [
@@ -127,69 +141,83 @@ def test_ical_compatible_scenarios_discovered() -> None:
     assert COMPATIBLE_SCENARIOS
 
 
+def _wire_invariant_violations(ics1: str, ics2: str) -> list[str]:
+    """Return I-W-002 through I-W-008 violations for a serialized ICS round-trip."""
+    pair = WirePair(ics_before=ics1, ics_after=ics2)
+    single = WirePair(ics_after=ics1)
+    violations: list[str] = []
+    for inv in _WIRE_PAIR_INVARIANTS:
+        errors = run_wire_check(inv, pair)
+        if errors:
+            violations.append(f"{inv.id}: {errors}")
+    for inv in _WIRE_SINGLE_INVARIANTS:
+        errors = run_wire_check(inv, single)
+        if errors:
+            violations.append(f"{inv.id}: {errors}")
+    return violations
+
+
+@pytest.mark.spec_invariant(
+    "ALL_STATE_TRANSITION",
+    "I-W-002",
+    "I-W-003",
+    "I-W-004",
+    "I-W-005",
+    "I-W-006",
+    "I-W-007",
+    "I-W-008",
+)
 @pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
-def test_ical_rule_scenarios(
+def test_ical_scenario_compliance(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
 ) -> None:
-    """Execute each ICAL_POLICY-compatible scenario against IcalStoreBackend."""
-    _backend, actual_comps, actual_tl = execute_scenario_on_ical(scenario)
+    """Verify vectors, I-C/K/T invariants, oracle parity, round-trip, and I-W-002..008."""
+    label = f"{rule_id}[{idx}] ({name})"
+    checked, oracle = execute_scenario_on_both(scenario)
+    assert isinstance(checked.backend, IcalStoreBackend)
+    backend = checked.backend
+
+    # Stage 1: State and transition invariants (I-C/K/T)
+    assert not checked.violations, f"{label} [invariants]: {checked.violations}"
+
+    # Stage 2: Declarative rule vector expectations
+    ical_comps = backend.components
+    ical_tl = backend.expand_timeline()
     if scenario.get("expected_components") is not None:
-        assert actual_comps == scenario["expected_components"], (
-            f"{rule_id}[{idx}] ({name}) component mismatch"
+        projected_comps = _project_components(
+            ical_comps, scenario["expected_components"]
+        )
+        assert projected_comps == scenario["expected_components"], (
+            f"{label} [rule-vectors] component mismatch"
         )
     if scenario.get("expected_timeline") is not None:
-        assert actual_tl == scenario["expected_timeline"], (
-            f"{rule_id}[{idx}] ({name}) timeline mismatch"
+        projected_tl = _project_timeline(ical_tl, scenario["expected_timeline"])
+        assert projected_tl == scenario["expected_timeline"], (
+            f"{label} [rule-vectors] timeline mismatch"
         )
 
-
-@pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
-def test_ical_invariants_on_scenarios(
-    rule_id: str, idx: int, name: str, scenario: dict[str, Any]
-) -> None:
-    """Assert all I-* state and transition invariants on live IcalStoreBackend."""
-    store = make_checked_ical_store(
-        scenario.get("initial_components", []),
-        legacy_input=bool(scenario.get("legacy_input")),
-        strict=False,
-    )
-    dispatch_scenario_operations(
-        store,
-        scenario,
-        error_types=ICAL_ERROR_TYPES,
-        check_error_message=False,
-        label="ical store",
-    )
-    assert not store.violations, (
-        f"{rule_id}[{idx}] ({name}) invariant violations: {store.violations}"
-    )
-
-
-@pytest.mark.parametrize(("rule_id", "idx", "name", "scenario"), SCENARIO_PARAMS)
-def test_ical_differential_timeline_and_roundtrip(
-    rule_id: str, idx: int, name: str, scenario: dict[str, Any]
-) -> None:
-    """Compare expanded timeline and ICS round-trip parity against ReferenceStore."""
-    backend, oracle = execute_scenario_on_both(scenario)
+    # Stage 3: Differential parity against ReferenceStore(policy=ICAL_POLICY)
     oracle_tl = oracle.expand_timeline()
-    ical_tl = backend.expand_timeline()
-    assert ical_tl == oracle_tl, (
-        f"{rule_id}[{idx}] ({name}) differential timeline mismatch"
-    )
-    rt_cal = roundtrip_ical_calendar(backend.calendar)
-    assert serialize_ical_calendar(rt_cal) == backend.components, (
-        f"{rule_id}[{idx}] ({name}) ICS round-trip component mismatch"
+    assert ical_tl == oracle_tl, f"{label} [differential] timeline mismatch"
+
+    # Stage 4: ICS serialization round-trip and VTIMEZONE offset fidelity
+    ics1 = IcsCalendarStream.calendar_to_ics(backend.calendar)
+    rt_cal = IcsCalendarStream.calendar_from_ics(ics1)
+    assert serialize_ical_calendar(rt_cal) == ical_comps, (
+        f"{label} [roundtrip] ICS component mismatch"
     )
     rt_tl = expand_ical_timeline(rt_cal)
-    assert rt_tl == oracle_tl, (
-        f"{rule_id}[{idx}] ({name}) ICS round-trip timeline mismatch"
-    )
+    assert rt_tl == oracle_tl, f"{label} [roundtrip] ICS timeline mismatch"
     tz_violations = _vtimezone_offset_violations(rt_cal, rt_tl)
-    assert not tz_violations, (
-        f"{rule_id}[{idx}] ({name}) VTIMEZONE fidelity violations: {tz_violations}"
-    )
+    assert not tz_violations, f"{label} [roundtrip] VTIMEZONE fidelity: {tz_violations}"
+
+    # Stage 5: Wire invariants (I-W-002 through I-W-008)
+    ics2 = IcsCalendarStream.calendar_to_ics(rt_cal)
+    wire_violations = _wire_invariant_violations(ics1, ics2)
+    assert not wire_violations, f"{label} [wire]: {wire_violations}"
 
 
+@pytest.mark.spec_invariant("ALL_STATE_TRANSITION")
 @pytest.mark.parametrize(
     ("rule_id", "idx", "name", "scenario"), VTODO_MIRROR_SCENARIO_PARAMS
 )
@@ -197,40 +225,26 @@ def test_ical_vtodo_mirror_differential_and_invariants(
     rule_id: str, idx: int, name: str, scenario: dict[str, Any]
 ) -> None:
     """Mirror VEVENT spec scenarios to VTODO and verify TodoStore parity and invariants."""
-    store = make_checked_ical_store(
-        scenario.get("initial_components", []),
-        legacy_input=bool(scenario.get("legacy_input")),
-        strict=False,
-    )
-    dispatch_scenario_operations(
-        store,
-        scenario,
-        error_types=ICAL_ERROR_TYPES,
-        check_error_message=False,
-        label="ical store",
-    )
-    assert not store.violations, (
-        f"{rule_id}[{idx}] ({name}) VTODO invariant violations: {store.violations}"
-    )
+    label = f"{rule_id}[{idx}] ({name}) VTODO"
+    checked, oracle = execute_scenario_on_both(scenario)
+    assert isinstance(checked.backend, IcalStoreBackend)
+    backend = checked.backend
 
-    backend, oracle = execute_scenario_on_both(scenario)
+    assert not checked.violations, f"{label} [invariants]: {checked.violations}"
+
     oracle_tl = oracle.expand_timeline()
     ical_tl = backend.expand_timeline()
-    assert ical_tl == oracle_tl, (
-        f"{rule_id}[{idx}] ({name}) VTODO differential timeline mismatch"
-    )
+    assert ical_tl == oracle_tl, f"{label} [differential] timeline mismatch"
+
+    ical_comps = backend.components
     rt_cal = roundtrip_ical_calendar(backend.calendar)
-    assert serialize_ical_calendar(rt_cal) == backend.components, (
-        f"{rule_id}[{idx}] ({name}) VTODO ICS round-trip component mismatch"
+    assert serialize_ical_calendar(rt_cal) == ical_comps, (
+        f"{label} [roundtrip] ICS component mismatch"
     )
     rt_tl = expand_ical_timeline(rt_cal)
-    assert rt_tl == oracle_tl, (
-        f"{rule_id}[{idx}] ({name}) VTODO ICS round-trip timeline mismatch"
-    )
+    assert rt_tl == oracle_tl, f"{label} [roundtrip] ICS timeline mismatch"
     tz_violations = _vtimezone_offset_violations(rt_cal, rt_tl)
-    assert not tz_violations, (
-        f"{rule_id}[{idx}] ({name}) VTODO VTIMEZONE fidelity violations: {tz_violations}"
-    )
+    assert not tz_violations, f"{label} [roundtrip] VTIMEZONE fidelity: {tz_violations}"
 
 
 def _vtimezone_offset_violations(
@@ -279,225 +293,6 @@ def _vtimezone_offset_violations(
     return violations
 
 
-_BFS_SEEDS: dict[str, list[dict[str, Any]]] = {
-    "floating_rrule_rdate_exdate": [
-        {
-            "type": "VEVENT",
-            "uid": "e1",
-            "dtstart": "2026-04-01T10:00:00",
-            "dtend": "2026-04-01T11:00:00",
-            "summary": "Base",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "rdate": ["2026-04-06T10:00:00"],
-            "exdate": ["2026-04-02T10:00:00"],
-            "sequence": 0,
-        },
-    ],
-    "ny_dst_spring_forward": [
-        {
-            "type": "VEVENT",
-            "uid": "dst1",
-            "dtstart": "2026-03-07T01:30:00-05:00[America/New_York]",
-            "dtend": "2026-03-07T02:30:00-05:00[America/New_York]",
-            "summary": "DST",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "sequence": 0,
-        },
-    ],
-    "ny_dst_fall_back": [
-        {
-            "type": "VEVENT",
-            "uid": "dst-fb",
-            "dtstart": "2026-10-31T01:30:00-04:00[America/New_York]",
-            "dtend": "2026-10-31T02:30:00-04:00[America/New_York]",
-            "summary": "FallBack",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "rdate": ["2026-11-01T01:30:00-05:00[America/New_York]"],
-            "sequence": 0,
-        },
-    ],
-    "ny_dst_hourly_fallback": [
-        {
-            "type": "VEVENT",
-            "uid": "dst-hr",
-            "dtstart": "2026-11-01T00:30:00-04:00[America/New_York]",
-            "dtend": "2026-11-01T01:00:00-04:00[America/New_York]",
-            "summary": "HourlyFB",
-            "rrule": "FREQ=HOURLY;COUNT=4",
-            "sequence": 0,
-        },
-    ],
-    "all_day_count": [
-        {
-            "type": "VEVENT",
-            "uid": "ad1",
-            "dtstart": "2026-04-01",
-            "dtend": "2026-04-02",
-            "summary": "AllDay",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "sequence": 0,
-        },
-    ],
-    "duration_dst_recurring": [
-        {
-            "type": "VEVENT",
-            "uid": "dur1",
-            "dtstart": "2026-03-07T01:30:00-05:00[America/New_York]",
-            "duration": "PT1H",
-            "summary": "DurDST",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "sequence": 0,
-        },
-    ],
-    "todo_recurring": [
-        {
-            "type": "VTODO",
-            "uid": "t1",
-            "dtstart": "2026-04-01T09:00:00Z",
-            "due": "2026-04-01T10:00:00Z",
-            "summary": "Task",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "sequence": 0,
-        },
-    ],
-    "todo_floating_rrule_rdate_exdate": [
-        {
-            "type": "VTODO",
-            "uid": "t-float",
-            "dtstart": "2026-04-01T10:00:00",
-            "due": "2026-04-01T11:00:00",
-            "summary": "TodoBase",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "rdate": ["2026-04-06T10:00:00"],
-            "exdate": ["2026-04-02T10:00:00"],
-            "sequence": 0,
-        },
-    ],
-    "todo_dst_spring_forward": [
-        {
-            "type": "VTODO",
-            "uid": "t-dst-sf",
-            "dtstart": "2026-03-07T01:30:00-05:00[America/New_York]",
-            "due": "2026-03-07T02:30:00-05:00[America/New_York]",
-            "summary": "TodoDST",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "sequence": 0,
-        },
-    ],
-    "todo_dst_fall_back": [
-        {
-            "type": "VTODO",
-            "uid": "t-dst-fb",
-            "dtstart": "2026-10-31T01:30:00-04:00[America/New_York]",
-            "due": "2026-10-31T02:30:00-04:00[America/New_York]",
-            "summary": "TodoFallBack",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "rdate": ["2026-11-01T01:30:00-05:00[America/New_York]"],
-            "sequence": 0,
-        },
-    ],
-    "todo_dst_hourly_fallback": [
-        {
-            "type": "VTODO",
-            "uid": "t-dst-hr",
-            "dtstart": "2026-11-01T00:30:00-04:00[America/New_York]",
-            "due": "2026-11-01T01:00:00-04:00[America/New_York]",
-            "summary": "TodoHourlyFB",
-            "rrule": "FREQ=HOURLY;COUNT=4",
-            "sequence": 0,
-        },
-    ],
-    "todo_all_day": [
-        {
-            "type": "VTODO",
-            "uid": "t-ad",
-            "dtstart": "2026-04-01",
-            "due": "2026-04-02",
-            "summary": "TodoAllDay",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "sequence": 0,
-        },
-    ],
-    "todo_duration_recurring": [
-        {
-            "type": "VTODO",
-            "uid": "t-dur",
-            "dtstart": "2026-03-07T01:30:00-05:00[America/New_York]",
-            "duration": "PT1H",
-            "summary": "TodoDurDST",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "sequence": 0,
-        },
-    ],
-    "todo_no_due_recurring": [
-        {
-            "type": "VTODO",
-            "uid": "t-nodue",
-            "dtstart": "2026-04-01T09:00:00Z",
-            "summary": "TodoNoDue",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "sequence": 0,
-        },
-    ],
-    "todo_parent_child": [
-        {
-            "type": "VTODO",
-            "uid": "tp1",
-            "dtstart": "2026-04-01T10:00:00Z",
-            "due": "2026-04-01T11:00:00Z",
-            "summary": "TodoParent",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "sequence": 0,
-        },
-        {
-            "type": "VTODO",
-            "uid": "tc1",
-            "dtstart": "2026-04-01T12:00:00Z",
-            "due": "2026-04-01T13:00:00Z",
-            "summary": "TodoChild",
-            "related_to": [{"uid": "tp1", "reltype": "PARENT"}],
-            "sequence": 0,
-        },
-    ],
-    "parent_child": [
-        {
-            "type": "VEVENT",
-            "uid": "p1",
-            "dtstart": "2026-04-01T10:00:00Z",
-            "dtend": "2026-04-01T11:00:00Z",
-            "summary": "Parent",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "sequence": 0,
-        },
-        {
-            "type": "VEVENT",
-            "uid": "c1",
-            "dtstart": "2026-04-01T12:00:00Z",
-            "dtend": "2026-04-01T13:00:00Z",
-            "summary": "Child",
-            "related_to": [{"uid": "p1", "reltype": "PARENT"}],
-            "sequence": 0,
-        },
-    ],
-}
-
-_BfsAction = tuple[str, tuple[Any, ...]]
-
-
-def _shift_temporal(val: str, hours: int) -> str:
-    """Shift a canonical temporal string by days (for DATE) or hours."""
-    pt = parse_temporal(val, "dtstart")
-    delta = (
-        datetime.timedelta(days=1) if pt.is_date else datetime.timedelta(hours=hours)
-    )
-    return format_temporal_like(shift_wall_clock(pt.value, delta), pt)
-
-
-def _store_uids(store: Any) -> set[str]:
-    """Return the set of non-empty component UIDs in a store."""
-    return {c["uid"] for c in store.components if c.get("uid")}
-
-
 def _temporal_instant_key(raw: str | None) -> str:
     """Normalize a temporal string to UTC instant (for aware) or verbatim (date/floating)."""
     if not raw:
@@ -533,342 +328,41 @@ def _timeline_key(
     return _timeline_key_from_entries(store.expand_timeline(), uid_reverse_map)
 
 
-def _bfs_state_sig(store: ReferenceStore) -> tuple[Any, ...]:
-    """Return a hashable state signature for BFS deduplication."""
-    return tuple(
-        sorted(
-            (
-                c.get("type", "VEVENT"),
-                c.get("uid") or "",
-                c.get("recurrence_id") or "",
-                c.get("dtstart") or "",
-                c.get("dtend") or "",
-                c.get("due") or "",
-                c.get("duration") or "",
-                c.get("summary") or "",
-                c.get("status") or "",
-                c.get("completed") or "",
-                c.get("rrule") or "",
-                tuple(c.get("rdate", [])),
-                tuple(c.get("exdate", [])),
-                tuple(
-                    sorted(
-                        (r["uid"], r.get("reltype", "PARENT"))
-                        for r in c.get("related_to", [])
-                    )
-                ),
-            )
-            for c in store.components
-            if c.get("type") != "VTIMEZONE"
-        )
-    )
-
-
-_NY_TZ = zoneinfo.ZoneInfo("America/New_York")
-
-
-def _edit(
-    uid: str,
-    patch: dict[str, Any],
-    rid: str | None = None,
-    rng: str | None = None,
-) -> _BfsAction:
-    return ("edit", (uid, patch, rid, rng))
-
-
-def _ny_dt(day: datetime.date, hour: int) -> str:
-    dt = datetime.datetime.combine(day, datetime.time(hour, 0), tzinfo=_NY_TZ)
-    return f"{dt.isoformat()}[America/New_York]"
-
-
-def _bfs_actions(oracle: ReferenceStore, step: int) -> list[_BfsAction]:
-    """Generate deterministic representative actions for each UID in oracle."""
-    actions: list[_BfsAction] = []
-    by_uid: dict[str, list[dict[str, Any]]] = {}
-    for occ in oracle.expand_timeline():
-        by_uid.setdefault(occ["uid"], []).append(occ)
-
-    for uid, occs in sorted(by_uid.items()):
-        picks = occs[:2]
-        first = occs[0]
-        first_pt = parse_temporal(first["dtstart"], "dtstart")
-        first_date = (
-            first_pt.value.date()
-            if isinstance(first_pt.value, datetime.datetime)
-            else first_pt.value
-        )
-        first_date_str = first_date.isoformat()
-        next_date_str = (first_date + datetime.timedelta(days=1)).isoformat()
-        is_todo = first.get("type") == "VTODO"
-        end_field = "due" if is_todo else "dtend"
-
-        # Shift by +1h so America/New_York 01:30 lands on 02:30, exercising
-        # RFC 5545 §3.3.5 spring-forward DST gap resolution (02:30 -> 03:30-04:00).
-        actions.append(
-            _edit(
-                uid,
-                {
-                    "dtstart": _shift_temporal(first["dtstart"], hours=1),
-                    "summary": f"AllShift-{step}",
-                },
-            )
-        )
-        dur_edit: dict[str, Any] = {
-            "duration": "P2D" if first_pt.is_date else "PT2H",
-            "summary": f"Dur-{step}",
-        }
-        if is_todo:
-            # RFC 5545 §3.6.2: VTODO DURATION requires DTSTART on the model.
-            dur_edit["dtstart"] = first["dtstart"]
-            next_status = (
-                "NEEDS-ACTION" if first.get("status") == "COMPLETED" else "COMPLETED"
-            )
-            actions.append(
-                _edit(
-                    uid,
-                    {"status": next_status, "summary": f"Status-{step}"},
-                )
-            )
-        actions.append(_edit(uid, dur_edit))
-
-        to_date_patch = {
-            "dtstart": first_date_str,
-            end_field: next_date_str,
-            "summary": f"ToDate-{step}",
-        }
-        if first_pt.is_date or first_pt.kind == "FLOATING":
-            # Transition DATE/FLOATING -> TZID (and FLOATING -> DATE).
-            actions.append(
-                _edit(
-                    uid,
-                    {
-                        "dtstart": _ny_dt(first_date, 10),
-                        end_field: _ny_dt(first_date, 11),
-                        "summary": f"ToTzid-{step}",
-                    },
-                )
-            )
-            if first_pt.kind == "FLOATING":
-                actions.append(_edit(uid, to_date_patch))
-        if first_pt.kind in ("UTC", "TZID"):
-            # Cross-timezone RDATE registration (I-K-006), atomic rejection when
-            # IANA dtstart pairs with fixed-offset end (I-T-008), and TZID/UTC
-            # transitions to DATE and FLOATING.
-            actions.extend(
-                [
-                    _edit(
-                        uid,
-                        {
-                            "rdate": ["TZID=Europe/London:20260410T150000"],
-                            "summary": f"TzRdate-{step}",
-                        },
-                    ),
-                    _edit(
-                        uid,
-                        {
-                            "dtstart": "TZID=Europe/Berlin:20260401T090000",
-                            end_field: "2026-04-01T10:00:00+02:00",
-                        },
-                    ),
-                    _edit(uid, to_date_patch),
-                    _edit(
-                        uid,
-                        {
-                            "dtstart": f"{first_date_str}T10:00:00",
-                            end_field: f"{first_date_str}T11:00:00",
-                            "summary": f"ToFloat-{step}",
-                        },
-                    ),
-                ]
-            )
-        if len(occs) > 1:
-            actions.extend(
-                [
-                    _edit(
-                        uid,
-                        {
-                            "rrule": "FREQ=DAILY;INTERVAL=2;COUNT=3",
-                            "summary": f"RRule-{step}",
-                        },
-                    ),
-                    _edit(
-                        uid,
-                        {"exdate": [occs[1]["dtstart"]], "summary": f"Exdate-{step}"},
-                    ),
-                ]
-            )
-        actions.append(("delete", (uid, None, None)))
-
-        for occ in picks:
-            rid = occ.get("recurrence_id") or occ["dtstart"]
-            shifted_occ = _shift_temporal(occ["dtstart"], hours=1)
-            actions.append(
-                _edit(
-                    uid,
-                    {"dtstart": shifted_occ, "summary": f"OneShift-{step}"},
-                    rid,
-                    "NONE",
-                )
-            )
-            if is_todo:
-                occ_next_status = (
-                    "NEEDS-ACTION" if occ.get("status") == "COMPLETED" else "COMPLETED"
-                )
-                actions.append(
-                    _edit(
-                        uid,
-                        {"status": occ_next_status, "summary": f"OneStatus-{step}"},
-                        rid,
-                        "NONE",
-                    )
-                )
-            actions.append(
-                _edit(
-                    uid,
-                    {"dtstart": shifted_occ, "summary": f"TafShift-{step}"},
-                    rid,
-                    "THIS_AND_FUTURE",
-                )
-            )
-            if len(occs) > 1:
-                actions.append(
-                    _edit(
-                        uid,
-                        {"rrule": "FREQ=DAILY;COUNT=2", "summary": f"TafRRule-{step}"},
-                        rid,
-                        "THIS_AND_FUTURE",
-                    )
-                )
-            actions.append(("delete", (uid, rid, "NONE")))
-            actions.append(("delete", (uid, rid, "THIS_AND_FUTURE")))
-
-    return actions
-
-
-def _apply_bfs_action(
-    store: Any,
-    action: _BfsAction,
-    err_types: tuple[type[Exception], ...],
-    uid_map: dict[str, str],
-) -> tuple[bool, str | None]:
-    """Apply one BFS action to oracle or IcalStoreBackend, catching expected errors."""
-    op, args = action
-    try:
-        if op == "edit":
-            uid, patch, rid, rng = args
-            store.edit(
-                uid_map.get(uid, uid),
-                dict(patch),
-                recurrence_id=rid,
-                recurrence_range=rng,
-            )
-        else:
-            uid, rid, rng = args
-            store.delete(
-                uid_map.get(uid, uid),
-                recurrence_id=rid,
-                recurrence_range=rng,
-            )
-        return True, None
-    except err_types as exc:
-        return False, f"{type(exc).__name__}: {exc}"
-
-
-def _replay_and_check_trace(
-    seed_name: str,
-    seed: list[dict[str, Any]],
-    trace: list[_BfsAction],
-) -> ReferenceStore | None:
-    """Replay trace on both stores, asserting invariants, error parity, and timeline.
-
-    Returns the resulting ReferenceStore if the trace succeeded, or None if both
-    stores rejected the final operation.
-    """
-    oracle = ReferenceStore(seed, policy=ICAL_POLICY)
-    backend = make_checked_ical_store(seed, strict=False)
-    o_to_b: dict[str, str] = {}
-    b_to_o: dict[str, str] = {}
-
-    for step_idx, step_action in enumerate(trace):
-        o_uids_before = _store_uids(oracle)
-        b_uids_before = _store_uids(backend)
-        o_ok, o_err = _apply_bfs_action(oracle, step_action, (StoreError,), {})
-        b_ok, b_err = _apply_bfs_action(backend, step_action, ICAL_ERROR_TYPES, o_to_b)
-        prefix = trace[: step_idx + 1]
-        assert not backend.violations, (
-            f"{seed_name} step {step_idx + 1} trace={prefix} "
-            f"invariant violations: {backend.violations}"
-        )
-        assert o_ok == b_ok, (
-            f"{seed_name} step {step_idx + 1} trace={prefix} "
-            f"error mismatch: oracle=({o_ok}, {o_err}) ical=({b_ok}, {b_err})"
-        )
-        if not o_ok:
-            return None
-
-        o_new = _store_uids(oracle) - o_uids_before
-        b_new = _store_uids(backend) - b_uids_before
-        if len(o_new) == 1 and len(b_new) == 1:
-            oracle_uid = next(iter(o_new))
-            backend_uid = next(iter(b_new))
-            o_to_b[oracle_uid] = backend_uid
-            b_to_o[backend_uid] = oracle_uid
-
-    assert isinstance(backend.backend, IcalStoreBackend)
-    ical_tl = expand_ical_timeline(backend.backend.calendar)
-    expected_timeline = _timeline_key(oracle, {})
-    assert _timeline_key_from_entries(ical_tl, b_to_o) == expected_timeline, (
-        f"{seed_name} trace={trace} timeline mismatch"
-    )
-    rt_cal = roundtrip_ical_calendar(backend.backend.calendar)
-    rt_tl = expand_ical_timeline(rt_cal)
-    assert _timeline_key_from_entries(rt_tl, b_to_o) == expected_timeline, (
-        f"{seed_name} trace={trace} ICS round-trip timeline mismatch"
-    )
-    rt_violations = check_state(ALL_INVARIANTS, serialize_ical_calendar(rt_cal))
-    assert not rt_violations, (
-        f"{seed_name} trace={trace} ICS round-trip invariant violations: "
-        f"{rt_violations}"
-    )
-    return oracle
-
-
 @pytest.mark.parametrize(
     ("seed_name", "seed"),
-    list(_BFS_SEEDS.items()),
-    ids=list(_BFS_SEEDS.keys()),
+    list(BFS_SEEDS.items()),
+    ids=list(BFS_SEEDS.keys()),
 )
 def test_ical_bfs_bounded_model_check(
     seed_name: str, seed: list[dict[str, Any]]
 ) -> None:
     """Explore multi-step sequences via BFS, checking invariants and parity."""
     max_depth = 3
-    max_states = 15
-    queue: deque[list[_BfsAction]] = deque([[]])
-    visited: set[tuple[Any, ...]] = set()
-    states_explored = 0
+    max_states = 25
 
-    while queue and states_explored < max_states:
-        trace = queue.popleft()
-        oracle = ReferenceStore(seed, policy=ICAL_POLICY)
-        for step_action in trace:
-            _apply_bfs_action(oracle, step_action, (StoreError,), {})
+    def _check_state(state: ExploredState) -> None:
+        assert isinstance(state.backend.backend, IcalStoreBackend)
+        ical_tl = expand_ical_timeline(state.backend.backend.calendar)
+        expected_timeline = _timeline_key(state.oracle, {})
+        assert (
+            _timeline_key_from_entries(ical_tl, state.backend_to_oracle_uid)
+            == expected_timeline
+        ), f"{seed_name} trace={state.trace} timeline mismatch"
+        rt_cal = roundtrip_ical_calendar(state.backend.backend.calendar)
+        rt_tl = expand_ical_timeline(rt_cal)
+        assert (
+            _timeline_key_from_entries(rt_tl, state.backend_to_oracle_uid)
+            == expected_timeline
+        ), f"{seed_name} trace={state.trace} ICS round-trip timeline mismatch"
+        rt_violations = check_state(ALL_INVARIANTS, serialize_ical_calendar(rt_cal))
+        assert not rt_violations, (
+            f"{seed_name} trace={state.trace} ICS round-trip invariant violations: "
+            f"{rt_violations}"
+        )
 
-        sig = _bfs_state_sig(oracle)
-        if sig in visited:
-            continue
-        visited.add(sig)
-        states_explored += 1
-
-        if len(trace) >= max_depth:
-            continue
-
-        for action in _bfs_actions(oracle, len(trace) + 1):
-            new_trace = [*trace, action]
-            next_oracle = _replay_and_check_trace(seed_name, seed, new_trace)
-            if next_oracle is not None and _bfs_state_sig(next_oracle) not in visited:
-                queue.append(new_trace)
-
+    states_explored = bfs_explore(
+        seed, max_depth=max_depth, max_states=max_states, on_state=_check_state
+    )
     assert states_explored == max_states
 
 
@@ -1023,11 +517,6 @@ def test_ical_store_mutations_with_range_this_and_future_override(
         for occ in expand_ical_timeline(backend.backend.calendar)
     ]
     assert actual == expected_timeline
-
-
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_UNTIL_MATCHES_DTSTART = _INV_BY_ID["I-C-007"]
-_INV_EXDATE_RDATE_ALIGN = _INV_BY_ID["I-C-011"]
 
 
 def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:

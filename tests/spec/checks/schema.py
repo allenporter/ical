@@ -7,7 +7,7 @@ and carries positive examples (MUST pass) and negative examples (MUST fail) so t
 predicate can be vacuous. Citations are verified byte-for-byte exactly like rules.
 
 Id scheme: `I-C-###` component scope, `I-K-###` calendar scope, `I-T-###` transition
-scope, `I-W-###` wire scope.
+scope, `I-W-###` wire scope, `I-A-###` algebraic API scope.
 """
 
 from __future__ import annotations
@@ -35,7 +35,12 @@ _ID_PREFIX = {
     "CALENDAR": "I-K-",
     "TRANSITION": "I-T-",
     "WIRE": "I-W-",
+    "ALGEBRAIC": "I-A-",
 }
+
+_CITATION_EXEMPT_AUTHORITIES = frozenset(
+    {AuthorityLevel.STORE_POLICY, AuthorityLevel.ALGEBRAIC_API}
+)
 
 
 class InvariantScope(StrEnum):
@@ -45,6 +50,7 @@ class InvariantScope(StrEnum):
     CALENDAR = "CALENDAR"  # a whole calendar state
     TRANSITION = "TRANSITION"  # (before, operation, after) of one operation
     WIRE = "WIRE"  # raw ICS wire format / round-trip conservation
+    ALGEBRAIC = "ALGEBRAIC"  # mathematical / set-theoretic API law
 
 
 class InvariantExample(BaseModel):
@@ -92,9 +98,8 @@ class SpecInvariant(BaseModel):
     # False when scenario vectors elide the data the check needs (documented per
     # invariant); the check still applies to every complete store state.
     applies_to_scenario_vectors: bool = True
-    positive_examples: list[InvariantExample]
-    negative_examples: list[InvariantExample]
-    audit_notes: list[str] = Field(default_factory=list)
+    positive_examples: list[InvariantExample] = Field(default_factory=list)
+    negative_examples: list[InvariantExample] = Field(default_factory=list)
 
 
 def load_invariants(path: pathlib.Path = INVARIANTS_DIR) -> list[SpecInvariant]:
@@ -109,6 +114,8 @@ def load_invariants(path: pathlib.Path = INVARIANTS_DIR) -> list[SpecInvariant]:
 
 
 def _verify_examples(inv: SpecInvariant) -> list[str]:
+    if inv.scope == InvariantScope.ALGEBRAIC:
+        return []
     errors: list[str] = []
     if not inv.positive_examples:
         errors.append(f"{inv.id}: needs at least one positive example")
@@ -144,7 +151,7 @@ def verify_invariant(
         errors.append(
             f"{inv.id}: id must be {_ID_PREFIX[inv.scope.value]}### for {inv.scope}"
         )
-    if inv.authority != AuthorityLevel.STORE_POLICY and not inv.citations:
+    if inv.authority not in _CITATION_EXEMPT_AUTHORITIES and not inv.citations:
         errors.append(f"{inv.id}: authority {inv.authority} requires citations")
     for cit in inv.citations:
         errors.extend(f"{inv.id}: {e}" for e in verify_citation(cit))

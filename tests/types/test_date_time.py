@@ -230,3 +230,9 @@ def test_datetime_encoder_ambiguous_fold1_encodes_as_utc() -> None:
         "VALUE": "20261102T013000",
         "TZID": "America/New_York",
     }
+
+
+def test_datetime_encoder_ignores_non_datetime_values() -> None:
+    """DateTimeEncoder dispatches on runtime type rather than string sniffing."""
+    assert DateTimeEncoder.__encode_property__(datetime.date(2022, 7, 24)) is None
+    assert DateTimeEncoder.__encode_property__("20220724T120000") is None

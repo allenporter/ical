@@ -19,14 +19,19 @@ from .iter import (
     LazySortableItem,
     SortableItem,
 )
-from ._recur_range import find_stray_rrule_override_ids, plan_this_and_future_uid
-from .types.recur import Range, RecurrenceId
+from ._recur_range import (
+    find_stray_rrule_override_ids,
+    is_single_instance_override,
+    is_this_and_future_override,
+    plan_this_and_future_uid,
+)
+from .types.recur import RecurrenceId
 from .types.period import Period
 from .event import Event
 from .todo import Todo
 from .journal import Journal
 from .timespan import Timespan
-from .util import add_elapsed_duration, elapsed_duration, try_to_utc
+from .util import add_elapsed_duration, try_to_utc
 
 
 ItemType = TypeVar("ItemType", bound="Event | Todo | Journal")
@@ -78,7 +83,7 @@ class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
         return self._filter(self._recur)
 
     def iter_after(self, cutoff: datetime.datetime) -> Iterator[_DateOrDatetime]:
-        """Iterate over recurrence dates fast-forwarded toward ``cutoff``, excluding overridden ones."""
+        """Iterate over recurrence dates fast-forwarded toward `cutoff`, excluding overridden ones."""
         source = (
             self._recur.iter_after(cutoff)
             if isinstance(self._recur, SeekableIterable)
@@ -155,11 +160,7 @@ class RecurAdapter(Generic[ItemType]):
                 period = self._period_starts.get(dt_key)
 
         dtend: _DateOrDatetime
-        if period and self._shift_dt is not None:
-            dtend = add_elapsed_duration(
-                dtstart, elapsed_duration(period.start, period.end_value)
-            )
-        elif period:
+        if period:
             dtend = period.end_value
         elif self._duration:
             dtend = add_elapsed_duration(dtstart, self._duration)
@@ -225,9 +226,8 @@ def merge_and_expand_items(
         exclude_ids = [
             item.recurrence_id
             for item in uid_items
-            if item.recurrence_id
-            and item.recurrence_id.range != Range.THIS_AND_FUTURE
-            and ((not item.rrule and not item.rdate) or id(item) in stray_rrule_ids)
+            if item.recurrence_id is not None
+            and (is_single_instance_override(item) or id(item) in stray_rrule_ids)
         ]
 
         # Imported calendars may carry RECURRENCE-ID;RANGE=THISANDFUTURE overrides
@@ -235,10 +235,7 @@ def merge_and_expand_items(
         # of a recurring series. Split the series into one bounded, shifted stream
         # per slice so each stream stays chronologically sorted for MergedIterable,
         # while still excluding separate single-instance overrides.
-        if any(
-            item.recurrence_id and item.recurrence_id.range == Range.THIS_AND_FUTURE
-            for item in uid_items
-        ):
+        if any(is_this_and_future_override(item) for item in uid_items):
             slices, standalone_items = plan_this_and_future_uid(
                 uid_items, stray_rrule_ids
             )

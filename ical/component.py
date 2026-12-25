@@ -16,23 +16,23 @@ in the opposite direction to encode back to ICS.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 import copy
 import datetime
 from functools import cache
 import logging
-from typing import TYPE_CHECKING, Any, Self, overload
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Annotated, Any, Self, TypeVar, overload
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     ModelWrapValidatorHandler,
     PrivateAttr,
     SerializationInfo,
-    SerializerFunctionWrapHandler,
     ValidationError,
     field_serializer,
-    model_serializer,
     model_validator,
 )
 from pydantic.fields import FieldInfo
@@ -46,13 +46,17 @@ from .types.data_types import (
     get_field_type_info,
     serialize_field,
 )
+from .types.extra import ExtraComponent, encode_extra_component, parse_extra_component
 from .types.period import Period
-from .util import disambiguate_fall_back_end
+from .util import (
+    disambiguate_fall_back_end,
+    parse_date_and_datetime,
+    parse_date_and_datetime_list,
+    parse_rdate_list,
+)
 from .exceptions import CalendarParseError
 
 if TYPE_CHECKING:
-    from typing import TypeVar
-
     from .event import Event
     from .journal import Journal
     from .recurrence import Recurrences
@@ -62,11 +66,27 @@ if TYPE_CHECKING:
     ModelT = TypeVar("ModelT", bound=Event | Journal | Todo | Recurrences)
     ModelV = TypeVar("ModelV", bound=Event | Todo)
 
+_ComponentT = TypeVar("_ComponentT", bound="ComponentModel")
+
 _LOGGER = logging.getLogger(__name__)
 
 
 ATTR_VALUE = "VALUE"
-_PROPERTY_PARAMS_KEY = "__property_params__"
+_EMPTY_RAW_PROPERTIES: Mapping[str, tuple[ParsedProperty, ...]] = MappingProxyType({})
+
+
+DateOrDateTime = Annotated[
+    datetime.date | datetime.datetime,
+    BeforeValidator(parse_date_and_datetime),
+]
+RDateList = Annotated[
+    list[datetime.date | datetime.datetime | Period],
+    BeforeValidator(parse_rdate_list),
+]
+ExDateList = Annotated[
+    list[datetime.date | datetime.datetime],
+    BeforeValidator(parse_date_and_datetime_list),
+]
 
 
 def adjust_recurrence_date(
@@ -85,7 +105,12 @@ def adjust_recurrence_date(
                 date_value, datetime.time(23, 59, 59), tzinfo=dtstart.tzinfo
             )
             if dtstart.tzinfo is not None:
-                until = until.astimezone(datetime.UTC)
+                try:
+                    until = until.astimezone(datetime.UTC)
+                except OverflowError as err:
+                    raise ValueError(
+                        f"UNTIL value out of range when converted to UTC: {date_value}"
+                    ) from err
             return until
         if dtstart.tzinfo is None:
             if date_value.tzinfo is not None:
@@ -110,7 +135,14 @@ def adjust_recurrence_date(
             # time as DTSTART -- including X-WR-TIMEZONE calendars, where
             # DTSTART only becomes aware after parsing. Read it in DTSTART's
             # zone and convert, which is also exact for a DTSTART in UTC.
-            return date_value.replace(tzinfo=dtstart.tzinfo).astimezone(datetime.UTC)
+            try:
+                return date_value.replace(tzinfo=dtstart.tzinfo).astimezone(
+                    datetime.UTC
+                )
+            except OverflowError as err:
+                raise ValueError(
+                    f"UNTIL value out of range when converted to UTC: {date_value}"
+                ) from err
 
         if date_value.utcoffset():
             raise ValueError("DTSTART had UTC or local and UNTIL must be UTC")
@@ -145,11 +177,11 @@ def validate_until_dtstart(self: ModelT) -> ModelT:
     if isinstance(rrule, list):
         adjusted_rules = [adjust_rule_until(rule, dtstart) for rule in rrule]
         if any(a is not b for a, b in zip(adjusted_rules, rrule, strict=True)):
-            self.__dict__["rrule"] = adjusted_rules
+            self._set_field_unvalidated("rrule", adjusted_rules)
         return self
     adjusted_rule = adjust_rule_until(rrule, dtstart)
     if adjusted_rule is not rrule:
-        self.__dict__["rrule"] = adjusted_rule
+        self._set_field_unvalidated("rrule", adjusted_rule)
     return self
 
 
@@ -251,8 +283,99 @@ def validate_recurrence_dates(self: ModelT) -> ModelT:
     for field in ("exdate", "rdate"):
         if not (date_values := self.__dict__.get(field)):
             continue
-        self.__dict__[field] = align_recurrence_dates(date_values, dtstart)
+        self._set_field_unvalidated(field, align_recurrence_dates(date_values, dtstart))
     return self
+
+
+def add_rdate_period_value_param(
+    component: ParsedComponent,
+    rdate: Sequence[datetime.date | datetime.datetime | Period],
+) -> ParsedComponent:
+    """Add VALUE=PERIOD to RDATE properties encoded from Period values."""
+    if not rdate:
+        return component
+    rdate_props = (prop for prop in component.properties if prop.name == "rdate")
+    for item, prop in zip(rdate, rdate_props, strict=True):
+        if isinstance(item, Period):
+            # RFC 5545 §3.8.5.2: RDATE defaults to DATE-TIME, so PERIOD entries
+            # require an explicit VALUE=PERIOD parameter.
+            prop.params = [
+                *(prop.params or ()),
+                ParsedPropertyParameter(name=ATTR_VALUE, values=["PERIOD"]),
+            ]
+    return component
+
+
+def validate_uid_present(values: Any) -> Any:
+    """Reject missing or None UID before default UUID synthesis when strict UID is active."""
+    if (
+        not get_parse_context().compat.allow_missing_uid
+        and isinstance(values, Mapping)
+        and ("uid" not in values or values["uid"] is None)
+    ):
+        raise ValueError("UID is required")
+    return values
+
+
+def validate_uid_non_empty(value: str) -> str:
+    """Reject empty or whitespace-only UID values when strict UID is active."""
+    if not get_parse_context().compat.allow_missing_uid and not value.strip():
+        raise ValueError("UID must not be empty")
+    return value
+
+
+def extract_raw_property(data: dict[str, Any], prop_name: str) -> str | None:
+    """Extract a non-empty string property value from raw component data.
+
+    ParsedComponent.as_dict() wraps all ICS properties in list[ParsedProperty]
+    before Pydantic runs, while direct model construction passes a plain str.
+    """
+    raw = data.get(prop_name)
+    if isinstance(raw, str) and raw:
+        return raw
+    if isinstance(raw, list):
+        return next(
+            (
+                prop.value
+                for prop in raw
+                if isinstance(prop, ParsedProperty) and prop.value
+            ),
+            None,
+        )
+    return None
+
+
+def validate_component_list(
+    model_cls: type[_ComponentT],
+    items: list[dict[str, Any]],
+    component_type: str,
+) -> list[_ComponentT]:
+    """Validate each raw component dict independently, logging and skipping failures."""
+    valid: list[_ComponentT] = []
+    for item in items:
+        try:
+            valid.append(model_cls(**item))
+        except (CalendarParseError, OverflowError) as err:
+            # Read UID/TZID directly from this component so nested subcomponent
+            # identifiers cannot mask the failing component. Catching
+            # OverflowError isolates date/timezone boundary arithmetic that
+            # Pydantic v2 does not wrap into ValidationError.
+            prop_key = "tzid" if component_type == "VTIMEZONE" else "uid"
+            if (ident := extract_raw_property(item, prop_key)) is not None:
+                _LOGGER.warning(
+                    "Skipping invalid %s component (%s=%s): %s",
+                    component_type,
+                    prop_key,
+                    ident,
+                    err,
+                )
+            else:
+                _LOGGER.warning(
+                    "Skipping invalid %s component: %s",
+                    component_type,
+                    err,
+                )
+    return valid
 
 
 class ComponentModel(BaseModel):
@@ -261,39 +384,119 @@ class ComponentModel(BaseModel):
     _property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = (
         PrivateAttr(default_factory=dict)
     )
+    _raw_properties: dict[str, tuple[ParsedProperty, ...]] | None = PrivateAttr(
+        default=None
+    )
+
+    @property
+    def raw_properties(self) -> Mapping[str, tuple[ParsedProperty, ...]]:
+        """Return incoming RFC 5545 properties captured at parse time.
+
+        Keys are lowercased property names mapped to tuples of `ParsedProperty`
+        entries in wire order, unexpanded and with all parameters (including
+        `VALUE`, `TZID`, `LANGUAGE`, `ALTREP`, and `X-*`) intact. Parameter names
+        on each `ParsedPropertyParameter` are uppercased; `get_parameter()`
+        matches case-insensitively and returns only the first occurrence, while
+        `get_parameter_value()` raises `ValueError` for multi-valued parameters.
+
+        Empty unless parsed inside `ical.parse_context.retain_raw_properties()`.
+        The mapping and tuple containers are read-only, while the contained
+        `ParsedProperty` instances remain mutable dataclasses. Reflects
+        parse-time input rather than later field assignments; expanded
+        recurring timeline occurrences share the master component's snapshot.
+        """
+        if self._raw_properties is None:
+            return _EMPTY_RAW_PROPERTIES
+        return MappingProxyType(self._raw_properties)
+
+    def _record_raw_property(self, key: str, props: list[ParsedProperty]) -> None:
+        """Record incoming raw ParsedProperty entries under a lowercased key."""
+        raw = {} if self._raw_properties is None else self._raw_properties
+        raw[key.lower()] = tuple(props)
+        self._raw_properties = raw
+
+    def __eq__(self, other: Any) -> bool:
+        """Compare components ignoring opt-in retained raw property metadata."""
+        if not isinstance(other, ComponentModel) or (
+            self._raw_properties is None and other._raw_properties is None
+        ):
+            return super().__eq__(other)
+        # Exclude _raw_properties so opt-in metadata retention stays transparent
+        # to domain equality across plain, retained, and updated components.
+        if (
+            self.__class__ is not other.__class__
+            or (self.__pydantic_extra__ or {}) != (other.__pydantic_extra__ or {})
+            or self.__dict__ != other.__dict__
+        ):
+            return False
+        self_private = self.__pydantic_private__ or {}
+        other_private = other.__pydantic_private__ or {}
+        return {k: v for k, v in self_private.items() if k != "_raw_properties"} == {
+            k: v for k, v in other_private.items() if k != "_raw_properties"
+        }
 
     def __init__(self, **data: Any) -> None:
         try:
             super().__init__(**data)
         except ValidationError as err:
             _LOGGER.debug("Failed to parse component %s", err)
+            uid = extract_raw_property(data, "uid")
             message = [
                 f"The calendar is not valid: Failed to parse {self.__class__.__name__.upper()} component"
             ]
             message.extend(msg for error in err.errors() if (msg := error.get("msg")))
             error_str = ": ".join(message)
-            raise CalendarParseError(error_str, detailed_error=str(err)) from err
+            raise CalendarParseError(
+                error_str, detailed_error=str(err), uid=uid
+            ) from err
 
-    def copy_and_validate(self, update: dict[str, Any]) -> ComponentModel:
+    def _set_field_unvalidated(self, name: str, value: Any) -> None:
+        """Assign a field directly without triggering `validate_assignment`.
+
+        Use this inside `@model_validator(mode="after")` hooks: normal
+        `self.<field> = value` assignment re-runs all model validators
+        recursively mid-construction under `validate_assignment=True`.
+        """
+        object.__setattr__(self, name, value)
+
+    def copy_and_validate(self, update: dict[str, Any]) -> Self:
         """Create a new object with updated values and validate it."""
         # Make a deep copy since deletion may update this objects recurrence rules
         new_item_copy = self.model_copy(update=update, deep=True)
         # Create a new object using the constructor to ensure we're performing
         # validation on the new object.
         copied = self.__class__(**new_item_copy.model_dump())
-        # Carry forward preserved TEXT property parameters for untouched fields,
-        # dropping any whose value was replaced in `update` (keyed by ICS alias).
-        if self._property_params:
+        # Carry forward preserved parameters for untouched fields, dropping any
+        # whose value was replaced in `update` (keyed by ICS alias).
+        if self._property_params or self._raw_properties:
             model_fields = type(self).model_fields
-            updated_keys = {
-                (field.alias or k) if (field := model_fields.get(k)) else k
-                for k in update
-            }
-            copied._property_params = {
-                key: copy.deepcopy(params)
-                for key, params in self._property_params.items()
-                if key not in updated_keys
-            }
+            if self._property_params:
+                updated_keys = {
+                    (field.alias or k) if (field := model_fields.get(k)) else k
+                    for k in update
+                }
+                copied._property_params = {
+                    key: copy.deepcopy(params)
+                    for key, params in self._property_params.items()
+                    if key not in updated_keys
+                }
+            if self._raw_properties:
+                drop_keys = {
+                    (field.alias or k).lower()
+                    for k in update
+                    if (field := model_fields.get(k)) is not None
+                }
+                if "extras" in drop_keys:
+                    known_keys = {k.lower() for k in type(self)._all_fields()}
+                    drop_keys.update(
+                        k for k in self._raw_properties if k not in known_keys
+                    )
+                retained = {
+                    key: copy.deepcopy(props)
+                    for key, props in self._raw_properties.items()
+                    if key not in drop_keys
+                }
+                copied._raw_properties = retained or None
         return copied
 
     @classmethod
@@ -311,6 +514,48 @@ class ComponentModel(BaseModel):
 
     @classmethod
     @cache
+    def _component_fields(cls) -> dict[str, type[ComponentModel]]:
+        """Return a mapping of ICS component keys to child ComponentModel classes."""
+        result: dict[str, type[ComponentModel]] = {}
+        for name, field in cls.model_fields.items():
+            annotation = get_field_type_info(field.annotation).annotation
+            if isinstance(annotation, type) and issubclass(annotation, ComponentModel):
+                result[field.alias or name] = annotation
+        return result
+
+    @classmethod
+    def _component_to_dict(
+        cls, component: ParsedComponent, *, strict: bool
+    ) -> dict[str, Any]:
+        """Convert a ParsedComponent tree into a Pydantic input dict for this model."""
+        child_models = cls._component_fields()
+        result: dict[str, Any] = {}
+        for prop in component.properties:
+            if strict and prop.name in child_models:
+                raise CalendarParseError(
+                    f"The calendar is not valid: {prop.name.upper()} must be a component block"
+                )
+            result.setdefault(prop.name, []).append(prop)
+
+        has_extra_components = "extra_components" in cls.model_fields
+        extra_components: list[ExtraComponent] = []
+        for subcomponent in component.components:
+            if child_cls := child_models.get(subcomponent.name):
+                result.setdefault(subcomponent.name, []).append(
+                    child_cls._component_to_dict(subcomponent, strict=strict)
+                )
+            elif strict:
+                raise CalendarParseError(
+                    f"Unsupported component {subcomponent.name.upper()} inside {component.name.upper()}"
+                )
+            elif has_extra_components:
+                extra_components.append(parse_extra_component(subcomponent))
+        if extra_components:
+            result["extra_components"] = extra_components
+        return result
+
+    @classmethod
+    @cache
     def _text_field_keys(cls) -> frozenset[str]:
         """Return property keys whose field type is TEXT (str / list[str])."""
         return frozenset(
@@ -321,20 +566,26 @@ class ComponentModel(BaseModel):
 
     @model_validator(mode="wrap")
     @classmethod
-    def _capture_text_property_params(
+    def _capture_property_params(
         cls, values: Any, handler: ModelWrapValidatorHandler[Self]
     ) -> Self:
-        """Preserve RFC 5545 parameters (e.g. LANGUAGE, ALTREP, X-*) on TEXT fields."""
+        """Preserve TEXT field parameters for round-tripping and optionally retain raw properties."""
         property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = {}
+        raw_properties: dict[str, tuple[ParsedProperty, ...]] | None = None
         if isinstance(values, dict):
             text_keys = cls._text_field_keys()
+            if get_parse_context().retain_raw_properties:
+                raw_properties = {}
             for key, value in values.items():
-                if (
-                    key in text_keys
-                    and isinstance(value, list)
+                if raw_properties is None and key not in text_keys:
+                    continue
+                if not (
+                    isinstance(value, list)
                     and value
                     and isinstance(value[0], ParsedProperty)
                 ):
+                    continue
+                if key in text_keys:
                     params_list = [
                         [p for p in prop.params or () if p.name.upper() != ATTR_VALUE]
                         or None
@@ -342,9 +593,13 @@ class ComponentModel(BaseModel):
                     ]
                     if any(params_list):
                         property_params[key] = params_list
+                if raw_properties is not None:
+                    raw_properties[key.lower()] = tuple(value)
         instance = handler(values)
         if property_params:
             instance._property_params = property_params
+        if raw_properties:
+            instance._raw_properties = raw_properties
         return instance
 
     @model_validator(mode="before")
@@ -353,8 +608,6 @@ class ComponentModel(BaseModel):
         """Parse individual ParsedProperty items for both model fields and extras."""
         new_values: dict[str, Any] = {}
         for key, value in values.items():
-            if key == "name" and isinstance(value, str):
-                continue
             field_name = cls._all_fields().get(key, "extras")
             if (
                 (field := cls.model_fields.get(field_name))
@@ -374,89 +627,38 @@ class ComponentModel(BaseModel):
 
     def __encode_component_root__(self) -> ParsedComponent:
         """Encode the calendar stream as an rfc5545 iCalendar content."""
-        # The overall data model hierarchy is created by pydantic and properties
-        # are encoded using the json-mode encoders specific for each type. There
-        # are then additional passes to get the data into the right final format
-        # for ics encoding.
-        model_data = self.model_dump(
-            mode="json",
-            by_alias=True,
-            exclude_none=True,
-            context={"ics": True},
-        )
-        # The component name is ignored as we're really only encoding children components
-        return self.__encode_component__(self.__class__.__name__, model_data)
+        # The component name is ignored as we're really only encoding children components.
+        return self.__encode_component__(self.__class__.__name__)
 
-    @classmethod
-    def __encode_component__(
-        cls, name: str, model_data: dict[str, Any]
-    ) -> ParsedComponent:
-        """Encode this object as a component to prepare for serialization.
-
-        The data passed in have already been encoded with one pass from the root json
-        encoder. This method takes additional passes to add more field specific encoding,
-        as well as overall component objects.
-        """
+    def __encode_component__(self, name: str) -> ParsedComponent:
+        """Encode this component directly from live Python field values."""
         parent = ParsedComponent(name=name)
-        property_params: dict[str, list[list[dict[str, Any]] | None]] = (
-            model_data.get(_PROPERTY_PARAMS_KEY) or {}
-        )
-        for name, field in cls.model_fields.items():
-            key = field.alias or name
-            values = model_data.get(key)
-            if values is None:
+        property_params = self._property_params
+        for field_name, field in type(self).model_fields.items():
+            value = getattr(self, field_name)
+            if value is None:
                 continue
-            if not isinstance(values, list):
-                values = [values]
+            key = field.alias or field_name
+            values = value if isinstance(value, list) else [value]
             annotation = get_field_type_info(field.annotation).annotation
             key_params = property_params.get(key)
-            for idx, value in enumerate(values):
-                for field_type in DATA_TYPE.get_ordered_field_types(annotation):
-                    if component_encoder := getattr(
-                        field_type, "__encode_component__", None
+            for idx, item in enumerate(values):
+                if isinstance(item, ComponentModel):
+                    parent.components.append(item.__encode_component__(key))
+                elif isinstance(item, ExtraComponent):
+                    parent.components.append(encode_extra_component(item))
+                elif prop := DATA_TYPE.encode_property(key, annotation, item):
+                    if (
+                        key_params
+                        and idx < len(key_params)
+                        and (item_params := key_params[idx])
                     ):
-                        parent.components.append(component_encoder(key, value))
-                        break
-                else:
-                    if prop := DATA_TYPE.encode_property(key, annotation, value):
-                        if (
-                            key_params
-                            and idx < len(key_params)
-                            and (item_params := key_params[idx])
-                        ):
-                            prop.params = [
-                                ParsedPropertyParameter(
-                                    name=p["name"], values=p["values"]
-                                )
-                                for p in item_params
-                            ]
-                        if (
-                            key == "rdate"
-                            and isinstance(value, dict)
-                            and "start" in value
-                        ):
-                            if not prop.params:
-                                prop.params = []
-                            if not any(param.name == "VALUE" for param in prop.params):
-                                prop.params.append(
-                                    ParsedPropertyParameter(
-                                        name="VALUE", values=["PERIOD"]
-                                    )
-                                )
-                        parent.properties.append(prop)
+                        prop.params = [
+                            ParsedPropertyParameter(name=p.name, values=list(p.values))
+                            for p in item_params
+                        ]
+                    parent.properties.append(prop)
         return parent
-
-    @model_serializer(mode="wrap")
-    def _serialize_model(
-        self,
-        handler: SerializerFunctionWrapHandler,
-        info: SerializationInfo,
-    ) -> dict[str, Any]:
-        """Include preserved text property parameters during ICS encoding."""
-        data: dict[str, Any] = handler(self)
-        if info.context and info.context.get("ics") and self._property_params:
-            data[_PROPERTY_PARAMS_KEY] = self._property_params
-        return data
 
     @field_serializer("*")
     def _serialize_fields(self, value: Any, info: SerializationInfo) -> Any:

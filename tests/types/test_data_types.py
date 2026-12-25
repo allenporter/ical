@@ -2,7 +2,12 @@ import datetime
 import pytest
 from typing import List, Any, cast
 from ical.types import RequestStatus
-from ical.types.data_types import DATA_TYPE, Registry, _expand_repeated_property
+from ical.types.data_types import (
+    DATA_TYPE,
+    Registry,
+    _expand_repeated_property,
+    expand_property_items,
+)
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
 
@@ -44,6 +49,34 @@ def test_encode_property_no_encoder() -> None:
         registry.encode_property("key", NoneType, "some value")
 
 
+def test_encode_property_union_does_not_short_circuit_unregistered_member() -> None:
+    """Union dispatch skips unregistered members so registered encoders still run."""
+    registry = Registry()
+
+    @registry.register(parse_order=2)
+    class UnregisteredFirst:
+        def __str__(self) -> str:
+            return "raw"
+
+    @registry.register(parse_order=1)
+    class RegisteredSecond:
+        @classmethod
+        def __encode_property__(cls, value: Any) -> ParsedProperty | None:
+            if isinstance(value, cls):
+                return ParsedProperty(name="", value="encoded")
+            return None
+
+    prop = registry.encode_property(
+        "key", UnregisteredFirst | RegisteredSecond, RegisteredSecond()
+    )
+    assert prop == ParsedProperty(name="key", value="encoded")
+
+    fallback_prop = registry.encode_property(
+        "key", UnregisteredFirst | RegisteredSecond, UnregisteredFirst()
+    )
+    assert fallback_prop == ParsedProperty(name="key", value="raw")
+
+
 def test_parse_property_failed() -> None:
     """Test parse_property when all parsers fail."""
     registry = Registry()
@@ -77,6 +110,13 @@ def test_expand_repeated_property_escaped_commas() -> None:
         r"TrailingSlash\\",
         "Next",
     ]
+
+
+@pytest.mark.parametrize("name", ["class", "classification"])
+def test_expand_property_items_does_not_split_class(name: str) -> None:
+    """Neither `class` nor non-standard `classification` should split on commas."""
+    props = [ParsedProperty(name=name, value="X-FOO,BAR")]
+    assert expand_property_items(name, props) == props
 
 
 def test_request_status_escaped_delimiters() -> None:

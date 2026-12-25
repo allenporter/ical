@@ -2,18 +2,33 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from .checks.harness import CheckedStore
+from .ical_bridge import ICAL_POLICY
 from .oracle.policy import (
-    TEST_POLICIES,
     PolicyConfig,
     SeriesEditOverrideMode,
     SplitFutureOverrideMode,
 )
-from .test_oracle_scenarios import EDIT_EXDATE_POLICIES
+
+SERIES_EDIT_AXIS_POLICIES = [
+    ICAL_POLICY,
+    replace(
+        ICAL_POLICY,
+        series_edit_override_mode=SeriesEditOverrideMode.PROPAGATE_PATCH,
+    ),
+]
+SPLIT_OVERRIDE_AXIS_POLICIES = [
+    ICAL_POLICY,
+    replace(
+        ICAL_POLICY,
+        split_future_override_mode=SplitFutureOverrideMode.MIGRATE_TO_FUTURE_SERIES,
+    ),
+]
 
 
 def _setup_cross_boundary_store(policy: PolicyConfig) -> CheckedStore:
@@ -68,14 +83,9 @@ def _setup_cross_boundary_store(policy: PolicyConfig) -> CheckedStore:
     return st
 
 
-@pytest.mark.parametrize(
-    "policy", EDIT_EXDATE_POLICIES, ids=[p.id for p in EDIT_EXDATE_POLICIES]
-)
-def test_cross_boundary_rescheduled_overrides_this_and_future_delete_and_edit(
-    policy: PolicyConfig,
-) -> None:
+def test_cross_boundary_rescheduled_overrides_this_and_future_delete_and_edit() -> None:
     """Red-Team (a): Cross-boundary rescheduled overrides + THIS_AND_FUTURE delete/edit (R-L2-008 + R-L3-006)."""
-    store_del = _setup_cross_boundary_store(policy)
+    store_del = _setup_cross_boundary_store(ICAL_POLICY)
     store_del.delete(
         uid="cross-boundary-1",
         recurrence_id="20250507T090000",
@@ -89,7 +99,7 @@ def test_cross_boundary_rescheduled_overrides_this_and_future_delete_and_edit(
         ("20250506T090000", "2025-05-09T14:00:00", "Tue Moved to Fri Afternoon"),
     ]
 
-    store_edit = _setup_cross_boundary_store(policy)
+    store_edit = _setup_cross_boundary_store(ICAL_POLICY)
     store_edit.edit(
         uid="cross-boundary-1",
         recurrence_id="20250507T090000",
@@ -112,7 +122,9 @@ def test_cross_boundary_rescheduled_overrides_this_and_future_delete_and_edit(
 
 
 @pytest.mark.parametrize(
-    "policy", EDIT_EXDATE_POLICIES, ids=[p.id for p in EDIT_EXDATE_POLICIES]
+    "policy",
+    SERIES_EDIT_AXIS_POLICIES,
+    ids=[p.id for p in SERIES_EDIT_AXIS_POLICIES],
 )
 def test_out_of_order_overrides_metadata_edit_and_schedule_shift(
     policy: PolicyConfig,
@@ -201,12 +213,7 @@ def test_out_of_order_overrides_metadata_edit_and_schedule_shift(
     ]
 
 
-@pytest.mark.parametrize(
-    "policy", EDIT_EXDATE_POLICIES, ids=[p.id for p in EDIT_EXDATE_POLICIES]
-)
-def test_rdate_rrule_exdate_combined_series_split(
-    policy: PolicyConfig,
-) -> None:
+def test_rdate_rrule_exdate_combined_series_split() -> None:
     """Red-Team (d): RDATE + RRULE + EXDATE combined series split (R-L1-001 + R-L3-007)."""
     init_combined = [
         {
@@ -220,7 +227,7 @@ def test_rdate_rrule_exdate_combined_series_split(
             "exdate": ["2025-05-08T09:00:00"],
         }
     ]
-    store_edit = CheckedStore(init_combined, policy=policy)
+    store_edit = CheckedStore(init_combined, policy=ICAL_POLICY)
     tl0 = store_edit.expand_timeline()
     assert [item["dtstart"] for item in tl0] == [
         "2025-05-01T09:00:00",
@@ -257,7 +264,7 @@ def test_rdate_rrule_exdate_combined_series_split(
         ("2025-05-22T09:00:00", "Hybrid Future"),
     ]
 
-    store_del = CheckedStore(init_combined, policy=policy)
+    store_del = CheckedStore(init_combined, policy=ICAL_POLICY)
     store_del.delete(
         uid="rdate-rrule-exdate-1",
         recurrence_id="20250515T090000",
@@ -345,10 +352,7 @@ def test_explicit_split_count_and_earlier_resplit_inserts_segment() -> None:
     }
 
 
-@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
-def test_exhausted_rrule_with_later_rdates_split_and_delete(
-    policy: PolicyConfig,
-) -> None:
+def test_exhausted_rrule_with_later_rdates_split_and_delete() -> None:
     """Splitting or truncating at an RDATE after COUNT ended does not fabricate gap slots."""
     init = [
         {
@@ -360,7 +364,7 @@ def test_exhausted_rrule_with_later_rdates_split_and_delete(
             "rdate": ["2025-05-10T09:00:00", "2025-05-12T09:00:00"],
         }
     ]
-    s_edit = CheckedStore(init, policy=policy)
+    s_edit = CheckedStore(init, policy=ICAL_POLICY)
     s_edit.edit(
         "exh-1",
         {"summary": "Tail"},
@@ -376,7 +380,7 @@ def test_exhausted_rrule_with_later_rdates_split_and_delete(
     ]
     assert [o["summary"] for o in tl_edit] == ["Sync", "Sync", "Tail", "Tail"]
 
-    s_del = CheckedStore(init, policy=policy)
+    s_del = CheckedStore(init, policy=ICAL_POLICY)
     s_del.delete("exh-1", "20250510T090000", "THIS_AND_FUTURE")
     assert [o["dtstart"] for o in s_del.expand_timeline()] == [
         "2025-05-01T09:00:00",
@@ -384,10 +388,7 @@ def test_exhausted_rrule_with_later_rdates_split_and_delete(
     ]
 
 
-@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
-def test_split_at_off_pattern_rdate_preserves_rrule_weekday(
-    policy: PolicyConfig,
-) -> None:
+def test_split_at_off_pattern_rdate_preserves_rrule_weekday() -> None:
     """Splitting a Monday weekly series at a Wednesday RDATE keeps Mondays on Mondays."""
     init = [
         {
@@ -399,7 +400,7 @@ def test_split_at_off_pattern_rdate_preserves_rrule_weekday(
             "rdate": ["2025-05-07T09:00:00"],
         }
     ]
-    store = CheckedStore(init, policy=policy)
+    store = CheckedStore(init, policy=ICAL_POLICY)
     store.edit(
         "off-rd-1",
         {"summary": "Renamed"},
@@ -421,10 +422,7 @@ def test_split_at_off_pattern_rdate_preserves_rrule_weekday(
     ]
 
 
-@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
-def test_early_rdate_before_dtstart_split_and_first_instance(
-    policy: PolicyConfig,
-) -> None:
+def test_early_rdate_before_dtstart_split_and_first_instance() -> None:
     """An RDATE earlier than DTSTART is the true first instance and survives splits at DTSTART."""
     init = [
         {
@@ -436,7 +434,7 @@ def test_early_rdate_before_dtstart_split_and_first_instance(
             "rdate": ["2025-05-01T09:00:00"],
         }
     ]
-    s_split = CheckedStore(init, policy=policy)
+    s_split = CheckedStore(init, policy=ICAL_POLICY)
     s_split.edit(
         "early-rd-1",
         {"summary": "From May 5"},
@@ -449,11 +447,11 @@ def test_early_rdate_before_dtstart_split_and_first_instance(
         "2025-05-06T09:00:00",
     ]
 
-    s_del = CheckedStore(init, policy=policy)
+    s_del = CheckedStore(init, policy=ICAL_POLICY)
     s_del.delete("early-rd-1", "20250505T090000", "THIS_AND_FUTURE")
     assert [o["dtstart"] for o in s_del.expand_timeline()] == ["2025-05-01T09:00:00"]
 
-    s_first = CheckedStore(init, policy=policy)
+    s_first = CheckedStore(init, policy=ICAL_POLICY)
     s_first.edit(
         "early-rd-1",
         {"dtstart": "2025-05-01T10:00:00"},
@@ -467,12 +465,9 @@ def test_early_rdate_before_dtstart_split_and_first_instance(
     ]
 
 
-@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
-def test_truncate_rdate_only_series_with_surviving_prior_override(
-    policy: PolicyConfig,
-) -> None:
+def test_truncate_rdate_only_series_with_surviving_prior_override() -> None:
     """Truncating an RDATE-only series when Day 1 has an override keeps main recurring (I-K-003)."""
-    store = CheckedStore(policy=policy)
+    store = CheckedStore(policy=ICAL_POLICY)
     store.add(
         {
             "uid": "rd-ov-1",
@@ -487,7 +482,7 @@ def test_truncate_rdate_only_series_with_surviving_prior_override(
         {"summary": "Moved Day 1", "dtstart": "2025-05-01T11:00:00"},
         recurrence_id="20250501T090000",
     )
-    s_del = CheckedStore(store.components, policy=policy)
+    s_del = CheckedStore(store.components, policy=ICAL_POLICY)
     s_del.delete("rd-ov-1", "20250503T090000", "THIS_AND_FUTURE")
     assert [(o["recurrence_id"], o["dtstart"]) for o in s_del.expand_timeline()] == [
         ("20250501T090000", "2025-05-01T11:00:00")
@@ -502,12 +497,9 @@ def test_truncate_rdate_only_series_with_surviving_prior_override(
     assert len(store.expand_timeline()) == 2
 
 
-@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
-def test_duration_property_across_edit_split_and_date_coercion(
-    policy: PolicyConfig,
-) -> None:
+def test_duration_property_across_edit_split_and_date_coercion() -> None:
     """Components using DURATION (without DTEND/DUE) work across all edit/split/shift paths."""
-    store = CheckedStore(policy=policy)
+    store = CheckedStore(policy=ICAL_POLICY)
     store.add(
         {
             "uid": "dur-1",
@@ -546,7 +538,11 @@ def test_duration_property_across_edit_split_and_date_coercion(
     assert seg2["duration"] == "P1D"
 
 
-@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
+@pytest.mark.parametrize(
+    "policy",
+    SPLIT_OVERRIDE_AXIS_POLICIES,
+    ids=[p.id for p in SPLIT_OVERRIDE_AXIS_POLICIES],
+)
 def test_first_instance_this_and_future_without_dtstart_applies_split_policy(
     policy: PolicyConfig,
 ) -> None:

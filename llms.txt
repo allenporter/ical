@@ -17,9 +17,11 @@ Recurring events and to-dos are expanded natively in chronological order through
 - [Quickstart & Examples](https://allenporter.github.io/ical/): Library overview, installation, and basic usage examples.
 - [API Reference](https://allenporter.github.io/ical/ical.html): Complete package API documentation.
 - [Recurrence Rules & Event Generation Guide](https://allenporter.github.io/ical/ical/guides/recurrence.html): Lazy recurrence expansion, incremental caching, and `RECURRENCE-ID` editing.
+- [Recurrence Editing & Overrides Guide](https://allenporter.github.io/ical/ical/guides/recurrence-editing.html): Step-by-step `.ics` walkthrough of `RECURRENCE-ID`, `RANGE=THISANDFUTURE`, `THIS_AND_FUTURE` splits, and DST-safe `UNTIL` truncation.
 - [Timelines & Queries Guide](https://allenporter.github.io/ical/ical/guides/timelines.html): Chronological iteration, date range queries, and timeline views for events and to-dos.
 - [Store API Guide](https://allenporter.github.io/ical/ical/guides/store.html): Editing events and to-dos safely with `EventStore` and `TodoStore`.
-- [Timezones & Custom TzInfo Guide](https://allenporter.github.io/ical/ical/guides/timezone.html): Viewer timezones, DST transitions, `TZif` parsing, and Exchange timezones.
+- [Timezones and DST Folds Guide](https://allenporter.github.io/ical/ical/guides/timezone.html): Viewer timezones, DST transitions, `X-WR-TIMEZONE`, and Windows timezones.
+- [RFC 8536 & TZif Guide](https://allenporter.github.io/ical/ical/guides/tzif.html): Binary TZif format, historical timezone changes, POSIX `TZ` footers, and keeping `tzdata` current.
 - [Calendar Compatibility Layer Guide](https://allenporter.github.io/ical/ical/guides/compatibility.html): How `ical.compat` handles real-world non-compliant `.ics` feeds.
 - [Practical Specification & Bounded Model Checking Guide](https://allenporter.github.io/ical/ical/guides/verification.html): How `ical` verifies RFC 5545 editing and recurrence invariants.
 - [Timeline Expansion API](https://allenporter.github.io/ical/ical/timeline.html): API reference for `Timeline` chronological iteration and recurrence expansion.

@@ -1,0 +1,144 @@
+---
+rfc: "RFC 5546"
+title: iCalendar Transport-Independent Interoperability Protocol (iTIP)
+
+non_applicable_sections:
+  - id: "1.1"
+    reason: Boilerplate BCP 14 / RFC 2119 formatting conventions.
+  - id: "4.1.2"
+    reason: Informative iTIP example (changing a published event).
+  - id: "4.1.4"
+    reason: Informative iTIP example (a rich published event).
+  - id: "4.2.5"
+    reason: Informative iTIP example (delegating an event).
+  - id: "4.2.9"
+    reason: Informative iTIP example (canceling a group event).
+  - id: "4.2.11"
+    reason: Informative iTIP example (replacing the organizer).
+  - id: "4.7.2"
+    reason: Informative iTIP example (bad RECURRENCE-ID reply).
+  - id: "6.2.1"
+    reason: Transport-layer security considerations for iTIP messaging, outside the scope of a local calendar parser/store.
+  - id: "A.1"
+    reason: Informative summary of restrictions changed since RFC 2446.
+
+sections:
+  - id: "2.1.4"
+    title: Component Revisions
+    requirements:
+      - id: REQ-5546-2.1.4-1
+        summary: Increment SEQUENCE on significant component revisions while keeping CREATED immutable.
+        status: partial
+        maturity: basic
+        details: Local store edits increment SEQUENCE on significant temporal/status changes and preserve CREATED (verified by I-T-005), but iTIP method-specific SEQUENCE rules (ADD, CANCEL, REPLY, COUNTER, etc.) are not implemented.
+        invariants:
+          - I-T-005
+      - id: REQ-5546-2.1.4-2
+        summary: Enforce iTIP method-specific SEQUENCE increment and revision rules across Organizer and Attendee scheduling workflows.
+        status: not_implemented
+        maturity: none
+        details: iTIP scheduling methods are not implemented; local store atomicity (I-T-008) is a generic store invariant rather than an RFC 5546 Section 2.1.4 requirement.
+
+  - id: "2.1.5"
+    title: Message Sequencing
+    requirements:
+      - id: REQ-5546-2.1.5-1
+        summary: Order incoming iTIP scheduling messages by SEQUENCE and DTSTAMP for each (UID, RECURRENCE-ID) component.
+        status: not_implemented
+        maturity: none
+        details: iTIP out-of-order message sequencing is not implemented. I-K-001 (primary citation RFC 5546 Section 2.1.5) verifies only local-store (UID, RECURRENCE-ID) uniqueness.
+        invariants:
+          - I-K-001
+      - id: REQ-5546-2.1.5-2
+        summary: Reject or ignore obsolete out-of-order iTIP messages without mutating unrelated components.
+        status: not_implemented
+        maturity: none
+        details: iTIP message sequencing and obsolete-message rejection are not implemented. I-T-009 and I-T-010 (primary citation RFC 5546 Section 2.1.5) verify only local-store input-order invariance and isolation of unrelated UIDs.
+        invariants:
+          - I-T-009
+          - I-T-010
+
+  - id: "3"
+    covers: ["3.1.1", "3.1.2", "3.1.3"]
+    title: Application Protocol Elements
+    requirements:
+      - id: REQ-5546-3-1
+        summary: Enforce iTIP method-specific component property presence tables for VCALENDAR, VTIMEZONE, and VALARM.
+        status: not_implemented
+        maturity: none
+
+  - id: "3.2.1"
+    covers: ["3.2.2", "3.2.2.3", "3.2.2.6", "3.2.3", "3.2.4", "3.2.5", "3.2.6", "3.2.7", "3.2.8"]
+    title: Methods for VEVENT Components
+    requirements:
+      - id: REQ-5546-3.2.1-1
+        summary: Implement iTIP VEVENT scheduling methods (PUBLISH, REQUEST, REPLY, ADD, CANCEL, REFRESH, COUNTER, DECLINECOUNTER, delegation, and forwarding).
+        status: not_implemented
+        maturity: none
+
+  - id: "3.3"
+    covers: ["3.3.1", "3.3.2", "3.3.3"]
+    title: Methods for VFREEBUSY Components
+    requirements:
+      - id: REQ-5546-3.3-1
+        summary: Implement iTIP VFREEBUSY scheduling methods (PUBLISH, REQUEST, REPLY).
+        status: not_implemented
+        maturity: none
+
+  - id: "3.4.1"
+    covers: ["3.4.2", "3.4.2.3", "3.4.2.4", "3.4.3", "3.4.4", "3.4.5", "3.4.6", "3.4.7", "3.4.8"]
+    title: Methods for VTODO Components
+    requirements:
+      - id: REQ-5546-3.4.1-1
+        summary: Implement iTIP VTODO scheduling methods (PUBLISH, REQUEST, REPLY, ADD, CANCEL, REFRESH, COUNTER, DECLINECOUNTER, delegation, and forwarding).
+        status: not_implemented
+        maturity: none
+
+  - id: "3.5.1"
+    covers: ["3.5.2", "3.5.3"]
+    title: Methods for VJOURNAL Components
+    requirements:
+      - id: REQ-5546-3.5.1-1
+        summary: Implement iTIP VJOURNAL scheduling methods (PUBLISH, ADD, CANCEL).
+        status: not_implemented
+        maturity: none
+
+  - id: "3.6"
+    title: Status Replies
+    requirements:
+      - id: REQ-5546-3.6-1
+        summary: Generate and process iTIP REQUEST-STATUS reply codes.
+        status: partial
+        maturity: basic
+        details: RequestStatus parsing and serialization are implemented for 2-level codes, but RequestStatus.statcode is a float (so 3-level codes such as 2.0.1 fail to parse), LANGUAGE parameters are dropped on round-trip, and iTIP scheduling reply generation is not implemented.
+        cross_rfc_invariants:
+          - id: I-W-020
+            rationale: Verifies REQUEST-STATUS 2- and 3-level structured status code syntax, statdesc/extdata escaping, and component placement used by iTIP status replies (RFC 5546 Section 3.6); the invariant's primary citation is RFC 5545 Section 3.8.8.3.
+
+  - id: "3.7.1"
+    covers: ["4.4.2", "4.4.4", "4.4.7"]
+    title: Working With Recurrence Instances
+    requirements:
+      - id: REQ-5546-3.7.1-1
+        summary: Exchange iTIP REQUEST, REPLY, ADD, and CANCEL messages for recurring component instances via RECURRENCE-ID and RANGE=THISANDFUTURE.
+        status: not_implemented
+        maturity: none
+        details: iTIP recurrence scheduling workflows are not implemented; local-store RECURRENCE-ID and THISANDFUTURE edits are tracked under RFC 5545 Section 3.2.13.
+
+  - id: "3.7.2"
+    title: Attendee Property Considerations
+    requirements:
+      - id: REQ-5546-3.7.2-1
+        summary: Enforce iTIP organizer/attendee PARTSTAT and ATTENDEE scheduling semantics.
+        status: not_implemented
+        maturity: none
+
+  - id: "5.1.1"
+    covers: ["5.1.3", "5.1.4", "5.2.2"]
+    title: Interoperability Fallbacks
+    requirements:
+      - id: REQ-5546-5.1.1-1
+        summary: Handle iTIP interoperability fallbacks for unsupported methods and unknown delegates.
+        status: out_of_scope
+        maturity: none
+        details: iTIP transport and calendar user agent fallback negotiation are out of scope for the local calendar library.

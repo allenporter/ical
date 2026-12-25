@@ -1,12 +1,13 @@
 """Tests for the tzif library."""
 
+import dataclasses
 import datetime
-from typing import Any
+from typing import Any, cast
 
 from dateutil import rrule as du_rrule
 import pytest
 
-from ical.tzif import tz_rule
+from ical.tzif import timezoneinfo, tz_rule
 
 TEST_DATETIME = datetime.datetime(2022, 1, 1)
 
@@ -166,12 +167,44 @@ def test_dst_implement_time_rules() -> None:
         "EST+5EDT,3.2.0/2,M11.1.0/2",
         "EST+5EDT,M3.2/2,M11.1.0/2",
         "EST+5EDT,M3.2.0.4/2,M11.1.0/2",
+        "EST5,M3.2.0,M11.1.0",
+        "EST5,M3.2.0",
+        "<>0",
+        "<bad name>0",
     ],
 )
 def test_invalid(tz_string: str) -> None:
     """Test an invalid rule occurrence"""
     with pytest.raises(ValueError, match="Unable to parse TZ string"):
         tz_rule.parse_tz_rule(tz_string)
+
+
+@pytest.mark.parametrize(
+    ("tz_str", "expected_std", "expected_dst"),
+    [
+        pytest.param(
+            "<GMT+3>-3",
+            tz_rule.RuleOccurrence("GMT+3", datetime.timedelta(hours=3)),
+            None,
+            id="quoted-alphanumeric-std-only",
+        ),
+        pytest.param(
+            "<UTC+1>-1<UTC+2>,M3.2.0,M11.1.0",
+            tz_rule.RuleOccurrence("UTC+1", datetime.timedelta(hours=1)),
+            tz_rule.RuleOccurrence("UTC+2", datetime.timedelta(hours=2)),
+            id="quoted-alphanumeric-with-dst",
+        ),
+    ],
+)
+def test_quoted_alphanumeric_designations(
+    tz_str: str,
+    expected_std: tz_rule.RuleOccurrence,
+    expected_dst: tz_rule.RuleOccurrence | None,
+) -> None:
+    """RFC 8536 §3.3.1 quoted designations allow alphanumeric characters and signs."""
+    rule = tz_rule.parse_tz_rule(tz_str)
+    assert rule.std == expected_std
+    assert rule.dst == expected_dst
 
 
 def test_tz_offset() -> None:
@@ -337,3 +370,72 @@ def test_rrule_observances_matches_as_rrule_across_years(tz_str: str) -> None:
                 actual.append(dt)
         actual.sort()
         assert actual == expected
+
+
+@pytest.mark.parametrize(
+    "tz_string",
+    [
+        pytest.param("EST25", id="std-offset-over-24h"),
+        pytest.param("EST5:60", id="std-minutes-60"),
+        pytest.param("EST5:00:60", id="std-seconds-60"),
+        pytest.param("EST5EDT,M0.1.0,M11.1.0", id="month-0"),
+        pytest.param("EST5EDT,M13.1.0,M11.1.0", id="month-13"),
+        pytest.param("EST5EDT,M3.0.0,M11.1.0", id="week-0"),
+        pytest.param("EST5EDT,M3.6.0,M11.1.0", id="week-6"),
+        pytest.param("EST5EDT,M3.1.7,M11.1.0", id="day-of-week-7"),
+        pytest.param("EST5EDT,J0,J365", id="julian-0"),
+        pytest.param("EST5EDT,J366,J1", id="julian-366"),
+        pytest.param("EST5EDT,M3.1.0/168,M11.1.0", id="transition-hour-168"),
+        pytest.param("EST5EDT,M3.1.0/-168,M11.1.0", id="transition-hour-neg-168"),
+        pytest.param("EST5EDT,M3.1.0/2:60,M11.1.0", id="transition-minutes-60"),
+    ],
+)
+def test_parse_tz_rule_rejects_out_of_range_values(tz_string: str) -> None:
+    """Out-of-range POSIX TZ rule fields raise ValueError instead of crashing later."""
+    with pytest.raises(ValueError):
+        tz_rule.parse_tz_rule(tz_string)
+
+
+@pytest.mark.parametrize(
+    "tz_str",
+    [
+        pytest.param("EST5EDT,M1.1.0/-167,M12.5.6/167", id="northern-extreme"),
+        pytest.param("EST5EDT,M12.5.6/167,M1.1.0/-167", id="southern-extreme"),
+    ],
+)
+def test_tzinfo_boundary_years_with_extended_posix_offsets_do_not_overflow(
+    tz_str: str,
+) -> None:
+    """Valid RFC 8536 extended transition offsets clamp cleanly at year 1 and year 9999."""
+    rule = tz_rule.parse_tz_rule(tz_str)
+    tz = timezoneinfo.TzInfo(rule)
+    for dt in (
+        datetime.datetime(1, 1, 1, 0, 0, fold=0),
+        datetime.datetime(1, 1, 1, 0, 0, fold=1),
+        datetime.datetime(9999, 12, 31, 23, 59, fold=0),
+        datetime.datetime(9999, 12, 31, 23, 59, fold=1),
+    ):
+        assert tz.utcoffset(dt) in (
+            datetime.timedelta(hours=-5),
+            datetime.timedelta(hours=-4),
+        )
+
+
+def test_rule_date_is_frozen_and_hashable() -> None:
+    """Verify RuleDate is immutable and supports value-based hashing."""
+    rule_date = tz_rule.RuleDate(
+        month=3,
+        day_of_week=0,
+        week_of_month=2,
+        time=datetime.timedelta(hours=2),
+    )
+    equal_rule_date = tz_rule.RuleDate(
+        month=3,
+        day_of_week=0,
+        week_of_month=2,
+        time=datetime.timedelta(hours=2),
+    )
+    assert hash(rule_date) == hash(equal_rule_date)
+    assert len({rule_date, equal_rule_date}) == 1
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        cast(Any, rule_date).month = 4

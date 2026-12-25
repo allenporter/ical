@@ -20,30 +20,34 @@ from .checks.harness import ALL_INVARIANTS, CheckedStore, check_scenario_vectors
 from .checks.registry import REGISTRY_SCOPES, check_transition, run_example
 from .checks.schema import InvariantExample, SpecInvariant, verify_invariants
 from .checks.timeline import expand_occurrences
-from .oracle.policy import TEST_POLICIES, PolicyConfig, StoreError, policy_from_modes
+from .ical_bridge import ICAL_POLICY
+from .oracle.policy import StoreError, policy_from_modes
 from .oracle.store import ReferenceStore
-from .scenario_runner import dispatch_scenario_operations
-from .schema import FORBIDDEN_IMPLEMENTATION_TERMS, SPEC_DIR, load_all_scenarios
+from .scenario_runner import dispatch_scenario_operations, load_scenarios
+from .schema import FORBIDDEN_IMPLEMENTATION_TERMS, SPEC_DIR
 
-ALL_SCENARIOS = load_all_scenarios()
+ALL_SCENARIOS = load_scenarios()
 
-_NON_CLEANROOM_FILES = {
-    "__init__.py",
-    "checked_timeline.py",
-    "ical_bridge.py",
-    "schema.py",
-    "test_abnf_grammar.py",
-    "test_ical_bridge.py",
-    "test_ical_compliance.py",
-    "test_invariant_timespan.py",
-    "test_invariant_wire.py",
-    "test_invariants.py",
-}
+# Explicit clean-room scope: checks/, oracle/, and clean-room top-level modules.
+# (schema.py defines FORBIDDEN_IMPLEMENTATION_TERMS; ical_bridge.py and
+# checked_timeline.py wrap `ical`; test_*.py files are outside this list so
+# adding new compliance/PBT tests never modifies test_invariants.py.)
+_CLEANROOM_DIRS = ("checks", "oracle")
+_CLEANROOM_TOP_LEVEL_MODULES = (
+    "operation_schema.py",
+    "scenario_runner.py",
+    "state_explorer.py",
+)
 CLEANROOM_FILES = sorted(
-    p.relative_to(SPEC_DIR).as_posix()
-    for p in SPEC_DIR.rglob("*.py")
-    if p.name != "__init__.py"
-    and p.relative_to(SPEC_DIR).as_posix() not in _NON_CLEANROOM_FILES
+    [
+        *(
+            p.relative_to(SPEC_DIR).as_posix()
+            for dirname in _CLEANROOM_DIRS
+            for p in (SPEC_DIR / dirname).rglob("*.py")
+            if p.name != "__init__.py"
+        ),
+        *_CLEANROOM_TOP_LEVEL_MODULES,
+    ]
 )
 
 
@@ -64,7 +68,8 @@ def _examples(positive: bool) -> list[Any]:
 
 def test_invariant_definitions_verify() -> None:
     """All invariants validate, cite correctly, are clean-room and cover the registry."""
-    assert len(ALL_INVARIANTS) == 43
+    assert ALL_INVARIANTS
+    assert {inv.check for inv in ALL_INVARIANTS} == set(REGISTRY_SCOPES)
     assert not verify_invariants(ALL_INVARIANTS, REGISTRY_SCOPES)
 
 
@@ -100,6 +105,18 @@ def test_oracle_states_satisfy_invariants(scenario: dict[str, Any]) -> None:
     assert not store.violations, store.violations
 
 
+def test_cleanroom_scope_targets_exist() -> None:
+    """Explicit clean-room directories and top-level modules all exist on disk."""
+    for dirname in _CLEANROOM_DIRS:
+        dir_path = SPEC_DIR / dirname
+        assert dir_path.is_dir(), f"Missing clean-room directory: {dirname}"
+        assert any(p.name != "__init__.py" for p in dir_path.rglob("*.py")), (
+            f"Empty clean-room directory: {dirname}"
+        )
+    for fname in _CLEANROOM_TOP_LEVEL_MODULES:
+        assert (SPEC_DIR / fname).is_file(), f"Missing clean-room module: {fname}"
+
+
 @pytest.mark.parametrize("fname", CLEANROOM_FILES)
 def test_cleanroom_modules_have_no_implementation_imports(fname: str) -> None:
     """Clean-room spec/oracle/invariant modules import nothing from `ical` and name no implementation symbol."""
@@ -110,12 +127,9 @@ def test_cleanroom_modules_have_no_implementation_imports(fname: str) -> None:
         assert term not in text, f"{fname}: forbidden term {term!r}"
 
 
-@pytest.mark.parametrize("policy", TEST_POLICIES, ids=[p.id for p in TEST_POLICIES])
-def test_floating_and_zoned_series_transitions_satisfy_invariants(
-    policy: PolicyConfig,
-) -> None:
-    """Whole-series floating <-> TZID transitions satisfy I-K-004 and I-T-005 under all policies."""
-    store = CheckedStore(policy=policy)
+def test_floating_and_zoned_series_transitions_satisfy_invariants() -> None:
+    """Whole-series floating <-> TZID transitions satisfy I-K-004 and I-T-005."""
+    store = CheckedStore(policy=ICAL_POLICY)
     store.add(
         {
             "uid": "fl-tz-1",

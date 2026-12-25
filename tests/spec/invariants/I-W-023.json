@@ -1,0 +1,129 @@
+{
+  "id": "I-W-023",
+  "title": "RFC 7529 Gregorian Boundary, SKIP Processing Order & Cascading, and Golden Expansion Vectors",
+  "scope": "WIRE",
+  "authority": "RFC_7529",
+  "citations": [
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 3",
+      "line_start": 249,
+      "line_end": 252,
+      "verbatim_quote": "Other recurrence properties such as \"RECURRENCE-ID\", \"RDATE\", and\n       \"EXDATE\" continue to use the Gregorian date format as \"CALSCALE\"\n       is unchanged."
+    },
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 4.1",
+      "line_start": 370,
+      "line_end": 385,
+      "verbatim_quote": "\"SKIP=OMIT\": this is the default option and corresponds to the\n      existing iCalendar behavior of simply ignoring the invalid date.\n\n      \"SKIP=BACKWARD\": when this option is set, a date with an invalid\n      month is changed to the previous (valid) month.  A date with an\n      invalid day-of-month is changed to the previous (valid)\n      day-of-month.\n\n      \"SKIP=FORWARD\": when this option is set, a date with an invalid\n      month is changed to the next (valid) month.  A date with an\n      invalid day-of-month is changed to the next (valid) day-of-month.\n\n   Note that for both \"BACKWARD\" and \"FORWARD\", if the month is changed\n   and results in an invalid day-of-month, then the skip behavior will\n   be reapplied as per the day-of-month rules, according to the\n   processing order defined below."
+    },
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 4.1",
+      "line_start": 387,
+      "line_end": 395,
+      "verbatim_quote": "The month and day-of-month skip behavior is only applied at specific\n   points during the processing of an \"RRULE\" as determined by the order\n   in which any \"BYxxx\" elements are processed.  The order is as follows\n   (based on the \"RRULE\" element processing order defined in\n   Section 3.3.10 of [RFC5545]):\n\n   o  BYMONTH\n\n   o  SKIP (for invalid month only)"
+    },
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 4.1",
+      "line_start": 406,
+      "line_end": 426,
+      "verbatim_quote": "o  BYWEEKNO\n\n   o  BYYEARDAY\n\n   o  BYMONTHDAY\n\n   o  SKIP (for invalid day)\n\n   o  BYDAY\n\n   o  BYHOUR\n\n   o  BYMINUTE\n\n   o  BYSECOND\n\n   o  BYSETPOS\n\n   o  COUNT\n\n   o  UNTIL"
+    },
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 4.3.1",
+      "line_start": 527,
+      "line_end": 548,
+      "verbatim_quote": "DTSTART;VALUE=DATE:20130210\n   RRULE:RSCALE=CHINESE;FREQ=YEARLY\n   SUMMARY:Chinese New Year\n\n   These define a recurring event for the Chinese New Year, with the\n   first instance being the one in Gregorian year 2013.\n\n   The Chinese date corresponding to the first instance is\n   \"{C}46500101\".  The table below shows the initial instance and the\n   next four, each of which is determined by adding the appropriate\n   amount to the year component of the Chinese date.  Also shown is the\n   conversion back to the Gregorian date:\n\n                +--------------+--------------------------+\n                | Chinese Date | Gregorian Date           |\n                +--------------+--------------------------+\n                | {C}46500101  | 20130210 - DTSTART value |\n                | {C}46510101  | 20140131                 |\n                | {C}46520101  | 20150219                 |\n                | {C}46530101  | 20160208                 |\n                | {C}46540101  | 20170128                 |\n                +--------------+--------------------------+"
+    },
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 4.3.2",
+      "line_start": 583,
+      "line_end": 591,
+      "verbatim_quote": "+---------------+--------------------------+\n               | Ethiopic Date | Gregorian Date           |\n               +---------------+--------------------------+\n               | {E}20051301   | 20130906 - DTSTART value |\n               | {E}20061301   | 20140906                 |\n               | {E}20071301   | 20150906                 |\n               | {E}20081301   | 20160906                 |\n               | {E}20091301   | 20170906                 |\n               +---------------+--------------------------+"
+    },
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 4.3.3",
+      "line_start": 634,
+      "line_end": 642,
+      "verbatim_quote": "+--------------+--------------------------+\n                | Hebrew Date  | Gregorian Date           |\n                +--------------+--------------------------+\n                | {H}577405L08 | 20140208 - DTSTART value |\n                | {H}57750608  | 20150227                 |\n                | {H}577605L08 | 20160217                 |\n                | {H}57770608  | 20170306                 |\n                | {H}57780608  | 20180223                 |\n                +--------------+--------------------------+"
+    },
+    {
+      "doc": "rfc7529.txt",
+      "section": "Section 4.3.4",
+      "line_start": 662,
+      "line_end": 678,
+      "verbatim_quote": "DTSTART;VALUE=DATE:20120229\n   RRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD\n   SUMMARY:Anniversary\n\n   With these properties, the \"missing\" instances in non-leap years now\n   appear on the 1st of March in those years:\n\n      +-------------------------------+----------------------------+\n      | Instances (with SKIP=FORWARD) | Instances (without RSCALE) |\n      +-------------------------------+----------------------------+\n      | 20120229                      | 20120229 - DTSTART value   |\n      | 20130301                      |                            |\n      | 20140301                      |                            |\n      | 20150301                      |                            |\n      | 20160229                      | 20160229                   |\n      | 20170301                      |                            |\n      +-------------------------------+----------------------------+"
+    }
+  ],
+  "statement": "DTSTART, DTEND, DUE, UNTIL, RECURRENCE-ID, RDATE, and EXDATE values (and CALSCALE) remain strictly Gregorian; SKIP=OMIT, SKIP=BACKWARD, and SKIP=FORWARD apply in RFC 7529 Section 4.1 order (BYMONTH -> SKIP(month) -> BYWEEKNO -> BYYEARDAY -> BYMONTHDAY -> SKIP(day) -> BYDAY -> COUNT/UNTIL) with month-to-day cascading; and expanded instances match the RFC 7529 Section 4.3.1-4.3.4 golden recurrence tables.",
+  "rationale": "Keeping all serialized calendar dates in Gregorian preserves iCalendar wire interoperability while RSCALE and SKIP govern internal recurrence expansion and invalid-date resolution.",
+  "check": "wire_rfc7529_gregorian_boundary_and_skip_expansion",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "golden_chinese_new_year_expansion",
+      "description": "RFC 7529 Section 4.3.1 Chinese New Year expansion produces exact Gregorian dates 2013-2017.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:cny-golden\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:RSCALE=CHINESE;FREQ=YEARLY;COUNT=5\r\nSUMMARY:Chinese New Year\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VEVENT\r\nUID:cny-golden\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:cny-golden\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140131\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:cny-golden\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20150219\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:cny-golden\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20160208\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:cny-golden\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20170128\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "golden_hebrew_leap_month_skip_forward",
+      "description": "RFC 7529 Section 4.3.3 Hebrew BYMONTH=5L;BYMONTHDAY=8;SKIP=FORWARD produces exact Gregorian dates.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:heb-golden\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140208\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;BYMONTHDAY=8;SKIP=FORWARD;COUNT=5\r\nSUMMARY:Anniversary\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:heb-golden\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140208\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:heb-golden\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20150227\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:heb-golden\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20160217\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:heb-golden\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20170306\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:heb-golden\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20180223\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "golden_gregorian_leap_day_skip_forward",
+      "description": "RFC 7529 Section 4.3.4 Gregorian Feb 29 with SKIP=FORWARD produces March 1 in non-leap years.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:leap-fwd\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nRRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD;COUNT=6\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:leap-fwd\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:leap-fwd\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130301\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:leap-fwd\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140301\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:leap-fwd\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20150301\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:leap-fwd\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20160229\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:leap-fwd\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20170301\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "gregorian_skip_backward_before_byday_ordering",
+      "description": "SKIP=BACKWARD resolves 2025-02-31 to Friday 2025-02-28 before BYDAY=FR filters it.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:skip-order\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250131\r\nRRULE:RSCALE=GREGORIAN;FREQ=MONTHLY;BYMONTHDAY=31;SKIP=BACKWARD;BYDAY=FR;COUNT=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:skip-order\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250131\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:skip-order\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250228\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "chinese_rrule_silently_expanded_as_gregorian",
+      "description": "RSCALE=CHINESE expanded naively as Gregorian Feb 10 every year instead of Section 4.3.1 lunar dates.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:cny-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:RSCALE=CHINESE;FREQ=YEARLY;COUNT=3\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:cny-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:cny-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140210\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:cny-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20150210\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "gregorian_skip_forward_ignored_as_omit",
+      "description": "RSCALE=GREGORIAN;SKIP=FORWARD omits non-leap years instead of emitting March 1.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:leap-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nRRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD;COUNT=3\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:leap-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:leap-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20160229\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:leap-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20200229\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "non_gregorian_recurrence_id_date",
+      "description": "RECURRENCE-ID uses Ethiopic 13th-month date 20131301 instead of a Gregorian date.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:eth-recid\r\nDTSTAMP:20250101T000000Z\r\nRECURRENCE-ID;VALUE=DATE:20131301\r\nDTSTART;VALUE=DATE:20130906\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "non_gregorian_until_in_rrule",
+      "description": "RRULE UNTIL uses Hebrew leap-month notation 577605L08 instead of a Gregorian date.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:heb-until\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140208\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY;UNTIL=577605L08\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "non_gregorian_calscale",
+      "description": "CALSCALE is changed to HEBREW instead of remaining GREGORIAN.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nCALSCALE:HEBREW\r\nBEGIN:VEVENT\r\nUID:cal-heb\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140208\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "byday_applied_before_skip_wrong_order",
+      "description": "Evaluating BYDAY=FR before SKIP=BACKWARD drops 2025-02-28 (a Friday) and jumps to 2025-10-31.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:skip-order-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250131\r\nRRULE:RSCALE=GREGORIAN;FREQ=MONTHLY;BYMONTHDAY=31;SKIP=BACKWARD;BYDAY=FR;COUNT=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:skip-order-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250131\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:skip-order-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20251031\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

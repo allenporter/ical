@@ -52,20 +52,20 @@ The table below summarizes every flag in `ical.parse_context.CompatOptions` and 
 | `DATE` vs `DATE-TIME` mismatch on `DTSTART`/`DTEND` (`dtstart_dtend`) | Raises `CalendarParseError` | Coerces `DTEND` to match `DTSTART`'s type (All) | Sub-day end times on `DATE` events round up to next-day boundary |
 | Both `DURATION` and `DTEND` on one event (`duration_dtend`) | Raises `CalendarParseError` | Keeps `DTEND`, drops `DURATION`, logs warning (All) | Discards `DURATION` if the two fields disagree |
 | `VALUE=DATE` with time suffix (`allow_invalid_dates`) | Raises `CalendarParseError` | Strips `T...` suffix before parsing `YYYYMMDD` (All) | Drops any time-of-day portion on a `DATE` field |
-| Missing `T`, trailing `T`, or repeated `-` in `DURATION` (`duration`) | Raises `CalendarParseError` | Parses relaxed syntax and normalizes on output (All) | Accepts common typos; still rejects bare `P`/`PT` or mixed signs |
+| Missing `T`, trailing `T`, or repeated `-` in `DURATION` (`duration`) | Raises `CalendarParseError` | Parses relaxed syntax and normalizes on output (All) | Accepts common typos; still rejects `-P`/`+P`/`PT`/`-PT`/`+PT` or mixed signs (bare `P` parses as zero duration) |
 | `DISPLAY` `VALARM` missing `DESCRIPTION` (`allow_missing_alarm_description`) | Raises `CalendarParseError` | Defaults `description` to `""` (All) | Produces an empty notification description on re-serialization |
 | Floating `DTSTART` with UTC `UNTIL` (`floating_dtstart_until`) | Raises `CalendarParseError` | Strips `tzinfo` from `UNTIL` (All) | Interprets UTC `UNTIL` wall-clock digits as floating local time |
 | Windows `TZID` without `VTIMEZONE` (`extended_timezones`) | Raises `CalendarParseError` | Maps Windows `TZID` to IANA zone (All) | Uses canonical CLDR territory zone when no `VTIMEZONE` is present |
 | Unrecognized custom `TZID` (`allow_invalid_timezones`) | Raises `CalendarParseError` | Falls back to naive `datetime` (`tzinfo=None`) (**Exchange only**) | Drops timezone info; event becomes floating local time |
 | Midnight `RECURRENCE-ID` on timed exception (`exchange_midnight_recurrence_id`) | Parses as-is (duplicate on timeline) | Infers original start time from master rule (**Exchange only**) | Heuristic rewrite; skipped for ambiguous or non-daily-or-slower series |
-| `DATE-TIME` `DTSTART` with `DATE` `UNTIL` (`dtstart_until`) | Coerced by default | Legacy no-op (**Google only**) | No difference between strict and compat mode |
+| `DATE-TIME` `DTSTART` with `DATE` `UNTIL` (`dtstart_until`) | Coerced by default | Legacy no-op (not set) | No difference between strict and compat mode |
 
 ## How `ical.compat` Works
 
 Rather than offering a blanket lenient switch that disables validation everywhere, `enable_compat_mode(ics)` splits its options into two tiers:
 
 1. Nine broadly safe fixups enabled for **every** calendar, regardless of `PRODID` (including feeds with non-Exchange `PRODID`s or no `PRODID` line at all): `same_day_dtend`, `inverted_dtend`, `allow_invalid_dates`, `allow_missing_alarm_description`, `duration`, `duration_dtend`, `dtstart_dtend`, `floating_dtstart_until`, and `extended_timezones`.
-2. Two higher-risk fixups enabled only when the `PRODID` header contains `"Microsoft Exchange Server"`: `allow_invalid_timezones` and `exchange_midnight_recurrence_id`. (The `dtstart_until` flag is also set when `PRODID` matches `"Google Inc//Google Calendar"`, but it is retained only as a backwards-compatible no-op.)
+2. Two higher-risk fixups enabled only when the `PRODID` header contains `"Microsoft Exchange Server"`: `allow_invalid_timezones` and `exchange_midnight_recurrence_id`. (`dtstart_until` is retained only as a backwards-compatible no-op and is not set by `enable_compat_mode()`.)
 
 The active `CompatOptions` dataclass lives inside `ParseContext`, which is stored in a `contextvars.ContextVar`. Entering a compatibility context manager never mutates global state, so concurrent threads and `asyncio` tasks stay isolated and nested scopes compose cleanly.
 
@@ -128,7 +128,7 @@ Some feeds tag a property with `VALUE=DATE` but include a time component anyway 
 
 RFC 5545 Section 3.3.6 requires a `T` separator before hours, minutes, or seconds (such as `PT1H30M`), forbids a trailing `T` without time components, and allows a sign only at the beginning. Real-world generators emit variants such as `P1H30M` (omitted `T`), `-P1DT` (trailing `T`, seen in ECAL sports feeds), and `-P0DT-8H-30M` (repeated `-` signs on negative components, seen in AWIDO municipal waste feeds).
 
-With `duration` enabled, `ical` accepts all three variants and normalizes them to valid RFC 5545 durations when serialized back to ICS. It still rejects bare `P`/`PT` strings and `-` signs inside positive durations.
+With `duration` enabled, `ical` accepts all three variants and normalizes them to valid RFC 5545 durations when serialized back to ICS. Bare `P` is accepted as `timedelta(0)` and re-serialized as `PT0S` even in strict mode, while `-P`, `+P`, `PT`, `-PT`, `+PT`, and `-` signs inside positive durations remain rejected.
 
 ### `DISPLAY` `VALARM` Missing `DESCRIPTION` (`allow_missing_alarm_description`)
 
@@ -144,7 +144,7 @@ RFC 5545 Section 3.3.10 requires `UNTIL` in an `RRULE` to be floating when `DTST
 
 Microsoft Exchange and Outlook emit Windows timezone names (such as `Eastern Standard Time` or `W. Europe Standard Time`) without a matching `VTIMEZONE` block, and non-Exchange CalDAV servers often re-serve those invitations. With `extended_timezones` enabled (for all producers in compat mode), `ical` maps known Windows `TZID` names to their corresponding IANA timezones via its built-in CLDR mapping table.
 
-When a calendar *does* include a `VTIMEZONE` block for a non-IANA `TZID`, `ical` parses that `VTIMEZONE` directly even in strict mode and preserves the original `TZID` name on round-trip serialization. See [Timezones, DST Folds, and TZif in iCalendar](timezone.md) for the full resolution order.
+When a calendar *does* include a `VTIMEZONE` block for a non-IANA `TZID`, `ical` parses that `VTIMEZONE` directly even in strict mode and preserves the original `TZID` name on round-trip serialization. See [Timezones and DST Folds in iCalendar](timezone.md) for the full resolution order.
 
 ### Unrecognized Custom Timezones (`allow_invalid_timezones`, Exchange Only)
 
@@ -185,6 +185,7 @@ Strict mode parses these patterns without any compatibility fixup:
 - Smart quotes and other valid UTF-8 Unicode characters in text properties.
 - `ORGANIZER` and `ATTENDEE` values without a `mailto:` prefix or with an empty value.
 - `DATE` `UNTIL` values paired with a `DATE-TIME` `DTSTART`, or floating `UNTIL` values paired with a timezone-aware `DTSTART`.
+- Bare `P` `DURATION` values, accepted as `timedelta(0)` and re-serialized as `PT0S`.
 
 ## Strict by Default vs. Other Python Engines
 

@@ -200,7 +200,7 @@ def override_dtstart_matches_main_form(
 
 
 def _raw_rel_targets(comp: Component, reltype: str) -> tuple[list[str], list[str]]:
-    """Return ``(valid_targets, errors)`` for ``related_to`` entries matching ``reltype``."""
+    """Return `(valid_targets, errors)` for `related_to` entries matching `reltype`."""
     targets: list[str] = []
     errors: list[str] = []
     for entry in comp.get("related_to") or ():
