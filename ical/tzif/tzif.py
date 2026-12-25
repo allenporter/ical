@@ -17,14 +17,17 @@ and contains more documentation and references to the file format to serve
 as a resource for understanding the format. See rfc8536 for TZif file format.
 """
 
+import calendar
+import datetime
 import enum
 import io
+import itertools
 import logging
 import struct
 from dataclasses import dataclass
 
 from .model import LeapSecond, TimezoneInfo, Transition
-from .tz_rule import Rule, parse_tz_rule
+from .tz_rule import Rule, RuleDate, RuleDay, _rule_date_for_year, parse_tz_rule
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,11 +36,14 @@ _LOCAL_TIME_TYPE_STRUCT_FORMAT = "".join(
     [
         ">",  # Use standard size of packed value bytes
         "l",  # utoff (4 bytes): Number of seconds to add to UTC to determine local time
-        "?",  # dst (1 byte): Indicates the time is DST (1) or standard (0)
+        "B",  # dst (1 byte): Indicates the time is DST (1) or standard (0)
         "B",  # idx (1 byte): Offset index into the time zone designation octets (0-charcnt-1)
     ]
 )
 _LOCAL_TIME_RECORD_SIZE = 6
+_MIN_INT32 = -(2**31)
+_MIN_LEAP_SPACING = 2_419_199  # 28 days minus a potential negative leap second
+_UNIX_EPOCH_DATE = datetime.date(1970, 1, 1)
 
 
 class _TZifVersion(enum.Enum):
@@ -89,6 +95,13 @@ def _skip_exact(buf: io.BytesIO, size: int) -> None:
             f"Unexpected end of TZif data: expected {size} bytes, got {remaining}"
         )
     buf.seek(size, io.SEEK_CUR)
+
+
+def _ensure_eof(buf: io.BytesIO) -> None:
+    """Raise ValueError if a version 1 TZif payload contains trailing bytes."""
+    remaining = buf.getbuffer().nbytes - buf.tell()
+    if remaining != 0:
+        raise ValueError(f"Version 1 TZif file contains {remaining} trailing bytes")
 
 
 def _datablock_size(header: "_Header", version: _TZifVersion) -> int:
@@ -172,11 +185,40 @@ class _Header:
         return _Header(version, isutccnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt)
 
 
-def _read_flags(buf: io.BytesIO, count: int, total: int) -> tuple[bool, ...]:
-    """Read `count` boolean indicator bytes, or default to `total` False values."""
+def _read_flags(
+    buf: io.BytesIO, count: int, total: int, label: str
+) -> tuple[bool, ...]:
+    """Read `count` boolean (0 or 1) indicator bytes, or default to `total` False values."""
     if count == 0:
         return (False,) * total
-    return struct.unpack(f">{count}?", _read_exact(buf, count))
+    raw = struct.unpack(f">{count}B", _read_exact(buf, count))
+    for val in raw:
+        if val not in (0, 1):
+            raise ValueError(f"{label} indicator byte must be 0 or 1, got {val}")
+    return tuple(val == 1 for val in raw)
+
+
+def _validate_leap_seconds(leap_seconds: list[LeapSecond]) -> None:
+    """Validate RFC 8536 §3.2 leap-second occurrence and correction invariants."""
+    if not leap_seconds:
+        return
+    if leap_seconds[0].occurrence < 0:
+        raise ValueError(
+            f"First leap-second occurrence must be nonnegative, got {leap_seconds[0].occurrence}"
+        )
+    if leap_seconds[0].correction not in (-1, 1):
+        raise ValueError(
+            f"First leap-second correction must be -1 or 1, got {leap_seconds[0].correction}"
+        )
+    for prev, curr in itertools.pairwise(leap_seconds):
+        if curr.occurrence - prev.occurrence < _MIN_LEAP_SPACING:
+            raise ValueError(
+                f"Leap-second occurrence {curr.occurrence} too close to {prev.occurrence}"
+            )
+        if abs(curr.correction - prev.correction) != 1:
+            raise ValueError(
+                f"Leap-second correction {curr.correction} must differ by 1 from {prev.correction}"
+            )
 
 
 def _decode_designation(tz_designations: bytes, idx: int) -> str:
@@ -216,7 +258,7 @@ def _read_datablock(
         )
 
     # A series of records specifying the local time type
-    local_time_types: list[tuple[int, bool, int]] = [
+    local_time_types: list[tuple[int, int, int]] = [
         struct.unpack(
             _LOCAL_TIME_TYPE_STRUCT_FORMAT,
             _read_exact(buf, _LOCAL_TIME_RECORD_SIZE),
@@ -236,24 +278,29 @@ def _read_datablock(
         )
         for _ in range(header.leapcnt)
     ]
+    _validate_leap_seconds(leap_seconds)
 
     # Standard/wall indicators determine if the transition times are standard time (1)
     # or wall clock time (0). Indexed by local time type (0 .. typecnt - 1).
-    isstd_flags = _read_flags(buf, header.isstdcnt, header.typecnt)
+    isstd_flags = _read_flags(buf, header.isstdcnt, header.typecnt, "standard/wall")
 
     # UTC/local indicators determine if the transition times are UTC (1) or local time (0).
     # Indexed by local time type (0 .. typecnt - 1).
-    isutc_flags = _read_flags(buf, header.isutccnt, header.typecnt)
+    isutc_flags = _read_flags(buf, header.isutccnt, header.typecnt, "UT/local")
 
     # Resolve each local time type once rather than re-validating and decoding per transition.
     resolved_types: list[tuple[int, bool, bool, bool, str]] = []
     for (utoff, dst, idx), isstd, isutc in zip(
         local_time_types, isstd_flags, isutc_flags, strict=True
     ):
+        if utoff == _MIN_INT32:
+            raise ValueError(f"Local time type utoff must not be {_MIN_INT32}")
+        if dst not in (0, 1):
+            raise ValueError(f"Local time type isdst must be 0 or 1, got {dst}")
         if isutc and not isstd:
             raise ValueError("isutccnt was True but isstdcnt was False")
         resolved_types.append(
-            (utoff, dst, isstd, isutc, _decode_designation(tz_designations, idx))
+            (utoff, dst == 1, isstd, isutc, _decode_designation(tz_designations, idx))
         )
 
     if transition_types and (bad := max(transition_types)) >= header.typecnt:
@@ -295,6 +342,83 @@ def _parse_v2_footer(buf: io.BytesIO) -> Rule | None:
     return None
 
 
+def _rule_point_utc_seconds(
+    point: RuleDate | RuleDay, year: int, prior_utoff: int
+) -> int:
+    """Return the UTC Unix timestamp when `point` fires in `year`."""
+    if isinstance(point, RuleDate):
+        base_date = _rule_date_for_year(point, year)
+    else:
+        # Jn (1..365): Feb 29 is never counted, so days >= 60 shift by +1 in leap years.
+        shift = int(calendar.isleap(year) and point.day_of_year >= 60)
+        base_date = datetime.date(year, 1, 1) + datetime.timedelta(
+            days=point.day_of_year + shift - 1
+        )
+    return (
+        (base_date - _UNIX_EPOCH_DATE).days * 86400
+        + int(point.time.total_seconds())
+        - prior_utoff
+    )
+
+
+def _evaluate_rule_at(rule: Rule, unix_seconds: int) -> tuple[int, bool, str] | None:
+    """Evaluate a POSIX TZ rule at `unix_seconds` -> `(utoff, isdst, designation)`."""
+    std_utoff = int(rule.std.offset.total_seconds())
+    if rule.dst is None:
+        return (std_utoff, False, rule.std.name)
+    if rule.dst_start is None or rule.dst_end is None:
+        return None
+    try:
+        approx_year = datetime.datetime.fromtimestamp(
+            unix_seconds, tz=datetime.UTC
+        ).year
+    except (OverflowError, OSError, ValueError):
+        return None
+
+    dst_utoff = int(rule.dst.offset.total_seconds())
+    intervals = [
+        (
+            _rule_point_utc_seconds(rule.dst_start, yr, std_utoff),
+            _rule_point_utc_seconds(rule.dst_end, yr, dst_utoff),
+        )
+        for yr in range(max(1, approx_year - 1), min(9999, approx_year + 1) + 1)
+    ]
+    # Northern Hemisphere: DST is [start, end); Southern Hemisphere wraps year boundary, so STD is [end, start).
+    if intervals[0][0] <= intervals[0][1]:
+        in_dst = any(start <= unix_seconds < end for start, end in intervals)
+    else:
+        in_dst = not any(end <= unix_seconds < start for start, end in intervals)
+    return (
+        (dst_utoff, True, rule.dst.name)
+        if in_dst
+        else (std_utoff, False, rule.std.name)
+    )
+
+
+def _validate_footer_consistency(
+    rule: Rule, transitions: list[Transition], leap_seconds: list[LeapSecond]
+) -> None:
+    """Validate RFC 8536 §3.3 footer consistency with the final V2+ transition."""
+    if not transitions:
+        return
+    last = transitions[-1]
+    leapcorr = next(
+        (
+            ls.correction
+            for ls in reversed(leap_seconds)
+            if ls.occurrence <= last.transition_time
+        ),
+        0,
+    )
+    # RFC 8536 §3.2: UNIX leap time = UNIX time + LEAPCORR.
+    evaluated = _evaluate_rule_at(rule, last.transition_time - leapcorr)
+    expected = (last.utoff, last.dst, last.designation)
+    if evaluated is not None and evaluated != expected:
+        raise ValueError(
+            f"V2+ footer TZ rule {evaluated} inconsistent with last transition {expected}"
+        )
+
+
 def read_tzif(content: bytes) -> TimezoneInfo:
     """Read the TZif file and parse and return the timezone records."""
     buf = io.BytesIO(content)
@@ -303,12 +427,16 @@ def read_tzif(content: bytes) -> TimezoneInfo:
     header = _Header.from_bytes(_read_exact(buf, _Header.SIZE))
     if header.version == _TZifVersion.V1.version:
         (transitions, leap_seconds) = _read_datablock(header, _TZifVersion.V1, buf)
+        _ensure_eof(buf)
         return TimezoneInfo(transitions, leap_seconds)
 
     # V2+ header and block (skip V1 datablock per RFC 8536 §3.2)
     v2_header = _read_v2_header(buf, header)
     (transitions, leap_seconds) = _read_datablock(v2_header, _TZifVersion.V2, buf)
-    return TimezoneInfo(transitions, leap_seconds, rule=_parse_v2_footer(buf))
+    rule = _parse_v2_footer(buf)
+    if rule is not None:
+        _validate_footer_consistency(rule, transitions, leap_seconds)
+    return TimezoneInfo(transitions, leap_seconds, rule=rule)
 
 
 def read_tzif_rule(content: bytes) -> Rule | None:
@@ -321,6 +449,7 @@ def read_tzif_rule(content: bytes) -> Rule | None:
     header = _Header.from_bytes(_read_exact(buf, _Header.SIZE))
     if header.version == _TZifVersion.V1.version:
         _skip_exact(buf, _datablock_size(header, _TZifVersion.V1))
+        _ensure_eof(buf)
         return None
 
     # Seek past V1 and V2+ transition datablocks to avoid allocating unused records.

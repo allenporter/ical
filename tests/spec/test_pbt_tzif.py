@@ -731,11 +731,7 @@ def test_tzif_rejects_invalid_header_and_structure(payload: bytes) -> None:
 
 
 @pytest.mark.spec_invariant("I-W-013")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 8536 §3.1: ical/tzif/tzif.py does not reject trailing V2+ data in version 1 files",
-)
-def test_tzif_rejects_v1_with_trailing_v2_data_xfail() -> None:
+def test_tzif_rejects_v1_with_trailing_v2_data() -> None:
     """I-W-013: Version 1 files MUST NOT contain a trailing version 2+ header, block, or footer."""
     payload = _build_v1_payload() + _pack_header(version=b"2")
     assert check_tzif_format_and_header(payload)
@@ -829,11 +825,7 @@ def test_tzif_datablock_and_footer_rejected_controls(payload: bytes) -> None:
 
 
 @pytest.mark.spec_invariant("I-W-014")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 8536 §3.2: ical/tzif/tzif.py does not reject utoff == -2**31",
-)
-def test_tzif_rejects_utoff_min_int32_xfail() -> None:
+def test_tzif_rejects_utoff_min_int32() -> None:
     """I-W-014: utoff == -2**31 violates RFC 8536 §3.2 and must be rejected."""
     payload = _build_v1_payload(utoff=-(2**31))
     assert check_tzif_datablock_and_footer(payload)
@@ -842,10 +834,6 @@ def test_tzif_rejects_utoff_min_int32_xfail() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-014")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 8536 §3.2: ical/tzif/tzif.py unpacks flags with '?' and accepts bytes > 1",
-)
 @pytest.mark.parametrize(
     "payload",
     [
@@ -854,7 +842,7 @@ def test_tzif_rejects_utoff_min_int32_xfail() -> None:
         pytest.param(_build_v1_payload(isstd=b"\x01", isutc=b"\x02"), id="isutc_2"),
     ],
 )
-def test_tzif_rejects_non_boolean_flag_bytes_xfail(payload: bytes) -> None:
+def test_tzif_rejects_non_boolean_flag_bytes(payload: bytes) -> None:
     """I-W-014: isdst/isstd/isutc indicator bytes > 1 violate RFC 8536 §3.2."""
     assert check_tzif_datablock_and_footer(payload)
     with pytest.raises(ValueError):
@@ -862,10 +850,6 @@ def test_tzif_rejects_non_boolean_flag_bytes_xfail(payload: bytes) -> None:
 
 
 @pytest.mark.spec_invariant("I-W-014")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 8536 §3.2: ical/tzif/tzif.py does not validate leap-second occurrence/correction invariants",
-)
 @pytest.mark.parametrize(
     "leaps",
     [
@@ -881,7 +865,7 @@ def test_tzif_rejects_non_boolean_flag_bytes_xfail(payload: bytes) -> None:
         ),
     ],
 )
-def test_tzif_rejects_invalid_leap_second_records_xfail(leaps: bytes) -> None:
+def test_tzif_rejects_invalid_leap_second_records(leaps: bytes) -> None:
     """I-W-014: Invalid leap-second occurrence or correction sequences violate RFC 8536 §3.2."""
     payload = _build_v1_payload(leaps=leaps)
     assert check_tzif_datablock_and_footer(payload)
@@ -890,11 +874,7 @@ def test_tzif_rejects_invalid_leap_second_records_xfail(leaps: bytes) -> None:
 
 
 @pytest.mark.spec_invariant("I-W-014")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 8536 §3.3: ical/tzif/tzif.py does not cross-check V2+ footer consistency with final transition",
-)
-def test_tzif_rejects_footer_inconsistent_with_last_transition_xfail() -> None:
+def test_tzif_rejects_footer_inconsistent_with_last_transition() -> None:
     """I-W-014: Nonempty V2+ footer inconsistent with last transition violates RFC 8536 §3.3."""
     payload = _build_v2_payload(
         version=b"2",
