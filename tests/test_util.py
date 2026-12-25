@@ -7,10 +7,12 @@ import uuid
 import zoneinfo
 from unittest.mock import patch
 
+import pytest
+
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
-from ical.util import comparable_in_series, uid_factory
+from ical.util import comparable_in_series, is_ambiguous_fold1, uid_factory
 
 
 def test_uid_factory_returns_uuid4() -> None:
@@ -48,3 +50,44 @@ def test_comparable_in_series_floating_ignores_host_dst() -> None:
         assert comparable_in_series(gap_time, None) < comparable_in_series(
             post_gap, None
         )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        pytest.param(
+            datetime.datetime(
+                2026, 11, 1, 1, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York"), fold=1
+            ),
+            True,
+            id="ambiguous-fallback-fold1",
+        ),
+        pytest.param(
+            datetime.datetime(
+                2026, 11, 1, 1, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York"), fold=0
+            ),
+            False,
+            id="ambiguous-fallback-fold0",
+        ),
+        pytest.param(
+            datetime.datetime(
+                2026, 11, 2, 1, 30, tzinfo=zoneinfo.ZoneInfo("America/New_York"), fold=1
+            ),
+            False,
+            id="unambiguous-fold1",
+        ),
+        pytest.param(
+            datetime.datetime(2026, 11, 1, 1, 30, fold=1),
+            False,
+            id="naive-fold1",
+        ),
+        pytest.param(
+            datetime.datetime(2026, 11, 1, 1, 30, tzinfo=datetime.UTC, fold=1),
+            False,
+            id="utc-fold1",
+        ),
+    ],
+)
+def test_is_ambiguous_fold1(value: datetime.datetime, expected: bool) -> None:
+    """Detect fold=1 datetimes whose UTC offset differs from fold=0."""
+    assert is_ambiguous_fold1(value) is expected

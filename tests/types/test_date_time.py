@@ -175,7 +175,7 @@ def test_bogus_timezone_value_error() -> None:
 
 
 def test_bogus_timezone_allow_invalid() -> None:
-    """Test that a bogus timezone is parsed successfully when allow_invalid_timezone is True."""
+    """Test that a bogus timezone is parsed successfully when allow_invalid_timezones is enabled."""
 
     class TestModel(ComponentModel):
         dt: datetime.datetime

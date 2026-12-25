@@ -15,7 +15,11 @@ from pydantic import (
 )
 
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
-from ical.util import add_elapsed_duration, disambiguate_fall_back_end
+from ical.util import (
+    add_elapsed_duration,
+    disambiguate_fall_back_end,
+    is_ambiguous_fold1,
+)
 
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE, encode_model_property_params, serialize_field
@@ -180,7 +184,7 @@ class Period(BaseModel):
                 raise ValueError(
                     f"Period start and end have mismatched timezones: {start!r} vs {end!r}"
                 )
-            if _is_ambiguous_fold1(start) or _is_ambiguous_fold1(end):
+            if is_ambiguous_fold1(start) or is_ambiguous_fold1(end):
                 start = start.astimezone(datetime.UTC)
                 end = end.astimezone(datetime.UTC)
             start_prop = encode_datetime_property(start)
@@ -215,16 +219,7 @@ class Period(BaseModel):
             and info.context.get("ics")
             and isinstance(value, datetime.datetime)
             and self.end is not None
-            and (_is_ambiguous_fold1(self.start) or _is_ambiguous_fold1(self.end))
+            and (is_ambiguous_fold1(self.start) or is_ambiguous_fold1(self.end))
         ):
             value = value.astimezone(datetime.UTC)
         return serialize_field(self, value, info)
-
-
-def _is_ambiguous_fold1(value: datetime.datetime) -> bool:
-    """Return True if value has fold=1 with a different offset than fold=0."""
-    return (
-        value.fold == 1
-        and (offset := value.utcoffset()) is not None
-        and value.replace(fold=0).utcoffset() != offset
-    )

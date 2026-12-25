@@ -265,6 +265,15 @@ def disambiguate_fall_back_end(
     return end
 
 
+def is_ambiguous_fold1(value: datetime.datetime) -> bool:
+    """Return True if value has fold=1 with a different UTC offset than fold=0."""
+    return (
+        value.fold == 1
+        and (offset := value.utcoffset()) is not None
+        and value.replace(fold=0).utcoffset() != offset
+    )
+
+
 @overload
 def parse_date_and_datetime(value: None) -> None: ...
 

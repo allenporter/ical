@@ -11,6 +11,7 @@ from ical.parse_context import get_parse_context
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.tzif import timezoneinfo
 from ical.exceptions import ParameterValueError
+from ical.util import is_ambiguous_fold1
 from .data_types import DATA_TYPE
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,9 +34,7 @@ _X_WR_TIMEZONE_PROPERTIES = frozenset(
 )
 
 
-def parse_property_value(
-    prop: ParsedProperty, allow_invalid_timezone: bool = False
-) -> datetime.datetime:
+def parse_property_value(prop: ParsedProperty) -> datetime.datetime:
     """Parse a rfc5545 into a datetime.datetime."""
     if not (match := DATETIME_REGEX.fullmatch(prop.value)):
         raise ValueError(f"Expected value to match DATE-TIME pattern: {prop.value}")
@@ -48,13 +47,10 @@ def parse_property_value(
             if (ctx_tz := ctx.tzinfos.get(value)) is not None:
                 timezone = ctx_tz
             else:
-                allow_invalid = bool(
-                    allow_invalid_timezone or ctx.compat.allow_invalid_timezones
-                )
                 try:
                     timezone = timezoneinfo.resolve_tzinfo(
                         value,
-                        allow_invalid=allow_invalid,
+                        allow_invalid=bool(ctx.compat.allow_invalid_timezones),
                         extended=bool(ctx.compat.extended_timezones),
                     )
                 except timezoneinfo.TimezoneInfoError as err:
@@ -95,7 +91,7 @@ class DateTimeEncoder:
     @classmethod
     def __parse_property_value__(cls, prop: ParsedProperty) -> datetime.datetime:
         """Parse a rfc5545 into a datetime.datetime."""
-        return parse_property_value(prop, allow_invalid_timezone=False)
+        return parse_property_value(prop)
 
     @classmethod
     def __encode_property_json__(cls, value: datetime.datetime) -> str | dict[str, str]:
@@ -107,11 +103,7 @@ class DateTimeEncoder:
         # RFC 5545 §3.3.5 has no fold parameter: a TZID local time during a DST
         # fall-back repeat always decodes as fold=0. Encode ambiguous fold=1
         # datetimes as UTC so the instant survives ICS serialization losslessly.
-        if (
-            value.fold == 1
-            and (offset := value.utcoffset()) is not None
-            and value.replace(fold=0).utcoffset() != offset
-        ):
+        if is_ambiguous_fold1(value):
             return value.astimezone(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
         return {
             ATTR_VALUE: value.strftime("%Y%m%dT%H%M%S"),
