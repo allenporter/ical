@@ -141,10 +141,6 @@ def test_rfc7986_refresh_interval_parses_duration_control() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-015")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-7986-5.7-1: Calendar.refresh_interval serialization omits required VALUE=DURATION parameter",
-)
 def test_rfc7986_refresh_interval_serializes_value_duration() -> None:
     """RFC 7986 §5.7: Serialized REFRESH-INTERVAL MUST include VALUE=DURATION."""
     cal = Calendar(refresh_interval=datetime.timedelta(weeks=1))
@@ -154,10 +150,6 @@ def test_rfc7986_refresh_interval_serializes_value_duration() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-015")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-7986-5.1-1: Calendar.name does not reject duplicate LANGUAGE across multiple NAME properties",
-)
 def test_rfc7986_multiple_name_requires_distinct_language() -> None:
     """RFC 7986 §5.1: Multiple NAME properties with the same LANGUAGE MUST be rejected."""
     ics = (
@@ -174,10 +166,6 @@ def test_rfc7986_multiple_name_requires_distinct_language() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-015")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-7986-5.2-1: Calendar.description does not reject duplicate LANGUAGE across multiple DESCRIPTION properties",
-)
 def test_rfc7986_multiple_description_requires_distinct_language() -> None:
     """RFC 7986 §5.2: Multiple DESCRIPTION properties with the same LANGUAGE MUST be rejected."""
     ics = (
