@@ -418,6 +418,6 @@ sections:
         summary: Parse and serialize REQUEST-STATUS structured status codes, descriptions, and optional exception data.
         status: partial
         maturity: basic
-        details: Verified by I-W-020; RequestStatus.statcode is a float (so 3-level codes such as 2.0.1 fail to parse) and LANGUAGE parameters on REQUEST-STATUS are dropped on round-trip (xfailed in test_rfc5545_props_compliance.py).
+        details: Verified by I-W-020; supports 2- and 3-level statcodes (preserving trailing zeros such as 2.10), validates non-empty statdesc/exdata/LANGUAGE, rejects duplicate LANGUAGE parameters, and preserves LANGUAGE on round-trip. Remaining gaps are that REQUEST-STATUS in forbidden components (VALARM, VTIMEZONE, VCALENDAR) is accepted into extras, VALUE=TEXT bypasses RequestStatus decoding, and general X-* parameter preservation is tracked under REQ-5545-3.2-1.
         invariants:
           - I-W-020

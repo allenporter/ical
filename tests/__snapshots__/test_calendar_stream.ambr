@@ -322,7 +322,8 @@
             'request_status': list([
               dict({
                 'exdata': 'DTSTART:96-Apr-01',
-                'statcode': 3.1,
+                'language': None,
+                'statcode': '3.1',
                 'statdesc': 'Invalid property value',
               }),
             ]),
@@ -503,7 +504,8 @@
             'request_status': list([
               dict({
                 'exdata': None,
-                'statcode': 2.0,
+                'language': None,
+                'statcode': '2.0',
                 'statdesc': 'Success',
               }),
             ]),

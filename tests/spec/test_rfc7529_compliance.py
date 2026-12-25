@@ -496,10 +496,6 @@ def test_rfc7529_itip_request_status_codes_roundtrip_control(status_line: str) -
 
 
 @pytest.mark.spec_invariant("I-W-024")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQUEST-STATUS 2.10 loses trailing zero because RequestStatus.statcode is float (#988)",
-)
 def test_rfc7529_itip_request_status_2_10_roundtrip() -> None:
     """RFC 7529 §7: iTIP REPLY carrying REQUEST-STATUS 2.10 MUST preserve '2.10' (not '2.1')."""
     request_ics = (
