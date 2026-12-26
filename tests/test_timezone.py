@@ -1422,3 +1422,34 @@ def test_timezone_model_copy_update_daylight_rebuilds_observances(deep: bool) ->
     assert IcsTimezoneInfo.from_timezone(tz).utcoffset(
         summer_probe
     ) == datetime.timedelta(hours=-4)
+
+
+def test_observance_model_validate_accepts_start_alias() -> None:
+    """Observance.model_validate accepts 'start' and serializes back as DTSTART."""
+    dtstart = datetime.datetime(2024, 1, 1, 2, 0)
+    obs = Observance.model_validate(
+        {
+            "start": dtstart,
+            "tzoffsetfrom": UtcOffset(datetime.timedelta(hours=-4)),
+            "tzoffsetto": UtcOffset(datetime.timedelta(hours=-5)),
+        }
+    )
+    assert obs.dtstart == dtstart
+    assert obs.start_datetime == dtstart
+    encoded = obs.__encode_component__("STANDARD")
+    assert any(prop.name == "dtstart" for prop in encoded.properties)
+
+
+def test_observance_dtstart_takes_precedence_over_start_alias() -> None:
+    """When both dtstart and start are supplied, dtstart wins."""
+    dtstart = datetime.datetime(2024, 1, 1, 2, 0)
+    start = datetime.datetime(2024, 6, 1, 2, 0)
+    obs = Observance.model_validate(
+        {
+            "start": start,
+            "dtstart": dtstart,
+            "tzoffsetfrom": UtcOffset(datetime.timedelta(hours=-4)),
+            "tzoffsetto": UtcOffset(datetime.timedelta(hours=-5)),
+        }
+    )
+    assert obs.dtstart == dtstart
