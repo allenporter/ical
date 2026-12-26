@@ -5078,6 +5078,83 @@ def test_fixed_offset_timezone_rejected(
     assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
 
 
+@freeze_time("2026-12-26T17:00:00Z")
+@pytest.mark.parametrize(
+    "fixed_tz",
+    [
+        datetime.timezone(datetime.timedelta(hours=-5)),
+        datetime.timezone(datetime.timedelta(hours=-5), name="EST"),
+        datetime.timezone(datetime.timedelta(hours=-5), name="America/New_York"),
+        datetime.timezone(datetime.timedelta(0), name="GMT"),
+    ],
+    ids=["unnamed_minus5", "named_est", "iana_name", "zero_offset_gmt"],
+)
+def test_todo_store_undated_fixed_offset_tzinfo(
+    calendar: Calendar,
+    fixed_tz: datetime.timezone,
+) -> None:
+    """Undated todo synthesis normalizes fixed-offset TodoStore tzinfo to UTC.
+
+    The zero-offset GMT case already compared equal to datetime.UTC and checks
+    canonicalization to the datetime.UTC singleton rather than a crash fix.
+    """
+    todo_store = TodoStore(calendar, tzinfo=fixed_tz)
+    added = todo_store.add(Todo(summary="Undated"))
+    expected = datetime.datetime(2026, 12, 26, 17, 0, tzinfo=datetime.UTC)
+    assert added.dtstart == expected
+    assert isinstance(added.dtstart, datetime.datetime)
+    assert added.dtstart.tzinfo is datetime.UTC
+    assert not calendar.timezones
+
+    ics = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "DTSTART:20261226T170000Z" in ics
+    roundtripped = IcsCalendarStream.calendar_from_ics(ics)
+    assert roundtripped.todos[0].dtstart == expected
+    listed = list(todo_store.todo_list())
+    assert [item.uid for item in listed] == [added.uid]
+    assert listed[0].dtstart == expected
+
+
+@freeze_time("2026-12-26T17:00:00Z")
+def test_todo_store_default_local_timezone_fixed_offset(calendar: Calendar) -> None:
+    """TodoStore(calendar) succeeds when local_timezone() returns a fixed offset."""
+    fixed_local = datetime.timezone(datetime.timedelta(hours=-5), name="EST")
+    with patch("ical.store.local_timezone", return_value=fixed_local):
+        todo_store = TodoStore(calendar)
+    added = todo_store.add(Todo(summary="Undated"))
+    expected = datetime.datetime(2026, 12, 26, 17, 0, tzinfo=datetime.UTC)
+    assert added.dtstart == expected
+    assert isinstance(added.dtstart, datetime.datetime)
+    assert added.dtstart.tzinfo is datetime.UTC
+    assert not calendar.timezones
+
+    ics = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "DTSTART:20261226T170000Z" in ics
+    roundtripped = IcsCalendarStream.calendar_from_ics(ics)
+    assert roundtripped.todos[0].dtstart == expected
+
+
+def test_todo_store_fixed_offset_tzinfo_still_rejects_item_due(
+    calendar: Calendar,
+) -> None:
+    """Caller-supplied fixed-offset Todo.due is still rejected atomically."""
+    fixed_tz = datetime.timezone(datetime.timedelta(hours=-5))
+    todo_store = TodoStore(calendar, tzinfo=fixed_tz)
+    with pytest.raises(
+        TodoStoreError,
+        match=r"Fixed-offset datetime\.timezone \(UTC-05:00\) is not supported",
+    ):
+        todo_store.add(
+            Todo(
+                uid="fixed-due-todo",
+                summary="Bad due",
+                due=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=fixed_tz),
+            )
+        )
+    assert not calendar.todos
+    assert not calendar.timezones
+
+
 def test_rdate_period_end_fixed_offset_rejected(
     calendar: Calendar,
     store: EventStore,
