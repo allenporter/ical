@@ -1112,3 +1112,28 @@ def test_unknown_rscale_hides_overrides() -> None:
         datetime.date(2024, 3, 24)
     ]
     assert len(calendar.events) == 2
+
+
+def test_hebrew_rscale_applies_overrides() -> None:
+    """Overrides of a series a calendar system can expand replace their instance."""
+    calendar = Calendar()
+    calendar.events.extend(
+        [
+            Event(
+                uid="series",
+                summary="Purim",
+                dtstart=datetime.date(2024, 3, 24),
+                rrule=Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY;COUNT=2"),
+            ),
+            Event(
+                uid="series",
+                summary="Moved",
+                dtstart=datetime.date(2025, 3, 15),
+                recurrence_id="20250314",
+            ),
+        ]
+    )
+    assert [(event.dtstart, event.summary) for event in calendar.timeline] == [
+        (datetime.date(2024, 3, 24), "Purim"),
+        (datetime.date(2025, 3, 15), "Moved"),
+    ]
