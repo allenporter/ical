@@ -14,7 +14,7 @@ Task-oriented guides with runnable examples for common calendar workflows:
 
 Engineering articles on the library's design, RFC 5545 edge cases, and verification strategy:
 
-- [Recurrence Rules and Event Generation](recurrence.md): Lazy expansion, incremental caching, write-side vs. read-side expansion, and `RECURRENCE-ID` overrides.
+- [Recurrence Rules and Event Generation](recurrence.md): Lazy expansion, incremental caching, write-side vs. read-side expansion, non-Gregorian (`RSCALE`) rules, and `RECURRENCE-ID` overrides.
 - [RECURRENCE-ID, RANGE=THISANDFUTURE, and Why Calendar Editing Is Hard](recurrence-editing.md): Step-by-step `.ics` walkthrough of single-instance overrides, `THIS_AND_FUTURE` splits, DST-safe `UNTIL` truncation, and editing edge cases.
 - [Timezones and DST Folds in iCalendar](timezone.md): Viewer timezones, DST ambiguity, `X-WR-TIMEZONE`, and Windows timezones.
 - [RFC 8536 and TZif](tzif.md): Why timezone rules change, the TZif binary format, POSIX `TZ` footer quirks, and keeping `tzdata` current.
