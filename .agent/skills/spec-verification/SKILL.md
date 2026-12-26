@@ -12,7 +12,7 @@ description: >-
 Follow this closed-loop 4-phase pipeline when moving from bundled RFC text (`tests/spec/rfcs/*.txt.gz`) to verified `ical` compliance:
 
 1. **Phase 1 — RFC → Tracked Rules** (`docs/rfcs/status/rfc*.yaml`): mechanically enforced by `./script/check-rfc-coverage` (100% of normative `MUST`/`MUST NOT`/`SHALL`/`SHALL NOT`/`REQUIRED` sections accounted for via `sections`, `covers`, or `non_applicable_sections`, every primary-RFC invariant linked to a `REQ-*`, and `production_grade` requiring `status: implemented`).
-2. **Phase 2 — Rules → Clean-Room JSON Invariants, Scenarios & Checkers** (`tests/spec/invariants/I-*.json`, `tests/spec/scenarios/L*.json`, `tests/spec/modes/*.json`, `tests/spec/checks/`): mechanically verified by `verify_citation()`, `verify_invariant()`, `verify_mode()`, JSON `positive_examples`/`negative_examples`, and RFC-citation matching in `./script/check-rfc-coverage`.
+2. **Phase 2 — Rules → Clean-Room JSON Invariants, Scenarios & Checkers** (`tests/spec/invariants/I-*.json`, `tests/spec/scenarios/L*.json`, `tests/spec/modes/*.json`, `tests/spec/checks/`): mechanically verified by `verify_citation()`, `verify_invariant()`, `verify_mode()`, JSON `positive_examples`/`negative_examples`, `./script/check-predicate-quality`, and RFC-citation matching in `./script/check-rfc-coverage`.
 3. **Phase 3 — Invariants → Realistic Input Data & Live Drivers** (`tests/spec/test_ical_compliance.py`, `tests/spec/test_invariant_wire.py`, `tests/spec/test_abnf_grammar.py`, `tests/spec/ical_bridge.py`): mechanically verified by `@pytest.mark.spec_invariant(...)` collection and `production_grade` `xfail` gating in `tests/spec/test_rfc_coverage.py`, plus `--runxfail` audits.
 4. **Phase 4 — `xfail` Burndown → Implementation** (`ical/`): executed via `pr-loop` and graded by `.agent/skills/code-review/references/rubric.md`; upgrade YAML `maturity` from `basic`/`experimental` to `production_grade` (with `status: implemented`) only after all linked invariants pass without `xfail`.
 
@@ -63,7 +63,7 @@ Review `git diff origin/main` and new files from a fresh-context adversarial per
 - **Phase 2 (Semantic fidelity):** verbatim RFC citations, clean-room JSON (zero `ical` internals), justified `PolicyConfig` modes, and multi-branch positive + realistic failure negative examples.
 - **Phase 3 (Input matrix & wire fidelity):** full relevant coverage across `ical`'s Phase 3 Input-Matrix Checklist in [rubric.md](./references/rubric.md), zero-fixup bridge rules (`tests/spec/AGENTS.md`), `@pytest.mark.spec_invariant(...)` coverage, passing controls, and `--runxfail` failure reasons.
 
-Fix all blocking findings and re-run `./script/check-rfc-coverage --details`, `./script/lint`, and `./script/test` before committing.
+Fix all blocking findings and re-run `./script/check-rfc-coverage --details`, `./script/check-predicate-quality --module <module> --details` (for touched check modules), `./script/lint`, and `./script/test` before committing.
 
 ## 6. Keep PRs Focused and Standalone
 

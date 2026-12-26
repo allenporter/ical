@@ -48,6 +48,7 @@ Before grading Phase 3 a `2`, verify the live compliance tests cover every dimen
 
 ## Mechanical Verification
 - `./script/check-rfc-coverage --details`: <PASS/FAIL + summary>
+- `./script/check-predicate-quality --module <module> --details`: <kill rate / uncovered count for touched check modules>
 - `./script/test tests/spec/`: <PASS/FAIL>
 - `./script/test --runxfail --tb=line <compliance_file>`: <verified xfail reasons / N/A>
 
