@@ -1,4 +1,4 @@
-"""Built-in calendar systems for RSCALE rules: GREGORIAN and HEBREW."""
+"""Built-in calendar systems for RSCALE rules."""
 
 from __future__ import annotations
 
@@ -208,15 +208,87 @@ class HebrewCalendar:
         raise ValueError(f"Month {month} is not in year {year}")
 
 
+_ISLAMIC_MONTHS = tuple(MonthValue(month) for month in range(1, 13))
+
+
+class IslamicTabularCalendar:
+    """An arithmetic Islamic calendar with a 30-year cycle of leap years.
+
+    Months alternate between 30 and 29 days, and the twelfth month has 30 days
+    in a leap year. The calendar systems differ only in their epoch, the
+    proleptic Gregorian date of 1 Muharram of year 1.
+    """
+
+    def __init__(self, epoch: datetime.date) -> None:
+        """Create a calendar whose year 1 starts on the proleptic Gregorian `epoch`."""
+        self._epoch = epoch.toordinal()
+
+    def _year_start(self, year: int) -> int:
+        """Return the fixed day number of the first day of a year."""
+        start = self._epoch + (year - 1) * 354 + (3 + 11 * year) // 30
+        if not 1 <= start <= datetime.date.max.toordinal():
+            raise CalendarRangeError(f"Islamic year {year} is out of range")
+        return start
+
+    def to_calendar(self, day: datetime.date) -> CalendarDate:
+        """Return the Islamic date for a Gregorian date."""
+        fixed = day.toordinal()
+        year = (30 * (fixed - self._epoch) + 10646) // 10631
+        remaining = fixed - self._year_start(year)
+        months = self.months(year)
+        for month in months[:-1]:
+            length = self.days_in_month(year, month)
+            if remaining < length:
+                return CalendarDate(year, month, remaining + 1)
+            remaining -= length
+        return CalendarDate(year, months[-1], remaining + 1)
+
+    def from_calendar(self, value: CalendarDate) -> datetime.date | None:
+        """Return the Gregorian date, or None if the date does not exist."""
+        month = value.month
+        if month.leap or not 1 <= month.month <= 12:
+            return None
+        if not 1 <= value.day <= self.days_in_month(value.year, month):
+            return None
+        fixed = (
+            self._year_start(value.year)
+            + 29 * (month.month - 1)
+            + month.month // 2
+            + value.day
+            - 1
+        )
+        if not 1 <= fixed <= datetime.date.max.toordinal():
+            raise CalendarRangeError(f"{value} is out of range")
+        return datetime.date.fromordinal(fixed)
+
+    def months(self, year: int) -> Sequence[MonthValue]:
+        """Return the twelve months of a year."""
+        # Validates the year: raises CalendarRangeError outside `date`'s range.
+        self._year_start(year)
+        return _ISLAMIC_MONTHS
+
+    def days_in_month(self, year: int, month: MonthValue) -> int:
+        """Return the number of days in a month of a year."""
+        if month.leap or not 1 <= month.month <= 12:
+            raise ValueError(f"Month {month} is not in year {year}")
+        if month.month == 12 and (14 + 11 * year) % 30 < 11:
+            return 30
+        return 30 if month.month % 2 == 1 else 29
+
+
 # The built-in systems and aliases are fixed: nothing adds to or replaces them,
 # so every timeline sees the same systems and recurrence caches stay valid.
 
 # CLDR calendar identifiers that have a longer, preferred name.
-_ALIASES = {"GREGORY": "GREGORIAN"}
+_ALIASES = {"GREGORY": "GREGORIAN", "ISLAMICC": "ISLAMIC-CIVIL"}
 
 _SYSTEMS: dict[str, CalendarSystem] = {
     "GREGORIAN": GregorianCalendar(),
     "HEBREW": HebrewCalendar(),
+    # The epochs are 16 July 622 (civil) and 15 July 622 (astronomical) in the
+    # Julian calendar, written as proleptic Gregorian dates.
+    "ISLAMIC-CIVIL": IslamicTabularCalendar(datetime.date(622, 7, 19)),
+    "ISLAMIC-TBLA": IslamicTabularCalendar(datetime.date(622, 7, 18)),
 }
 
 

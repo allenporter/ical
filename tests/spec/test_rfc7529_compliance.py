@@ -549,7 +549,6 @@ def test_rfc7529_rejects_cldr_underscore_rscale() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-024")
-@pytest.mark.xfail(strict=True, reason=_XFAIL_REASON)
 def test_rfc7529_cldr_deprecated_alias_islamicc() -> None:
     """RFC 7529 §5: Deprecated CLDR alias ISLAMICC resolves equivalently to ISLAMIC-CIVIL."""
     ics_before = (
