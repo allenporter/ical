@@ -6,9 +6,10 @@ dates are still written in the Gregorian calendar, and each instance is
 converted back to a Gregorian date. Timelines expand these rules
 automatically; this package has no public API of its own yet.
 
-The `GREGORIAN` and `HEBREW` calendar systems are built in, and the CLDR
-alias `GREGORY` names `GREGORIAN`. A rule with any other `RSCALE` value, or
-with parts the expansion does not support, yields only its first instance.
+The `GREGORIAN`, `HEBREW`, `ISLAMIC-CIVIL` and `ISLAMIC-TBLA` calendar systems
+are built in, and the CLDR aliases `GREGORY` and `ISLAMICC` name `GREGORIAN`
+and `ISLAMIC-CIVIL`. A rule with any other `RSCALE` value, or with parts the
+expansion does not support, yields only its first instance.
 
 This example prints three years of Purim (14 Adar, or 14 Adar II in
 a leap year):

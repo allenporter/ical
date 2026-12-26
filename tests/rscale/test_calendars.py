@@ -6,13 +6,15 @@ import datetime
 import warnings
 
 import pytest
-from convertdate import hebrew
+from convertdate import hebrew, islamic
 
 from ical.rscale.calendars import (
     CalendarDate,
     CalendarRangeError,
+    CalendarSystem,
     GregorianCalendar,
     HebrewCalendar,
+    IslamicTabularCalendar,
     get_calendar_system,
 )
 from ical.types.recur import MonthValue
@@ -203,8 +205,18 @@ def test_hebrew_days_in_missing_month() -> None:
         ("GREGORIAN", GregorianCalendar),
         ("gregory", GregorianCalendar),
         ("Hebrew", HebrewCalendar),
+        ("ISLAMIC-CIVIL", IslamicTabularCalendar),
+        ("islamicc", IslamicTabularCalendar),
+        ("ISLAMIC-TBLA", IslamicTabularCalendar),
     ],
-    ids=["gregorian", "gregory-alias", "hebrew-mixed-case"],
+    ids=[
+        "gregorian",
+        "gregory-alias",
+        "hebrew-mixed-case",
+        "islamic-civil",
+        "islamicc-alias",
+        "islamic-tbla",
+    ],
 )
 def test_get_calendar_system(name: str, expected: type) -> None:
     """Built-in systems are found case insensitively and by CLDR alias."""
@@ -214,3 +226,100 @@ def test_get_calendar_system(name: str, expected: type) -> None:
 def test_get_unknown_calendar_system() -> None:
     """A name with no built-in system has no calendar system."""
     assert get_calendar_system("X-UNKNOWN") is None
+
+
+def _builtin(name: str) -> CalendarSystem:
+    system = get_calendar_system(name)
+    assert system is not None
+    return system
+
+
+_CIVIL = _builtin("ISLAMIC-CIVIL")
+_TBLA = _builtin("ISLAMIC-TBLA")
+
+
+@pytest.mark.parametrize("day", _SAMPLE_DATES, ids=str)
+def test_islamic_civil_against_convertdate(day: datetime.date) -> None:
+    """Civil Islamic dates match convertdate and convert back to the same day."""
+    year, month, dom = islamic.from_gregorian(day.year, day.month, day.day)
+    value = _CIVIL.to_calendar(day)
+    assert value == CalendarDate(year, MonthValue(month), dom)
+    assert _CIVIL.from_calendar(value) == day
+
+
+@pytest.mark.parametrize("day", _SAMPLE_DATES, ids=str)
+def test_tbla_is_one_day_ahead_of_civil(day: datetime.date) -> None:
+    """The astronomical epoch is one day before the civil epoch."""
+    assert _TBLA.to_calendar(day) == _CIVIL.to_calendar(
+        day + datetime.timedelta(days=1)
+    )
+
+
+@pytest.mark.parametrize(
+    ("year", "lengths"),
+    [
+        (1433, [30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30, 29]),
+        (1434, [30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30, 30]),
+    ],
+    ids=["common", "leap"],
+)
+def test_islamic_month_lengths(year: int, lengths: list[int]) -> None:
+    """Months alternate 30 and 29 days, and the last month has 30 in leap years."""
+    assert [
+        _CIVIL.days_in_month(year, month) for month in _CIVIL.months(year)
+    ] == lengths
+
+
+def test_islamic_months() -> None:
+    """A year has twelve months numbered from 1."""
+    assert tuple(_CIVIL.months(1434)) == tuple(MonthValue(m) for m in range(1, 13))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        CalendarDate(1433, MonthValue(12), 30),
+        CalendarDate(1434, MonthValue(2), 30),
+        CalendarDate(1434, MonthValue(1), 31),
+        CalendarDate(1434, MonthValue(5, leap=True), 1),
+        CalendarDate(1434, MonthValue(13), 1),
+    ],
+    ids=[
+        "day-30-of-common-last-month",
+        "day-30-of-short-month",
+        "day-31",
+        "leap-month",
+        "month-past-year-end",
+    ],
+)
+def test_islamic_missing_date(value: CalendarDate) -> None:
+    """Dates that don't exist convert to None."""
+    assert _CIVIL.from_calendar(value) is None
+
+
+def test_islamic_days_in_missing_month() -> None:
+    """A month that is not in the year raises ValueError."""
+    with pytest.raises(ValueError):
+        _CIVIL.days_in_month(1434, MonthValue(13))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        CalendarDate(10000, MonthValue(1), 1),
+        CalendarDate(9666, MonthValue(12), 1),
+        CalendarDate(-2000, MonthValue(1), 1),
+    ],
+    ids=["after", "last-month-past-date-max", "before"],
+)
+def test_islamic_out_of_range(value: CalendarDate) -> None:
+    """Dates outside the Gregorian date range raise CalendarRangeError."""
+    with pytest.raises(CalendarRangeError):
+        _CIVIL.from_calendar(value)
+
+
+@pytest.mark.parametrize("year", [-2000, 10000], ids=["before", "after"])
+def test_islamic_months_out_of_range(year: int) -> None:
+    """Years outside the Gregorian date range raise CalendarRangeError."""
+    with pytest.raises(CalendarRangeError):
+        _CIVIL.months(year)
