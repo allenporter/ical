@@ -309,6 +309,19 @@ def test_weekly_filtered_by_hebrew_month() -> None:
     assert {hebrew.to_calendar(start).month for start in starts} == {MonthValue(7)}
 
 
+@pytest.mark.parametrize(
+    "skip",
+    ["", ";SKIP=OMIT", ";SKIP=FORWARD", ";SKIP=BACKWARD"],
+    ids=["no-skip", "omit", "forward", "backward"],
+)
+def test_daily_ignores_skip(skip: str) -> None:
+    """A daily rule only filters days that exist, so SKIP moves nothing."""
+    assert _timeline_starts(
+        f"RSCALE=HEBREW;FREQ=DAILY;BYMONTH=5L;BYMONTHDAY=30{skip};COUNT=2",
+        datetime.date(2024, 3, 10),
+    ) == [datetime.date(2024, 3, 10), datetime.date(2027, 3, 9)]
+
+
 def test_unsupported_part_falls_back() -> None:
     """A rule part the engine can't expand yields the first occurrence only."""
     assert _timeline_starts(
