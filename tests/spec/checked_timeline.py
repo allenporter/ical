@@ -16,7 +16,8 @@ from ical.event import Event
 from ical.iter import SortableItemTimeline
 from ical.timeline import materialize_timeline
 from ical.timespan import Timespan
-from ical.types.duration import add_duration
+from ical.todo import Todo
+from ical.types.duration import Duration
 
 from .checks.timespan import (
     Interval,
@@ -41,14 +42,64 @@ def _to_utc(
     return dt.astimezone(datetime.UTC)
 
 
+def _resolve_gap_clean_room(dt: datetime.datetime) -> datetime.datetime:
+    """Resolve a PEP 495 spring-forward gap forward using stdlib only."""
+    tz = dt.tzinfo
+    if tz is None or isinstance(tz, datetime.timezone):
+        return dt
+    off0 = dt.replace(fold=0).utcoffset()
+    off1 = dt.replace(fold=1).utcoffset()
+    if off0 is not None and off1 is not None and off1 > off0:
+        return dt.replace(fold=0) + (off1 - off0)
+    return dt
+
+
+def _add_duration_clean_room(
+    start: datetime.date | datetime.datetime,
+    duration: datetime.timedelta,
+    tzinfo: datetime.tzinfo,
+) -> datetime.date | datetime.datetime:
+    """Independently add a Duration/timedelta per RFC 5545 §3.3.6 using stdlib only."""
+    if not isinstance(start, datetime.datetime):
+        return start + duration
+    cur = (
+        start
+        if start.tzinfo is not None
+        else _resolve_gap_clean_room(start.replace(tzinfo=tzinfo))
+    )
+    eff_tz = cur.tzinfo
+    assert eff_tz is not None
+    if isinstance(duration, Duration):
+        if duration.nominal_days:
+            shifted = cur.replace(tzinfo=None) + datetime.timedelta(
+                days=duration.nominal_days
+            )
+            cur = _resolve_gap_clean_room(shifted.replace(tzinfo=eff_tz, fold=0))
+        if duration.elapsed_seconds:
+            cur = (
+                cur.astimezone(datetime.UTC)
+                + datetime.timedelta(seconds=duration.elapsed_seconds)
+            ).astimezone(eff_tz)
+        return cur
+    return (cur.astimezone(datetime.UTC) + duration).astimezone(eff_tz)
+
+
+def item_interval(item: Event | Todo, tzinfo: datetime.tzinfo) -> Interval:
+    """Convert an Event or Todo's start/end into a UTC `Interval` independently."""
+    assert item.start is not None, f"Materialized item missing start: {item!r}"
+    if item.duration is not None and (isinstance(item, Event) or item.due is None):
+        end: datetime.date | datetime.datetime = _add_duration_clean_room(
+            item.start, item.duration, tzinfo
+        )
+    else:
+        assert item.end is not None, f"Materialized item missing end: {item!r}"
+        end = item.end
+    return Interval(_to_utc(item.start, tzinfo), _to_utc(end, tzinfo))
+
+
 def _event_interval(event: Event, tzinfo: datetime.tzinfo) -> Interval:
     """Convert an event's start/end into a UTC `Interval` independently."""
-    end = (
-        add_duration(event.start, event.duration, tzinfo)
-        if event.duration is not None
-        else event.end
-    )
-    return Interval(_to_utc(event.start, tzinfo), _to_utc(end, tzinfo))
+    return item_interval(event, tzinfo)
 
 
 def _event_id(event: Event, tzinfo: datetime.tzinfo) -> str:

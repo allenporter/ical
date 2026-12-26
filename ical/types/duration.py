@@ -66,7 +66,7 @@ class Duration(datetime.timedelta):
 
     Distinguishes day/week durations (`P1D`, `P0D`) from time durations
     (`PT24H`, `P1DT0H`, `PT0S`) for `VALUE=DATE` validation (RFC 5545
-    Section 3.8.2.5) and lossless `.ics` serialization.
+    Section 3.8.2.5) and zero-duration `.ics` serialization (`P0D` vs. `PT0S`).
     """
 
     def __new__(
@@ -104,20 +104,20 @@ class Duration(datetime.timedelta):
         obj.has_time_part = has_time_part
         return obj
 
-    def __neg__(self) -> Duration:
-        return Duration(-self.nominal_days, -self.elapsed_seconds, self.has_time_part)
+    def __neg__(self) -> Self:
+        return type(self)(-self.nominal_days, -self.elapsed_seconds, self.has_time_part)
 
-    def __pos__(self) -> Duration:
+    def __pos__(self) -> Self:
         return self
 
-    def __abs__(self) -> Duration:
+    def __abs__(self) -> Self:
         if self.nominal_days < 0 or self.elapsed_seconds < 0:
             return -self
         return self
 
     def __mul__(self, other: Any) -> Any:
         if isinstance(other, int) and not isinstance(other, bool):
-            return Duration(
+            return type(self)(
                 self.nominal_days * other,
                 self.elapsed_seconds * other,
                 self.has_time_part,
@@ -126,7 +126,7 @@ class Duration(datetime.timedelta):
 
     def __rmul__(self, other: Any) -> Any:
         if isinstance(other, int) and not isinstance(other, bool):
-            return Duration(
+            return type(self)(
                 self.nominal_days * other,
                 self.elapsed_seconds * other,
                 self.has_time_part,

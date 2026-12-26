@@ -308,18 +308,20 @@ class Todo(ComponentModel):
             return elapsed_duration(self.dtstart, end)
         return datetime.timedelta(days=1)
 
+    def _end_in(
+        self, tzinfo: datetime.tzinfo
+    ) -> datetime.datetime | datetime.date | None:
+        """Resolve the effective end/due time in `tzinfo` for duration-based todos."""
+        if self.due is None and self.duration is not None and self.dtstart is not None:
+            return add_duration(self.dtstart, self.duration, tzinfo)
+        return self.end
+
     def is_due(self, tzinfo: datetime.tzinfo | None = None) -> bool:
         """Return true if the todo is due."""
         if tzinfo is None:
             tzinfo = local_timezone()
         now = datetime.datetime.now(tz=tzinfo)
-        due = (
-            add_duration(self.dtstart, self.duration, tzinfo)
-            if self.due is None
-            and self.duration is not None
-            and self.dtstart is not None
-            else self.end
-        )
+        due = self._end_in(tzinfo)
         return due is not None and normalize_datetime(due, tzinfo) < now
 
     @property
@@ -330,11 +332,7 @@ class Todo(ComponentModel):
     def timespan_of(self, tzinfo: datetime.tzinfo) -> Timespan:
         """Return a timespan representing the item start and due date or start and duration if it's set."""
         dtstart = self.dtstart
-        dtend = (
-            add_duration(dtstart, self.duration, tzinfo)
-            if self.due is None and self.duration is not None and dtstart is not None
-            else self.end
-        )
+        dtend = self._end_in(tzinfo)
         if dtstart is None:
             if dtend is None:
                 # A component without the DTSTART or DUE specifies a to-do that
