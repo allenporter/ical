@@ -1,0 +1,513 @@
+#!/usr/bin/env python3
+"""Audit spec check predicates in tests/spec/checks/ for untested or masked checks.
+
+Runs fast in-process AST mutation testing on violation-emission sites
+(`errors.append(...)`, `violations.append(...)`, and non-empty `return [...]`)
+against the JSON negative examples in `tests/spec/invariants/I-*.json`,
+distinguishing:
+
+- **killed**: deleting the check causes at least one negative example to pass.
+- **uncovered**: the line is never executed by any JSON negative example.
+- **masked**: the line executes during negative examples, but another violation
+  fires on the same example (either a co-occurring defect or a redundant check).
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+from collections.abc import Callable
+import copy
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+import sys
+import trace
+import types
+from unittest.mock import patch
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tests.spec.checks import registry as checks_registry  # noqa: E402
+from tests.spec.checks.common import CheckContext, Transition, items  # noqa: E402
+from tests.spec.checks.schema import (  # noqa: E402
+    InvariantExample,
+    InvariantScope,
+    SpecInvariant,
+    load_invariants,
+)
+from tests.spec.checks.wire import WirePair  # noqa: E402
+
+CHECKS_DIR = REPO_ROOT / "tests" / "spec" / "checks"
+
+# Infrastructure and algebraic modules under tests/spec/checks/ that do not
+# hold JSON-example-backed predicate checks.
+_INFRA_MODULES = frozenset(
+    {
+        "__init__.py",
+        "abnf.py",
+        "common.py",
+        "harness.py",
+        "registry.py",
+        "schema.py",
+        "timeline.py",
+        "timespan.py",
+    }
+)
+
+# Per-module upper bound on uncovered violation sites; new modules default to 0.
+# Tighten entries downward whenever uncovered sites are burned down.
+_UNCOVERED_RATCHET: dict[str, int] = {
+    "calendar.py": 4,
+    "component.py": 7,
+    "rfc5545_props.py": 29,
+    "rfc7529.py": 14,
+    "rfc7986.py": 10,
+    "rfc9253.py": 4,
+    "transition.py": 9,
+    "tzif.py": 7,
+    "wire.py": 44,
+}
+
+
+class SiteKind(StrEnum):
+    """Category of violation-emitting AST statement."""
+
+    APPEND = "append"
+    RETURN_LIST = "return_list"
+
+
+@dataclass(frozen=True)
+class ViolationSite:
+    """A single violation-emitting AST statement in a check module."""
+
+    lineno: int
+    kind: SiteKind
+    source_line: str
+
+
+@dataclass(frozen=True)
+class ModuleAuditResult:
+    """Mutation audit summary for one check module."""
+
+    module: str
+    total_sites: int
+    killed_sites: tuple[ViolationSite, ...]
+    uncovered_sites: tuple[ViolationSite, ...]
+    masked_sites: tuple[ViolationSite, ...]
+
+    @property
+    def kill_rate(self) -> float:
+        """Percentage of violation sites killed by JSON negative examples."""
+        if self.total_sites == 0:
+            return 100.0
+        return 100.0 * len(self.killed_sites) / self.total_sites
+
+
+def _invoke_check(
+    pred_fn: Callable[..., list[str]],
+    scope: InvariantScope,
+    example: InvariantExample,
+) -> list[str]:
+    """Run a check predicate function against one `InvariantExample`."""
+    if scope == InvariantScope.WIRE:
+        return pred_fn(
+            WirePair(
+                ics_before=example.ics_before,
+                ics_after=example.ics_after or "",
+            )
+        )
+    if scope == InvariantScope.TRANSITION:
+        return pred_fn(
+            Transition(
+                before=example.before or [],
+                operation=example.operation or {},
+                after=example.after or [],
+                failed=example.failed,
+                permuted_afters=list(example.permuted_afters),
+            )
+        )
+    ctx = CheckContext(legacy_input=example.legacy_input)
+    if scope == InvariantScope.COMPONENT:
+        return [
+            err
+            for comp in items(example.components or [])
+            for err in pred_fn(comp, ctx)
+        ]
+    if scope == InvariantScope.CALENDAR:
+        return pred_fn(example.components or [], ctx)
+    return []
+
+
+def find_violation_sites(source: str, filename: str) -> list[ViolationSite]:
+    """Find every `errors/violations.append(...)` and non-empty `return [...]` site."""
+    tree = ast.parse(source, filename=filename)
+    lines = source.splitlines()
+    found: dict[int, ViolationSite] = {}
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Attribute)
+            and node.value.func.attr == "append"
+            and isinstance(node.value.func.value, ast.Name)
+            and (
+                "error" in node.value.func.value.id
+                or "violation" in node.value.func.value.id
+            )
+        ):
+            line_text = (
+                lines[node.lineno - 1].strip() if node.lineno <= len(lines) else ""
+            )
+            found[node.lineno] = ViolationSite(node.lineno, SiteKind.APPEND, line_text)
+        elif (
+            isinstance(node, ast.Return)
+            and isinstance(node.value, ast.List)
+            and len(node.value.elts) > 0
+        ):
+            line_text = (
+                lines[node.lineno - 1].strip() if node.lineno <= len(lines) else ""
+            )
+            found[node.lineno] = ViolationSite(
+                node.lineno, SiteKind.RETURN_LIST, line_text
+            )
+    return [found[ln] for ln in sorted(found)]
+
+
+class _DisableSiteTransformer(ast.NodeTransformer):
+    """AST transformer that neutralizes a single violation-emitting statement."""
+
+    def __init__(self, site: ViolationSite) -> None:
+        self._site = site
+        self.mutated = False
+
+    def visit_Expr(self, node: ast.Expr) -> ast.AST:
+        if self._site.kind == SiteKind.APPEND and node.lineno == self._site.lineno:
+            self.mutated = True
+            return ast.copy_location(ast.Pass(), node)
+        return self.generic_visit(node)
+
+    def visit_Return(self, node: ast.Return) -> ast.AST:
+        if self._site.kind == SiteKind.RETURN_LIST and node.lineno == self._site.lineno:
+            self.mutated = True
+            return ast.copy_location(
+                ast.Return(value=ast.List(elts=[], ctx=ast.Load())), node
+            )
+        return self.generic_visit(node)
+
+
+def _build_temp_module(tree: ast.Module, mod_name: str, path: Path) -> types.ModuleType:
+    """Execute a module AST in a fresh `types.ModuleType` without modifying `sys.modules`."""
+    mod = types.ModuleType(mod_name)
+    mod.__package__ = "tests.spec.checks"
+    mod.__file__ = str(path)
+    exec(compile(tree, str(path), "exec"), mod.__dict__)
+    return mod
+
+
+def _exec_check_module(
+    tree: ast.Module, mod_name: str, path: Path
+) -> dict[str, Callable[..., list[str]]]:
+    """Execute a check module AST and collect its exported `*_CHECKS`."""
+    mod = _build_temp_module(tree, mod_name, path)
+    exported: dict[str, Callable[..., list[str]]] = {}
+    for attr_name, val in vars(mod).items():
+        if attr_name.endswith("_CHECKS") and isinstance(val, dict):
+            exported.update(val)
+    return exported
+
+
+def _exported_check_names(mod_name: str) -> list[str]:
+    """Return check keys exported by an already-imported check module."""
+    orig_mod = sys.modules.get(mod_name)
+    if orig_mod is None:
+        return []
+    checks: list[str] = []
+    for attr_name, val in vars(orig_mod).items():
+        if attr_name.endswith("_CHECKS") and isinstance(val, dict):
+            checks.extend(val.keys())
+    return checks
+
+
+def _imports_sibling(tree: ast.Module, stem: str) -> bool:
+    """Return True if `tree` uses `from .<stem> import ...` (1-hop relative import)."""
+    return any(
+        isinstance(node, ast.ImportFrom) and node.level == 1 and node.module == stem
+        for node in ast.walk(tree)
+    )
+
+
+def _is_check_module_file(path: Path) -> bool:
+    """Return True if `path` is an auditable check module under `tests/spec/checks/`."""
+    return path.name not in _INFRA_MODULES and not path.name.startswith("_")
+
+
+def _find_helper_consumers(path: Path) -> list[tuple[Path, str, ast.Module, list[str]]]:
+    """Find sibling check modules importing `path` via `from .<stem> import ...`."""
+    consumers: list[tuple[Path, str, ast.Module, list[str]]] = []
+    for candidate in sorted(path.parent.glob("*.py")):
+        if candidate == path or not _is_check_module_file(candidate):
+            continue
+        mod_name = f"tests.spec.checks.{candidate.stem}"
+        checks = _exported_check_names(mod_name)
+        if not checks:
+            continue
+        cand_tree = ast.parse(
+            candidate.read_text(encoding="utf-8"), filename=str(candidate)
+        )
+        if _imports_sibling(cand_tree, path.stem):
+            consumers.append((candidate, mod_name, cand_tree, checks))
+    return consumers
+
+
+def _collect_executed_lines(path: Path, mod_invs: list[SpecInvariant]) -> set[int]:
+    """Trace which lines of `path` execute while running negative examples."""
+    tracer = trace.Trace(count=True, trace=False)
+    resolved = str(path.resolve())
+
+    def _run_negatives() -> None:
+        for inv in mod_invs:
+            for ex in inv.negative_examples:
+                checks_registry.run_example(inv, ex)
+
+    tracer.runfunc(_run_negatives)
+    results = tracer.results()
+    return {
+        lineno
+        for (filename, lineno), count in results.counts.items()
+        if count > 0 and str(Path(filename).resolve()) == resolved
+    }
+
+
+def _any_negative_passes(
+    mut_checks: dict[str, Callable[..., list[str]]],
+    mod_invs: list[SpecInvariant],
+) -> bool:
+    """Return True if any negative example passes with zero violations under `mut_checks`."""
+    for inv in mod_invs:
+        pred_fn = mut_checks.get(inv.check)
+        if pred_fn is None:
+            continue
+        for ex in inv.negative_examples:
+            if len(_invoke_check(pred_fn, inv.scope, ex)) == 0:
+                return True
+    return False
+
+
+def _mutate_site_tree(tree: ast.Module, site: ViolationSite) -> ast.Module | None:
+    """Return a deep-copied AST with `site` neutralized, or None if unmatched."""
+    mut_tree = copy.deepcopy(tree)
+    transformer = _DisableSiteTransformer(site)
+    visited = transformer.visit(mut_tree)
+    if not transformer.mutated or not isinstance(visited, ast.Module):
+        return None
+    ast.fix_missing_locations(visited)
+    return visited
+
+
+def _is_site_killed(
+    tree: ast.Module,
+    site: ViolationSite,
+    mod_name: str,
+    path: Path,
+    mod_invs: list[SpecInvariant],
+    consumers: list[tuple[Path, str, ast.Module, list[str]]],
+) -> bool | None:
+    """Return True if neutralizing `site` lets a negative example pass, None if unmutated."""
+    visited = _mutate_site_tree(tree, site)
+    if visited is None:
+        return None
+    if not consumers:
+        return _any_negative_passes(
+            _exec_check_module(visited, mod_name, path), mod_invs
+        )
+    # Re-exec direct `from .<helper> import ...` consumers against the mutated helper.
+    mut_mod = _build_temp_module(visited, mod_name, path)
+    with patch.dict(sys.modules, {mod_name: mut_mod}):
+        mut_checks: dict[str, Callable[..., list[str]]] = {}
+        for cons_path, cons_name, cons_tree, _ in consumers:
+            mut_checks.update(_exec_check_module(cons_tree, cons_name, cons_path))
+        return _any_negative_passes(mut_checks, mod_invs)
+
+
+def _resolve_module_targets(
+    path: Path, mod_name: str, invs_by_check: dict[str, list[SpecInvariant]]
+) -> tuple[list[SpecInvariant], list[tuple[Path, str, ast.Module, list[str]]]]:
+    """Resolve linked invariants and optional helper consumers for `path`."""
+    direct_checks = _exported_check_names(mod_name)
+    if direct_checks:
+        checks = direct_checks
+        consumers: list[tuple[Path, str, ast.Module, list[str]]] = []
+    else:
+        consumers = _find_helper_consumers(path)
+        checks = list(dict.fromkeys(chk for _, _, _, chks in consumers for chk in chks))
+    mod_invs = [inv for chk in checks for inv in invs_by_check.get(chk, [])]
+    return mod_invs, consumers
+
+
+def audit_module(
+    path: Path, invs_by_check: dict[str, list[SpecInvariant]]
+) -> ModuleAuditResult:
+    """Audit a check module (or 1-hop imported helper module) against JSON invariants."""
+    source = path.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(path))
+    sites = find_violation_sites(source, str(path))
+    mod_name = f"tests.spec.checks.{path.stem}"
+    mod_invs, consumers = _resolve_module_targets(path, mod_name, invs_by_check)
+    executed_lines = _collect_executed_lines(path, mod_invs)
+
+    killed: list[ViolationSite] = []
+    uncovered: list[ViolationSite] = []
+    masked: list[ViolationSite] = []
+
+    for site in sites:
+        if site.lineno not in executed_lines:
+            uncovered.append(site)
+            continue
+        outcome = _is_site_killed(tree, site, mod_name, path, mod_invs, consumers)
+        if outcome is None:
+            uncovered.append(site)
+        elif outcome:
+            killed.append(site)
+        else:
+            masked.append(site)
+
+    return ModuleAuditResult(
+        module=path.name,
+        total_sites=len(sites),
+        killed_sites=tuple(killed),
+        uncovered_sites=tuple(uncovered),
+        masked_sites=tuple(masked),
+    )
+
+
+def discover_check_files(module_filter: str | None = None) -> list[Path]:
+    """Return check module paths under `tests/spec/checks/`."""
+    paths = [p for p in sorted(CHECKS_DIR.glob("*.py")) if _is_check_module_file(p)]
+    if module_filter is None:
+        return paths
+    normalized = module_filter.removesuffix(".py")
+    matched = [p for p in paths if p.stem == normalized]
+    if not matched:
+        valid = ", ".join(p.stem for p in paths)
+        raise SystemExit(
+            f"Unknown check module {module_filter!r}. Choose from: {valid}"
+        )
+    return matched
+
+
+def _print_table(results: list[ModuleAuditResult], details: bool) -> tuple[int, float]:
+    """Print the per-module summary table and return `(total_uncovered, overall_rate)`."""
+    print(
+        f"{'Module':22s} {'Sites':>5s} {'Killed':>6s} {'Uncov':>5s} {'Masked':>6s} {'Kill%':>7s}"
+    )
+    print("-" * 57)
+    for res in results:
+        print(
+            f"{res.module:22s} {res.total_sites:5d} {len(res.killed_sites):6d} "
+            f"{len(res.uncovered_sites):5d} {len(res.masked_sites):6d} {res.kill_rate:6.1f}%"
+        )
+        if details:
+            for site in res.uncovered_sites:
+                print(f"    [uncovered] L{site.lineno}: {site.source_line}")
+            for site in res.masked_sites:
+                print(f"    [masked]    L{site.lineno}: {site.source_line}")
+
+    total_sites = sum(r.total_sites for r in results)
+    total_killed = sum(len(r.killed_sites) for r in results)
+    total_uncovered = sum(len(r.uncovered_sites) for r in results)
+    total_masked = sum(len(r.masked_sites) for r in results)
+    overall_rate = 100.0 * total_killed / total_sites if total_sites else 100.0
+
+    print("-" * 57)
+    print(
+        f"{'TOTAL':22s} {total_sites:5d} {total_killed:6d} "
+        f"{total_uncovered:5d} {total_masked:6d} {overall_rate:6.1f}%"
+    )
+    return total_uncovered, overall_rate
+
+
+def _check_uncovered_ratchet(results: list[ModuleAuditResult]) -> bool:
+    """Enforce per-module uncovered violation caps; return True if any failed."""
+    failed = False
+    for res in results:
+        cap = _UNCOVERED_RATCHET.get(res.module, 0)
+        actual = len(res.uncovered_sites)
+        if actual > cap:
+            print(
+                f"FAIL (ratchet): {res.module} has {actual} uncovered sites (cap: {cap})",
+                file=sys.stderr,
+            )
+            failed = True
+        elif actual < cap:
+            print(
+                f"TIP: {res.module} uncovered dropped from {cap} to {actual} — "
+                "tighten _UNCOVERED_RATCHET in script/check-predicate-quality"
+            )
+    return failed
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point for auditing spec check predicate quality."""
+    parser = argparse.ArgumentParser(
+        description="Audit spec check violation sites against JSON canary examples."
+    )
+    parser.add_argument(
+        "--module",
+        help="Audit only a single check module (e.g. 'wire' or 'rfc7986').",
+    )
+    parser.add_argument(
+        "--details",
+        action="store_true",
+        help="Print line numbers and source snippets for uncovered and masked sites.",
+    )
+    parser.add_argument(
+        "--min-kill-rate",
+        type=float,
+        default=None,
+        help="Fail with exit code 1 if overall kill rate (%%) is below this threshold.",
+    )
+    parser.add_argument(
+        "--max-uncovered",
+        type=int,
+        default=None,
+        help="Fail with exit code 1 if total uncovered violation sites exceed this count.",
+    )
+    parser.add_argument(
+        "--ratchet",
+        action="store_true",
+        help="Enforce per-module uncovered caps (0 for new modules).",
+    )
+    args = parser.parse_args(argv)
+
+    invs = load_invariants()
+    invs_by_check: dict[str, list[SpecInvariant]] = {}
+    for inv in invs:
+        invs_by_check.setdefault(inv.check, []).append(inv)
+
+    paths = discover_check_files(args.module)
+    results = [audit_module(p, invs_by_check) for p in paths]
+    total_uncovered, overall_rate = _print_table(results, args.details)
+
+    failed = False
+    if args.min_kill_rate is not None and overall_rate < args.min_kill_rate:
+        print(
+            f"FAIL: kill rate {overall_rate:.1f}% < --min-kill-rate {args.min_kill_rate:.1f}%",
+            file=sys.stderr,
+        )
+        failed = True
+    if args.max_uncovered is not None and total_uncovered > args.max_uncovered:
+        print(
+            f"FAIL: uncovered sites {total_uncovered} > --max-uncovered {args.max_uncovered}",
+            file=sys.stderr,
+        )
+        failed = True
+    if args.ratchet and _check_uncovered_ratchet(results):
+        failed = True
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
