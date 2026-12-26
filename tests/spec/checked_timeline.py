@@ -16,6 +16,7 @@ from ical.event import Event
 from ical.iter import SortableItemTimeline
 from ical.timeline import materialize_timeline
 from ical.timespan import Timespan
+from ical.types.duration import add_duration
 
 from .checks.timespan import (
     Interval,
@@ -42,7 +43,12 @@ def _to_utc(
 
 def _event_interval(event: Event, tzinfo: datetime.tzinfo) -> Interval:
     """Convert an event's start/end into a UTC `Interval` independently."""
-    return Interval(_to_utc(event.start, tzinfo), _to_utc(event.end, tzinfo))
+    end = (
+        add_duration(event.start, event.duration, tzinfo)
+        if event.duration is not None
+        else event.end
+    )
+    return Interval(_to_utc(event.start, tzinfo), _to_utc(end, tzinfo))
 
 
 def _event_id(event: Event, tzinfo: datetime.tzinfo) -> str:

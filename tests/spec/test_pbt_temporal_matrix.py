@@ -41,6 +41,7 @@ from ical.list import todo_list_view
 from ical.recur_adapter import RecurAdapter
 from ical.timeline import generic_timeline
 from ical.todo import Todo
+from ical.types.duration import add_duration
 from ical.types.period import Period
 from ical.types.recur import Frequency, Recur
 from ical.util import to_utc
@@ -802,8 +803,14 @@ def _calendar_spec_strategy(
 
 def _item_interval(item: Event | Todo, tzinfo: datetime.tzinfo) -> Interval:
     assert item.start is not None, f"Materialized item missing start: {item!r}"
-    assert item.end is not None, f"Materialized item missing end: {item!r}"
-    return Interval(_to_utc(item.start, tzinfo), _to_utc(item.end, tzinfo))
+    if item.duration is not None and (isinstance(item, Event) or item.due is None):
+        end: datetime.date | datetime.datetime = add_duration(
+            item.start, item.duration, tzinfo
+        )
+    else:
+        assert item.end is not None, f"Materialized item missing end: {item!r}"
+        end = item.end
+    return Interval(_to_utc(item.start, tzinfo), _to_utc(end, tzinfo))
 
 
 def _todo_id(todo: Todo, tzinfo: datetime.tzinfo) -> str:
