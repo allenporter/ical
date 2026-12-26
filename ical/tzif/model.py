@@ -1,12 +1,12 @@
 """Data model for the tzif library."""
 
-from collections import namedtuple
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from .tz_rule import Rule
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class Transition:
     """An individual item in the Datablock."""
 
@@ -29,15 +29,18 @@ class Transition:
     """A designation string."""
 
 
-LeapSecond = namedtuple("LeapSecond", ["occurrence", "correction"])
-"""A correction that needs to be applied to UTC in order to determine TAI.
+class LeapSecond(NamedTuple):
+    """A correction that needs to be applied to UTC in order to determine TAI.
 
-The occurrence is the time at which the leap-second correction occurs.
-The correction is the value of LEAPCORR on or after the occurrence (1 or -1).
-"""
+    The occurrence is the time at which the leap-second correction occurs.
+    The correction is the value of LEAPCORR on or after the occurrence (1 or -1).
+    """
+
+    occurrence: int
+    correction: int
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class TimezoneInfo:
     """The results of parsing the TZif file."""
 

@@ -1,13 +1,15 @@
 """Tests for the tzif library."""
 
+import dataclasses
 import datetime
 import random
 import struct
+from typing import Any, cast, get_type_hints
 from unittest.mock import patch
 
 import pytest
 
-from ical.tzif import timezoneinfo, tzif
+from ical.tzif import model, timezoneinfo, tzif
 
 V1_HEADER = b"".join(
     [
@@ -593,3 +595,37 @@ def test_v2_footer_julian_day_leap_year_boundary_mismatch_rejected() -> None:
     )
     with pytest.raises(ValueError, match="inconsistent with last transition"):
         tzif.read_tzif(payload)
+
+
+def test_transition_is_frozen_slotted_and_hashable() -> None:
+    """Verify Transition prevents attribute reassignment, omits __dict__, and hashes by value."""
+    transition = model.Transition(0, -18000, False, False, False, "EST")
+    duplicate = model.Transition(0, -18000, False, False, False, "EST")
+
+    assert not hasattr(transition, "__dict__")
+    assert hash(transition) == hash(duplicate)
+    assert len({transition, duplicate}) == 1
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        cast(Any, transition).utoff = 0
+
+
+def test_timezone_info_is_frozen_and_slotted() -> None:
+    """Verify TimezoneInfo prevents attribute reassignment and omits __dict__."""
+    info = model.TimezoneInfo(transitions=[], leap_seconds=[])
+
+    assert not hasattr(info, "__dict__")
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        cast(Any, info).rule = None
+
+
+def test_leap_second_is_immutable_typed_namedtuple() -> None:
+    """Verify LeapSecond is an immutable, hashable, typed tuple preserving unpacking."""
+    leap = model.LeapSecond(occurrence=78796800, correction=1)
+    occurrence, correction = leap
+
+    assert isinstance(leap, tuple)
+    assert (occurrence, correction) == (78796800, 1)
+    assert get_type_hints(model.LeapSecond) == {"occurrence": int, "correction": int}
+    assert len({leap, model.LeapSecond._make((78796800, 1))}) == 1
+    with pytest.raises(AttributeError):
+        cast(Any, leap).correction = 2
