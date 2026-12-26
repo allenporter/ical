@@ -17,6 +17,7 @@ from ._iter_combinators import SeekableIterable
 from .exceptions import CalendarParseError, RecurrenceError
 from .rscale import engine
 from .rscale.calendars import CalendarRangeError, CalendarSystem, get_calendar_system
+from .types.duration import Duration
 from .types.period import Period
 from .types.recur import Frequency, Recur, is_dateutil_expandable
 from .util import comparable_in_series, is_aware, resolve_dst_gap, to_utc
@@ -252,7 +253,12 @@ def _dt_cache_key(
     d: datetime.datetime | datetime.date | Period | Any,
 ) -> tuple[Any, ...]:
     if isinstance(d, Period):
-        return (Period, _dt_cache_key(d.start), _dt_cache_key(d.end), d.duration)
+        dur_key: Any = (
+            (Duration, d.duration.nominal_days, d.duration.elapsed_seconds)
+            if isinstance(d.duration, Duration)
+            else d.duration
+        )
+        return (Period, _dt_cache_key(d.start), _dt_cache_key(d.end), dur_key)
     if isinstance(d, datetime.datetime):
         return (
             datetime.datetime,

@@ -45,7 +45,7 @@ from ical.types.period import Period
 from ical.types.recur import Frequency, Recur
 from ical.util import to_utc
 
-from .checked_timeline import CheckedTimeline, _to_utc
+from .checked_timeline import CheckedTimeline, item_interval, _to_utc
 from .checks.timespan import (
     Interval,
     QueryKind,
@@ -801,9 +801,7 @@ def _calendar_spec_strategy(
 
 
 def _item_interval(item: Event | Todo, tzinfo: datetime.tzinfo) -> Interval:
-    assert item.start is not None, f"Materialized item missing start: {item!r}"
-    assert item.end is not None, f"Materialized item missing end: {item!r}"
-    return Interval(_to_utc(item.start, tzinfo), _to_utc(item.end, tzinfo))
+    return item_interval(item, tzinfo)
 
 
 def _todo_id(todo: Todo, tzinfo: datetime.tzinfo) -> str:

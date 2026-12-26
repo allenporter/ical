@@ -21,6 +21,7 @@ from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import StoreError as IcalStoreError
+from ical.parsing.property import ParsedProperty
 from ical.recur_adapter import merge_and_expand_items
 from ical.store import EventStore, TodoStore
 from ical.timezone import Timezone
@@ -30,7 +31,6 @@ from ical.types.duration import DurationEncoder
 
 from .checks.harness import CheckedStore
 from .oracle.canonical import DEFAULT_DTSTAMP
-from .oracle.duration import parse_rfc5545_duration
 from .oracle.policy import (
     ParentDeleteCascadeMode,
     PolicyConfig,
@@ -169,7 +169,11 @@ def dict_to_ical_component(
     if "duration" in comp:
         raw_dur = comp["duration"]
         kwargs["duration"] = (
-            None if raw_dur is None else parse_rfc5545_duration(raw_dur).delta
+            None
+            if raw_dur is None
+            else DurationEncoder.__parse_property_value__(
+                ParsedProperty(name="duration", value=raw_dur)
+            )
         )
 
     if is_todo and "status" in comp:

@@ -32,7 +32,7 @@ from ical.parsing.property import (
     ParsedPropertyParameter,
     parse_contentlines,
 )
-from ical.types.duration import DurationEncoder
+from ical.types.duration import Duration, DurationEncoder
 from ical.types.geo import Geo
 from ical.types.period import FreeBusyType, Period
 from ical.types.recur import Frequency, Recur, Weekday, WeekdayValue
@@ -576,6 +576,56 @@ def test_duration_value_roundtrip(delta: datetime.timedelta) -> None:
     decoded = DurationEncoder.__parse_property_value__(encoded)
     assert decoded == delta
     assert DurationEncoder.__encode_property_json__(decoded) == encoded.value
+
+
+@st.composite
+def _rfc5545_duration_str_strategy(draw: st.DrawFn) -> tuple[str, int, int]:
+    """Generate valid RFC 5545 dur-value strings with expected (nominal_days, elapsed_seconds)."""
+    sign = draw(st.sampled_from(["", "-", "+"]))
+    mult = -1 if sign == "-" else 1
+    kind = draw(st.sampled_from(["week", "day", "time", "datetime"]))
+    if kind == "week":
+        weeks = draw(st.integers(min_value=1, max_value=52))
+        return f"{sign}P{weeks}W", mult * weeks * 7, 0
+    if kind == "day":
+        days = draw(st.integers(min_value=1, max_value=365))
+        return f"{sign}P{days}D", mult * days, 0
+    hours = draw(st.integers(min_value=0, max_value=72))
+    minutes = draw(st.integers(min_value=0, max_value=120))
+    seconds = draw(st.integers(min_value=0, max_value=120))
+    if hours == 0 and minutes == 0 and seconds == 0:
+        hours = 24
+    time_parts = (
+        (f"{hours}H" if hours else "")
+        + (f"{minutes}M" if minutes else "")
+        + (f"{seconds}S" if seconds else "")
+    )
+    elapsed = mult * (hours * 3600 + minutes * 60 + seconds)
+    if kind == "time":
+        return f"{sign}PT{time_parts}", 0, elapsed
+    days = draw(st.integers(min_value=1, max_value=30))
+    return f"{sign}P{days}DT{time_parts}", mult * days, elapsed
+
+
+@given(spec=_rfc5545_duration_str_strategy())
+def test_duration_rfc5545_nominal_vs_exact_roundtrip(
+    spec: tuple[str, int, int],
+) -> None:
+    """Parsing and re-encoding RFC 5545 dur-value strings preserves nominal days vs. exact seconds."""
+    raw, expected_days, expected_seconds = spec
+    decoded = DurationEncoder.__parse_property_value__(
+        ParsedProperty(name="duration", value=raw)
+    )
+    assert isinstance(decoded, Duration)
+    assert decoded.nominal_days == expected_days
+    assert decoded.elapsed_seconds == expected_seconds
+    reencoded = DurationEncoder.__encode_property_json__(decoded)
+    reparsed = DurationEncoder.__parse_property_value__(
+        ParsedProperty(name="duration", value=reencoded)
+    )
+    assert isinstance(reparsed, Duration)
+    assert reparsed.nominal_days == expected_days
+    assert reparsed.elapsed_seconds == expected_seconds
 
 
 @given(period=_period_explicit_strategy())

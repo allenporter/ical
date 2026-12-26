@@ -23,7 +23,7 @@ from .common import (
     main_of,
     try_parse,
 )
-from ..oracle.duration import try_parse_duration
+from ..oracle.duration import ParsedDuration, try_parse_duration
 from ..oracle.policy import StoreError
 from ..oracle.temporal import (
     ParsedTemporal,
@@ -78,10 +78,10 @@ def _instant(value: datetime.date | datetime.datetime) -> datetime.datetime:
     return value
 
 
-def _duration(comp: Component) -> datetime.timedelta | None:
-    """Return the component's DTSTART-to-DTEND/DUE or DURATION delta (None if absent)."""
+def _duration(comp: Component) -> ParsedDuration | datetime.timedelta | None:
+    """Return the component's DTSTART-to-DTEND/DUE or DURATION value (None if absent)."""
     if (dur := try_parse_duration(comp.get("duration"))) is not None:
-        return dur.delta
+        return dur
     pt_s = try_parse(comp.get("dtstart"), "dtstart")
     pt_e = try_parse(comp.get("dtend") or comp.get("due"), "end")
     if pt_s is None or pt_e is None or pt_s.is_date != pt_e.is_date:
@@ -104,7 +104,7 @@ def _occurrence(
     comp: Component,
     slot: ParsedTemporal,
     start: ParsedTemporal,
-    dur: datetime.timedelta | None,
+    dur: ParsedDuration | datetime.timedelta | None,
 ) -> Occurrence:
     end = None
     if dur is not None:

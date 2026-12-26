@@ -16,9 +16,9 @@ from ._iter_rrule import as_rrule, has_occurrence, rule_is_expandable
 from .timezone import IcsTimezoneInfo, Timezone
 from .todo import Todo
 from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType
+from .types.duration import add_duration
 from .tzif.timezoneinfo import TimezoneInfoError
 from .util import (
-    add_elapsed_duration,
     comparable_in_series,
     resolve_dst_gap,
     shift_wall_clock,
@@ -234,7 +234,7 @@ def shift_end_or_due(
         return {}
     if end_value is not None:
         return {
-            end_field: add_elapsed_duration(dtstart, store_item.computed_duration),
+            end_field: add_duration(dtstart, store_item.computed_duration),
             "duration": None,
         }
     return {

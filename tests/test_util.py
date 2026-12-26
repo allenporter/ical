@@ -14,6 +14,7 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.util import (
     comparable_in_series,
+    elapsed_duration,
     is_ambiguous_fold1,
     try_to_utc,
     uid_factory,
@@ -144,3 +145,36 @@ def test_try_to_utc_converts_aware_datetime() -> None:
 def test_try_to_utc_returns_none_for_invalid_datetimes(dt: datetime.datetime) -> None:
     """try_to_utc returns None for naive, null-offset, or out-of-range datetimes."""
     assert try_to_utc(dt) is None
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        pytest.param(
+            datetime.datetime(2026, 3, 8, 1, 0),
+            datetime.datetime(2026, 3, 8, 4, 30),
+            datetime.timedelta(hours=2, minutes=30),
+            id="floating-spring-forward",
+        ),
+        pytest.param(
+            datetime.datetime(2026, 11, 1, 0, 0),
+            datetime.datetime(2026, 11, 1, 3, 0),
+            datetime.timedelta(hours=4),
+            id="floating-fall-back",
+        ),
+        pytest.param(
+            datetime.datetime(2026, 11, 1, 1, 45),
+            datetime.datetime(2026, 11, 1, 1, 15),
+            datetime.timedelta(minutes=30),
+            id="floating-fall-back-disambiguates-end",
+        ),
+    ],
+)
+def test_elapsed_duration_floating_with_tzinfo(
+    start: datetime.datetime,
+    end: datetime.datetime,
+    expected: datetime.timedelta,
+) -> None:
+    """elapsed_duration anchors floating datetimes in tzinfo across DST transitions."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    assert elapsed_duration(start, end, ny) == expected

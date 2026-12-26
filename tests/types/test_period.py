@@ -389,3 +389,32 @@ def test_period_model_dump_ics_context_coerces_ambiguous_fold1_to_utc() -> None:
     dumped_ics = period.model_dump(mode="json", context={"ics": True})
     assert dumped_ics["start"] == "20231105T084500Z"
     assert dumped_ics["end"] == "20231105T091500Z"
+
+
+def test_period_nominal_p1d_across_spring_forward() -> None:
+    """Period.end_value honors nominal P1D across spring-forward."""
+    p_nominal = Period.model_validate(
+        Period.__parse_property_value__(
+            ParsedProperty(
+                name="rdate",
+                value="20260308T000000/P1D",
+                params=[
+                    ParsedPropertyParameter(name="TZID", values=["America/New_York"])
+                ],
+            )
+        )
+    )
+    assert p_nominal.end_value.isoformat() == "2026-03-09T00:00:00-04:00"
+
+
+def test_period_floating_pt2h_across_fall_back() -> None:
+    """Period.end_value_in resolves floating PT2H across fall-back into fold=1."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    p_floating = Period.model_validate(
+        Period.__parse_property_value__(
+            ParsedProperty(name="rdate", value="20261101T003000/PT2H")
+        )
+    )
+    resolved = p_floating.end_value_in(ny)
+    assert resolved.isoformat() == "2026-11-01T01:30:00-05:00"
+    assert resolved.fold == 1

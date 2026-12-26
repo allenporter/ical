@@ -1,11 +1,14 @@
 """Library for parsing and encoding DURATION values."""
 
+from __future__ import annotations
+
 import datetime
 import re
-from typing import Any
+from typing import Any, Self, overload
 
 from ical.parse_context import get_parse_context
 from ical.parsing.property import ParsedProperty
+from ical.util import is_aware, resolve_dst_gap, shift_wall_clock
 
 from .data_types import DATA_TYPE
 
@@ -24,6 +27,216 @@ COMPAT_DURATION_REGEX = re.compile(
 )
 
 
+class Duration(datetime.timedelta):
+    """An RFC 5545 DURATION that keeps nominal calendar days separate from exact elapsed seconds.
+
+    Python's `datetime.timedelta` collapses days and hours into the same value,
+    so `timedelta(days=1)` and `timedelta(hours=24)` are indistinguishable.
+    RFC 5545 Section 3.3.6 treats them differently across daylight-saving
+    transitions: nominal days and weeks (`P1D`, `P1W`) follow the local calendar
+    (23 hours on spring-forward, 25 hours on fall-back, landing on the same
+    local wall-clock time), while hours, minutes, and seconds (`PT24H`, `PT2H`)
+    measure exact elapsed time in UTC. Combined durations such as `P1DT2H` add
+    nominal days in local wall-clock time first, then exact seconds in UTC.
+
+    Because `Duration` subclasses `datetime.timedelta`, callers expecting a
+    `timedelta` (`isinstance` checks, comparisons, hashing, and arithmetic)
+    continue to work. Plain `datetime.timedelta` values passed to
+    `add_duration` are treated as pure exact elapsed time.
+    """
+
+    __slots__ = ("elapsed_seconds", "has_time_part", "nominal_days")
+
+    nominal_days: int
+    """Signed count of nominal calendar days (weeks * 7 + days).
+
+    Added first in local wall-clock time so each day follows the calendar
+    across DST transitions rather than adding a fixed 24 hours.
+    """
+
+    elapsed_seconds: int
+    """Signed count of exact elapsed seconds (hours * 3600 + minutes * 60 + seconds).
+
+    Added in UTC after nominal days so time-based units always measure exact
+    elapsed time regardless of DST transitions.
+    """
+
+    has_time_part: bool
+    """True when the duration includes an RFC 5545 time part (`T...`).
+
+    Distinguishes day/week durations (`P1D`, `P0D`) from time durations
+    (`PT24H`, `P1DT0H`, `PT0S`) for `VALUE=DATE` validation (RFC 5545
+    Section 3.8.2.5) and zero-duration `.ics` serialization (`P0D` vs. `PT0S`).
+    """
+
+    def __new__(
+        cls,
+        nominal_days: int = 0,
+        elapsed_seconds: int = 0,
+        has_time_part: bool | None = None,
+    ) -> Self:
+        """Create a Duration from nominal calendar days and exact elapsed seconds.
+
+        Raises `TypeError` if `nominal_days` or `elapsed_seconds` is not an
+        `int` (booleans are rejected), or `ValueError` if they have opposite
+        signs or `has_time_part` is `False` with non-zero `elapsed_seconds`.
+        """
+        if (
+            isinstance(nominal_days, bool)
+            or not isinstance(nominal_days, int)
+            or isinstance(elapsed_seconds, bool)
+            or not isinstance(elapsed_seconds, int)
+        ):
+            raise TypeError("nominal_days and elapsed_seconds must be int values")
+        if (nominal_days > 0 and elapsed_seconds < 0) or (
+            nominal_days < 0 and elapsed_seconds > 0
+        ):
+            raise ValueError(
+                "nominal_days and elapsed_seconds must not have opposite signs"
+            )
+        if has_time_part is None:
+            has_time_part = elapsed_seconds != 0
+        elif elapsed_seconds != 0 and not has_time_part:
+            raise ValueError("has_time_part cannot be False when elapsed_seconds != 0")
+        obj = super().__new__(cls, days=nominal_days, seconds=elapsed_seconds)
+        obj.nominal_days = nominal_days
+        obj.elapsed_seconds = elapsed_seconds
+        obj.has_time_part = has_time_part
+        return obj
+
+    def __neg__(self) -> Self:
+        return type(self)(-self.nominal_days, -self.elapsed_seconds, self.has_time_part)
+
+    def __pos__(self) -> Self:
+        return self
+
+    def __abs__(self) -> Self:
+        if self.nominal_days < 0 or self.elapsed_seconds < 0:
+            return -self
+        return self
+
+    def __mul__(self, other: Any) -> Any:
+        if isinstance(other, int) and not isinstance(other, bool):
+            return type(self)(
+                self.nominal_days * other,
+                self.elapsed_seconds * other,
+                self.has_time_part,
+            )
+        return super().__mul__(other)
+
+    def __rmul__(self, other: Any) -> Any:
+        if isinstance(other, int) and not isinstance(other, bool):
+            return type(self)(
+                self.nominal_days * other,
+                self.elapsed_seconds * other,
+                self.has_time_part,
+            )
+        return super().__rmul__(other)
+
+    def __reduce_ex__(self, protocol: Any) -> tuple[Any, ...]:
+        return (
+            type(self),
+            (self.nominal_days, self.elapsed_seconds, self.has_time_part),
+        )
+
+    def __repr__(self) -> str:
+        return (
+            f"{type(self).__name__}("
+            f"nominal_days={self.nominal_days}, "
+            f"elapsed_seconds={self.elapsed_seconds}, "
+            f"has_time_part={self.has_time_part})"
+        )
+
+
+@overload
+def add_duration(
+    start: datetime.datetime,
+    duration: datetime.timedelta,
+    tzinfo: datetime.tzinfo | None = None,
+) -> datetime.datetime: ...
+
+
+@overload
+def add_duration(
+    start: datetime.date,
+    duration: datetime.timedelta,
+    tzinfo: datetime.tzinfo | None = None,
+) -> datetime.date: ...
+
+
+def add_duration(
+    start: datetime.date | datetime.datetime,
+    duration: datetime.timedelta,
+    tzinfo: datetime.tzinfo | None = None,
+) -> datetime.date | datetime.datetime:
+    """Add a duration to start, honoring RFC 5545 §3.3.6 across DST transitions.
+
+    For `Duration` values, nominal calendar days are added first in local
+    wall-clock time (folding spring-forward gaps forward) and exact elapsed
+    seconds are added second in UTC. Plain `datetime.timedelta` values are
+    added as exact elapsed time.
+
+    When `start` is a floating (naive) `datetime` and `tzinfo` is provided,
+    `start` is anchored in `tzinfo` before adding the duration and the
+    resulting timezone-aware `datetime` is returned.
+    """
+    if not isinstance(start, datetime.datetime):
+        return start + duration
+    if is_aware(start):
+        eff_tz: datetime.tzinfo | None = start.tzinfo
+        cur = start
+    elif tzinfo is not None:
+        eff_tz = tzinfo
+        cur = resolve_dst_gap(start.replace(tzinfo=tzinfo))
+    else:
+        eff_tz = None
+        cur = start
+
+    if isinstance(duration, Duration):
+        if duration.nominal_days:
+            cur = shift_wall_clock(
+                cur,
+                datetime.timedelta(days=duration.nominal_days),
+                None,
+                eff_tz,
+                fold=0,
+            )
+        if duration.elapsed_seconds:
+            elapsed = datetime.timedelta(seconds=duration.elapsed_seconds)
+            if eff_tz is not None:
+                cur = (cur.astimezone(datetime.UTC) + elapsed).astimezone(eff_tz)
+            else:
+                cur = cur + elapsed
+        return cur
+
+    if eff_tz is not None:
+        return (cur.astimezone(datetime.UTC) + duration).astimezone(eff_tz)
+    return cur + duration
+
+
+def _format_duration_parts(days: int, seconds: int, *, negative: bool) -> str:
+    """Format non-zero duration day/second counts as an RFC 5545 DURATION string."""
+    parts = ["-"] if negative else []
+    parts.append("P")
+    # RFC 5545 §3.3.6: dur-week cannot be combined with dur-date / dur-time.
+    if days > 0 and days % 7 == 0 and seconds == 0:
+        parts.append(f"{days // 7}W")
+        return "".join(parts)
+    if days > 0:
+        parts.append(f"{days}D")
+    if seconds != 0:
+        parts.append("T")
+        hours, rem = divmod(seconds, 3600)
+        minutes, secs = divmod(rem, 60)
+        if hours != 0:
+            parts.append(f"{hours}H")
+        if minutes != 0:
+            parts.append(f"{minutes}M")
+        if secs != 0:
+            parts.append(f"{secs}S")
+    return "".join(parts)
+
+
 @DATA_TYPE.register("DURATION")
 class DurationEncoder:
     """Class that can encode DURATION values."""
@@ -34,7 +247,7 @@ class DurationEncoder:
 
     @classmethod
     def __parse_property_value__(cls, prop: ParsedProperty) -> datetime.timedelta:
-        """Parse an RFC 5545 DURATION value into a datetime.timedelta.
+        """Parse an RFC 5545 DURATION value into a `Duration` (a `timedelta` subclass).
 
         Accepts bare `"P"` as `datetime.timedelta(0)` for backwards
         compatibility.
@@ -43,8 +256,8 @@ class DurationEncoder:
             raise ValueError(f"Expected ParsedProperty but was {prop}")
         if prop.value == "P":
             # Older versions of ical (<= 14.3.1) serialized timedelta(0) as bare "P" (#702).
-            # Accept it by default so persisted .ics files continue to load, while
-            # re-serializing as "PT0S".
+            # Accept it by default as plain timedelta(0) so persisted .ics files continue
+            # to load (including DATE components) while re-serializing as "PT0S".
             return datetime.timedelta(0)
         compat_enabled = get_parse_context().compat.duration
         match = DURATION_REGEX.fullmatch(prop.value)
@@ -67,51 +280,36 @@ class DurationEncoder:
             or (sign != "-" and "-" in prop.value[1:])
         ):
             raise ValueError(f"Expected value to match DURATION pattern: {prop.value}")
+        sign_mult = -1 if sign == "-" else 1
+        nominal_days = sign_mult * (int(weeks or 0) * 7 + int(days or 0))
+        elapsed_seconds = sign_mult * (
+            int(hours or 0) * 3600 + int(minutes or 0) * 60 + int(seconds or 0)
+        )
+        has_time_part = "T" in prop.value or any((hours, minutes, seconds))
         try:
-            result: datetime.timedelta = datetime.timedelta(
-                weeks=int(weeks or 0),
-                days=int(days or 0),
-                hours=int(hours or 0),
-                minutes=int(minutes or 0),
-                seconds=int(seconds or 0),
-            )
-            if sign == "-":
-                result = -result
+            return Duration(nominal_days, elapsed_seconds, has_time_part)
         except OverflowError as err:
             raise ValueError(f"Duration value out of range: {prop.value}") from err
-        return result
 
     @classmethod
     def __encode_property_json__(cls, duration: datetime.timedelta) -> str:
-        """Serialize a time delta as a DURATION ICS value."""
+        """Serialize a time delta or Duration as a DURATION ICS value."""
+        if isinstance(duration, Duration):
+            if duration.nominal_days == 0 and duration.elapsed_seconds == 0:
+                return "PT0S" if duration.has_time_part else "P0D"
+            return _format_duration_parts(
+                abs(duration.nominal_days),
+                abs(duration.elapsed_seconds),
+                negative=duration.nominal_days < 0 or duration.elapsed_seconds < 0,
+            )
         if duration == datetime.timedelta(0):
             return "PT0S"
-        parts = []
-        if duration < datetime.timedelta(days=0):
-            parts.append("-")
+        negative = duration < datetime.timedelta(0)
+        if negative:
             duration = -duration
-        parts.append("P")
-        days = duration.days
-        # RFC 5545 §3.3.6: dur-week cannot be combined with dur-date / dur-time.
-        if days > 0 and days % 7 == 0 and duration.seconds == 0:
-            parts.append(f"{days // 7}W")
-            return "".join(parts)
-        if days > 0:
-            parts.append(f"{days}D")
-        if duration.seconds != 0:
-            parts.append("T")
-            seconds = duration.seconds
-            hours = int(seconds / 3600)
-            seconds %= 3600
-            if hours != 0:
-                parts.append(f"{hours}H")
-            minutes = int(seconds / 60)
-            seconds %= 60
-            if minutes != 0:
-                parts.append(f"{minutes}M")
-            if seconds != 0:
-                parts.append(f"{seconds}S")
-        return "".join(parts)
+        return _format_duration_parts(
+            duration.days, duration.seconds, negative=negative
+        )
 
     @classmethod
     def __encode_property__(cls, value: Any) -> ParsedProperty | None:

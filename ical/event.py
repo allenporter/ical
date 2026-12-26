@@ -58,8 +58,9 @@ from .types import (
     Uri,
     RelatedTo,
 )
+from . import util
+from .types.duration import add_duration
 from .util import (
-    add_elapsed_duration,
     disambiguate_fall_back_end,
     dtstamp_factory,
     elapsed_duration,
@@ -339,7 +340,7 @@ class Event(ComponentModel):
     def end(self) -> datetime.datetime | datetime.date:
         """Return the end time for the event."""
         if self.duration is not None:
-            return add_elapsed_duration(self.start, self.duration)
+            return add_duration(self.start, self.duration)
         if self.dtend:
             return self.dtend
 
@@ -355,7 +356,7 @@ class Event(ComponentModel):
     @property
     def end_datetime(self) -> datetime.datetime:
         """Return the events end as a datetime in UTC."""
-        return normalize_datetime(self.end).astimezone(datetime.UTC)
+        return self.timespan.end_utc
 
     @property
     def computed_duration(self) -> datetime.timedelta:
@@ -379,8 +380,9 @@ class Event(ComponentModel):
         end cannot fail here the way `Alarm.trigger_times` allows for.
         """
         triggers: list[AlarmTrigger] = []
+        end = self.timespan.end
         for alarm in self.alarm:
-            times = alarm.trigger_times(self.start, self.end)
+            times = alarm.trigger_times(self.start, end)
             triggers.extend(AlarmTrigger(time=time, alarm=alarm) for time in times)
         triggers.sort(key=lambda trigger: to_utc(trigger.time))
         return triggers
@@ -388,11 +390,16 @@ class Event(ComponentModel):
     @property
     def timespan(self) -> Timespan:
         """Return a timespan representing the event start and end."""
-        return Timespan.of(self.start, self.end)
+        return self.timespan_of(util.local_timezone())
 
     def timespan_of(self, tzinfo: datetime.tzinfo) -> Timespan:
         """Return a timespan representing the event start and end."""
-        return Timespan.of(self.start, self.end, tzinfo)
+        end = (
+            add_duration(self.start, self.duration, tzinfo)
+            if self.duration is not None
+            else self.end
+        )
+        return Timespan.of(self.start, end, tzinfo)
 
     def starts_within(self, other: Event) -> bool:
         """Return True if this event starts while the other event is active."""

@@ -1,9 +1,7 @@
 """Live RFC 5545 §3.3.6 compliance tests for `I-W-025` (nominal vs. exact DURATION & floating DST).
 
-Pairs passing controls (non-DST days, UTC `P1D`/`PT24H`, aware `TZID` + exact
-`PT24H`/`PT2H`, and all-day `VALUE=DATE` durations) with burnable
-`@pytest.mark.xfail(strict=True)` tests targeting `#1051` across `Event`,
-`Todo`, `Period` (`RDATE;VALUE=PERIOD`), and recurring floating series under
+Verifies non-DST controls alongside DST transitions across `Event`, `Todo`,
+`Period` (`RDATE;VALUE=PERIOD`), and recurring floating series under
 `calendar.timeline_tz(caller_tz)`.
 """
 
@@ -246,15 +244,11 @@ def test_rfc5545_vtodo_non_dst_duration_control() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Burnable xfail(strict=True) tests for Issue #1051 (all 4 root causes)
+# DST & floating DURATION compliance tests (all 4 root causes from #1051)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.spec_invariant("I-W-025")
-@pytest.mark.xfail(
-    strict=True,
-    reason="Nominal P1D/P1W DURATION collapses to 24h/168h timedelta across DST (#1051)",
-)
 @pytest.mark.parametrize(
     ("uid", "dtstart_local", "duration", "expected_end"),
     [
@@ -319,10 +313,6 @@ def test_rfc5545_tzid_nominal_duration_across_dst(
 
 
 @pytest.mark.spec_invariant("I-W-025")
-@pytest.mark.xfail(
-    strict=True,
-    reason="VTODO nominal P1D DURATION collapses to 24h timedelta across DST (#1051)",
-)
 def test_rfc5545_vtodo_nominal_p1d_across_spring_forward() -> None:
     """Root cause 1 (#1051, VTODO): TZID=America/New_York 2026-03-08T00:00 + P1D yields 2026-03-09T00:00-04:00."""
     ics_before = (
@@ -346,10 +336,6 @@ def test_rfc5545_vtodo_nominal_p1d_across_spring_forward() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-025")
-@pytest.mark.xfail(
-    strict=True,
-    reason="Floating DATE-TIME + exact DURATION adds timedelta naively before caller_tz (#1051)",
-)
 @pytest.mark.parametrize(
     ("uid", "duration", "expected_elapsed"),
     [
@@ -398,10 +384,6 @@ def test_rfc5545_floating_exact_duration_across_fall_back(
 
 
 @pytest.mark.spec_invariant("I-W-025")
-@pytest.mark.xfail(
-    strict=True,
-    reason="Period.end_value collapses nominal P1D and evaluates floating PERIOD naively across DST (#1051)",
-)
 @pytest.mark.parametrize(
     ("uid", "dtstart_line", "rdate_line"),
     [
@@ -447,10 +429,6 @@ def test_rfc5545_rdate_period_duration_across_dst(
 
 
 @pytest.mark.spec_invariant("I-W-025")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RecurAdapter computes floating DTEND-DTSTART naively (3h30m) instead of caller_tz elapsed (2h30m) (#1051)",
-)
 def test_rfc5545_recurring_floating_dtstart_dtend_across_spring_forward() -> None:
     """Root cause 4 (#1051): Recurring floating 01:00..04:30 across spring-forward inherits 2h30m elapsed."""
     ics_before = (

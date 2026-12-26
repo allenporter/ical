@@ -11,6 +11,7 @@ from typing import Any, Generic, Self, TypeVar
 
 from ._iter_cache import _SupportsLt
 from .timespan import Timespan
+from .types.duration import Duration
 from .util import normalize_datetime, to_utc
 
 T = TypeVar("T")
@@ -151,9 +152,16 @@ class RecurIterable(SeekableIterable[T]):
             return cutoff
         # Subtract duration in UTC so DST transitions do not skew the elapsed lookback,
         # and keep the result in UTC to avoid round-tripping through custom tzinfo.fromutc().
+        # Pad nominal day durations by 1 day so fall-back or IDL transitions (>24h/day)
+        # never cause fast-forwarding to skip an in-progress occurrence.
         base = to_utc(cutoff) if cutoff.tzinfo is not None else cutoff
+        lookback = self._duration
+        if isinstance(lookback, Duration) and lookback.nominal_days > 0:
+            lookback = datetime.timedelta(
+                days=lookback.nominal_days + 1, seconds=lookback.elapsed_seconds
+            )
         try:
-            return base - self._duration
+            return base - lookback
         except OverflowError:
             return None
 

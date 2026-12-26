@@ -47,6 +47,7 @@ from .types.data_types import (
     get_property_spec,
     serialize_field,
 )
+from .types.duration import Duration
 from .types.extra import ExtraComponent, encode_extra_component, parse_extra_component
 from .types.period import Period
 from .util import (
@@ -189,11 +190,15 @@ def validate_until_dtstart(self: ModelT) -> ModelT:
 
 def validate_duration_unit(self: ModelV) -> ModelV:
     """Validate the duration is the appropriate units."""
-    if not (duration := self.duration):
+    if (duration := self.duration) is None:
         return self
     dtstart = self.dtstart
-    if type(dtstart) is datetime.date and duration.seconds != 0:
-        raise ValueError("Event with start date expects duration in days only")
+    if type(dtstart) is datetime.date:
+        if isinstance(duration, Duration):
+            if duration.has_time_part:
+                raise ValueError("Event with start date expects duration in days only")
+        elif duration.seconds != 0:
+            raise ValueError("Event with start date expects duration in days only")
     if duration < datetime.timedelta(seconds=0):
         raise ValueError(f"Expected duration to be positive but was {duration}")
     return self

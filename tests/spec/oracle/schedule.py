@@ -12,7 +12,11 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .canonical import canonical_temporal_list, canonical_temporal_str
-from .duration import coerce_duration_for_date, parse_rfc5545_duration
+from .duration import (
+    ParsedDuration,
+    coerce_duration_for_date,
+    parse_rfc5545_duration,
+)
 from .policy import StoreError
 from .temporal import (
     ParsedTemporal,
@@ -220,10 +224,12 @@ def adapted_rrule_for_anchor(
     return rrule_str
 
 
-def compute_component_duration(comp: dict[str, Any]) -> datetime.timedelta | None:
-    """Compute physical elapsed duration of comp from DURATION or DTEND/DUE across DST."""
+def compute_component_duration(
+    comp: dict[str, Any],
+) -> ParsedDuration | datetime.timedelta | None:
+    """Compute duration of comp from DURATION or DTEND/DUE across DST."""
     if comp.get("duration") is not None:
-        return parse_rfc5545_duration(comp["duration"]).delta
+        return parse_rfc5545_duration(comp["duration"])
     dtstart_raw = comp.get("dtstart")
     end_raw = comp.get("dtend") or comp.get("due")
     if not dtstart_raw or not end_raw:
@@ -238,7 +244,7 @@ def compute_component_duration(comp: dict[str, Any]) -> datetime.timedelta | Non
 def shift_comp_end_or_due(
     comp: dict[str, Any],
     patch: dict[str, Any],
-    orig_dur: datetime.timedelta | None,
+    orig_dur: ParsedDuration | datetime.timedelta | None,
 ) -> None:
     """Shift dtend/due (or coerce duration for DATE) when dtstart changes."""
     if (
@@ -330,7 +336,7 @@ def _promote_early_rdate_start(
     target_seg: dict[str, Any],
     surviving_rdates: list[str],
     pt_seg_start: ParsedTemporal,
-    orig_dur: datetime.timedelta | None,
+    orig_dur: ParsedDuration | datetime.timedelta | None,
 ) -> None:
     """Promote earliest surviving RDATE to DTSTART when original DTSTART >= split_cmp."""
     ordered = sorted(
