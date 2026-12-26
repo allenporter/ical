@@ -1338,11 +1338,12 @@ def test_default_from_ics_ignores_stray_root_component() -> None:
     ],
 )
 def test_strict_from_ics_rejects_invalid_envelopes(content: str, match: str) -> None:
-    """strict=True rejects empty streams, bad roots, and unknown VCALENDAR entries."""
-    with pytest.raises(CalendarParseError, match=match):
-        CalendarStream.from_ics(content, strict=True)
-    with pytest.raises(CalendarParseError, match=match):
-        IcsCalendarStream.calendar_from_ics(content, strict=True)
+    """CompatOptions.strict() rejects empty streams, bad roots, and invalid envelopes."""
+    with with_compat_options(CompatOptions.strict()):
+        with pytest.raises(CalendarParseError, match=match):
+            CalendarStream.from_ics(content)
+        with pytest.raises(CalendarParseError, match=match):
+            IcsCalendarStream.calendar_from_ics(content)
 
 
 _STRICT_VALID_ICS = textwrap.dedent(
@@ -1362,29 +1363,53 @@ _STRICT_VALID_ICS = textwrap.dedent(
 
 
 def test_strict_from_ics_accepts_valid_calendar() -> None:
-    """strict=True accepts a valid VCALENDAR with unknown properties."""
-    calendar = IcsCalendarStream.calendar_from_ics(_STRICT_VALID_ICS, strict=True)
+    """CompatOptions.strict() accepts a valid VCALENDAR with unknown properties."""
+    with with_compat_options(CompatOptions.strict()):
+        calendar = IcsCalendarStream.calendar_from_ics(_STRICT_VALID_ICS)
     assert [e.summary for e in calendar.timeline] == ["Strict Event"]
     assert calendar.extras == [ExtraProperty(name="x-wr-calname", value="Work")]
 
 
 def test_strict_from_ics_multiple_calendars() -> None:
-    """strict=True accepts multi-calendar streams only via CalendarStream.from_ics."""
+    """CompatOptions.strict() accepts multi-calendar streams only via CalendarStream.from_ics."""
     multi_ics = f"{_STRICT_VALID_ICS}\n{_STRICT_VALID_ICS}\n"
-    stream = CalendarStream.from_ics(multi_ics, strict=True)
-    assert len(stream.calendars) == 2
-    with pytest.raises(CalendarParseError, match="more than one calendar"):
-        IcsCalendarStream.calendar_from_ics(multi_ics, strict=True)
+    with with_compat_options(CompatOptions.strict()):
+        stream = CalendarStream.from_ics(multi_ics)
+        assert len(stream.calendars) == 2
+        with pytest.raises(CalendarParseError, match="more than one calendar"):
+            IcsCalendarStream.calendar_from_ics(multi_ics)
+
+
+def test_strict_preset_enforces_both_stream_and_uid() -> None:
+    """CompatOptions.strict() enforces both strict stream rules and required UID."""
+    missing_uid_ics = (
+        "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+        "BEGIN:VEVENT\nDTSTART:20260101T100000Z\nEND:VEVENT\nEND:VCALENDAR\n"
+    )
+    with (
+        pytest.raises(CalendarParseError, match="UID is required"),
+        with_compat_options(CompatOptions.strict()),
+    ):
+        IcsCalendarStream.calendar_from_ics(missing_uid_ics)
+
+    # Toggling only allow_lenient_stream=False keeps default UID synthesis.
+    with with_compat_options(CompatOptions(allow_lenient_stream=False)):
+        cal = IcsCalendarStream.calendar_from_ics(missing_uid_ics)
+    assert cal.events[0].uid
 
 
 def test_strict_from_ics_composes_with_allow_partial_parse() -> None:
-    """strict=True still rejects unknown components while partial parse skips bad events."""
+    """CompatOptions.strict() still rejects unknown components while partial parse skips bad events."""
     unknown_ics = (
         "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
         "BEGIN:VPOLL\nEND:VPOLL\nEND:VCALENDAR\n"
     )
-    with pytest.raises(CalendarParseError, match="VPOLL"), allow_partial_parse():
-        IcsCalendarStream.calendar_from_ics(unknown_ics, strict=True)
+    with (
+        pytest.raises(CalendarParseError, match="VPOLL"),
+        allow_partial_parse(),
+        with_compat_options(CompatOptions.strict()),
+    ):
+        IcsCalendarStream.calendar_from_ics(unknown_ics)
 
     bad_event_ics = (
         "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
@@ -1393,13 +1418,13 @@ def test_strict_from_ics_composes_with_allow_partial_parse() -> None:
         "DTEND:20260101T110000Z\nSUMMARY:Good\nEND:VEVENT\n"
         "END:VCALENDAR\n"
     )
-    with allow_partial_parse():
-        calendar = IcsCalendarStream.calendar_from_ics(bad_event_ics, strict=True)
+    with allow_partial_parse(), with_compat_options(CompatOptions.strict()):
+        calendar = IcsCalendarStream.calendar_from_ics(bad_event_ics)
     assert [e.summary for e in calendar.timeline] == ["Good"]
 
 
 def test_strict_from_ics_allow_partial_parse_rejects_missing_version() -> None:
-    """strict=True still rejects missing VERSION when allow_partial_parse() is active."""
+    """CompatOptions.strict() still rejects missing VERSION when allow_partial_parse() is active."""
     missing_version_ics = (
         "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\n"
         "BEGIN:VEVENT\nUID:good\nDTSTART:20260101T100000Z\nEND:VEVENT\n"
@@ -1408,8 +1433,9 @@ def test_strict_from_ics_allow_partial_parse_rejects_missing_version() -> None:
     with (
         pytest.raises(CalendarParseError, match="VERSION property is required"),
         allow_partial_parse(),
+        with_compat_options(CompatOptions.strict()),
     ):
-        IcsCalendarStream.calendar_from_ics(missing_version_ics, strict=True)
+        IcsCalendarStream.calendar_from_ics(missing_version_ics)
 
 
 def test_strict_from_ics_allow_partial_parse_preserves_top_level_x_comp() -> None:
@@ -1422,8 +1448,8 @@ def test_strict_from_ics_allow_partial_parse_preserves_top_level_x_comp() -> Non
         "DTEND:20260101T110000Z\nSUMMARY:Good\nEND:VEVENT\n"
         "END:VCALENDAR\n"
     )
-    with allow_partial_parse():
-        calendar = IcsCalendarStream.calendar_from_ics(ics, strict=True)
+    with allow_partial_parse(), with_compat_options(CompatOptions.strict()):
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
     assert [e.summary for e in calendar.timeline] == ["Good"]
     assert calendar.extra_components == [
         ExtraComponent(
@@ -1440,9 +1466,10 @@ def test_strict_from_ics_allow_partial_parse_preserves_top_level_x_comp() -> Non
     ],
 )
 def test_strict_from_ics_accepts_valid_version_forms(version_line: str) -> None:
-    """strict=True accepts VERSION:2.0 with lowercase property names or extra params."""
+    """CompatOptions.strict() accepts VERSION:2.0 with lowercase names or extra params."""
     ics = f"BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\n{version_line}END:VCALENDAR\n"
-    calendar = IcsCalendarStream.calendar_from_ics(ics, strict=True)
+    with with_compat_options(CompatOptions.strict()):
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
     assert calendar.version == "2.0"
 
 
@@ -1498,18 +1525,19 @@ def test_default_from_ics_keeps_lenient_version_handling(
 def test_strict_from_ics_accepts_and_roundtrips_top_level_x_comp(
     x_comp_block: str, expected_extra: ExtraComponent
 ) -> None:
-    """strict=True accepts RFC 5545 §3.6 top-level x-comp blocks and preserves them."""
+    """CompatOptions.strict() accepts RFC 5545 §3.6 top-level x-comp blocks and preserves them."""
     ics = (
         "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//example//1.2.3\r\n"
         f"{x_comp_block}"
         "END:VCALENDAR\r\n"
     )
-    calendar = IcsCalendarStream.calendar_from_ics(ics, strict=True)
-    assert calendar.extra_components == [expected_extra]
-    roundtripped = IcsCalendarStream.calendar_to_ics(
-        calendar, options=EncodeOptions(crlf=True)
-    )
-    reparsed = IcsCalendarStream.calendar_from_ics(roundtripped, strict=True)
+    with with_compat_options(CompatOptions.strict()):
+        calendar = IcsCalendarStream.calendar_from_ics(ics)
+        assert calendar.extra_components == [expected_extra]
+        roundtripped = IcsCalendarStream.calendar_to_ics(
+            calendar, options=EncodeOptions(crlf=True)
+        )
+        reparsed = IcsCalendarStream.calendar_from_ics(roundtripped)
     assert reparsed.extra_components == [expected_extra]
 
 

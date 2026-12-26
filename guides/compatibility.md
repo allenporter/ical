@@ -45,7 +45,7 @@ If you want to call `calendar_from_url()` directly with a fixed set of compatibi
 
 The table below summarizes every flag in `ical.parse_context.CompatOptions` and how `enable_compat_mode()` configures it.
 
-| Quirk | Strict Mode | Compat Mode (`PRODID`-Scoped?) | Tradeoff |
+| Quirk | Default Mode | Compat Mode (`PRODID`-Scoped?) | Tradeoff |
 | --- | --- | --- | --- |
 | All-day `DTEND == DTSTART` (`same_day_dtend`) | Parses as zero-length `DATE` event | Shifts `DTEND` forward by 1 day (All) | Turns an explicit zero-day `DATE` span into a 1-day event |
 | `DTEND` earlier than `DTSTART` (`inverted_dtend`) | Raises `CalendarParseError` | Drops `dtend` and logs warning (All) | Event falls back to RFC 5545 no-`DTEND` default (1 day or instant) |
@@ -60,6 +60,8 @@ The table below summarizes every flag in `ical.parse_context.CompatOptions` and 
 | Unrecognized custom `TZID` (`allow_invalid_timezones`) | Raises `CalendarParseError` | Falls back to naive `datetime` (`tzinfo=None`) (**Exchange only**) | Drops timezone info; event becomes floating local time |
 | Midnight `RECURRENCE-ID` on timed exception (`exchange_midnight_recurrence_id`) | Parses as-is (duplicate on timeline) | Infers original start time from master rule (**Exchange only**) | Heuristic rewrite; skipped for ambiguous or non-daily-or-slower series |
 | `DATE-TIME` `DTSTART` with `DATE` `UNTIL` (`dtstart_until`) | Coerced by default | Legacy no-op (not set) | No difference between strict and compat mode |
+| Missing `UID` on `VEVENT`/`VTODO`/`VJOURNAL`/`VFREEBUSY` (`allow_missing_uid`) | Synthesizes a UUID by default (`True`) | Unchanged | Set to `False` (or use `CompatOptions.strict()`) to reject missing or blank `UID`s |
+| Empty stream, stray root, missing/non-`2.0` `VERSION`, or unknown sub-components (`allow_lenient_stream`) | Accepted by default (`True`) | Unchanged | Set to `False` (or use `CompatOptions.strict()`) to enforce strict RFC 5545 envelope and component rules |
 
 ## How `ical.compat` Works
 
@@ -99,6 +101,16 @@ assert calendar.events[0].start.tzinfo is None
 ```
 
 Individual wrapper context managers also exist in `ical/compat/` (such as `enable_extended_timezones`, `enable_same_day_dtend_compat`, and `enable_duration_compat`) for callers that already import them.
+
+To disable every relaxation at once (including the two default-enabled flags, `allow_missing_uid` and `allow_lenient_stream`), pass `CompatOptions.strict()` to `with_compat_options()`:
+
+```python
+from ical.calendar_stream import IcsCalendarStream
+from ical.compat import CompatOptions, with_compat_options
+
+with with_compat_options(CompatOptions.strict()):
+    calendar = IcsCalendarStream.calendar_from_ics(ics_content)
+```
 
 ## Detailed Breakdown of Compatibility Fixups
 
