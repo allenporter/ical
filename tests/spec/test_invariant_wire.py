@@ -1361,3 +1361,67 @@ def test_corpus_event_timeline_invariants_and_roundtrip(
             for ev in cal2.timeline_tz(tz).overlapping(window_start, horizon_end)
         ]
         assert occs_after == occs_before, f"{fixture_path} [{tz_name}] round-trip"
+
+
+@pytest.mark.spec_invariant("I-W-001", "I-W-002", "I-W-003", "I-W-004", "I-W-005")
+def test_wire_invariants_strict_top_level_x_comp_roundtrip() -> None:
+    """I-W-001..005: strict=True accepts top-level RFC 5545 §3.6 x-comp and round-trips cleanly."""
+    ics_in = (
+        "BEGIN:VCALENDAR\r\n"
+        "PRODID:-//Spec//EN\r\n"
+        "VERSION:2.0\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:ev-xcomp\r\n"
+        "DTSTAMP:20250501T090000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "END:VEVENT\r\n"
+        "BEGIN:X-CUSTOM\r\n"
+        "X-FLAG:enabled\r\n"
+        "END:X-CUSTOM\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics_in, strict=True)
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    pair = WirePair(ics_before=ics_in, ics_after=ics_out)
+    for inv in (
+        _INV_WIRE_ABNF,
+        _INV_PARAMS_PRESERVED,
+        _INV_ROUNDTRIP_IDEMPOTENT,
+        _INV_TEXT_ESCAPING,
+        _INV_CALENDAR_NESTING,
+    ):
+        errors = run_wire_check(inv, pair)
+        assert not errors, f"{inv.id}: {errors}"
+
+
+@pytest.mark.spec_invariant("I-W-005")
+@pytest.mark.parametrize(
+    "bad_ics",
+    [
+        pytest.param(
+            "BEGIN:VCALENDAR\r\nPRODID:-//Spec//EN\r\n"
+            "BEGIN:VEVENT\r\nUID:s1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+            id="missing-version",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\r\nPRODID:-//Spec//EN\r\nVERSION:2.0\r\nVERSION:2.0\r\n"
+            "END:VCALENDAR\r\n",
+            id="duplicate-version",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\r\nPRODID:-//Spec//EN\r\nVERSION:1.0\r\nEND:VCALENDAR\r\n",
+            id="non-2-0-version",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\n"
+            "BEGIN:X-CUSTOM\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nEND:VALARM\r\n"
+            "END:X-CUSTOM\r\nEND:VCALENDAR\r\n",
+            id="valarm-nested-inside-x-component",
+        ),
+    ],
+)
+def test_wire_invariant_i_w_005_strict_rejects_invalid_inputs(bad_ics: str) -> None:
+    """I-W-005: strict=True rejects VERSION violations and core components nested inside x-comp."""
+    assert run_wire_check(_INV_CALENDAR_NESTING, WirePair(ics_after=bad_ics))
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(bad_ics, strict=True)
