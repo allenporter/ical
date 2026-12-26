@@ -272,8 +272,9 @@ class GenericStore(Generic[_T]):
         `ical.timezone.Timezone` needed to fully specify the time information
         when encoded. Custom `IcsTimezoneInfo` timezones are added to the
         calendar automatically if not already present. Fixed-offset
-        `datetime.timezone` values other than UTC raise `StoreError`; convert
-        them to `datetime.UTC` or an IANA `zoneinfo.ZoneInfo`.
+        `datetime.timezone` values other than UTC on item datetimes raise
+        `StoreError`; convert them to `datetime.UTC` or an IANA
+        `zoneinfo.ZoneInfo`.
         """
         update: dict[str, Any] = {}
         if not item.created:
@@ -284,7 +285,15 @@ class GenericStore(Generic[_T]):
             if item.due:
                 update["dtstart"] = item.due - datetime.timedelta(days=1)
             else:
-                update["dtstart"] = datetime.datetime.now(tz=self._tzinfo)
+                # local_timezone() returns a fixed-offset datetime.timezone;
+                # normalize fixed offsets to UTC so the store's synthesized
+                # DTSTART stays RFC 5545 serializable without a VTIMEZONE.
+                synth_tz = (
+                    datetime.UTC
+                    if isinstance(self._tzinfo, datetime.timezone)
+                    else self._tzinfo
+                )
+                update["dtstart"] = datetime.datetime.now(tz=synth_tz)
         if (
             isinstance(item, Todo)
             and not item.completed
@@ -1108,7 +1117,13 @@ class TodoStore(GenericStore[Todo]):
         tzinfo: datetime.tzinfo | None = None,
         dtstamp_fn: Callable[[], datetime.datetime] | None = None,
     ):
-        """Initialize the TodoStore."""
+        """Initialize the TodoStore.
+
+        `tzinfo` is used when synthesizing a missing `dtstart` for an undated
+        todo (defaulting to the host local timezone). Fixed-offset
+        `datetime.timezone` values are normalized to `datetime.UTC` so the
+        synthesized `dtstart` can be encoded without a `VTIMEZONE`.
+        """
         super().__init__(
             calendar.todos,
             calendar.timezones,
