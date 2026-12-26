@@ -29,7 +29,7 @@ from pydantic import (
 )
 
 
-from ._iter_rrule import FirstOccurrenceIterable, build_rrule
+from ._iter_rrule import build_rrule, rule_is_expandable
 from .component import ComponentModel
 from .iter import (
     CachedTransitionTimeline,
@@ -134,16 +134,16 @@ class Observance(ComponentModel):
         if is_dateutil_expandable(rrule.rscale, rrule.skip, rrule.by_month):
             # Kept on `Recur.as_rrule` so these rules' errors are unchanged.
             rule = rrule.as_rrule(self.start_datetime)
-        else:
+        elif rule_is_expandable(rrule):
             rule = build_rrule(rrule, self.start_datetime)
-            if isinstance(rule, FirstOccurrenceIterable):
-                # Yielding only the first onset would freeze the zone's offset.
-                # A ValueError becomes a `CalendarParseError` when the zone is
-                # resolved while parsing a calendar.
-                raise ValueError(
-                    f"Cannot expand the RSCALE={rrule.rscale} rule of a VTIMEZONE "
-                    "observance"
-                )
+        else:
+            # Yielding only the first onset would freeze the zone's offset.
+            # A ValueError becomes a `CalendarParseError` when the zone is
+            # resolved while parsing a calendar.
+            raise ValueError(
+                f"Cannot expand the RSCALE={rrule.rscale} rule of a VTIMEZONE "
+                "observance"
+            )
         return RulesetIterable(self.start_datetime, [rule], self.rdate, [])
 
     @field_validator("dtstart")

@@ -222,7 +222,7 @@ def _weekday_position(
     return elapsed // 7 + 1, -((length - 1 - elapsed) // 7 + 1)
 
 
-def _month_days(
+def _expand_month(
     rule: Recur,
     seed: CalendarDate,
     dates: Sequence[datetime.date],
@@ -301,7 +301,7 @@ def _period_days(
                 if (
                     resolved := _resolve_month(month, available, rule.skip)
                 ) is not None:
-                    dates |= _month_days(
+                    dates |= _expand_month(
                         rule,
                         seed,
                         _month_dates(system, year, resolved),
@@ -330,6 +330,8 @@ def _filtered_days(
     A calendar month in which no day matched counts as an empty period.
     """
     months = {_month_value(month) for month in rule.by_month}
+    # BYMONTH and BYMONTHDAY only filter existing days here, so no invalid
+    # date arises for SKIP to move (RFC 7529 section 4.1).
     gregorian = rule.model_copy(
         update={
             "rscale": None,
@@ -342,7 +344,9 @@ def _filtered_days(
     )
     empty_periods = 0
     current: tuple[int, MonthValue] | None = None
-    for value in gregorian.as_rrule(dtstart):
+    # The caller caches the filtered days, so dateutil need not keep every
+    # unfiltered day of a sparse rule.
+    for value in gregorian.as_rrule(dtstart).replace(cache=False):
         day = value.date()
         date = system.to_calendar(day)
         if (date.year, date.month) != current:
