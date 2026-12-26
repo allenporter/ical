@@ -43,6 +43,7 @@ from pydantic import Field
 
 from .calendar import Calendar
 from .component import ComponentModel
+from .parse_context import get_parse_context
 from .parsing.component import (
     EncodeOptions,
     encode_content,
@@ -90,28 +91,23 @@ class CalendarStream(ComponentModel):
     calendars: list[Calendar] = Field(alias="vcalendar", default_factory=list)
 
     @classmethod
-    def from_ics(cls, content: str, *, strict: bool = False) -> CalendarStream:
+    def from_ics(cls, content: str) -> CalendarStream:
         """Factory method to create a new instance from an rfc5545 iCalendar content.
 
-        When `strict=True`, raise `CalendarParseError` if the stream is empty,
-        contains a non-`VCALENDAR` root component, omits or duplicates
-        `VERSION` or uses a value other than `"2.0"`, contains a
-        component-named property, or contains an unrecognized sub-component.
-        Top-level `VCALENDAR` `X-*` extension components (RFC 5545 `x-name`)
-        are accepted and preserved in `Calendar.extra_components` unless they
-        contain nested modeled or invalidly named components. This check
-        composes with `allow_partial_parse()`, which only skips malformed
-        known components.
+        To reject empty streams, non-`VCALENDAR` roots, missing or non-`"2.0"`
+        `VERSION`, component-named properties, and unrecognized sub-components
+        (other than valid top-level `VCALENDAR` `X-*` extension components),
+        parse inside `with_compat_options(CompatOptions.strict())` or set
+        `CompatOptions(allow_lenient_stream=False)`.
         """
+        strict = not get_parse_context().compat.allow_lenient_stream
         components = parse_content(content)
         if strict and not components:
             raise CalendarParseError("Calendar stream is empty")
         calendars: list[Calendar] = []
         for component in components:
             if component.name == "vcalendar":
-                calendars.append(
-                    Calendar._from_parsed_component(component, strict=strict)
-                )
+                calendars.append(Calendar._from_parsed_component(component))
             elif strict:
                 raise CalendarParseError(
                     f"Unsupported component {component.name.upper()} inside STREAM"
@@ -222,12 +218,9 @@ class IcsCalendarStream(CalendarStream):
     """A calendar stream that supports parsing and encoding ICS."""
 
     @classmethod
-    def calendar_from_ics(cls, content: str, *, strict: bool = False) -> Calendar:
-        """Load a single calendar from an ics string.
-
-        See `from_ics` for details on `strict=True`.
-        """
-        stream = cls.from_ics(content, strict=strict)
+    def calendar_from_ics(cls, content: str) -> Calendar:
+        """Load a single calendar from an ics string."""
+        stream = cls.from_ics(content)
         return cls._single_calendar(stream)
 
     @classmethod

@@ -34,7 +34,7 @@ import pytest
 from ical.alarm import Alarm
 from ical.calendar import Calendar
 from ical.calendar_stream import EncodeOptions, IcsCalendarStream
-from ical.compat import enable_compat_mode
+from ical.compat import CompatOptions, enable_compat_mode, with_compat_options
 from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.freebusy import FreeBusy
@@ -1365,7 +1365,7 @@ def test_corpus_event_timeline_invariants_and_roundtrip(
 
 @pytest.mark.spec_invariant("I-W-001", "I-W-002", "I-W-003", "I-W-004", "I-W-005")
 def test_wire_invariants_strict_top_level_x_comp_roundtrip() -> None:
-    """I-W-001..005: strict=True accepts top-level RFC 5545 §3.6 x-comp and round-trips cleanly."""
+    """I-W-001..005: CompatOptions.strict() accepts top-level RFC 5545 §3.6 x-comp and round-trips."""
     ics_in = (
         "BEGIN:VCALENDAR\r\n"
         "PRODID:-//Spec//EN\r\n"
@@ -1380,7 +1380,8 @@ def test_wire_invariants_strict_top_level_x_comp_roundtrip() -> None:
         "END:X-CUSTOM\r\n"
         "END:VCALENDAR\r\n"
     )
-    cal = IcsCalendarStream.calendar_from_ics(ics_in, strict=True)
+    with with_compat_options(CompatOptions.strict()):
+        cal = IcsCalendarStream.calendar_from_ics(ics_in)
     ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
     pair = WirePair(ics_before=ics_in, ics_after=ics_out)
     for inv in (
@@ -1421,7 +1422,10 @@ def test_wire_invariants_strict_top_level_x_comp_roundtrip() -> None:
     ],
 )
 def test_wire_invariant_i_w_005_strict_rejects_invalid_inputs(bad_ics: str) -> None:
-    """I-W-005: strict=True rejects VERSION violations and core components nested inside x-comp."""
+    """I-W-005: CompatOptions.strict() rejects VERSION violations and core components in x-comp."""
     assert run_wire_check(_INV_CALENDAR_NESTING, WirePair(ics_after=bad_ics))
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics, strict=True)
+    with (
+        pytest.raises(CalendarParseError),
+        with_compat_options(CompatOptions.strict()),
+    ):
+        IcsCalendarStream.calendar_from_ics(bad_ics)

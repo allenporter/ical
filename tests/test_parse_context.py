@@ -19,11 +19,26 @@ def test_default_parse_context_compat_defaults() -> None:
     ctx = get_parse_context()
     assert ctx.compat == CompatOptions.defaults()
     assert ctx.compat.allow_missing_uid is True
+    assert ctx.compat.allow_lenient_stream is True
     assert all(
         getattr(ctx.compat, f.name) is False
         for f in dataclasses.fields(CompatOptions)
-        if f.name != "allow_missing_uid"
+        if f.name not in ("allow_missing_uid", "allow_lenient_stream")
     )
+
+
+def test_compat_options_strict_disables_every_flag() -> None:
+    """CompatOptions.strict() sets every flag to False and overrides outer compat scopes."""
+    strict = CompatOptions.strict()
+    assert all(
+        getattr(strict, f.name) is False for f in dataclasses.fields(CompatOptions)
+    )
+    with with_compat_options(CompatOptions(duration=True, allow_invalid_dates=True)):
+        with with_compat_options(CompatOptions.strict()) as ctx:
+            assert ctx.compat == strict
+        assert get_parse_context().compat.duration is True
+        assert get_parse_context().compat.allow_lenient_stream is True
+    assert get_parse_context().compat == CompatOptions.defaults()
 
 
 @pytest.mark.parametrize(

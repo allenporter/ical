@@ -520,10 +520,9 @@ class ComponentModel(BaseModel):
         return result
 
     @classmethod
-    def _component_to_dict(
-        cls, component: ParsedComponent, *, strict: bool
-    ) -> dict[str, Any]:
+    def _component_to_dict(cls, component: ParsedComponent) -> dict[str, Any]:
         """Convert a ParsedComponent tree into a Pydantic input dict for this model."""
+        strict = not get_parse_context().compat.allow_lenient_stream
         child_models = cls._component_fields()
         result: dict[str, Any] = {}
         for prop in component.properties:
@@ -538,7 +537,7 @@ class ComponentModel(BaseModel):
         for subcomponent in component.components:
             if child_cls := child_models.get(subcomponent.name):
                 result.setdefault(subcomponent.name, []).append(
-                    child_cls._component_to_dict(subcomponent, strict=strict)
+                    child_cls._component_to_dict(subcomponent)
                 )
             elif strict:
                 raise CalendarParseError(

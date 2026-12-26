@@ -225,16 +225,16 @@ class Calendar(ComponentModel):
         return frozenset(names)
 
     @classmethod
-    def _from_parsed_component(
-        cls, component: ParsedComponent, *, strict: bool = False
-    ) -> Self:
+    def _from_parsed_component(cls, component: ParsedComponent) -> Self:
         """Parse a VCALENDAR ParsedComponent with two-pass timezone resolution.
 
         Parses VTIMEZONE components once into Timezone objects before validating
         child components inside with_timezones, so date-time decoders resolve
         TZID parameters without mutating the parsed property tree.
         """
-        skip_invalid = get_parse_context().skip_invalid_components
+        ctx = get_parse_context()
+        skip_invalid = ctx.skip_invalid_components
+        strict = not ctx.compat.allow_lenient_stream
         child_models = cls._component_fields()
         if skip_invalid:
             for prop in component.properties:
@@ -262,7 +262,7 @@ class Calendar(ComponentModel):
                     components=other_comps,
                 )
 
-        data = cls._component_to_dict(parsed_component, strict=strict)
+        data = cls._component_to_dict(parsed_component)
         if x_comps:
             data["extra_components"] = [parse_extra_component(c) for c in x_comps]
         vtimezone_val = data.get("vtimezone")
