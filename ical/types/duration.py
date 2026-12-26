@@ -28,19 +28,53 @@ COMPAT_DURATION_REGEX = re.compile(
 
 
 class Duration(datetime.timedelta):
-    """An RFC 5545 DURATION preserving nominal calendar days and exact elapsed seconds.
+    """An RFC 5545 `DURATION` that preserves nominal calendar days and exact elapsed seconds.
 
-    Subclasses `datetime.timedelta` for full compatibility with callers expecting
-    a `timedelta`, while retaining the RFC 5545 §3.3.6 distinction between
-    nominal days/weeks (added in local wall-clock time) and exact
-    hours/minutes/seconds (added in elapsed UTC time).
+    Python's `datetime.timedelta` collapses days and hours into the same value
+    (`timedelta(days=1) == timedelta(hours=24)`), which loses the RFC 5545 §3.3.6
+    distinction between nominal durations and exact elapsed durations across
+    daylight-saving transitions:
+
+    - **Nominal days** (`P1D`, `P1W`) follow the local calendar. Adding `P1D`
+      across a spring-forward transition spans 23 elapsed hours, and across a
+      fall-back transition spans 25 elapsed hours, landing on the same local
+      wall-clock time the next day.
+    - **Exact elapsed seconds** (`PT24H`, `PT2H`, `PT30M`) measure physical
+      elapsed time in UTC. Adding `PT24H` always spans 24 elapsed hours, even
+      when the local clock shifts forward or backward.
+    - **Combined durations** (`P1DT2H`) add `nominal_days` in local wall-clock
+      time first, then `elapsed_seconds` in UTC.
+
+    `Duration` subclasses `datetime.timedelta`, so callers expecting a
+    `timedelta` (`isinstance(..., timedelta)`, comparisons, hashing, and
+    arithmetic) continue to work. Plain `datetime.timedelta` values passed to
+    `add_duration` are treated as pure exact elapsed time.
     """
 
     __slots__ = ("elapsed_seconds", "has_time_part", "nominal_days")
 
     nominal_days: int
+    """Signed count of nominal calendar days (weeks * 7 + days).
+
+    Added first in local wall-clock time when evaluating a duration with
+    `add_duration`, so each day follows the calendar across DST transitions
+    (23 hours on spring-forward, 25 hours on fall-back).
+    """
+
     elapsed_seconds: int
+    """Signed count of exact elapsed seconds (hours * 3600 + minutes * 60 + seconds).
+
+    Added second in UTC after `nominal_days`, always measuring exact physical
+    elapsed time regardless of DST transitions.
+    """
+
     has_time_part: bool
+    """Whether the duration carried an RFC 5545 time part (`T...`).
+
+    Used to distinguish `dur-day`/`dur-week` values (`P1D`, `P0D`) from
+    `dur-time` or mixed values (`PT24H`, `P1DT0H`, `PT0S`) for `VALUE=DATE`
+    validation (RFC 5545 §3.8.2.5) and lossless `.ics` serialization.
+    """
 
     def __new__(
         cls,
@@ -48,7 +82,25 @@ class Duration(datetime.timedelta):
         elapsed_seconds: int = 0,
         has_time_part: bool | None = None,
     ) -> Self:
-        """Create a Duration with nominal calendar days and exact elapsed seconds."""
+        """Create a `Duration` from nominal calendar days and exact elapsed seconds.
+
+        Args:
+            nominal_days: Signed calendar days (weeks * 7 + days) to add in
+                local wall-clock time.
+            elapsed_seconds: Signed exact seconds to add in UTC after
+                `nominal_days`. Must not have the opposite sign of
+                `nominal_days`.
+            has_time_part: Whether the duration includes a `T...` time part.
+                Defaults to `elapsed_seconds != 0`; cannot be `False` when
+                `elapsed_seconds` is non-zero.
+
+        Raises:
+            TypeError: If `nominal_days` or `elapsed_seconds` is not an `int`
+                (booleans are rejected).
+            ValueError: If `nominal_days` and `elapsed_seconds` have opposite
+                signs, or `has_time_part` is `False` with non-zero
+                `elapsed_seconds`.
+        """
         if (
             isinstance(nominal_days, bool)
             or not isinstance(nominal_days, int)
