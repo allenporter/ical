@@ -1,0 +1,316 @@
+"""Tests for expanding RSCALE rules in a calendar system (RFC 7529)."""
+
+from __future__ import annotations
+
+import datetime
+import zoneinfo
+
+import pytest
+
+from ical.calendar import Calendar
+from ical.event import Event
+from ical.rscale.calendars import (
+    CalendarSystem,
+    GregorianCalendar,
+    HebrewCalendar,
+)
+from ical.rscale.engine import iter_occurrences
+from ical.types.recur import MonthValue, Recur
+
+
+def _timeline_starts(
+    rrule: str, dtstart: datetime.date | datetime.datetime
+) -> list[datetime.date | datetime.datetime]:
+    """Return the start of every instance of a single recurring event."""
+    calendar = Calendar(
+        events=[Event(summary="Event", dtstart=dtstart, rrule=Recur.from_rrule(rrule))]
+    )
+    return [event.start for event in calendar.timeline]
+
+
+def _engine_dates(
+    rrule: str, dtstart: datetime.date, system: CalendarSystem
+) -> list[datetime.date]:
+    """Return the dates of every instance the engine yields for a rule."""
+    rule = Recur.from_rrule(rrule)
+    return [value.date() for value in iter_occurrences(rule, dtstart, system)]
+
+
+def _dates(values: str) -> list[datetime.date]:
+    """Parse a comma separated list of YYYYMMDD dates."""
+    return [
+        datetime.datetime.strptime(value, "%Y%m%d").date()
+        for value in values.split(",")
+    ]
+
+
+# Vectors from libical src/test/icalrecur_test_rscale_withicu.txt.
+@pytest.mark.parametrize(
+    ("rrule", "dtstart", "instances"),
+    [
+        (
+            "RSCALE=HEBREW;FREQ=YEARLY;COUNT=4",
+            "20140205",
+            "20140205,20160214,20190210,20220206",
+        ),
+        (
+            "RSCALE=HEBREW;FREQ=YEARLY;SKIP=FORWARD;COUNT=4",
+            "20140205",
+            "20140205,20150224,20160214,20170303",
+        ),
+        (
+            "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;BYMONTHDAY=8;SKIP=FORWARD;COUNT=5",
+            "20140208",
+            "20140208,20150227,20160217,20170306,20180223",
+        ),
+        (
+            "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;BYMONTHDAY=30;SKIP=FORWARD;COUNT=5",
+            "20140302",
+            "20140302,20150321,20160310,20170328,20180317",
+        ),
+        (
+            "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;BYMONTHDAY=-1;SKIP=FORWARD;COUNT=5",
+            "20140302",
+            "20140302,20150320,20160310,20170327,20180316",
+        ),
+        (
+            "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;BYMONTHDAY=30;SKIP=BACKWARD;COUNT=5",
+            "20140302",
+            "20140302,20150219,20160310,20170226,20180215",
+        ),
+        (
+            "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;BYMONTHDAY=-1;SKIP=BACKWARD;COUNT=5",
+            "20140302",
+            "20140302,20150219,20160310,20170226,20180215",
+        ),
+    ],
+    ids=[
+        "hebrew-leap-omit",
+        "hebrew-leap-forward",
+        "hebrew-5L-day8-forward",
+        "hebrew-5L-day30-forward",
+        "hebrew-5L-last-forward",
+        "hebrew-5L-day30-backward",
+        "hebrew-5L-last-backward",
+    ],
+)
+def test_libical_vectors(rrule: str, dtstart: str, instances: str) -> None:
+    """Hebrew leap month rules expand like libical does."""
+    assert _timeline_starts(rrule, _dates(dtstart)[0]) == _dates(instances)
+
+
+@pytest.mark.parametrize(
+    "rrule",
+    [
+        "RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=14",
+        "RSCALE=HEBREW;FREQ=MONTHLY;BYMONTH=14",
+        "RSCALE=HEBREW;FREQ=DAILY;BYMONTH=14",
+    ],
+    ids=["yearly", "monthly", "daily"],
+)
+def test_never_matching_rule_terminates(rrule: str) -> None:
+    """A rule that never matches ends instead of searching forever."""
+    assert _timeline_starts(rrule, datetime.date(2024, 1, 1)) == []
+
+
+@pytest.mark.parametrize(
+    "rrule",
+    [
+        "FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13;COUNT=5",
+        "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1,1;COUNT=6",
+        "FREQ=MONTHLY;BYDAY=2TU,-1FR;COUNT=6",
+        "FREQ=MONTHLY;BYMONTHDAY=31,-31;COUNT=6",
+        "FREQ=MONTHLY;BYMONTHDAY=8,9,10,11,12,13,14;BYDAY=2FR;COUNT=4",
+        "FREQ=MONTHLY;BYMONTHDAY=1;COUNT=3",
+        "FREQ=MONTHLY;INTERVAL=5;BYMONTH=1,6,11;COUNT=5",
+        "FREQ=YEARLY;BYDAY=20MO;COUNT=3",
+        "FREQ=YEARLY;BYDAY=FR;BYMONTHDAY=13;COUNT=4",
+        "FREQ=YEARLY;BYMONTHDAY=1,-1;COUNT=6",
+        "FREQ=YEARLY;BYMONTH=3,11;BYDAY=2SU;COUNT=4",
+        "FREQ=YEARLY;INTERVAL=2;UNTIL=20300101",
+        "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;BYMONTH=2;COUNT=5",
+        "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,SU;WKST=SU;COUNT=4",
+        "FREQ=DAILY;BYMONTH=2,3;BYMONTHDAY=-1;COUNT=4",
+    ],
+    ids=[
+        "monthly-byday-filter",
+        "monthly-bysetpos",
+        "monthly-nth-weekday",
+        "monthly-missing-day",
+        "monthly-bymonthday-nth-weekday",
+        "monthly-before-dtstart",
+        "monthly-bymonth-interval",
+        "yearly-nth-weekday-of-year",
+        "yearly-byday-filter",
+        "yearly-bymonthday",
+        "yearly-bymonth-byday",
+        "yearly-until",
+        "weekly-bymonth",
+        "weekly-week-start",
+        "daily-bymonthday",
+    ],
+)
+def test_matches_dateutil_in_gregorian(rrule: str) -> None:
+    """The engine expands the Gregorian calendar system like dateutil."""
+    dtstart = datetime.date(2024, 1, 15)
+    expected = [value.date() for value in Recur.from_rrule(rrule).as_rrule(dtstart)]
+    assert (
+        _engine_dates(f"RSCALE=GREGORIAN;{rrule}", dtstart, GregorianCalendar())
+        == expected
+    )
+
+
+def test_matches_dateutil_with_aware_until() -> None:
+    """A UTC UNTIL ends a series with a zoned DTSTART like dateutil."""
+    dtstart = datetime.datetime(
+        2024, 1, 28, 9, 0, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+    )
+    rrule = "FREQ=MONTHLY;BYDAY=-1SU;UNTIL=20240630T000000Z"
+    instances = iter_occurrences(
+        Recur.from_rrule(f"RSCALE=GREGORIAN;{rrule}"), dtstart, GregorianCalendar()
+    )
+    assert list(instances) == list(Recur.from_rrule(rrule).as_rrule(dtstart))
+
+
+def test_range_end_ends_series() -> None:
+    """The series ends quietly where the calendar system's range ends."""
+    assert _timeline_starts(
+        "RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD", datetime.date(9997, 5, 1)
+    ) == [
+        datetime.date(9997, 5, 1),
+        datetime.date(9998, 5, 1),
+        datetime.date(9999, 5, 1),
+    ]
+
+
+@pytest.mark.parametrize(
+    "rrule",
+    [
+        "RSCALE=HEBREW;FREQ=MONTHLY;INTERVAL=1000000000",
+        "RSCALE=GREGORIAN;FREQ=MONTHLY;INTERVAL=1000000000;SKIP=FORWARD",
+        "RSCALE=HEBREW;FREQ=YEARLY;INTERVAL=1000000000",
+    ],
+    ids=["hebrew-monthly", "gregorian-monthly", "hebrew-yearly"],
+)
+def test_huge_interval_ends_at_range(rrule: str) -> None:
+    """An INTERVAL that jumps past the calendar system's range ends after DTSTART."""
+    assert _timeline_starts(rrule, datetime.date(2024, 5, 1)) == [
+        datetime.date(2024, 5, 1)
+    ]
+
+
+def test_no_instance_within_range_shows_dtstart() -> None:
+    """DTSTART is shown when the range ends before the rule's first match."""
+    assert _timeline_starts(
+        "RSCALE=GREGORIAN;FREQ=YEARLY;BYMONTH=1;SKIP=FORWARD",
+        datetime.date(9999, 6, 1),
+    ) == [datetime.date(9999, 6, 1)]
+
+
+def test_skipped_day_still_matches_byday() -> None:
+    """BYDAY applies to the date a skipped BYMONTHDAY moved to."""
+    assert _timeline_starts(
+        "RSCALE=GREGORIAN;FREQ=MONTHLY;BYMONTHDAY=31;BYDAY=FR;SKIP=FORWARD;COUNT=2",
+        datetime.date(2019, 1, 1),
+    ) == [datetime.date(2019, 3, 1), datetime.date(2019, 5, 31)]
+
+
+def test_skipped_day_matches_nth_byday_in_its_new_month() -> None:
+    """An nth BYDAY is counted in the month a skipped BYMONTHDAY moved into."""
+    assert _timeline_starts(
+        "RSCALE=GREGORIAN;FREQ=MONTHLY;BYMONTHDAY=29,30,31;BYDAY=1FR;SKIP=FORWARD;COUNT=2",
+        datetime.date(2019, 1, 1),
+    ) == [datetime.date(2019, 3, 1), datetime.date(2020, 5, 1)]
+
+
+@pytest.mark.parametrize(
+    ("rrule", "dtstart", "expected"),
+    [
+        (
+            "RSCALE=GREGORIAN;FREQ=YEARLY;BYMONTHDAY=29,30,31;BYDAY=-1FR;SKIP=FORWARD;COUNT=1",
+            datetime.date(2019, 1, 1),
+            [datetime.date(2021, 12, 31)],
+        ),
+        (
+            "RSCALE=HEBREW;FREQ=MONTHLY;BYMONTH=5L;SKIP=FORWARD;COUNT=3",
+            datetime.date(2024, 2, 10),
+            [
+                datetime.date(2024, 2, 10),
+                datetime.date(2027, 2, 8),
+                datetime.date(2030, 2, 4),
+            ],
+        ),
+    ],
+    ids=["yearly-last-weekday-of-year", "monthly-leap-month-only-leap-years"],
+)
+def test_nth_weekday_and_leap_month_pins(
+    rrule: str, dtstart: datetime.date, expected: list[datetime.date]
+) -> None:
+    """Pin nth weekdays counted across a year and MONTHLY with a leap BYMONTH."""
+    assert _timeline_starts(rrule, dtstart) == expected
+
+
+def test_aware_dtstart_keeps_wall_time() -> None:
+    """Instances keep DTSTART's wall time and zone across a DST change."""
+    tzinfo = zoneinfo.ZoneInfo("America/New_York")
+    starts = _timeline_starts(
+        "RSCALE=HEBREW;FREQ=MONTHLY;COUNT=4",
+        datetime.datetime(2024, 1, 11, 9, 0, tzinfo=tzinfo),
+    )
+    assert [start.isoformat() for start in starts] == [
+        "2024-01-11T09:00:00-05:00",
+        "2024-02-10T09:00:00-05:00",
+        "2024-03-11T09:00:00-04:00",
+        "2024-04-09T09:00:00-04:00",
+    ]
+    assert all(
+        isinstance(start, datetime.datetime) and start.tzinfo is tzinfo
+        for start in starts
+    )
+
+
+def test_until_is_gregorian() -> None:
+    """UNTIL is a Gregorian date."""
+    assert _timeline_starts(
+        "RSCALE=HEBREW;FREQ=YEARLY;UNTIL=20170101", datetime.date(2014, 2, 5)
+    ) == [datetime.date(2014, 2, 5), datetime.date(2016, 2, 14)]
+
+
+def test_weekly_filtered_by_hebrew_month() -> None:
+    """A weekly rule is limited to the Fridays of Nisan."""
+    starts = _timeline_starts(
+        "RSCALE=HEBREW;FREQ=WEEKLY;BYDAY=FR;BYMONTH=7;COUNT=3",
+        datetime.date(2024, 4, 12),
+    )
+    assert starts == [
+        datetime.date(2024, 4, 12),
+        datetime.date(2024, 4, 19),
+        datetime.date(2024, 4, 26),
+    ]
+    hebrew = HebrewCalendar()
+    assert {hebrew.to_calendar(start).month for start in starts} == {MonthValue(7)}
+
+
+def test_unsupported_part_falls_back() -> None:
+    """A rule part the engine can't expand yields the first occurrence only."""
+    assert _timeline_starts(
+        "RSCALE=HEBREW;FREQ=YEARLY;BYYEARDAY=1", datetime.date(2024, 1, 1)
+    ) == [datetime.date(2024, 1, 1)]
+
+
+@pytest.mark.parametrize(
+    ("week_start", "expected"),
+    [
+        ("MO", ["2024-01-16", "2024-01-21", "2024-01-30", "2024-02-04"]),
+        ("SU", ["2024-01-16", "2024-01-28", "2024-01-30", "2024-02-11"]),
+    ],
+    ids=["monday", "sunday"],
+)
+def test_engine_week_start(week_start: str, expected: list[str]) -> None:
+    """The week start decides which weeks a biweekly rule skips."""
+    dates = _engine_dates(
+        f"RSCALE=HEBREW;FREQ=WEEKLY;INTERVAL=2;COUNT=4;BYDAY=TU,SU;WKST={week_start}",
+        datetime.date(2024, 1, 16),
+        HebrewCalendar(),
+    )
+    assert [value.isoformat() for value in dates] == expected

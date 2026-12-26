@@ -402,6 +402,98 @@ def test_rdate_observance_starts_at_dtstart() -> None:
         )
 
 
+def _rscale_timezone(daylight_start: datetime.datetime, rrule: str) -> Timezone:
+    """Return a custom timezone whose daylight observance repeats with an RRULE."""
+    return Timezone(
+        tzid="Custom RSCALE Zone",
+        standard=[
+            Observance(
+                start=datetime.datetime(2023, 10, 29, 3, 0, 0),
+                tz_offset_to=UtcOffset(datetime.timedelta(hours=1)),
+                tz_offset_from=UtcOffset(datetime.timedelta(hours=2)),
+                rrule=Recur.from_rrule("FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU"),
+            ),
+        ],
+        daylight=[
+            Observance(
+                start=daylight_start,
+                tz_offset_to=UtcOffset(datetime.timedelta(hours=2)),
+                tz_offset_from=UtcOffset(datetime.timedelta(hours=1)),
+                rrule=Recur.from_rrule(rrule),
+            ),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("daylight_start", "rrule"),
+    [
+        (
+            datetime.datetime(2024, 3, 31, 2, 0, 0),
+            "RSCALE=GREGORIAN;FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=31;SKIP=BACKWARD",
+        ),
+        (datetime.datetime(2024, 3, 29, 2, 0, 0), "RSCALE=HEBREW;FREQ=YEARLY"),
+    ],
+    ids=["gregorian-skip", "hebrew"],
+)
+def test_rscale_observance_repeats(
+    daylight_start: datetime.datetime, rrule: str
+) -> None:
+    """An observance with an RSCALE rule starts again in later years."""
+    timezone = _rscale_timezone(daylight_start, rrule)
+    observance = timezone.get_observance(datetime.datetime(2026, 7, 15, 12, 0, 0))
+    assert observance is not None
+    assert observance.observance.tz_offset_to.offset == datetime.timedelta(hours=2)
+
+
+def test_unknown_rscale_observance_raises() -> None:
+    """An observance whose RSCALE rule cannot be expanded raises an error."""
+    timezone = _rscale_timezone(
+        datetime.datetime(2024, 3, 29, 2, 0, 0), "RSCALE=X-UNKNOWN;FREQ=YEARLY"
+    )
+    with pytest.raises(
+        ValueError, match="RSCALE=X-UNKNOWN rule of a VTIMEZONE observance"
+    ):
+        timezone.get_observance(datetime.datetime(2026, 7, 15, 12, 0, 0))
+
+
+def test_unknown_rscale_observance_fails_to_parse() -> None:
+    """A calendar using a zone with an unexpandable RSCALE rule fails to parse."""
+    ics = inspect.cleandoc(
+        """
+        BEGIN:VCALENDAR
+        PRODID:-//example//EN
+        VERSION:2.0
+        BEGIN:VTIMEZONE
+        TZID:Custom RSCALE Zone
+        BEGIN:STANDARD
+        DTSTART:20231029T030000
+        TZOFFSETFROM:+0200
+        TZOFFSETTO:+0100
+        RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+        END:STANDARD
+        BEGIN:DAYLIGHT
+        DTSTART:20240329T020000
+        TZOFFSETFROM:+0100
+        TZOFFSETTO:+0200
+        RRULE:RSCALE=X-UNKNOWN;FREQ=YEARLY
+        END:DAYLIGHT
+        END:VTIMEZONE
+        BEGIN:VEVENT
+        UID:event
+        DTSTAMP:20240101T000000Z
+        DTSTART;TZID=Custom RSCALE Zone:20260715T120000
+        SUMMARY:Event
+        END:VEVENT
+        END:VCALENDAR
+        """
+    )
+    with pytest.raises(
+        CalendarParseError, match="RSCALE=X-UNKNOWN rule of a VTIMEZONE observance"
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
 @pytest.mark.benchmark(min_rounds=1, warmup=False)
 def test_benchmark_get_observance_repeated_calls(benchmark: Any) -> None:
     """Benchmark get_observance on a "Customized Time Zone" embedded VTIMEZONE.

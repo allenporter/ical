@@ -9,7 +9,7 @@
 | Wire parsing & folding | `ical/parsing/` | Hand-written RFC 5545 contentline unfolding, folding, and syntax tree parsing. |
 | Component & type bridge | `ical/component.py`, `ical/types/`, `ical/calendar_stream.py` | Base `ComponentModel`, RFC 5545 data type conversion, and `IcsCalendarStream` entry points. |
 | Calendar components | `ical/calendar.py`, `ical/event.py`, `ical/todo.py`, `ical/journal.py`, `ical/freebusy.py`, `ical/alarm.py` | Typed Pydantic models for `VCALENDAR`, `VEVENT`, `VTODO`, `VJOURNAL`, `VFREEBUSY`, and `VALARM`. |
-| Recurrence & timelines | `ical/iter.py`, `ical/_iter_*.py`, `ical/recur_adapter.py`, `ical/timeline.py` | Lazy recurrence expansion, caching, fast-forwarding, and chronological `Timeline` queries. |
+| Recurrence & timelines | `ical/iter.py`, `ical/_iter_*.py`, `ical/recur_adapter.py`, `ical/timeline.py`, `ical/rscale/` | Lazy recurrence expansion, caching, fast-forwarding, RFC 7529 calendar systems, and chronological `Timeline` queries. |
 | Mutation stores | `ical/store.py`, `ical/_store_recur.py`, `ical/_recur_range.py` | `EventStore` and `TodoStore` lifecycle management, recurrence editing, and range splitting. |
 | Compatibility layer | `ical/compat/`, `ical/parse_context.py` | Opt-in scoped parse flags (`CompatOptions`) for handling real-world non-compliant `.ics` feeds. |
 | Timezones | `ical/tzif/`, `ical/timezone.py` | TZif v2/v3 parsing, POSIX TZ rule evaluation, and `VTIMEZONE` generation/resolution. |
@@ -53,6 +53,10 @@ Because recurring rules can repeat indefinitely and real calendars can span year
 - Recurring series are expanded on demand rather than materialized up front, and merged chronologically with one-off items via lazy heap merging (`MergedIterable`).
 - Range queries (`overlapping`, `included`, `on_date`, `active_after`) fast-forward past old history instead of scanning from the start of a series (`SeekableIterable`, binary-searched one-off indexes).
 - Thread-safe prefix caches (`LazyCachedIterable`, `CachedTransitionTimeline`) reuse previously computed recurrence instances and timezone transitions across repeated queries.
+
+### Non-Gregorian Rules (RFC 7529)
+
+A rule with an `RSCALE` part cannot be expanded by `dateutil.rrule`. `build_rrule` in `ical/_iter_rrule.py` looks up the built-in calendar system once and wraps the rule in `RscaleRuleIterable`, which calls the engine in `ical/rscale/`. The built-in systems are fixed, so the recurrence cache key is unchanged. A rule with no built-in system, or with parts the engine cannot expand, falls back to its first occurrence (`FirstOccurrenceIterable`), and the stores refuse instance edits on such a series. A `VTIMEZONE` observance whose rule cannot be expanded raises instead, because a single onset would freeze the zone's offset. See [ical/rscale/README.md](ical/rscale/README.md) for the package's modules and error contract.
 
 Each expanded occurrence shares the master's `UID` and receives a `RECURRENCE-ID` for its original start time. See the [Recurrence Rules & Event Generation](guides/recurrence.md) technical article for the full walkthrough.
 

@@ -29,6 +29,7 @@ from pydantic import (
 )
 
 
+from ._iter_rrule import FirstOccurrenceIterable, build_rrule
 from .component import ComponentModel
 from .iter import (
     CachedTransitionTimeline,
@@ -38,6 +39,7 @@ from .iter import (
 )
 from .parse_context import get_parse_context
 from .types import ExtraProperty, Recur, Uri, UtcOffset
+from .types.recur import is_dateutil_expandable
 from .tzif import timezoneinfo, tz_rule
 from .util import parse_date_and_datetime_list
 
@@ -111,11 +113,16 @@ class Observance(ComponentModel):
         return self.dtstart
 
     def as_ruleset(self) -> Iterable[datetime.datetime | datetime.date]:
-        """Represent the occurrence as a rule of repeated dates or datetimes."""
+        """Represent the occurrence as a rule of repeated dates or datetimes.
+
+        Raises `ValueError` if the observance has an RSCALE rule that no
+        calendar system can expand.
+        """
         rrule = self.rrule
+        if rrule is None:
+            return RulesetIterable(self.start_datetime, [], self.rdate, [])
         if (
-            rrule is not None
-            and isinstance(rrule.until, datetime.datetime)
+            isinstance(rrule.until, datetime.datetime)
             and rrule.until.tzinfo is not None
         ):
             local_until = _add_clamped(
@@ -123,12 +130,21 @@ class Observance(ComponentModel):
                 self.tz_offset_from.offset,
             )
             rrule = rrule.model_copy(update={"until": local_until})
-        return RulesetIterable(
-            self.start_datetime,
-            [rrule.as_rrule(self.start_datetime)] if rrule else [],
-            self.rdate,
-            [],
-        )
+        rule: Iterable[datetime.datetime | datetime.date]
+        if is_dateutil_expandable(rrule.rscale, rrule.skip, rrule.by_month):
+            # Kept on `Recur.as_rrule` so these rules' errors are unchanged.
+            rule = rrule.as_rrule(self.start_datetime)
+        else:
+            rule = build_rrule(rrule, self.start_datetime)
+            if isinstance(rule, FirstOccurrenceIterable):
+                # Yielding only the first onset would freeze the zone's offset.
+                # A ValueError becomes a `CalendarParseError` when the zone is
+                # resolved while parsing a calendar.
+                raise ValueError(
+                    f"Cannot expand the RSCALE={rrule.rscale} rule of a VTIMEZONE "
+                    "observance"
+                )
+        return RulesetIterable(self.start_datetime, [rule], self.rdate, [])
 
     @field_validator("dtstart")
     @classmethod

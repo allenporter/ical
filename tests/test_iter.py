@@ -1247,13 +1247,15 @@ def test_dateutil_errors_wrapped_as_recurrence_error(
     [
         ("FREQ=YEARLY", True),
         ("RSCALE=GREGORIAN;FREQ=YEARLY", True),
-        ("RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD", False),
-        ("RSCALE=HEBREW;FREQ=YEARLY", False),
+        ("RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD", True),
+        ("RSCALE=HEBREW;FREQ=YEARLY", True),
+        ("RSCALE=HEBREW;FREQ=HOURLY", False),
+        ("RSCALE=X-UNKNOWN;FREQ=YEARLY", False),
     ],
-    ids=["plain", "gregorian", "skip", "other-calendar"],
+    ids=["plain", "gregorian", "skip", "other-calendar", "unsupported-freq", "unknown"],
 )
 def test_rule_is_expandable(rrule_str: str, expandable: bool) -> None:
-    """Only rules dateutil can expand are reported as expandable."""
+    """Only rules with no calendar system to expand them are unexpandable."""
     assert rule_is_expandable(Recur.from_rrule(rrule_str)) is expandable
 
 
@@ -1273,13 +1275,19 @@ def test_first_occurrence_iterable_matches_dateutil_form(
     expected: list[datetime.datetime],
 ) -> None:
     """The fallback yields DTSTART as a datetime, as dateutil would."""
-    rule = build_rrule(Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY"), dtstart)
+    rule = build_rrule(Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"), dtstart)
     assert list(rule) == expected
 
 
-def test_first_occurrence_iterable_string_is_rule() -> None:
-    """The first-occurrence iterable stringifies as its rule for cache keys."""
-    rule = build_rrule(
-        Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY"), datetime.datetime(2025, 3, 1)
-    )
-    assert str(rule) == "FREQ=YEARLY;RSCALE=HEBREW"
+@pytest.mark.parametrize(
+    ("rrule_str", "expected"),
+    [
+        ("RSCALE=X-UNKNOWN;FREQ=YEARLY", "FREQ=YEARLY;RSCALE=X-UNKNOWN"),
+        ("RSCALE=HEBREW;FREQ=YEARLY", "FREQ=YEARLY;RSCALE=HEBREW"),
+    ],
+    ids=["first-occurrence", "calendar-system"],
+)
+def test_rscale_iterable_string_is_rule(rrule_str: str, expected: str) -> None:
+    """RSCALE rule iterables stringify as their rule for cache keys."""
+    rule = build_rrule(Recur.from_rrule(rrule_str), datetime.datetime(2025, 3, 1))
+    assert str(rule) == expected

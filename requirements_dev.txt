@@ -27,6 +27,10 @@ pyparsing==3.3.4
 # hypothesis is a dev only dependency used for property-based spec tests
 hypothesis==6.179.0
 
+# convertdate is a dev only dependency used as the test oracle for the built-in
+# RSCALE calendar systems in tests/rscale/test_calendars.py
+convertdate==2.5.1
+
 # aiohttp is the optional dependency backing the `ical[async]` extra, and
 # pytest-aiohttp/pytest-asyncio are used to test it.
 aiohttp==3.14.5

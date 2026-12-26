@@ -149,7 +149,7 @@ Browse the [documentation hub](https://allenporter.github.io/ical/ical/guides.ht
 - [Querying Calendars, Timelines, and Components](https://allenporter.github.io/ical/ical/guides/timelines.html): Loading `.ics` files and URLs, timezone-aware range queries, and working with calendar components.
 - [Managing Events and To-Dos with Stores](https://allenporter.github.io/ical/ical/guides/store.html): Creating, editing, and deleting events and to-dos, including recurring series overrides.
 - [Calendar Compatibility Guide](https://allenporter.github.io/ical/ical/guides/compatibility.html): Strict RFC 5545 parsing, `enable_compat_mode()`, and third-party feed quirks.
-- [Recurrence Rules and Event Generation](https://allenporter.github.io/ical/ical/guides/recurrence.html): Lazy expansion, incremental caching, and `RECURRENCE-ID` overrides.
+- [Recurrence Rules and Event Generation](https://allenporter.github.io/ical/ical/guides/recurrence.html): Lazy expansion, incremental caching, non-Gregorian (`RSCALE`) rules, and `RECURRENCE-ID` overrides.
 - [Recurrence Editing and Overrides](https://allenporter.github.io/ical/ical/guides/recurrence-editing.html): Step-by-step `.ics` walkthrough of `RECURRENCE-ID`, `THIS_AND_FUTURE` splits, `RANGE=THISANDFUTURE`, and edge cases.
 - [Timezones and DST Folds in iCalendar](https://allenporter.github.io/ical/ical/guides/timezone.html): Viewer timezones, DST ambiguity, `X-WR-TIMEZONE`, and Windows timezones.
 - [RFC 8536 and TZif](https://allenporter.github.io/ical/ical/guides/tzif.html): Why timezone rules change, the TZif binary format, POSIX `TZ` footers, and keeping `tzdata` current.
@@ -159,6 +159,7 @@ Browse the [documentation hub](https://allenporter.github.io/ical/ical/guides.ht
 
 - [RFC 5545](https://datatracker.ietf.org/doc/html/rfc5545): Internet Calendaring and Scheduling Core Object Specification (iCalendar)
 - [RFC 6868](https://datatracker.ietf.org/doc/html/rfc6868): Parameter Value Encoding in iCalendar and vCard
+- [RFC 7529](https://datatracker.ietf.org/doc/html/rfc7529): Non-Gregorian Recurrence Rules in iCalendar (`RSCALE` and `SKIP`)
 - [RFC 7986](https://datatracker.ietf.org/doc/html/rfc7986): New Properties for iCalendar
 - [RFC 8536](https://datatracker.ietf.org/doc/html/rfc8536): The Time Zone Information Format (TZif)
 

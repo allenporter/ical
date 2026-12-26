@@ -284,7 +284,6 @@ def test_rfc7529_plain_gregorian_boundary_and_overrides_control() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-023")
-@pytest.mark.xfail(strict=True, reason=_XFAIL_REASON)
 @pytest.mark.parametrize(
     ("uid", "dtstart", "rrule", "expected"),
     [
@@ -300,6 +299,7 @@ def test_rfc7529_plain_gregorian_boundary_and_overrides_control() -> None:
                 datetime.date(2017, 1, 28),
             ],
             id="rfc7529-4.3.1-chinese-new-year",
+            marks=pytest.mark.xfail(strict=True, reason=_XFAIL_REASON),
         ),
         pytest.param(
             "golden-ethiopic",
@@ -313,6 +313,7 @@ def test_rfc7529_plain_gregorian_boundary_and_overrides_control() -> None:
                 datetime.date(2017, 9, 6),
             ],
             id="rfc7529-4.3.2-ethiopic-month-13",
+            marks=pytest.mark.xfail(strict=True, reason=_XFAIL_REASON),
         ),
         pytest.param(
             "golden-hebrew",
@@ -376,7 +377,6 @@ def test_rfc7529_golden_recurrence_expansion_vectors(
 
 
 @pytest.mark.spec_invariant("I-W-023")
-@pytest.mark.xfail(strict=True, reason=_XFAIL_REASON)
 def test_rfc7529_skip_backward_applied_before_byday() -> None:
     """RFC 7529 §4.1: SKIP=BACKWARD resolves Feb 31 -> Feb 28 before BYDAY=FR filters."""
     ics_before = (
@@ -406,7 +406,6 @@ def test_rfc7529_skip_backward_applied_before_byday() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-023")
-@pytest.mark.xfail(strict=True, reason=_XFAIL_REASON)
 def test_rfc7529_datetime_gregorian_skip_backward() -> None:
     """RFC 7529 §4/§4.1: UTC DATE-TIME VEVENT with RSCALE=GREGORIAN;SKIP=BACKWARD preserves time."""
     ics_before = (

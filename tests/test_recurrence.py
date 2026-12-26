@@ -811,16 +811,115 @@ def test_gregorian_rscale_matches_plain_rule(rrule: str) -> None:
     ]
 
 
-def test_unsupported_skip_falls_back() -> None:
-    """A SKIP other than OMIT is not expanded by dateutil, so only DTSTART is yielded."""
+@pytest.mark.parametrize(
+    "rrule",
+    [
+        "FREQ=DAILY;BYHOUR=5;COUNT=2",
+        "RSCALE=GREGORIAN;FREQ=DAILY;BYHOUR=5;COUNT=2",
+        "RSCALE=gregory;FREQ=DAILY;BYHOUR=5;COUNT=2",
+    ],
+    ids=["plain", "gregorian", "gregory-alias"],
+)
+def test_gregorian_alias_matches_plain_rule(rrule: str) -> None:
+    """The CLDR alias GREGORY expands like RSCALE=GREGORIAN."""
+    calendar = Calendar(
+        events=[
+            Event(
+                summary="Daily",
+                dtstart=datetime.datetime(2024, 1, 31, 5, 0),
+                rrule=Recur.from_rrule(rrule),
+            )
+        ]
+    )
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.datetime(2024, 1, 31, 5, 0),
+        datetime.datetime(2024, 2, 1, 5, 0),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("skip", "expected"),
+    [
+        (
+            "FORWARD",
+            [
+                datetime.date(2024, 2, 29),
+                datetime.date(2025, 3, 1),
+                datetime.date(2026, 3, 1),
+            ],
+        ),
+        (
+            "BACKWARD",
+            [
+                datetime.date(2024, 2, 29),
+                datetime.date(2025, 2, 28),
+                datetime.date(2026, 2, 28),
+            ],
+        ),
+        (
+            "OMIT",
+            [
+                datetime.date(2024, 2, 29),
+                datetime.date(2028, 2, 29),
+                datetime.date(2032, 2, 29),
+            ],
+        ),
+    ],
+    ids=["forward", "backward", "omit"],
+)
+def test_gregorian_yearly_skip(skip: str, expected: list[datetime.date]) -> None:
+    """A leap day birthday moves to a valid day according to SKIP (RFC 7529 §4.1)."""
     calendar = Calendar(
         events=[
             Event(
                 summary="Leap day",
                 dtstart=datetime.date(2024, 2, 29),
                 dtend=datetime.date(2024, 3, 1),
-                rrule=Recur.from_rrule("RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD"),
+                rrule=Recur.from_rrule(
+                    f"RSCALE=GREGORIAN;FREQ=YEARLY;SKIP={skip};COUNT=3"
+                ),
             )
         ]
     )
-    assert [e.dtstart for e in calendar.timeline] == [datetime.date(2024, 2, 29)]
+    assert [e.dtstart for e in calendar.timeline] == expected
+
+
+@pytest.mark.parametrize(
+    ("skip", "expected"),
+    [
+        (
+            "BACKWARD",
+            [
+                datetime.date(2016, 1, 31),
+                datetime.date(2016, 2, 29),
+                datetime.date(2016, 3, 31),
+                datetime.date(2016, 4, 30),
+            ],
+        ),
+        (
+            "FORWARD",
+            [
+                datetime.date(2016, 1, 31),
+                datetime.date(2016, 3, 1),
+                datetime.date(2016, 3, 31),
+                datetime.date(2016, 5, 1),
+            ],
+        ),
+    ],
+    ids=["backward", "forward"],
+)
+def test_gregorian_monthly_skip(skip: str, expected: list[datetime.date]) -> None:
+    """A monthly rule on the 31st moves short months according to SKIP."""
+    calendar = Calendar(
+        events=[
+            Event(
+                summary="Month end",
+                dtstart=datetime.date(2016, 1, 31),
+                dtend=datetime.date(2016, 2, 1),
+                rrule=Recur.from_rrule(
+                    f"RSCALE=GREGORIAN;FREQ=MONTHLY;SKIP={skip};COUNT=4"
+                ),
+            )
+        ]
+    )
+    assert [e.dtstart for e in calendar.timeline] == expected

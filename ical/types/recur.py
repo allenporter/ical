@@ -2,7 +2,8 @@
 
 This library handles the parsing of the rules from a pydantic model and
 relies on the `dateutil.rrule` implementation for the actual implementation
-of the date and time repetition.
+of the date and time repetition. Rules with an `RSCALE` part are expanded in
+the calendar systems of `ical.rscale`.
 
 Many existing libraries, such as UI components, support directly creating or
 modifying recurrence rule strings. This is an example of creating a recurring
@@ -38,6 +39,7 @@ import datetime
 import enum
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Self
 
@@ -61,7 +63,6 @@ from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.util import parse_date_and_datetime, to_utc
 from ical.tzif import timezoneinfo
 
-from ._rscale import is_dateutil_expandable
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE, serialize_field
 from .date import DATE_REGEX, DateEncoder
@@ -140,6 +141,30 @@ class MonthValue:
     def __str__(self) -> str:
         """Return the MonthValue as an encoded string."""
         return f"{self.month}{'L' if self.leap else ''}"
+
+
+# RSCALE values that name the Gregorian calendar: the RFC 7529 name and its
+# CLDR alias. `ical.rscale` keeps the full alias map; this module cannot
+# import it without an import cycle.
+_GREGORIAN_NAMES = frozenset({"GREGORIAN", "GREGORY"})
+
+
+def is_dateutil_expandable(
+    rscale: str | None, skip: str | None, by_month: Sequence[int | object]
+) -> bool:
+    """Return True if `dateutil` can expand a rule with these parts exactly.
+
+    Rules without RSCALE, and Gregorian rules (including the GREGORY alias)
+    that omit invalid dates and have no leap months, follow the RFC 5545
+    semantics `dateutil` implements.
+    """
+    if rscale is None:
+        return True
+    return (
+        rscale in _GREGORIAN_NAMES
+        and skip in (None, "OMIT")
+        and all(isinstance(val, int) for val in by_month)
+    )
 
 
 class Skip(CaseInsensitiveEnum):
@@ -635,6 +660,7 @@ class Recur(BaseModel):
         and the zero rule are kept.
         The time-of-day parts keep their bounds.
         """
+        relaxed = self.rscale is not None and self.rscale not in _GREGORIAN_NAMES
         if self.rscale is None:
             if self.skip is not None:
                 raise ValueError("SKIP requires RSCALE")
@@ -653,10 +679,7 @@ class Recur(BaseModel):
             for value in parts[field]:
                 val = value.month if isinstance(value, MonthValue) else value
                 suffix = " (excluding 0)" if exclude_zero else ""
-                if (
-                    self.rscale not in (None, "GREGORIAN")
-                    and field not in _CALENDAR_INDEPENDENT_FIELDS
-                ):
+                if relaxed and field not in _CALENDAR_INDEPENDENT_FIELDS:
                     if (low >= 0 and val < low) or (exclude_zero and val == 0):
                         raise ValueError(
                             f"{label} is out of range for RSCALE{suffix}: {val}"
