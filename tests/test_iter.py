@@ -17,6 +17,7 @@ import pytest
 from dateutil import rrule
 
 import ical._iter_rrule as iter_rrule_mod
+from ical._iter_cache import _CacheLimitExceeded
 from ical._iter_rrule import (
     AllDayConverter,
     as_rrule,
@@ -42,6 +43,16 @@ from ical.util import resolve_dst_gap
 
 EMPTY_LIST: list[bool] = []
 EMPTY_ITERABLE_LIST: list[Iterable[bool]] = []
+
+
+@pytest.fixture(autouse=True)
+def _reset_recurrence_cache() -> Iterator[None]:
+    """Keep the process-wide recurrence cache isolated between tests."""
+    with iter_rrule_mod._RECURRENCE_CACHE_LOCK:
+        iter_rrule_mod._RECURRENCE_CACHE.clear()
+    yield
+    with iter_rrule_mod._RECURRENCE_CACHE_LOCK:
+        iter_rrule_mod._RECURRENCE_CACHE.clear()
 
 
 def test_merged_empty() -> None:
@@ -705,6 +716,157 @@ def test_recurrence_cache_rule_lru_eviction(
         datetime.date(2020, 1, 1),
         datetime.date(2021, 1, 1),
         datetime.date(2022, 1, 1),
+    ]
+
+
+def test_lazy_cached_iterable_max_items_single_pass_source() -> None:
+    """Test a capped cache raises with the next item and the remaining source."""
+    cached = LazyCachedIterable(iter(range(10)), max_items=5)
+    with pytest.raises(_CacheLimitExceeded) as exc_info:
+        list(cached)
+    err = exc_info.value
+    assert err.cached_count == 5
+    assert err.next_item == 5
+    assert err.remaining is not None
+    assert [err.next_item, *err.remaining] == list(range(5, 10))
+
+    # The cache is overflowed: the cached prefix replays, then the limit raises
+    # again without a remainder to drain.
+    assert list(itertools.islice(cached, 5)) == list(range(5))
+    with pytest.raises(_CacheLimitExceeded) as again:
+        list(cached)
+    assert again.value.cached_count == 5
+    assert again.value.remaining is None
+
+
+def test_lazy_cached_iterable_deepcopy_preserves_max_items() -> None:
+    """Test deepcopy keeps the item cap."""
+    cached = LazyCachedIterable(range(10), max_items=3)
+    assert next(iter(cached)) == 0
+    copied = copy.deepcopy(cached)
+    assert isinstance(copied, LazyCachedIterable)
+    with pytest.raises(_CacheLimitExceeded) as exc_info:
+        list(copied)
+    assert exc_info.value.cached_count == 3
+
+
+def test_lazy_cached_iterable_cap_edges() -> None:
+    """Test a cache whose source stops exactly at the cap does not overflow."""
+    exhausted = LazyCachedIterable(range(5), max_items=5)
+    assert list(exhausted) == [0, 1, 2, 3, 4]
+    assert list(exhausted) == [0, 1, 2, 3, 4]
+
+
+def test_recurrence_cache_oversized_rule_exhausts_uncached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test a finite rule over the cap streams to the end from a fresh ruleset."""
+    monkeypatch.setattr(iter_rrule_mod, "_MAX_RECURRENCE_CACHE_ITEMS_PER_RULE", 2)
+    start = datetime.datetime(2025, 1, 1, 0, 0, tzinfo=datetime.UTC)
+    event = Event(
+        summary="Finite high frequency",
+        dtstart=start,
+        dtend=start + datetime.timedelta(minutes=1),
+        rrule=Recur.from_rrule("FREQ=MINUTELY;COUNT=4"),
+    )
+    rule = event.as_rrule()
+    assert isinstance(rule, RulesetIterable)
+    expected = [start + datetime.timedelta(minutes=i) for i in range(4)]
+    assert list(rule) == expected
+    assert list(rule) == expected
+
+
+def _finite_minutely_rule(start: datetime.datetime, count: int = 10) -> RulesetIterable:
+    event = Event(
+        summary="Finite high frequency",
+        dtstart=start,
+        dtend=start + datetime.timedelta(minutes=1),
+        rrule=Recur.from_rrule(f"FREQ=MINUTELY;COUNT={count}"),
+    )
+    rule = event.as_rrule()
+    assert isinstance(rule, RulesetIterable)
+    return rule
+
+
+def test_recurrence_cache_iter_after_past_oversized_finite_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """iter_after past the end of a finite oversized rule must not poison the cache."""
+    monkeypatch.setattr(iter_rrule_mod, "_MAX_RECURRENCE_CACHE_ITEMS_PER_RULE", 5)
+    start = datetime.datetime(2025, 1, 1, 0, 0, tzinfo=datetime.UTC)
+    rule = _finite_minutely_rule(start)
+    expected = [start + datetime.timedelta(minutes=i) for i in range(10)]
+
+    assert list(rule.iter_after(start + datetime.timedelta(days=5))) == []
+    assert list(rule) == expected
+
+
+@pytest.mark.parametrize("advance", ["interleaved", "drain-first"])
+def test_recurrence_cache_iterators_past_item_cap(
+    monkeypatch: pytest.MonkeyPatch, advance: str
+) -> None:
+    """Two iterators opened before the cap each yield all occurrences."""
+    monkeypatch.setattr(iter_rrule_mod, "_MAX_RECURRENCE_CACHE_ITEMS_PER_RULE", 5)
+    start = datetime.datetime(2025, 1, 1, 0, 0, tzinfo=datetime.UTC)
+    rule = _finite_minutely_rule(start)
+    expected = [start + datetime.timedelta(minutes=i) for i in range(10)]
+
+    it1 = iter(rule)
+    it2 = iter(rule)
+    first = [next(it1), next(it2)]
+    if advance == "interleaved":
+        seen1 = [first[0]]
+        seen2 = [first[1]]
+        for _ in range(9):
+            seen1.append(next(it1))
+            seen2.append(next(it2))
+        assert seen1 == expected
+        assert seen2 == expected
+    else:
+        seen1 = [first[0], *it1]
+        seen2 = [first[1], *it2]
+        assert seen1 == expected
+        assert seen2 == expected
+    assert list(rule) == expected
+
+
+def test_recurrence_cache_bounds_cached_items_per_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that a rule over the item cap is evicted and streams uncached."""
+    monkeypatch.setattr(iter_rrule_mod, "_MAX_RECURRENCE_CACHE_ITEMS_PER_RULE", 5)
+
+    start = datetime.datetime(2025, 1, 1, 0, 0, tzinfo=datetime.UTC)
+    event = Event(
+        summary="High frequency",
+        dtstart=start,
+        dtend=start + datetime.timedelta(minutes=1),
+        rrule=Recur.from_rrule("FREQ=MINUTELY"),
+    )
+    rule = event.as_rrule()
+    assert isinstance(rule, RulesetIterable)
+    occurrences = [start + datetime.timedelta(minutes=i) for i in range(16)]
+
+    first = list(itertools.islice(rule, 4))
+    assert first == occurrences[:4]
+
+    # The in-flight iterator hits the cap and finishes draining its own stream.
+    iterator = iter(rule)
+    next(iterator)  # replay cached prefix
+    assert list(itertools.islice(iterator, 15)) == occurrences[1:16]
+
+    # Later queries stream from a fresh ruleset and leave the sentinel in place.
+    assert list(itertools.islice(rule, 16)) == occurrences
+
+    # iter_after past the cached prefix still fast-forwards to the cutoff.
+    cutoff = start + datetime.timedelta(minutes=12)
+    after = list(
+        itertools.islice(rule.iter_after(cutoff + datetime.timedelta(days=2)), 3)
+    )
+    assert after == [
+        cutoff,
+        cutoff + datetime.timedelta(minutes=1),
+        cutoff + datetime.timedelta(minutes=2),
     ]
 
 
