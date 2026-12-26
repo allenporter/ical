@@ -437,6 +437,29 @@ def safe_rrulestr(rrule_str: str, dtstart: datetime.datetime) -> Any:
         raise StoreError(f"Malformed RRULE {rrule_str!r}: {exc}") from exc
 
 
+def _is_utc_steppable_subdaily(
+    parts: dict[str, str], dtstart: datetime.datetime
+) -> bool:
+    """Return True if a sub-daily RRULE can step in UTC without shifting BY* parts."""
+    if parts["FREQ"].upper() not in ("HOURLY", "MINUTELY", "SECONDLY") or any(
+        k in parts
+        for k in ("BYHOUR", "BYDAY", "BYMONTHDAY", "BYYEARDAY", "BYWEEKNO", "BYMONTH")
+    ):
+        return False
+    granularity = 3600 if "BYMINUTE" in parts else (60 if "BYSECOND" in parts else 0)
+    if not granularity:
+        return True
+    return all(
+        (off := probe.utcoffset()) is not None
+        and int(off.total_seconds()) % granularity == 0
+        for probe in (
+            dtstart,
+            dtstart.replace(month=1, day=1),
+            dtstart.replace(month=7, day=1),
+        )
+    )
+
+
 def _expand_tzid_rrule(
     rrule_str: str, parts: dict[str, str], pt_start: ParsedTemporal
 ) -> dict[str, ParsedTemporal]:
@@ -444,12 +467,7 @@ def _expand_tzid_rrule(
     assert isinstance(pt_start.value, datetime.datetime) and pt_start.tzid is not None
     tz = ZoneInfo(pt_start.tzid)
     occurrence_rids: dict[str, ParsedTemporal] = {}
-    is_pure_subdaily = parts["FREQ"].upper() in (
-        "HOURLY",
-        "MINUTELY",
-        "SECONDLY",
-    ) and not any(k in parts for k in ("BYHOUR", "BYMINUTE", "BYSECOND"))
-    if is_pure_subdaily:
+    if _is_utc_steppable_subdaily(parts, pt_start.value):
         utc_seed = pt_start.value.astimezone(datetime.UTC)
         for utc_occ in itertools.islice(
             safe_rrulestr(rrule_str, utc_seed), MAX_OCCURRENCES

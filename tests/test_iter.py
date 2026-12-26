@@ -967,6 +967,121 @@ def test_subdaily_rrule_with_byhour_uses_wall_clock() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("tz_name", "dtstart_tuple", "rrule_str", "expected"),
+    [
+        pytest.param(
+            "America/New_York",
+            (2026, 3, 8, 0, 30, 0),
+            "FREQ=HOURLY;BYMINUTE=30;COUNT=4",
+            [
+                "2026-03-08T00:30:00-05:00",
+                "2026-03-08T01:30:00-05:00",
+                "2026-03-08T03:30:00-04:00",
+                "2026-03-08T04:30:00-04:00",
+            ],
+            id="byminute-spring-forward",
+        ),
+        pytest.param(
+            "America/New_York",
+            (2026, 3, 8, 1, 59, 30),
+            "FREQ=MINUTELY;BYSECOND=0,30;COUNT=4",
+            [
+                "2026-03-08T01:59:30-05:00",
+                "2026-03-08T03:00:00-04:00",
+                "2026-03-08T03:00:30-04:00",
+                "2026-03-08T03:01:00-04:00",
+            ],
+            id="bysecond-spring-forward",
+        ),
+        pytest.param(
+            "America/St_Johns",
+            (2026, 1, 15, 10, 30, 0),
+            "FREQ=HOURLY;BYMINUTE=30;COUNT=3",
+            [
+                "2026-01-15T10:30:00-03:30",
+                "2026-01-15T11:30:00-03:30",
+                "2026-01-15T12:30:00-03:30",
+            ],
+            id="byminute-half-hour-zone",
+        ),
+        pytest.param(
+            "Australia/Lord_Howe",
+            (2026, 4, 5, 0, 30, 0),
+            "FREQ=HOURLY;BYMINUTE=30;COUNT=4",
+            [
+                "2026-04-05T00:30:00+11:00",
+                "2026-04-05T01:30:00+11:00",
+                "2026-04-05T02:30:00+10:30",
+                "2026-04-05T03:30:00+10:30",
+            ],
+            id="byminute-lord-howe-30m-dst",
+        ),
+        pytest.param(
+            "America/New_York",
+            (1880, 6, 1, 12, 0, 15),
+            "FREQ=MINUTELY;BYSECOND=15;COUNT=2",
+            [
+                "1880-06-01T12:00:15-04:56:02",
+                "1880-06-01T12:01:15-04:56:02",
+            ],
+            id="bysecond-subminute-lmt",
+        ),
+        pytest.param(
+            "America/New_York",
+            (2026, 1, 18, 20, 0, 0),
+            "FREQ=HOURLY;BYDAY=MO;COUNT=2",
+            [
+                "2026-01-19T00:00:00-05:00",
+                "2026-01-19T01:00:00-05:00",
+            ],
+            id="byday-local-weekday",
+        ),
+    ],
+)
+def test_subdaily_rrule_dst_and_zone_alignment(
+    tz_name: str,
+    dtstart_tuple: tuple[int, int, int, int, int, int],
+    rrule_str: str,
+    expected: list[str],
+) -> None:
+    """Sub-daily RRULEs step in UTC only when BY* parts stay aligned with local time."""
+    dtstart = datetime.datetime(*dtstart_tuple, tzinfo=zoneinfo.ZoneInfo(tz_name))
+    recur = Recur.from_rrule(rrule_str)
+    occurrences = list(iter_rrule_mod.as_rrule(recur, [], [], dtstart) or ())
+    assert [
+        dt.isoformat() for dt in occurrences if isinstance(dt, datetime.datetime)
+    ] == expected
+
+
+def test_subdaily_rrule_with_byminute_steps_in_utc_across_fall_back() -> None:
+    """FREQ=HOURLY;BYMINUTE=30 includes both fold=0 and fold=1 passes on fall-back."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    dtstart = datetime.datetime(2026, 11, 1, 0, 30, tzinfo=ny)
+    recur = Recur.from_rrule("FREQ=HOURLY;BYMINUTE=30;COUNT=4")
+    occurrences = list(iter_rrule_mod.as_rrule(recur, [], [], dtstart) or ())
+    assert [
+        (dt.isoformat(), dt.fold)
+        for dt in occurrences
+        if isinstance(dt, datetime.datetime)
+    ] == [
+        ("2026-11-01T00:30:00-04:00", 0),
+        ("2026-11-01T01:30:00-04:00", 0),
+        ("2026-11-01T01:30:00-05:00", 1),
+        ("2026-11-01T02:30:00-05:00", 0),
+    ]
+
+
+def test_dst_until_filters_after_dtstart_fold1_resolution() -> None:
+    """UNTIL between fold=0 and fold=1 excludes a dtstart fold=1 occurrence past UNTIL."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    # 01:30 EST (fold=1) is 06:30Z; UNTIL at 06:00Z is strictly before dtstart.
+    dtstart = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
+    recur = Recur.from_rrule("FREQ=DAILY;UNTIL=20261101T060000Z")
+    occurrences = list(iter_rrule_mod.as_rrule(recur, [], [], dtstart) or ())
+    assert occurrences == []
+
+
 def test_ruleset_iterable_preserves_dtstart_fold1() -> None:
     """RulesetIterable preserves dtstart fold=1 when dateutil.rrule drops it."""
     ny = zoneinfo.ZoneInfo("America/New_York")

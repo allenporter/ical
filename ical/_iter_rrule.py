@@ -77,23 +77,33 @@ class _DstGapConverter(Iterable[datetime.date | datetime.datetime]):
 _SUBDAILY_FREQS = frozenset({Frequency.HOURLY, Frequency.MINUTELY, Frequency.SECONDLY})
 
 
-def _is_pure_subdaily(rule: Recur) -> bool:
-    """Return True if rule repeats every N hours, minutes, or seconds.
+def _is_utc_steppable_subdaily(rule: Recur, dtstart: datetime.datetime) -> bool:
+    """Return True if a sub-daily rule can step in UTC without shifting BY* parts.
 
-    Used to decide whether to expand a rule in UTC rather than local wall-clock
-    time. `dateutil.rrule` steps in local wall time, which works for daily or
-    weekly rules (where "09:00 every day" should stay at 09:00 after a DST
-    shift), but breaks for "every N hours/minutes/seconds" rules: on a
-    fall-back day it skips the repeated hour (a 2-hour gap), and on a
-    spring-forward day it collides on the skipped hour and drops an occurrence.
-    Rules with explicit `BYHOUR`, `BYMINUTE`, or `BYSECOND` parts are
-    pinned to wall-clock times and excluded.
+    Excludes `BYHOUR` and date-part filters (pinned to local calendar/clock
+    values) and checks seasonal offsets so `BYMINUTE`/`BYSECOND` stay local in
+    fractional-offset or 30-minute-DST zones like `Australia/Lord_Howe`.
     """
-    return (
-        rule.freq in _SUBDAILY_FREQS
-        and not rule.by_hour
-        and not rule.by_minute
-        and not rule.by_second
+    if rule.freq not in _SUBDAILY_FREQS or (
+        rule.by_hour
+        or rule.by_weekday
+        or rule.by_month_day
+        or rule.by_year_day
+        or rule.by_week_no
+        or rule.by_month
+    ):
+        return False
+    granularity = 3600 if rule.by_minute else (60 if rule.by_second else 0)
+    if not granularity:
+        return True
+    return all(
+        (off := probe.utcoffset()) is not None
+        and int(off.total_seconds()) % granularity == 0
+        for probe in (
+            dtstart,
+            dtstart.replace(month=1, day=1),
+            dtstart.replace(month=7, day=1),
+        )
     )
 
 
@@ -186,13 +196,14 @@ class RscaleRuleIterable(Iterable[datetime.datetime]):
 def build_rrule(
     rule: Recur, dtstart: datetime.datetime | datetime.date
 ) -> Iterable[datetime.datetime | datetime.date]:
-    """Build a recurrence iterable, stepping in UTC for pure sub-daily DST rules.
+    """Build a recurrence iterable handling RSCALE and sub-daily DST stepping.
 
     `Recur.as_rrule` is a public method that must keep returning a
     `dateutil.rrule.rrule` object, which cannot step in UTC and convert back
     to a local timezone on its own. Internal callers that feed
-    `RulesetIterable` use this helper instead so pure sub-daily DST rules
-    step in UTC and convert each occurrence back to `dtstart`'s timezone.
+    `RulesetIterable` use this helper instead so sub-daily DST rules
+    (including `BYMINUTE`/`BYSECOND` in aligned zones) step in elapsed UTC
+    intervals and convert each occurrence back to `dtstart`'s timezone.
     """
     rscale = rule.rscale
     if rscale is not None and not is_dateutil_expandable(
@@ -203,14 +214,20 @@ def build_rrule(
         return RscaleRuleIterable(rule, dtstart, system)
     try:
         if (
-            isinstance(dtstart, datetime.datetime)
+            is_aware(dtstart)
             and dtstart.tzinfo is not None
             and not isinstance(dtstart.tzinfo, datetime.timezone)
-            and _is_pure_subdaily(rule)
         ):
-            return _UtcToZoneIterable(
-                rule.as_rrule(dtstart.astimezone(datetime.UTC)), dtstart.tzinfo
-            )
+            if (
+                isinstance(rule.until, datetime.datetime)
+                and rule.until.tzinfo is not None
+                and to_utc(rule.until) < to_utc(dtstart)
+            ):
+                return ()
+            if _is_utc_steppable_subdaily(rule, dtstart):
+                return _UtcToZoneIterable(
+                    rule.as_rrule(dtstart.astimezone(datetime.UTC)), dtstart.tzinfo
+                )
         return rule.as_rrule(dtstart)
     except (ValueError, OverflowError) as err:
         raise RecurrenceError(
