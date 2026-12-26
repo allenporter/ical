@@ -11,9 +11,10 @@ import pytest
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
+from ical.exceptions import CalendarParseError
 from ical.recur_adapter import FilteredRecurrenceIterable
 from ical.store import EventStore
-from ical.timeline import generic_timeline
+from ical.timeline import generic_timeline, materialize_timeline
 from ical.types.recur import Recur, RecurrenceId
 
 _ICS = """BEGIN:VCALENDAR
@@ -1137,3 +1138,130 @@ def test_hebrew_rscale_applies_overrides() -> None:
         (datetime.date(2024, 3, 24), "Purim"),
         (datetime.date(2025, 3, 15), "Moved"),
     ]
+
+
+@pytest.mark.parametrize(
+    "method_line",
+    ["", "METHOD:REQUEST\r\n"],
+    ids=["no-method", "method-request"],
+)
+def test_undated_event_omitted_from_timeline(method_line: str) -> None:
+    """An Event without DTSTART stays in cal.events and is omitted from timeline queries (#1057)."""
+    cal = IcsCalendarStream.calendar_from_ics(
+        f"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//T//T//EN\r\n{method_line}"
+        "BEGIN:VEVENT\r\nUID:no-dtstart\r\nDTSTAMP:20260101T000000Z\r\n"
+        "SUMMARY:No start\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+    assert len(cal.events) == 1
+    assert cal.events[0].dtstart is None
+
+    tl = cal.timeline_tz(datetime.UTC)
+    start = datetime.datetime(2026, 1, 1, 0, 0, tzinfo=datetime.UTC)
+    end = datetime.datetime(2026, 1, 2, 0, 0, tzinfo=datetime.UTC)
+    assert list(tl) == []
+    assert list(generic_timeline(cal.events, datetime.UTC)) == []
+    assert list(tl.overlapping(start, end)) == []
+    assert list(tl.included(start, end)) == []
+    assert list(tl.at_instant(start)) == []
+    assert list(tl.on_date(datetime.date(2026, 1, 1))) == []
+    assert list(tl.start_after(start)) == []
+    assert list(tl.active_after(start)) == []
+    assert list(materialize_timeline(tl, start, stop=end)) == []
+
+
+def test_undated_event_skipped_while_dated_events_preserved() -> None:
+    """Undated events do not prevent dated events from appearing in order on the timeline."""
+    cal = Calendar(
+        events=[
+            Event(uid="undated", summary="No start"),
+            Event(
+                uid="second",
+                summary="Second",
+                dtstart=datetime.datetime(2026, 10, 2, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2026, 10, 2, 10, 0, tzinfo=datetime.UTC),
+            ),
+            Event(
+                uid="first",
+                summary="First",
+                dtstart=datetime.datetime(2026, 10, 1, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2026, 10, 1, 10, 0, tzinfo=datetime.UTC),
+            ),
+        ]
+    )
+    assert len(cal.events) == 3
+    assert [ev.summary for ev in cal.timeline_tz(datetime.UTC)] == ["First", "Second"]
+
+
+def test_undated_single_instance_override_preserves_master() -> None:
+    """An undated RECURRENCE-ID override is omitted without deleting the master occurrence."""
+    cal = _ics_cal(
+        "undated-ov",
+        "SUMMARY:Master\nDTSTART:20261001T090000Z\nDTEND:20261001T100000Z\n"
+        "RRULE:FREQ=DAILY;COUNT=3",
+        "SUMMARY:Undated Override\nRECURRENCE-ID:20261002T090000Z",
+    )
+    assert len(cal.events) == 2
+    assert [
+        (ev.start.isoformat(), ev.summary) for ev in cal.timeline_tz(datetime.UTC)
+    ] == [
+        ("2026-10-01T09:00:00+00:00", "Master"),
+        ("2026-10-02T09:00:00+00:00", "Master"),
+        ("2026-10-03T09:00:00+00:00", "Master"),
+    ]
+
+
+def test_undated_this_and_future_override_preserves_master_and_dated_override() -> None:
+    """An undated THISANDFUTURE override neither crashes nor supersedes a dated one."""
+    cal = _ics_cal(
+        "undated-taf",
+        "SUMMARY:Master\nDTSTART:20261001T090000Z\nDTEND:20261001T100000Z\n"
+        "RRULE:FREQ=DAILY;COUNT=3",
+        "SUMMARY:Dated Future\nSEQUENCE:1\n"
+        "RECURRENCE-ID;RANGE=THISANDFUTURE:20261002T090000Z\n"
+        "DTSTART:20261002T110000Z\nDTEND:20261002T120000Z",
+        "SUMMARY:Undated Future\nSEQUENCE:2\n"
+        "RECURRENCE-ID;RANGE=THISANDFUTURE:20261002T090000Z",
+    )
+    assert [
+        (ev.start.isoformat(), ev.summary) for ev in cal.timeline_tz(datetime.UTC)
+    ] == [
+        ("2026-10-01T09:00:00+00:00", "Master"),
+        ("2026-10-02T11:00:00+00:00", "Dated Future"),
+        ("2026-10-03T11:00:00+00:00", "Dated Future"),
+    ]
+
+
+def test_orphan_undated_this_and_future_omitted() -> None:
+    """A standalone RANGE=THISANDFUTURE Event without DTSTART yields an empty timeline."""
+    cal = _ics_cal(
+        "undated-taf-orphan",
+        "SUMMARY:Orphan Undated Future\n"
+        "RECURRENCE-ID;RANGE=THISANDFUTURE:20261003T090000Z",
+    )
+    assert len(cal.events) == 1
+    assert list(cal.timeline_tz(datetime.UTC)) == []
+
+
+@pytest.mark.parametrize(
+    "vevents",
+    [
+        ("RRULE:FREQ=DAILY;COUNT=2",),
+        ("RDATE:20261002T090000Z",),
+        (
+            "SUMMARY:Master\nDTSTART:20261001T090000Z\nDTEND:20261001T100000Z\n"
+            "RRULE:FREQ=DAILY;COUNT=3",
+            "SUMMARY:Stray Undated\nRECURRENCE-ID:20261002T090000Z\n"
+            "RRULE:FREQ=DAILY;COUNT=2",
+        ),
+    ],
+    ids=["rrule-only", "rdate-only", "stray-rrule-override"],
+)
+def test_undated_recurring_event_raises_calendar_parse_error(
+    vevents: tuple[str, ...],
+) -> None:
+    """Recurring Events without DTSTART still fail with CalendarParseError."""
+    cal = _ics_cal("undated-recurring", *vevents)
+    with pytest.raises(
+        CalendarParseError, match="Event must have a start date to be recurring"
+    ):
+        list(cal.timeline_tz(datetime.UTC))

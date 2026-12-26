@@ -31,7 +31,11 @@ Supports iteration and range queries such as
 
 
 def calendar_timeline(events: list[Event], tzinfo: datetime.tzinfo) -> Timeline:
-    """Create a timeline for events on a calendar, including recurrence."""
+    """Create a timeline for events on a calendar, including recurrence.
+
+    Non-recurring events without `dtstart` are omitted from the timeline;
+    recurring events without `dtstart` raise `CalendarParseError`.
+    """
     return generic_timeline(events, tzinfo)
 
 
@@ -43,6 +47,9 @@ def generic_timeline(
     Works with any :data:`ical.recur_adapter.ItemType` (events, todos, etc.).
     All items are returned as if viewed from the specified timezone — for
     example, this affects the order that all-day items are returned.
+    Non-recurring events without `dtstart` are omitted, while recurring events
+    without `dtstart` raise `CalendarParseError`; todos and journals keep their
+    default placement.
     """
     return SortableItemTimeline(
         merge_and_expand_items(
