@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+from functools import cache
 import logging
 from typing import Annotated, Any, Self
 
@@ -16,6 +17,7 @@ from .journal import Journal
 from .parse_context import get_parse_context, with_timezones
 from .types import ExtraComponent, ExtraProperty, Uri, Image
 from .types.data_types import PropertySpec
+from .types.extra import is_valid_rfc_name, is_valid_x_name, parse_extra_component
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty
 from .timeline import Timeline, calendar_timeline
@@ -29,6 +31,36 @@ from .tzif import timezoneinfo
 _LOGGER = logging.getLogger(__name__)
 
 _VERSION = "2.0"
+
+
+def _validate_strict_version(properties: list[ParsedProperty]) -> None:
+    """Require a single VERSION:2.0 property per RFC 5545 §3.7.4."""
+    version_props = [prop for prop in properties if prop.name == "version"]
+    if not version_props:
+        raise CalendarParseError(
+            "The calendar is not valid: VERSION property is required"
+        )
+    if len(version_props) != 1:
+        raise CalendarParseError(
+            "The calendar is not valid: VERSION property must occur exactly once"
+        )
+    if version_props[0].value != _VERSION:
+        raise CalendarParseError(
+            f"The calendar is not valid: Unsupported VERSION {version_props[0].value!r}, expected {_VERSION!r}"
+        )
+
+
+def _validate_strict_x_component(
+    component: ParsedComponent, reserved_names: frozenset[str]
+) -> None:
+    """Reject nested modeled or invalidly named components inside a strict x-comp."""
+    for child in component.components:
+        if child.name in reserved_names or not is_valid_rfc_name(child.name):
+            raise CalendarParseError(
+                f"Unsupported component {child.name.upper()} inside {component.name.upper()}"
+            )
+        _validate_strict_x_component(child, reserved_names)
+
 
 __all__ = ["Calendar"]
 
@@ -180,6 +212,19 @@ class Calendar(ComponentModel):
         return self
 
     @classmethod
+    @cache
+    def _known_component_names(cls) -> frozenset[str]:
+        """Return all modeled component names reachable from VCALENDAR."""
+        names: set[str] = {"vcalendar"}
+        stack: list[type[ComponentModel]] = [cls]
+        while stack:
+            for name, child_cls in stack.pop()._component_fields().items():
+                if name not in names:
+                    names.add(name)
+                    stack.append(child_cls)
+        return frozenset(names)
+
+    @classmethod
     def _from_parsed_component(
         cls, component: ParsedComponent, *, strict: bool = False
     ) -> Self:
@@ -198,7 +243,28 @@ class Calendar(ComponentModel):
                         f"The calendar is not valid: {prop.name.upper()} must be a component block"
                     )
 
-        data = cls._component_to_dict(component, strict=strict)
+        x_comps: list[ParsedComponent] = []
+        parsed_component = component
+        if strict:
+            _validate_strict_version(component.properties)
+            reserved_names = cls._known_component_names()
+            other_comps: list[ParsedComponent] = []
+            for subcomponent in component.components:
+                if is_valid_x_name(subcomponent.name):
+                    _validate_strict_x_component(subcomponent, reserved_names)
+                    x_comps.append(subcomponent)
+                else:
+                    other_comps.append(subcomponent)
+            if x_comps:
+                parsed_component = ParsedComponent(
+                    name=component.name,
+                    properties=component.properties,
+                    components=other_comps,
+                )
+
+        data = cls._component_to_dict(parsed_component, strict=strict)
+        if x_comps:
+            data["extra_components"] = [parse_extra_component(c) for c in x_comps]
         vtimezone_val = data.get("vtimezone")
         has_raw_vtimezone = isinstance(vtimezone_val, list) and any(
             isinstance(tz, dict) for tz in vtimezone_val

@@ -14,6 +14,8 @@ from ical.parsing.property import (
 from ical.types.data_types import DATA_TYPE
 
 _VALID_NAME_RE = re.compile(r"^[A-Za-z0-9-]+$")
+# Lowercased RFC 5545 §3.1 x-name: "X-" [vendorid "-"] 1*(ALPHA / DIGIT / "-").
+_X_NAME_RE = re.compile(r"^x-[a-z0-9-]+$")
 
 
 @dataclass
@@ -104,9 +106,19 @@ def parse_extra_component(component: ParsedComponent) -> ExtraComponent:
     )
 
 
+def is_valid_rfc_name(name: str) -> bool:
+    """Return whether `name` matches the RFC 5545 name token character set."""
+    return _VALID_NAME_RE.fullmatch(name) is not None
+
+
+def is_valid_x_name(name: str) -> bool:
+    """Return whether a lowercased component name matches RFC 5545 `x-name`."""
+    return _X_NAME_RE.fullmatch(name) is not None
+
+
 def encode_extra_component(component: ExtraComponent) -> ParsedComponent:
     """Encode an ExtraComponent into a ParsedComponent."""
-    if not _VALID_NAME_RE.fullmatch(component.name):
+    if not is_valid_rfc_name(component.name):
         raise ValueError(f"Invalid RFC 5545 component name: {component.name!r}")
     return ParsedComponent(
         name=component.name,

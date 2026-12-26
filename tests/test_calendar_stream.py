@@ -1224,10 +1224,81 @@ def test_default_from_ics_ignores_stray_root_component() -> None:
         ),
         pytest.param(
             "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
-            "BEGIN:X-CUSTOM\nUID:custom-1\nEND:X-CUSTOM\n"
+            "BEGIN:X-\nUID:custom-1\nEND:X-\n"
             "END:VCALENDAR\n",
-            "Unsupported component X-CUSTOM inside VCALENDAR",
-            id="unknown-x-component",
+            "Unsupported component X- inside VCALENDAR",
+            id="invalid-x-name-empty-suffix",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:X-BAD_NAME\nUID:custom-1\nEND:X-BAD_NAME\n"
+            "END:VCALENDAR\n",
+            "Unsupported component X-BAD_NAME inside VCALENDAR",
+            id="invalid-x-name-underscore",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:X-CUSTOM\nBEGIN:V_BAD\nX-A:1\nEND:V_BAD\nEND:X-CUSTOM\n"
+            "END:VCALENDAR\n",
+            "Unsupported component V_BAD inside X-CUSTOM",
+            id="invalid-nested-name-in-x-comp",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:X-CUSTOM\nBEGIN:VALARM\nACTION:DISPLAY\nEND:VALARM\nEND:X-CUSTOM\n"
+            "END:VCALENDAR\n",
+            "Unsupported component VALARM inside X-CUSTOM",
+            id="valarm-in-x-comp",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:X-CUSTOM\nBEGIN:X-INNER\nBEGIN:VEVENT\nUID:1\nEND:VEVENT\n"
+            "END:X-INNER\nEND:X-CUSTOM\n"
+            "END:VCALENDAR\n",
+            "Unsupported component VEVENT inside X-INNER",
+            id="vevent-in-nested-x-comp",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+            "BEGIN:VEVENT\nUID:ev-1\nDTSTART:20260101T100000Z\n"
+            "BEGIN:VTODO\nUID:todo-1\nEND:VTODO\nEND:VEVENT\n"
+            "END:VCALENDAR\n",
+            "Unsupported component VTODO inside VEVENT",
+            id="vtodo-in-vevent",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\n"
+            "BEGIN:VEVENT\nUID:ev-1\nDTSTART:20260101T100000Z\nEND:VEVENT\n"
+            "END:VCALENDAR\n",
+            "VERSION property is required",
+            id="missing-version",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\nVERSION:2.0\n"
+            "END:VCALENDAR\n",
+            "VERSION property must occur exactly once",
+            id="duplicate-version",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:1.0\nEND:VCALENDAR\n",
+            "Unsupported VERSION '1.0', expected '2.0'",
+            id="version-1-0",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:\nEND:VCALENDAR\n",
+            "Unsupported VERSION '', expected '2.0'",
+            id="version-empty",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION: 2.0 \nEND:VCALENDAR\n",
+            "Unsupported VERSION ' 2.0 ', expected '2.0'",
+            id="version-whitespace",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\nEND:VCALENDAR\n"
+            "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nEND:VCALENDAR\n",
+            "VERSION property is required",
+            id="second-calendar-missing-version",
         ),
         pytest.param(
             "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
@@ -1325,6 +1396,121 @@ def test_strict_from_ics_composes_with_allow_partial_parse() -> None:
     with allow_partial_parse():
         calendar = IcsCalendarStream.calendar_from_ics(bad_event_ics, strict=True)
     assert [e.summary for e in calendar.timeline] == ["Good"]
+
+
+def test_strict_from_ics_allow_partial_parse_rejects_missing_version() -> None:
+    """strict=True still rejects missing VERSION when allow_partial_parse() is active."""
+    missing_version_ics = (
+        "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\n"
+        "BEGIN:VEVENT\nUID:good\nDTSTART:20260101T100000Z\nEND:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with (
+        pytest.raises(CalendarParseError, match="VERSION property is required"),
+        allow_partial_parse(),
+    ):
+        IcsCalendarStream.calendar_from_ics(missing_version_ics, strict=True)
+
+
+def test_strict_from_ics_allow_partial_parse_preserves_top_level_x_comp() -> None:
+    """allow_partial_parse() keeps valid top-level x-comp alongside skipped bad events."""
+    ics = (
+        "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
+        "BEGIN:X-CUSTOM\nX-A:1\nEND:X-CUSTOM\n"
+        "BEGIN:VEVENT\nUID:bad\nDTSTART:NOT-A-DATE\nEND:VEVENT\n"
+        "BEGIN:VEVENT\nUID:good\nDTSTART:20260101T100000Z\n"
+        "DTEND:20260101T110000Z\nSUMMARY:Good\nEND:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with allow_partial_parse():
+        calendar = IcsCalendarStream.calendar_from_ics(ics, strict=True)
+    assert [e.summary for e in calendar.timeline] == ["Good"]
+    assert calendar.extra_components == [
+        ExtraComponent(
+            name="x-custom", properties=[ExtraProperty(name="x-a", value="1")]
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "version_line",
+    [
+        pytest.param("version:2.0\n", id="lowercase-name"),
+        pytest.param("VERSION;X-FOO=1:2.0\n", id="x-param"),
+    ],
+)
+def test_strict_from_ics_accepts_valid_version_forms(version_line: str) -> None:
+    """strict=True accepts VERSION:2.0 with lowercase property names or extra params."""
+    ics = f"BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\n{version_line}END:VCALENDAR\n"
+    calendar = IcsCalendarStream.calendar_from_ics(ics, strict=True)
+    assert calendar.version == "2.0"
+
+
+@pytest.mark.parametrize(
+    ("version_line", "expected_version"),
+    [
+        pytest.param("", "2.0", id="missing-defaults-to-2-0"),
+        pytest.param("VERSION:1.0\n", "1.0", id="version-1-0"),
+    ],
+)
+def test_default_from_ics_keeps_lenient_version_handling(
+    version_line: str, expected_version: str
+) -> None:
+    """Default non-strict parsing continues to default missing VERSION and accept others."""
+    ics = f"BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\n{version_line}END:VCALENDAR\n"
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert calendar.version == expected_version
+
+
+@pytest.mark.parametrize(
+    ("x_comp_block", "expected_extra"),
+    [
+        pytest.param(
+            "BEGIN:X-CUSTOM\r\nX-A:1\r\nEND:X-CUSTOM\r\n",
+            ExtraComponent(
+                name="x-custom", properties=[ExtraProperty(name="x-a", value="1")]
+            ),
+            id="x-custom",
+        ),
+        pytest.param(
+            "BEGIN:x-acme-meta\r\nX-FLAG:yes\r\nEND:x-acme-meta\r\n",
+            ExtraComponent(
+                name="x-acme-meta",
+                properties=[ExtraProperty(name="x-flag", value="yes")],
+            ),
+            id="lowercase-vendor-x-comp",
+        ),
+        pytest.param(
+            "BEGIN:X-CUSTOM\r\nBEGIN:X-INNER\r\nX-B:2\r\nEND:X-INNER\r\nEND:X-CUSTOM\r\n",
+            ExtraComponent(
+                name="x-custom",
+                components=[
+                    ExtraComponent(
+                        name="x-inner",
+                        properties=[ExtraProperty(name="x-b", value="2")],
+                    )
+                ],
+            ),
+            id="nested-x-inner",
+        ),
+    ],
+)
+def test_strict_from_ics_accepts_and_roundtrips_top_level_x_comp(
+    x_comp_block: str, expected_extra: ExtraComponent
+) -> None:
+    """strict=True accepts RFC 5545 §3.6 top-level x-comp blocks and preserves them."""
+    ics = (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//example//1.2.3\r\n"
+        f"{x_comp_block}"
+        "END:VCALENDAR\r\n"
+    )
+    calendar = IcsCalendarStream.calendar_from_ics(ics, strict=True)
+    assert calendar.extra_components == [expected_extra]
+    roundtripped = IcsCalendarStream.calendar_to_ics(
+        calendar, options=EncodeOptions(crlf=True)
+    )
+    reparsed = IcsCalendarStream.calendar_from_ics(roundtripped, strict=True)
+    assert reparsed.extra_components == [expected_extra]
 
 
 _STRICT_UID_COMPONENTS = [

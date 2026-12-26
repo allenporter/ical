@@ -94,10 +94,14 @@ class CalendarStream(ComponentModel):
         """Factory method to create a new instance from an rfc5545 iCalendar content.
 
         When `strict=True`, raise `CalendarParseError` if the stream is empty,
-        contains any non-`VCALENDAR` root component, contains a component-named
-        property, or contains an unrecognized sub-component anywhere in the
-        component hierarchy. This check composes with `allow_partial_parse()`,
-        which only skips malformed known components.
+        contains a non-`VCALENDAR` root component, omits or duplicates
+        `VERSION` or uses a value other than `"2.0"`, contains a
+        component-named property, or contains an unrecognized sub-component.
+        Top-level `VCALENDAR` `X-*` extension components (RFC 5545 `x-name`)
+        are accepted and preserved in `Calendar.extra_components` unless they
+        contain nested modeled or invalidly named components. This check
+        composes with `allow_partial_parse()`, which only skips malformed
+        known components.
         """
         components = parse_content(content)
         if strict and not components:
