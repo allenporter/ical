@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""Audit public API coverage in tests/spec/ using AST inspection.
+
+Discovers public classes, methods, properties, and top-level functions across
+`ical`'s core public modules, scans `tests/spec/**/*.py` for attribute and name
+references, and reports per-module coverage plus unexercised API blind spots.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+import sys
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ICAL_DIR = REPO_ROOT / "ical"
+SPEC_DIR = REPO_ROOT / "tests" / "spec"
+
+CORE_PUBLIC_MODULES: tuple[str, ...] = (
+    "calendar.py",
+    "event.py",
+    "todo.py",
+    "journal.py",
+    "freebusy.py",
+    "alarm.py",
+    "timeline.py",
+    "iter.py",
+    "timespan.py",
+    "store.py",
+    "calendar_stream.py",
+    "timezone.py",
+    "parse_context.py",
+    "compat/make_compat.py",
+)
+
+# Pydantic v1/v2 validator and serializer decorators that define internal
+# validation hooks rather than caller-facing API methods.
+_PYDANTIC_BOILERPLATE_DECORATORS: frozenset[str] = frozenset(
+    {
+        "field_validator",
+        "model_validator",
+        "field_serializer",
+        "model_serializer",
+        "validator",
+        "root_validator",
+    }
+)
+
+# Pydantic BaseModel framework methods that may be overridden on subclasses
+# but are framework boilerplate rather than domain APIs.
+_PYDANTIC_BOILERPLATE_METHODS: frozenset[str] = frozenset(
+    {
+        "model_copy",
+        "model_dump",
+        "model_dump_json",
+        "model_validate",
+        "model_validate_json",
+        "model_validate_strings",
+        "model_json_schema",
+        "model_rebuild",
+        "model_post_init",
+        "model_construct",
+        "model_parametrized_name",
+        "copy",
+        "dict",
+        "json",
+        "parse_obj",
+        "parse_raw",
+        "parse_file",
+        "from_orm",
+        "schema",
+        "schema_json",
+        "update_forward_refs",
+        "validate",
+        "construct",
+    }
+)
+
+_PROPERTY_DECORATORS: frozenset[str] = frozenset({"property", "cached_property"})
+
+
+class ApiKind(StrEnum):
+    """Category of a discovered public API symbol."""
+
+    CLASS = "class"
+    METHOD = "method"
+    PROPERTY = "property"
+    FUNCTION = "function"
+
+
+@dataclass(frozen=True)
+class PublicApi:
+    """A single discovered public API symbol in an `ical` module."""
+
+    module: str
+    qualname: str
+    lookup_name: str
+    kind: ApiKind
+
+
+@dataclass(frozen=True)
+class ModuleCoverage:
+    """Spec-suite API coverage summary for one `ical` module."""
+
+    module: str
+    apis: tuple[PublicApi, ...]
+    exercised: tuple[PublicApi, ...]
+    unexercised: tuple[PublicApi, ...]
+
+    @property
+    def total(self) -> int:
+        """Total number of public APIs discovered in this module."""
+        return len(self.apis)
+
+    @property
+    def exercised_count(self) -> int:
+        """Number of public APIs referenced in `tests/spec/`."""
+        return len(self.exercised)
+
+    @property
+    def coverage_pct(self) -> float:
+        """Percentage of discovered public APIs referenced in `tests/spec/`."""
+        if not self.apis:
+            return 100.0
+        return 100.0 * len(self.exercised) / len(self.apis)
+
+
+def _decorator_name(node: ast.expr) -> str:
+    """Extract the base identifier name of a decorator expression."""
+    target = node.func if isinstance(node, ast.Call) else node
+    if isinstance(target, ast.Name):
+        return target.id
+    if isinstance(target, ast.Attribute):
+        return target.attr
+    return ""
+
+
+def _is_pydantic_boilerplate(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> bool:
+    """Return True if `node` is a Pydantic validator, serializer, or framework method."""
+    if node.name in _PYDANTIC_BOILERPLATE_METHODS:
+        return True
+    return any(
+        _decorator_name(dec) in _PYDANTIC_BOILERPLATE_DECORATORS
+        for dec in node.decorator_list
+    )
+
+
+def _is_property(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Return True if `node` is decorated as a property."""
+    return any(
+        _decorator_name(dec) in _PROPERTY_DECORATORS for dec in node.decorator_list
+    )
+
+
+def discover_module_apis(source: str, module: str) -> tuple[PublicApi, ...]:
+    """Discover public classes, methods, properties, and top-level functions via AST."""
+    tree = ast.parse(source, filename=module)
+    apis: list[PublicApi] = []
+    seen: set[str] = set()
+
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name.startswith("_") or node.name in seen:
+                continue
+            seen.add(node.name)
+            apis.append(
+                PublicApi(
+                    module=module,
+                    qualname=node.name,
+                    lookup_name=node.name,
+                    kind=ApiKind.FUNCTION,
+                )
+            )
+        elif isinstance(node, ast.ClassDef):
+            if node.name.startswith("_"):
+                continue
+            if node.name not in seen:
+                seen.add(node.name)
+                apis.append(
+                    PublicApi(
+                        module=module,
+                        qualname=node.name,
+                        lookup_name=node.name,
+                        kind=ApiKind.CLASS,
+                    )
+                )
+            for item in node.body:
+                if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                if item.name.startswith("_") or _is_pydantic_boilerplate(item):
+                    continue
+                qualname = f"{node.name}.{item.name}"
+                if qualname in seen:
+                    continue
+                seen.add(qualname)
+                kind = ApiKind.PROPERTY if _is_property(item) else ApiKind.METHOD
+                apis.append(
+                    PublicApi(
+                        module=module,
+                        qualname=qualname,
+                        lookup_name=item.name,
+                        kind=kind,
+                    )
+                )
+
+    return tuple(apis)
+
+
+def collect_spec_references(spec_dir: Path) -> frozenset[str]:
+    """Collect all `ast.Attribute.attr` and `ast.Name.id` references under `spec_dir`."""
+    refs: set[str] = set()
+    for path in sorted(spec_dir.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute):
+                refs.add(node.attr)
+            elif isinstance(node, ast.Name):
+                refs.add(node.id)
+    return frozenset(refs)
+
+
+def analyze_api_surface(
+    ical_dir: Path,
+    spec_dir: Path,
+    modules: tuple[str, ...] = CORE_PUBLIC_MODULES,
+) -> list[ModuleCoverage]:
+    """Compare discovered public APIs against references in `spec_dir`."""
+    spec_refs = collect_spec_references(spec_dir)
+    results: list[ModuleCoverage] = []
+    for module in modules:
+        path = ical_dir / module
+        apis = discover_module_apis(path.read_text(encoding="utf-8"), module)
+        exercised = tuple(api for api in apis if api.lookup_name in spec_refs)
+        unexercised = tuple(api for api in apis if api.lookup_name not in spec_refs)
+        results.append(
+            ModuleCoverage(
+                module=module,
+                apis=apis,
+                exercised=exercised,
+                unexercised=unexercised,
+            )
+        )
+    return results
+
+
+def format_report(results: list[ModuleCoverage], *, details: bool = False) -> str:
+    """Format the per-module coverage table and optional unexercised API listing."""
+    mod_width = max([len("Module"), len("OVERALL"), *(len(r.module) for r in results)])
+    header = f"{'Module':<{mod_width}} | {'Public APIs':>11} | {'Exercised':>9} | {'Cov %':>6}"
+    sep = f"{'-' * mod_width}-+-{'-' * 11}-+-{'-' * 9}-+-{'-' * 6}"
+    lines = [header, sep]
+
+    total_apis = 0
+    total_exercised = 0
+    for res in results:
+        total_apis += res.total
+        total_exercised += res.exercised_count
+        lines.append(
+            f"{res.module:<{mod_width}} | {res.total:>11} | "
+            f"{res.exercised_count:>9} | {res.coverage_pct:>5.1f}%"
+        )
+
+    overall_pct = 100.0 * total_exercised / total_apis if total_apis else 100.0
+    lines.append(sep)
+    lines.append(
+        f"{'OVERALL':<{mod_width}} | {total_apis:>11} | "
+        f"{total_exercised:>9} | {overall_pct:>5.1f}%"
+    )
+
+    if details:
+        missing_modules = [res for res in results if res.unexercised]
+        if missing_modules:
+            lines.append("")
+            lines.append("Unexercised public APIs:")
+            for res in missing_modules:
+                lines.append(f"  {res.module}:")
+                lines.extend(
+                    f"    - {api.qualname} ({api.kind})" for api in res.unexercised
+                )
+
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point for the public API x spec surface check."""
+    parser = argparse.ArgumentParser(
+        description="Audit public API coverage in tests/spec/ via AST inspection."
+    )
+    parser.add_argument(
+        "--details",
+        action="store_true",
+        help="List every unexercised public API per module.",
+    )
+    args = parser.parse_args(argv)
+
+    results = analyze_api_surface(ICAL_DIR, SPEC_DIR)
+    print(format_report(results, details=args.details))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
