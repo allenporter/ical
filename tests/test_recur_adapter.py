@@ -12,9 +12,11 @@ from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarParseError
-from ical.recur_adapter import FilteredRecurrenceIterable
+from ical.recur_adapter import FilteredRecurrenceIterable, RecurAdapter
 from ical.store import EventStore
 from ical.timeline import generic_timeline, materialize_timeline
+from ical.types.duration import Duration
+from ical.types.period import Period
 from ical.types.recur import Recur, RecurrenceId
 
 _ICS = """BEGIN:VCALENDAR
@@ -1366,3 +1368,69 @@ def test_floating_period_rdate_exact_duration_across_fallback() -> None:
     assert span.duration == datetime.timedelta(hours=2)
     assert span.end.isoformat() == "2026-11-01T01:30:00-05:00"
     assert span.end.fold == 1
+
+
+@pytest.mark.parametrize(
+    ("period", "expected_end"),
+    [
+        pytest.param(
+            Period(
+                start=datetime.datetime(2026, 6, 17, 9, 0, tzinfo=datetime.UTC),
+                duration=datetime.timedelta(hours=2),
+            ),
+            datetime.datetime(2026, 6, 17, 15, 0, tzinfo=datetime.UTC),
+            id="duration-period",
+        ),
+        pytest.param(
+            Period(
+                start=datetime.datetime(2026, 6, 17, 9, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(2026, 6, 17, 11, 0, tzinfo=datetime.UTC),
+            ),
+            datetime.datetime(2026, 6, 17, 15, 0, tzinfo=datetime.UTC),
+            id="explicit-end-period",
+        ),
+    ],
+)
+def test_recur_adapter_shift_dt_preserves_period_span(
+    period: Period, expected_end: datetime.datetime
+) -> None:
+    """Shifting a Period RDATE forward preserves its span instead of inverting dtend."""
+    event = Event(
+        uid="shift-period",
+        dtstart=datetime.datetime(2026, 6, 15, 9, 0, tzinfo=datetime.UTC),
+        duration=datetime.timedelta(hours=1),
+        rdate=[period],
+    )
+    adapter = RecurAdapter(
+        event,
+        tzinfo=datetime.UTC,
+        shift_dt=lambda dt: dt + datetime.timedelta(hours=4),
+    )
+    item = adapter.get(period.start).item
+    assert item.dtstart == datetime.datetime(2026, 6, 17, 13, 0, tzinfo=datetime.UTC)
+    assert item.dtend == expected_end
+
+
+def test_recur_adapter_shift_dt_preserves_nominal_period_duration_across_dst() -> None:
+    """Shifting a nominal P1D Period RDATE onto spring-forward preserves wall-clock end."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    period_start = datetime.datetime(2026, 3, 7, 9, 0, tzinfo=ny)
+    period = Period(start=period_start, duration=Duration(nominal_days=1))
+    event = Event(
+        uid="shift-period-dst",
+        dtstart=datetime.datetime(2026, 3, 6, 9, 0, tzinfo=ny),
+        duration=datetime.timedelta(hours=1),
+        rdate=[period],
+    )
+    adapter = RecurAdapter(
+        event,
+        tzinfo=ny,
+        shift_dt=lambda dt: (
+            datetime.datetime(2026, 3, 8, 1, 0, tzinfo=ny)
+            if isinstance(dt, datetime.datetime)
+            else dt
+        ),
+    )
+    item = adapter.get(period_start).item
+    assert item.dtstart == datetime.datetime(2026, 3, 8, 1, 0, tzinfo=ny)
+    assert item.dtend == datetime.datetime(2026, 3, 9, 1, 0, tzinfo=ny)
