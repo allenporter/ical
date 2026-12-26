@@ -1169,23 +1169,15 @@ def test_pbt_vtimezone_compositional_matrix(spec: CalendarSpec) -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Issue #1073: RecurAdapter.get() shifts dtstart via shift_dt "
-        "(RANGE=THISANDFUTURE) without shifting Period.end_value from "
-        "RDATE;VALUE=PERIOD, producing an inverted span (end < start)."
-    ),
-)
 @given(
     period_hours=st.integers(min_value=1, max_value=2),
     shift_hours=st.integers(min_value=3, max_value=6),
 )
-def test_xfail_1073_rdate_period_with_shift_dt_inverted_span(
+def test_rdate_period_with_shift_dt_preserves_span(
     period_hours: int,
     shift_hours: int,
 ) -> None:
-    """Shifting a Period RDATE occurrence forward via RecurAdapter must not invert start/end."""
+    """Shifting a Period RDATE occurrence forward via RecurAdapter preserves its span."""
     period_start = datetime.datetime(2026, 6, 17, 9, 0, tzinfo=UTC)
     event = Event(
         uid="pbt-1073@example.com",
@@ -1205,9 +1197,9 @@ def test_xfail_1073_rdate_period_with_shift_dt_inverted_span(
     )
     item = adapter.get(period_start).item
     interval = _item_interval(item, UTC)
-    assert not interval.is_inverted, (
-        f"Inverted Period span after shift_dt (+{shift_hours}h): "
-        f"{item.start!r}..{item.end!r}"
+    assert not interval.is_inverted
+    assert interval.end_utc - interval.start_utc == datetime.timedelta(
+        hours=period_hours
     )
 
 

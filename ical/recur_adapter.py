@@ -179,7 +179,19 @@ class RecurAdapter(Generic[ItemType]):
         )
         ts_end: _DateOrDatetime
         if period:
-            ts_end = period.end_value_in(self._tzinfo)
+            if self._shift_dt is not None:
+                period_dur = (
+                    period.duration
+                    if period.duration is not None
+                    else elapsed_duration(
+                        period.start,
+                        period.end_value_in(self._tzinfo),
+                        self._tzinfo,
+                    )
+                )
+                ts_end = add_duration(dtstart, period_dur, self._tzinfo)
+            else:
+                ts_end = period.end_value_in(self._tzinfo)
         elif self._duration:
             ts_end = add_duration(dtstart, self._duration, self._tzinfo)
         else:
