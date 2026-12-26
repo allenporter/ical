@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from .calendar import CALENDAR_CHECKS
 from .common import CheckContext, Component, Transition, items
 from .component import COMPONENT_CHECKS
+from .duration_dst import DURATION_DST_CHECKS
 from .rfc5545_props import RFC5545_PROPS_CHECKS
 from .rfc7529 import RFC7529_CHECKS
 from .rfc7986 import RFC7986_CHECKS
@@ -23,6 +24,7 @@ from .wire import WIRE_CHECKS, WirePair
 
 ALL_WIRE_CHECKS = {
     **WIRE_CHECKS,
+    **DURATION_DST_CHECKS,
     **RFC5545_PROPS_CHECKS,
     **RFC7529_CHECKS,
     **RFC7986_CHECKS,

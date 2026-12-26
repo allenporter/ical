@@ -1,0 +1,126 @@
+{
+  "id": "I-W-025",
+  "title": "RFC 5545 §3.3.6 Nominal vs. Exact DURATION & Floating DST Evaluation",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.6",
+      "line_start": 1986,
+      "line_end": 1990,
+      "verbatim_quote": "The format can\n      represent nominal durations (weeks and days) and accurate\n      durations (hours, minutes, and seconds)."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.6",
+      "line_start": 2002,
+      "line_end": 2011,
+      "verbatim_quote": "The duration of a week or a day depends on its position in the\n      calendar.  In the case of discontinuities in the time scale, such\n      as the change from standard time to daylight time and back, the\n      computation of the exact duration requires the subtraction or\n      addition of the change of duration of the discontinuity.  Leap\n      seconds MUST NOT be considered when computing an exact duration.\n      When computing an exact duration, the greatest order time\n      components MUST be added first, that is, the number of days MUST\n      be added first, followed by the number of hours, number of\n      minutes, and number of seconds."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.5",
+      "line_start": 1865,
+      "line_end": 1875,
+      "verbatim_quote": "DATE-TIME values of this type are said to be \"floating\" and are\n      not bound to any time zone in particular.  They are used to\n      represent the same hour, minute, and second value regardless of\n      which time zone is currently being observed.  For example, an\n      event can be defined that indicates that an individual will be\n      busy from 11:00 AM to 1:00 PM every day, no matter which time zone\n      the person is in.  In these cases, a local time can be specified.\n      The recipient of an iCalendar object with a property value\n      consisting of a local time, without any relative time zone\n      information, SHOULD interpret the value as being fixed to whatever\n      time zone the \"ATTENDEE\" is in at any given moment."
+    }
+  ],
+  "statement": "Evaluating DURATION values against DATE-TIME starts MUST preserve the distinction between nominal calendar-day/week durations (P1D, P1W, added to local calendar date first) and exact elapsed-time durations (PT24H, PT2H, added in elapsed seconds after nominal components), and floating DATE-TIME values MUST be bound to the caller's time zone before evaluating exact durations, RDATE PERIOD spans, and recurring DTSTART/DTEND durations across DST transitions.",
+  "rationale": "Collapsing nominal P1D/P1W and exact PT24H/PT2H into a single elapsed offset or adding exact durations to naive floating timestamps before applying the caller's time zone produces 1-hour DST drift on spring-forward and fall-back transitions.",
+  "check": "wire_rfc5545_duration_dst_evaluation",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "tzid_spring_forward_nominal_p1d_is_23h",
+      "description": "TZID=America/New_York 2026-03-08T00:00:00 + P1D yields 2026-03-09T00:00:00-04:00 (23h elapsed).",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p1d-spring\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;TZID=America/New_York:20260308T000000\r\nDURATION:P1D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nX-EVAL-TZID:America/New_York\r\nBEGIN:VEVENT\r\nUID:p1d-spring\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T050000Z\r\nDTEND:20260309T040000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "floating_fall_back_exact_pt24h_and_pt2h_fold1",
+      "description": "Floating 2026-11-01T00:00:00 + PT24H (24h elapsed) and + PT2H (2h elapsed, fold=1) evaluated in America/New_York.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:float-pt24h\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261101T000000\r\nDURATION:PT24H\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:float-pt2h\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261101T000000\r\nDURATION:PT2H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nX-EVAL-TZID:America/New_York\r\nBEGIN:VEVENT\r\nUID:float-pt24h\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261101T040000Z\r\nDTEND:20261102T040000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:float-pt2h\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261101T040000Z\r\nDTEND:20261101T060000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "rdate_period_tzid_p1d_and_floating_pt2h",
+      "description": "RDATE;VALUE=PERIOD evaluates TZID /P1D nominally and floating /PT2H as 2h elapsed in caller tz.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rdate-period-1\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;TZID=America/New_York:20260301T000000\r\nDURATION:PT1H\r\nRDATE;VALUE=PERIOD;TZID=America/New_York:20260308T000000/P1D\r\nRDATE;VALUE=PERIOD:20261101T000000/PT2H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nX-EVAL-TZID:America/New_York\r\nBEGIN:VEVENT\r\nUID:rdate-period-1\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260301T050000Z\r\nDTEND:20260301T060000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:rdate-period-1\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T050000Z\r\nDTEND:20260309T040000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:rdate-period-1\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261101T040000Z\r\nDTEND:20261101T060000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "recurring_floating_dtstart_dtend_spring_forward_2h30m",
+      "description": "Recurring floating 01:00..04:30 across spring-forward inherits 2h30m exact elapsed duration on day 2.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:recur-float-1\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T010000\r\nDTEND:20260308T043000\r\nRRULE:FREQ=DAILY;COUNT=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nX-EVAL-TZID:America/New_York\r\nBEGIN:VEVENT\r\nUID:recur-float-1\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T060000Z\r\nDTEND:20260308T083000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:recur-float-1\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260309T050000Z\r\nDTEND:20260309T073000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "all_day_date_p1w_and_vtodo_combined_p1dt2h",
+      "description": "VALUE=DATE + P1W stays nominal DATE, and VTODO with P1DT2H adds nominal day first then 2h exact.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:allday-p1w\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;VALUE=DATE:20260308\r\nDURATION:P1W\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-p1dt2h\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;TZID=America/New_York:20260308T000000\r\nDURATION:P1DT2H\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nX-EVAL-TZID:America/New_York\r\nBEGIN:VEVENT\r\nUID:allday-p1w\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;VALUE=DATE:20260308\r\nDTEND;VALUE=DATE:20260315\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-p1dt2h\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T050000Z\r\nDUE:20260309T060000Z\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "p1d_collapsed_to_24h_on_spring_forward",
+      "description": "TZID spring-forward + P1D erroneously produces 2026-03-09T01:00:00-04:00 (24h elapsed instead of 23h nominal day).",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bad-p1d\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;TZID=America/New_York:20260308T000000\r\nDURATION:P1D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nX-EVAL-TZID:America/New_York\r\nBEGIN:VEVENT\r\nUID:bad-p1d\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T050000Z\r\nDTEND:20260309T050000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "floating_pt24h_naive_arithmetic_produces_25h_on_fall_back",
+      "description": "Floating 2026-11-01T00:00:00 + PT24H erroneously yields 2026-11-02T00:00:00-05:00 (25h elapsed).",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bad-float-pt24h\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261101T000000\r\nDURATION:PT24H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nX-EVAL-TZID:America/New_York\r\nBEGIN:VEVENT\r\nUID:bad-float-pt24h\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261101T040000Z\r\nDTEND:20261102T050000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "floating_pt2h_naive_arithmetic_produces_3h_on_fall_back",
+      "description": "Floating 2026-11-01T00:00:00 + PT2H erroneously yields 2026-11-01T02:00:00-05:00 (3h elapsed instead of 01:00-05:00 fold=1).",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bad-float-pt2h\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261101T000000\r\nDURATION:PT2H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nX-EVAL-TZID:America/New_York\r\nBEGIN:VEVENT\r\nUID:bad-float-pt2h\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261101T040000Z\r\nDTEND:20261101T070000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "rdate_period_p1d_collapsed_to_24h",
+      "description": "RDATE;VALUE=PERIOD;TZID=America/New_York:20260308T000000/P1D erroneously ends at 2026-03-09T01:00:00-04:00.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bad-rdate-p1d\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;TZID=America/New_York:20260301T000000\r\nDURATION:PT1H\r\nRDATE;VALUE=PERIOD;TZID=America/New_York:20260308T000000/P1D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nX-EVAL-TZID:America/New_York\r\nBEGIN:VEVENT\r\nUID:bad-rdate-p1d\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260301T050000Z\r\nDTEND:20260301T060000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:bad-rdate-p1d\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T050000Z\r\nDTEND:20260309T050000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "recurring_floating_naive_3h30m_instead_of_2h30m",
+      "description": "Recurring floating 01:00..04:30 across spring-forward erroneously gives 3h30m (01:00..04:30) on day 2 instead of 2h30m (01:00..03:30).",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bad-recur-float\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T010000\r\nDTEND:20260308T043000\r\nRRULE:FREQ=DAILY;COUNT=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nX-EVAL-TZID:America/New_York\r\nBEGIN:VEVENT\r\nUID:bad-recur-float\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T060000Z\r\nDTEND:20260308T083000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:bad-recur-float\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260309T050000Z\r\nDTEND:20260309T083000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "missing_materialized_occurrence_detected",
+      "description": "Missing materialized occurrence in ics_after fails the invariant.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:missing-occ\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T050000Z\r\nDURATION:P1D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "missing_ics_before_rejected",
+      "description": "Evaluating duration semantics without ics_before input is rejected.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "malformed_abnf_in_ics_after_rejected",
+      "description": "Unbalanced BEGIN/END in materialized ics_after is rejected.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bad-abnf\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T050000Z\r\nDURATION:P1D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bad-abnf\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_bare_p_duration_rejected",
+      "description": "Invalid bare DURATION:P in ics_before is rejected by the clean-room parser.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bare-p\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T050000Z\r\nDURATION:P\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "occurrence_count_mismatch_rejected",
+      "description": "Recurring series returning only 1 occurrence instead of COUNT=2 fails the invariant.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:count-mismatch\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T010000\r\nDTEND:20260308T043000\r\nRRULE:FREQ=DAILY;COUNT=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nX-EVAL-TZID:America/New_York\r\nBEGIN:VEVENT\r\nUID:count-mismatch\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260308T060000Z\r\nDTEND:20260308T083000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
