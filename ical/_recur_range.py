@@ -244,12 +244,15 @@ def find_stray_rrule_override_ids(uid_items: list[ItemType]) -> set[int]:
     occurrences at or after the override's `RECURRENCE-ID`, treat the component as
     a single-instance override rather than an independent recurring segment.
     """
+    # Keep undated Events carrying RRULE out of stray_rrule_ids so they reach
+    # as_rrule() (CalendarParseError) instead of crashing in Event.timespan_of().
     ambiguous = [
         item
         for item in uid_items
         if item.recurrence_id is not None
         and not is_this_and_future_override(item)
         and item.rrule
+        and not (isinstance(item, Event) and item.dtstart is None)
     ]
     if not ambiguous:
         return set()

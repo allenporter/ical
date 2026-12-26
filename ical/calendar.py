@@ -132,7 +132,8 @@ class Calendar(ComponentModel):
 
         Each access builds a new timeline from the calendar's events. Reuse the
         returned timeline when running multiple queries against an unchanged
-        calendar.
+        calendar. Non-recurring events without `dtstart` are omitted from the
+        timeline; recurring events without `dtstart` raise `CalendarParseError`.
         """
         return self.timeline_tz()
 
@@ -145,7 +146,8 @@ class Calendar(ComponentModel):
 
         Each call builds a new timeline from the calendar's events. Reuse the
         returned timeline when running multiple queries against an unchanged
-        calendar.
+        calendar. Non-recurring events without `dtstart` are omitted from the
+        timeline; recurring events without `dtstart` raise `CalendarParseError`.
         """
         return calendar_timeline(self.events, tzinfo=tzinfo or local_timezone())
 

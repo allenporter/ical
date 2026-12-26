@@ -68,6 +68,7 @@ _BASE_ANCHORS = (
     datetime.datetime(2025, 3, 7, 0, 0, tzinfo=UTC),
     datetime.datetime(2025, 11, 1, 0, 0, tzinfo=UTC),
 )
+_UNDATED_EVENT_UID = "undated-0"
 
 
 class _SinglePassTracker(Iterable[int]):
@@ -381,6 +382,10 @@ def _calendar_scenario(
             )
         )
 
+    # Optionally include an undated Event (valid when METHOD is set; omitted on timelines).
+    if draw(st.booleans()):
+        events.append(Event(uid=_UNDATED_EVENT_UID, summary="Undated"))
+
     # Generate 2..6 random query windows (including empty/inverted, cross-TZ, DST-straddling)
     n_windows = draw(st.integers(min_value=2, max_value=6))
     windows: list[tuple[datetime.datetime, datetime.datetime]] = []
@@ -400,7 +405,9 @@ def _linear_universe(
     tzinfo: datetime.tzinfo,
 ) -> list[tuple[Interval, str]]:
     """Build the brute-force full-scan universe from `list(timeline)`."""
-    return [(_event_interval(ev, tzinfo), _event_id(ev, tzinfo)) for ev in timeline]
+    universe = [(_event_interval(ev, tzinfo), _event_id(ev, tzinfo)) for ev in timeline]
+    assert not any(ev_id.startswith(f"{_UNDATED_EVENT_UID}@") for _, ev_id in universe)
+    return universe
 
 
 @given(scenario=_calendar_scenario())

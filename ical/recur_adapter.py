@@ -223,8 +223,16 @@ def merge_and_expand_items(
     subsequent instances while leaving separate single-instance overrides
     untouched.
     """
+    # Events without DTSTART (valid in RFC 5545 §3.6.1 when METHOD is set)
+    # have no start time or timespan, so omit them before grouping while
+    # keeping recurring events without DTSTART raising CalendarParseError.
+    dated_items = [
+        item
+        for item in items
+        if not (isinstance(item, Event) and item.dtstart is None and not item.recurring)
+    ]
     # Group by UID to find edited instances that override recurrence dates
-    grouped = items_by_uid(items)
+    grouped = items_by_uid(dated_items)
 
     iters: list[Iterable[SpanOrderedItem[ItemType]]] = []
     non_recurring: list[SpanOrderedItem[ItemType]] = []
