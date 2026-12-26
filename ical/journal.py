@@ -38,8 +38,8 @@ from .types import (
     Uri,
     RelatedTo,
 )
+from .types.duration import add_duration
 from .util import (
-    add_elapsed_duration,
     dtstamp_factory,
     normalize_datetime,
     uid_factory,
@@ -171,7 +171,7 @@ class Journal(ComponentModel):
             else datetime.datetime.now(tz=tzinfo)
         )
         return Timespan.of(
-            dtstart, add_elapsed_duration(dtstart, self.computed_duration), tzinfo
+            dtstart, add_duration(dtstart, self.computed_duration, tzinfo), tzinfo
         )
 
     @property

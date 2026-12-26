@@ -656,3 +656,33 @@ def test_alarm_attendee_compat_mode_allows_group_scheduling_params() -> None:
         cal = IcsCalendarStream.calendar_from_ics(compat_ics)
     assert cal.events[0].alarm[0].attendees[0].common_name == "Bob"
     assert cal.events[0].alarm[0].attendees[0].status == "ACCEPTED"
+
+
+def test_alarm_nominal_duration_repeat_across_spring_forward() -> None:
+    """Nominal P1D alarm trigger and repeat duration keep local wall-clock time across DST."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:alarm-dst-nominal\r\n"
+        "DTSTAMP:20260301T000000Z\r\n"
+        "DTSTART;TZID=America/New_York:20260308T090000\r\n"
+        "DURATION:PT1H\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:DISPLAY\r\n"
+        "DESCRIPTION:Daily reminder\r\n"
+        "TRIGGER:-P1D\r\n"
+        "REPEAT:2\r\n"
+        "DURATION:P1D\r\n"
+        "END:VALARM\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    triggers = [t.time.isoformat() for t in cal.events[0].alarm_trigger_times()]
+    assert triggers == [
+        "2026-03-07T09:00:00-05:00",
+        "2026-03-08T09:00:00-04:00",
+        "2026-03-09T09:00:00-04:00",
+    ]

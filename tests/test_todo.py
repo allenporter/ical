@@ -733,3 +733,64 @@ def test_todo_after_validator_repair_does_not_revalidate_recursively() -> None:
         )
     assert todo.dtstart == datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC)
     assert mock_elapsed.call_count == 1
+
+
+@pytest.mark.parametrize("raw_dur", ["PT24H", "P1DT0H", "PT0S"])
+def test_todo_date_dtstart_rejects_time_unit_duration(raw_dur: str) -> None:
+    """DATE VTODO rejects DURATION values carrying a time part per RFC 5545 §3.8.2.5."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:todo-date-time-dur\r\n"
+        "DTSTAMP:20260101T000000Z\r\n"
+        "DTSTART;VALUE=DATE:20260308\r\n"
+        f"DURATION:{raw_dur}\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError, match="duration in days only"):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_todo_nominal_p1d_across_spring_forward() -> None:
+    """Todo.end and timespan_of honor nominal P1D across spring-forward."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    ics_nominal = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:todo-nominal-dst\r\n"
+        "DTSTAMP:20260101T000000Z\r\n"
+        "DTSTART;TZID=America/New_York:20260308T000000\r\n"
+        "DURATION:P1D\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    todo_nom = IcsCalendarStream.calendar_from_ics(ics_nominal).todos[0]
+    assert isinstance(todo_nom.end, datetime.datetime)
+    assert todo_nom.end.isoformat() == "2026-03-09T00:00:00-04:00"
+    assert todo_nom.timespan_of(ny).duration == datetime.timedelta(hours=23)
+
+
+def test_todo_floating_pt24h_across_fall_back() -> None:
+    """Todo.timespan_of resolves floating PT24H as exact 24h across fall-back."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    ics_floating = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:todo-floating-dst\r\n"
+        "DTSTAMP:20260101T000000Z\r\n"
+        "DTSTART:20261101T000000\r\n"
+        "DURATION:PT24H\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    todo_flt = IcsCalendarStream.calendar_from_ics(ics_floating).todos[0]
+    span = todo_flt.timespan_of(ny)
+    assert span.end.isoformat() == "2026-11-01T23:00:00-05:00"
+    assert span.duration == datetime.timedelta(hours=24)

@@ -1265,3 +1265,104 @@ def test_undated_recurring_event_raises_calendar_parse_error(
         CalendarParseError, match="Event must have a start date to be recurring"
     ):
         list(cal.timeline_tz(datetime.UTC))
+
+
+@pytest.mark.parametrize(
+    ("uid", "dtstart", "dtend", "expected_dur", "expected_day2_end"),
+    [
+        pytest.param(
+            "flt-spring",
+            "20260308T010000",
+            "20260308T043000",
+            datetime.timedelta(hours=2, minutes=30),
+            datetime.datetime(2026, 3, 9, 3, 30),
+            id="starts-on-spring-forward",
+        ),
+        pytest.param(
+            "flt-before-spring",
+            "20260307T010000",
+            "20260307T043000",
+            datetime.timedelta(hours=3, minutes=30),
+            datetime.datetime(2026, 3, 8, 5, 30),
+            id="day-before-spring-forward",
+        ),
+        pytest.param(
+            "flt-fall",
+            "20261101T000000",
+            "20261101T030000",
+            datetime.timedelta(hours=4),
+            datetime.datetime(2026, 11, 2, 4, 0),
+            id="starts-on-fall-back",
+        ),
+    ],
+)
+def test_floating_recurring_dtend_uses_viewer_tzinfo_across_dst(
+    uid: str,
+    dtstart: str,
+    dtend: str,
+    expected_dur: datetime.timedelta,
+    expected_day2_end: datetime.datetime,
+) -> None:
+    """Floating recurring DTEND keeps exact elapsed duration in viewer's tzinfo across DST."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    cal = _ics_cal(
+        uid,
+        f"SUMMARY:{uid}\nDTSTART:{dtstart}\nDTEND:{dtend}\nRRULE:FREQ=DAILY;COUNT=2",
+    )
+    occs = list(cal.timeline_tz(ny))
+    assert [ev.timespan_of(ny).duration for ev in occs] == [expected_dur, expected_dur]
+    assert occs[1].dtend == expected_day2_end
+
+
+def test_recurring_nominal_p1d_across_spring_forward() -> None:
+    """Recurring TZID DURATION:P1D spans 23h on spring-forward day."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    cal_spring = _ics_cal(
+        "rec-p1d-spring",
+        "SUMMARY:Nominal\nDTSTART;TZID=America/New_York:20260307T000000\n"
+        "DURATION:P1D\nRRULE:FREQ=DAILY;COUNT=3",
+    )
+    assert [ev.timespan_of(ny).duration for ev in cal_spring.timeline_tz(ny)] == [
+        datetime.timedelta(hours=24),
+        datetime.timedelta(hours=23),
+        datetime.timedelta(hours=24),
+    ]
+
+
+def test_recurring_nominal_p1d_fall_back_and_active_after() -> None:
+    """Recurring TZID DURATION:P1D spans 25h on fall-back and active_after does not skip it."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    cal_fall = _ics_cal(
+        "rec-p1d-fall",
+        "SUMMARY:Nominal Fall\nDTSTART;TZID=America/New_York:20261031T000000\n"
+        "DURATION:P1D\nRRULE:FREQ=DAILY;COUNT=3",
+    )
+    occs_fall = list(cal_fall.timeline_tz(ny))
+    assert [ev.timespan_of(ny).duration for ev in occs_fall] == [
+        datetime.timedelta(hours=24),
+        datetime.timedelta(hours=25),
+        datetime.timedelta(hours=24),
+    ]
+    # Query during the 25th hour of the fall-back day (23:30 EST): must not skip Nov 1.
+    active = list(
+        cal_fall.timeline_tz(ny).active_after(
+            datetime.datetime(2026, 11, 1, 23, 30, tzinfo=ny)
+        )
+    )
+    assert active[0].dtstart == datetime.datetime(2026, 11, 1, 0, 0, tzinfo=ny)
+
+
+def test_floating_period_rdate_exact_duration_across_fallback() -> None:
+    """Floating RDATE;VALUE=PERIOD with /PT2H computes exact 2h in viewer's tzinfo."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    cal = _ics_cal(
+        "flt-period",
+        "SUMMARY:Period\nDTSTART:20261101T003000\n"
+        "RDATE;VALUE=PERIOD:20261101T003000/PT2H",
+    )
+    occs = list(cal.timeline_tz(ny))
+    assert len(occs) == 1
+    span = occs[0].timespan_of(ny)
+    assert span.duration == datetime.timedelta(hours=2)
+    assert span.end.isoformat() == "2026-11-01T01:30:00-05:00"
+    assert span.end.fold == 1

@@ -135,6 +135,18 @@
       ]
     },
     {
+      "name": "date_event_with_24h_time_duration",
+      "description": "DATE DTSTART paired with PT24H dur-time duration (forbidden by Section 3.8.2.5).",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "s3b",
+          "dtstart": "2025-05-01",
+          "duration": "PT24H"
+        }
+      ]
+    },
+    {
       "name": "negative_or_zero_duration",
       "description": "Non-positive DURATION.",
       "components": [

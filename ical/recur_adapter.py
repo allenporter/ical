@@ -26,13 +26,14 @@ from ._recur_range import (
     is_this_and_future_override,
     plan_this_and_future_uid,
 )
+from .types.duration import add_duration
 from .types.recur import RecurrenceId
 from .types.period import Period
 from .event import Event
 from .todo import Todo
 from .journal import Journal
 from .timespan import Timespan
-from .util import add_elapsed_duration, try_to_utc
+from .util import elapsed_duration, try_to_utc
 
 
 ItemType = TypeVar("ItemType", bound="Event | Todo | Journal")
@@ -136,15 +137,28 @@ class RecurAdapter(Generic[ItemType]):
     ) -> None:
         """Initialize the RecurAdapter."""
         self._item = item
-        self._duration = item.computed_duration
         self._tzinfo = tzinfo
         self._shift_dt = shift_dt
+        self._duration: datetime.timedelta
+        if isinstance(item, Event | Todo) and item.duration is None:
+            end = item.dtend if isinstance(item, Event) else item.due
+            if item.dtstart is not None and end is not None:
+                self._duration = elapsed_duration(item.dtstart, end, tzinfo)
+            else:
+                self._duration = item.computed_duration
+        else:
+            self._duration = item.computed_duration
         self._period_starts: dict[_DateOrDatetime, Period] = {}
         for p in self._item.rdate:
             if isinstance(p, Period):
                 key = _period_key(p.start)
                 if key is not None:
                     self._period_starts[key] = p
+
+    @property
+    def duration(self) -> datetime.timedelta:
+        """Return the effective occurrence duration resolved for this adapter's timezone."""
+        return self._duration
 
     def get(
         self, dtstart: datetime.datetime | datetime.date
@@ -160,13 +174,22 @@ class RecurAdapter(Generic[ItemType]):
             if dt_key is not None:
                 period = self._period_starts.get(dt_key)
 
-        dtend: _DateOrDatetime
+        is_floating_dt = (
+            isinstance(dtstart, datetime.datetime) and dtstart.tzinfo is None
+        )
+        ts_end: _DateOrDatetime
         if period:
-            dtend = period.end_value
+            ts_end = period.end_value_in(self._tzinfo)
         elif self._duration:
-            dtend = add_elapsed_duration(dtstart, self._duration)
+            ts_end = add_duration(dtstart, self._duration, self._tzinfo)
         else:
-            dtend = dtstart
+            ts_end = dtstart
+
+        dtend: _DateOrDatetime = (
+            ts_end.replace(tzinfo=None)
+            if is_floating_dt and isinstance(ts_end, datetime.datetime)
+            else ts_end
+        )
 
         def build() -> ItemType:
             recurrence_id = RecurrenceId.from_value(orig_dtstart)
@@ -184,7 +207,7 @@ class RecurAdapter(Generic[ItemType]):
                     updates["duration"] = None
             return self._item.model_copy(update=updates)
 
-        ts = Timespan.of(dtstart, dtend, self._tzinfo)
+        ts = Timespan.of(dtstart, ts_end, self._tzinfo)
         return LazySortableItem(ts, build)
 
 
@@ -262,18 +285,19 @@ def merge_and_expand_items(
             slices, standalone_items = plan_this_and_future_uid(
                 uid_items, stray_rrule_ids
             )
-            iters.extend(
-                RecurIterable(
-                    RecurAdapter(
-                        recur_slice.item,
-                        tzinfo=tzinfo,
-                        shift_dt=recur_slice.shift_dt,
-                    ).get,
-                    FilteredRecurrenceIterable(recur_slice.dates, exclude_ids),
-                    recur_slice.item.computed_duration,
+            for recur_slice in slices:
+                adapter = RecurAdapter(
+                    recur_slice.item,
+                    tzinfo=tzinfo,
+                    shift_dt=recur_slice.shift_dt,
                 )
-                for recur_slice in slices
-            )
+                iters.append(
+                    RecurIterable(
+                        adapter.get,
+                        FilteredRecurrenceIterable(recur_slice.dates, exclude_ids),
+                        adapter.duration,
+                    )
+                )
             non_recurring.extend(
                 SortableItemValue(item.timespan_of(tzinfo), item)
                 for item in standalone_items
@@ -296,11 +320,12 @@ def merge_and_expand_items(
                     if exclude_ids
                     else recur
                 )
+                adapter = RecurAdapter(item, tzinfo=tzinfo)
                 iters.append(
                     RecurIterable(
-                        RecurAdapter(item, tzinfo=tzinfo).get,
+                        adapter.get,
                         dates,
-                        item.computed_duration,
+                        adapter.duration,
                     )
                 )
 

@@ -1123,3 +1123,66 @@ def test_event_after_validator_repair_does_not_revalidate_recursively() -> None:
         event = Event(dtstart=date(2025, 5, 1), dtend=date(2025, 5, 1))
     assert event.dtend == date(2025, 5, 2)
     assert mock_elapsed.call_count == 1
+
+
+@pytest.mark.parametrize("raw_dur", ["PT24H", "P1DT0H", "PT0S"])
+def test_event_date_dtstart_rejects_time_unit_duration(raw_dur: str) -> None:
+    """DATE VEVENT rejects DURATION values carrying a time part per RFC 5545 §3.8.2.5."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:date-time-dur\r\n"
+        "DTSTAMP:20260101T000000Z\r\n"
+        "DTSTART;VALUE=DATE:20260308\r\n"
+        f"DURATION:{raw_dur}\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError, match="duration in days only"):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_event_date_p0d_roundtrips_without_error() -> None:
+    """DATE VEVENT with DURATION:P0D serializes as P0D and re-parses cleanly."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:date-p0d\r\n"
+        "DTSTAMP:20260101T000000Z\r\n"
+        "DTSTART;VALUE=DATE:20260308\r\n"
+        "DURATION:P0D\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    out = IcsCalendarStream.calendar_to_ics(cal)
+    assert "DURATION:P0D" in out
+    reparsed = IcsCalendarStream.calendar_from_ics(out)
+    assert reparsed.events[0].end == date(2026, 3, 8)
+
+
+def test_event_floating_duration_timespan_and_end_datetime_across_dst() -> None:
+    """Floating Event with PT24H computes exact 24h in timespan_of, timespan, and end_datetime."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:flt-pt24h\r\n"
+        "DTSTAMP:20260101T000000Z\r\n"
+        "DTSTART:20261101T000000\r\n"
+        "DURATION:PT24H\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    event = IcsCalendarStream.calendar_from_ics(ics).events[0]
+    assert event.timespan_of(ny).end.isoformat() == "2026-11-01T23:00:00-05:00"
+    assert event.timespan_of(ny).duration == timedelta(hours=24)
+    with patch("ical.util.local_timezone", return_value=ny):
+        assert event.timespan.duration == timedelta(hours=24)
+        assert event.end_datetime == datetime(2026, 11, 2, 4, 0, tzinfo=UTC)

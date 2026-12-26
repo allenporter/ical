@@ -214,10 +214,9 @@ sections:
           - I-W-018
       - id: REQ-5545-3.3.6-2
         summary: Evaluate nominal calendar-day/week (P1D/P1W) vs. exact elapsed-time (PT24H/PT2H) DURATION arithmetic across DST transitions and floating DATE-TIME evaluation in caller tzinfo.
-        status: partial
-        maturity: basic
-        issue: "#1051"
-        details: Non-DST days, UTC durations, and aware TZID + exact-time durations evaluate accurately, but nominal P1D/P1W across DST, floating DATE-TIME + exact DURATION, RDATE PERIOD durations, and recurring floating DTSTART/DTEND spans do not preserve RFC 5545 nominal-vs-exact and caller-tz semantics (#1051).
+        status: implemented
+        maturity: production_grade
+        details: Verified by I-W-025 across Event, Todo, Period (RDATE;VALUE=PERIOD), and recurring floating DTSTART/DTEND spans using Duration(nominal_days, elapsed_seconds, has_time_part) and tzinfo-aware add_duration/elapsed_duration.
         invariants:
           - I-W-025
 

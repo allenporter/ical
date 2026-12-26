@@ -8,7 +8,7 @@ import datetime
 import pytest
 
 from .checks.harness import CheckedStore
-from .ical_bridge import ICAL_POLICY
+from .ical_bridge import ICAL_POLICY, IcalStoreBackend
 from .oracle.policy import (
     PolicyConfig,
     SeriesRescheduleExceptionMode,
@@ -371,3 +371,50 @@ def test_shift_with_series_dst_gap_override_collision_dedup() -> None:
     ]
     assert len(ovs) == 1
     assert ovs[0]["summary"] == "Ov-0330"
+
+
+@pytest.mark.parametrize(
+    ("uid", "dur", "expected_end"),
+    [
+        pytest.param(
+            "ny-p1d-spring",
+            "P1D",
+            f"2026-03-09T00:00:00-04:00[{NY}]",
+            id="p1d-spring-forward",
+        ),
+        pytest.param(
+            "ny-pt24h-spring",
+            "PT24H",
+            f"2026-03-09T01:00:00-04:00[{NY}]",
+            id="pt24h-spring-forward",
+        ),
+        pytest.param(
+            "ny-p1dt2h-spring",
+            "P1DT2H",
+            f"2026-03-09T02:00:00-04:00[{NY}]",
+            id="p1dt2h-spring-forward",
+        ),
+    ],
+)
+def test_nominal_p1d_vs_exact_pt24h_across_dst_oracle_parity(
+    uid: str, dur: str, expected_end: str
+) -> None:
+    """Oracle and ical both evaluate P1D as 23h nominal and PT24H as 24h exact across DST."""
+    comp = {
+        "uid": uid,
+        "summary": uid,
+        "dtstart": f"2026-03-08T00:00:00-05:00[{NY}]",
+        "duration": dur,
+    }
+    oracle_store = CheckedStore(policy=ICAL_POLICY)
+    oracle_store.add(comp)
+    oracle_tl = oracle_store.expand_timeline()
+
+    ical_store = CheckedStore(policy=ICAL_POLICY, store_factory=IcalStoreBackend)
+    ical_store.add(comp)
+    ical_tl = ical_store.expand_timeline()
+
+    assert len(oracle_tl) == 1
+    assert len(ical_tl) == 1
+    assert oracle_tl[0]["dtend"] == expected_end
+    assert ical_tl[0]["dtend"] == expected_end

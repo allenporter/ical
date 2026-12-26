@@ -26,7 +26,11 @@ from .canonical import (
     validate_component_state,
     validate_related_to,
 )
-from .duration import canonical_duration_str, coerce_duration_for_date
+from .duration import (
+    ParsedDuration,
+    canonical_duration_str,
+    coerce_duration_for_date,
+)
 from .policy import (
     ParentDeleteCascadeMode,
     PolicyConfig,
@@ -1020,7 +1024,7 @@ class ReferenceStore:
         standalone_overrides: list[dict[str, Any]],
         patch: dict[str, Any],
         pt_old_start: ParsedTemporal | None,
-        orig_dur: datetime.timedelta | None,
+        orig_dur: ParsedDuration | datetime.timedelta | None,
         normalized_from_first_instance: bool,
         eff_now: str,
     ) -> None:
@@ -1530,7 +1534,7 @@ class ReferenceStore:
         uid: str,
         rid_key: str,
         pt_occ: ParsedTemporal,
-        dur: datetime.timedelta | None,
+        dur: ParsedDuration | datetime.timedelta | None,
         src_comp: dict[str, Any],
         is_recurring_series: bool,
     ) -> dict[str, Any]:
@@ -1573,7 +1577,14 @@ class ReferenceStore:
     def _expand_uid_occurrences(
         self, u_comps: list[dict[str, Any]]
     ) -> tuple[
-        dict[str, tuple[ParsedTemporal, datetime.timedelta | None, dict[str, Any]]],
+        dict[
+            str,
+            tuple[
+                ParsedTemporal,
+                ParsedDuration | datetime.timedelta | None,
+                dict[str, Any],
+            ],
+        ],
         bool,
     ]:
         """Expand recurring segments and apply standalone overrides for a single UID."""
@@ -1622,7 +1633,12 @@ class ReferenceStore:
             or future_overrides
         )
         expanded_map: dict[
-            str, tuple[ParsedTemporal, datetime.timedelta | None, dict[str, Any]]
+            str,
+            tuple[
+                ParsedTemporal,
+                ParsedDuration | datetime.timedelta | None,
+                dict[str, Any],
+            ],
         ] = {}
         slot_pts: dict[str, ParsedTemporal] = {}
         seg_candidates: list[tuple[ParsedTemporal, set[str]]] = []

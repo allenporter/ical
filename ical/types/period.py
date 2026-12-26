@@ -16,7 +16,6 @@ from pydantic import (
 
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.util import (
-    add_elapsed_duration,
     disambiguate_fall_back_end,
     is_ambiguous_fold1,
 )
@@ -24,7 +23,7 @@ from ical.util import (
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE, encode_model_property_params, serialize_field
 from .date_time import DateTimeEncoder, encode_datetime_property
-from .duration import DurationEncoder
+from .duration import DurationEncoder, add_duration
 from .parsing import parse_parameter_values
 
 _LOGGER = logging.getLogger(__name__)
@@ -78,11 +77,15 @@ class Period(BaseModel):
     @property
     def end_value(self) -> datetime.datetime:
         """A computed end value based on either end or duration."""
+        return self.end_value_in(None)
+
+    def end_value_in(self, tzinfo: datetime.tzinfo | None = None) -> datetime.datetime:
+        """Compute the period end, anchoring a floating start in `tzinfo` if given."""
         if self.end is not None:
             return self.end
         if self.duration is None:
             raise ValueError("Invalid period missing both end and duration")
-        return add_elapsed_duration(self.start, self.duration)
+        return add_duration(self.start, self.duration, tzinfo)
 
     @model_validator(mode="after")
     def _validate_period(self) -> Self:

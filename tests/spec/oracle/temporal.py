@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dateutil import rrule as du_rrule
 
-from .duration import parse_rfc5545_duration
+from .duration import ParsedDuration, parse_rfc5545_duration
 from .policy import StoreError
 
 IANA_BRACKET_RE = re.compile(
@@ -91,12 +91,32 @@ def compute_temporal_duration(
 
 def add_temporal_duration(
     val: datetime.date | datetime.datetime,
-    dur: datetime.timedelta,
+    dur: ParsedDuration | datetime.timedelta,
     min_days: int = 0,
 ) -> datetime.date | datetime.datetime:
-    """Add physical elapsed duration safely across ZoneInfo DST transitions and DATE bounds."""
+    """Add an RFC 5545 duration safely across ZoneInfo DST transitions and DATE bounds."""
     if not isinstance(val, datetime.datetime):
-        return val + datetime.timedelta(days=max(min_days, dur.days))
+        days = dur.delta.days if isinstance(dur, ParsedDuration) else dur.days
+        return val + datetime.timedelta(days=max(min_days, days))
+    if isinstance(dur, ParsedDuration):
+        cur = val
+        if dur.nominal_days:
+            shifted_naive = cur.replace(tzinfo=None) + datetime.timedelta(
+                days=dur.nominal_days
+            )
+            if isinstance(cur.tzinfo, ZoneInfo):
+                cur = attach_zone_preserving_fold(shifted_naive, cur.tzinfo, fold=0)
+            elif cur.tzinfo is not None:
+                cur = shifted_naive.replace(tzinfo=cur.tzinfo)
+            else:
+                cur = shifted_naive
+        if dur.elapsed_seconds:
+            elapsed = datetime.timedelta(seconds=dur.elapsed_seconds)
+            if cur.tzinfo is not None:
+                cur = (cur.astimezone(datetime.UTC) + elapsed).astimezone(cur.tzinfo)
+            else:
+                cur = cur + elapsed
+        return cur
     if val.tzinfo is not None:
         return (val.astimezone(datetime.UTC) + dur).astimezone(val.tzinfo)
     return val + dur
@@ -506,9 +526,9 @@ def _expand_rrule_occurrences(
 
 def _resolve_candidate_duration(
     comp: dict[str, Any], pt_start: ParsedTemporal
-) -> datetime.timedelta | None:
+) -> ParsedDuration | datetime.timedelta | None:
     if comp.get("duration") is not None:
-        return parse_rfc5545_duration(comp["duration"]).delta
+        return parse_rfc5545_duration(comp["duration"])
     if end_raw := (comp.get("dtend") or comp.get("due")):
         pt_end = parse_temporal(end_raw, "dtend/due")
         if pt_start.is_date == pt_end.is_date:
@@ -529,7 +549,7 @@ def _align_recur_entry(
 
 def expand_component_candidates(
     comp: dict[str, Any], include_exdates: bool = False
-) -> list[tuple[str, ParsedTemporal, datetime.timedelta | None]]:
+) -> list[tuple[str, ParsedTemporal, ParsedDuration | datetime.timedelta | None]]:
     """Expand a component's recurrence set (RRULE union RDATE, optionally minus EXDATE) (R-L1-001, R-L1-002)."""
     dtstart_raw = comp.get("dtstart")
     if not dtstart_raw:

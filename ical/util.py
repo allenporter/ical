@@ -198,47 +198,30 @@ def shift_wall_clock(
 def elapsed_duration(
     start: datetime.date | datetime.datetime,
     end: datetime.date | datetime.datetime,
+    tzinfo: datetime.tzinfo | None = None,
 ) -> datetime.timedelta:
     """Return elapsed duration between start and end, honoring DST transitions.
 
     Python's `end - start` uses wall-clock arithmetic when both datetimes
     share the same `tzinfo`, which drifts by the DST offset across spring-
     forward and fall-back transitions. Converting aware datetimes to UTC
-    computes the exact elapsed duration.
+    computes the exact elapsed duration. When both endpoints are floating
+    (naive) datetimes and `tzinfo` is provided, they are anchored in `tzinfo`
+    (resolving spring-forward gaps and ambiguous fall-back ends) before
+    subtracting in UTC.
     """
-    if is_aware(start) and is_aware(end):
-        return end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC)
+    if isinstance(start, datetime.datetime) and isinstance(end, datetime.datetime):
+        if is_aware(start) and is_aware(end):
+            return end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC)
+        if tzinfo is not None and start.tzinfo is None and end.tzinfo is None:
+            anchored_start = resolve_dst_gap(start.replace(tzinfo=tzinfo))
+            anchored_end = disambiguate_fall_back_end(
+                anchored_start, resolve_dst_gap(end.replace(tzinfo=tzinfo))
+            )
+            return anchored_end.astimezone(datetime.UTC) - anchored_start.astimezone(
+                datetime.UTC
+            )
     return end - start
-
-
-@overload
-def add_elapsed_duration(
-    start: datetime.datetime,
-    duration: datetime.timedelta,
-) -> datetime.datetime: ...
-
-
-@overload
-def add_elapsed_duration(
-    start: datetime.date,
-    duration: datetime.timedelta,
-) -> datetime.date: ...
-
-
-def add_elapsed_duration(
-    start: datetime.date | datetime.datetime,
-    duration: datetime.timedelta,
-) -> datetime.date | datetime.datetime:
-    """Add an elapsed duration to start, honoring DST transitions.
-
-    Python's `start + duration` uses wall-clock arithmetic on aware
-    datetimes, which can land inside a spring-forward gap or drift by the DST
-    offset across transitions. Adding in UTC and converting back preserves the
-    exact elapsed duration and target timezone.
-    """
-    if is_aware(start):
-        return (start.astimezone(datetime.UTC) + duration).astimezone(start.tzinfo)
-    return start + duration
 
 
 @overload

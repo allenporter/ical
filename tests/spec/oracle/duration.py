@@ -29,6 +29,8 @@ class ParsedDuration:
     raw: str
     delta: datetime.timedelta
     has_time_part: bool
+    nominal_days: int = 0
+    elapsed_seconds: int = 0
 
 
 def parse_rfc5545_duration(raw: Any, field_name: str = "duration") -> ParsedDuration:
@@ -50,14 +52,20 @@ def parse_rfc5545_duration(raw: Any, field_name: str = "duration") -> ParsedDura
         raise StoreError(
             f"Negative DURATION is not permitted on components ({field_name}={raw!r})"
         )
-    delta = datetime.timedelta(
-        weeks=int(match.group("weeks") or 0),
-        days=int(match.group("days") or 0),
-        hours=int(match.group("hours") or 0),
-        minutes=int(match.group("minutes") or 0),
-        seconds=int(match.group("seconds") or 0),
+    nominal_days = int(match.group("weeks") or 0) * 7 + int(match.group("days") or 0)
+    elapsed_seconds = (
+        int(match.group("hours") or 0) * 3600
+        + int(match.group("minutes") or 0) * 60
+        + int(match.group("seconds") or 0)
     )
-    return ParsedDuration(raw=raw, delta=delta, has_time_part="T" in raw)
+    delta = datetime.timedelta(days=nominal_days, seconds=elapsed_seconds)
+    return ParsedDuration(
+        raw=raw,
+        delta=delta,
+        has_time_part="T" in raw,
+        nominal_days=nominal_days,
+        elapsed_seconds=elapsed_seconds,
+    )
 
 
 def try_parse_duration(raw: Any) -> ParsedDuration | None:

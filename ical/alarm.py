@@ -12,6 +12,7 @@ from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .types import Attachment, CalAddress, CaseInsensitiveEnum, ExtraProperty
 from .types.cal_address import validate_no_group_scheduling_params
+from .types.duration import add_duration
 from .util import normalize_datetime, to_utc
 
 
@@ -251,14 +252,12 @@ class Alarm(ComponentModel):
             else:
                 anchor = dtstart
             anchor_dt = normalize_datetime(anchor)
-            first = (to_utc(anchor_dt) + self.trigger).astimezone(anchor_dt.tzinfo)
+            first = add_duration(anchor_dt, self.trigger)
 
         times = [first]
         if self.repeat and self.duration:
-            first_utc = to_utc(first)
             times.extend(
-                (first_utc + self.duration * (i + 1)).astimezone(first.tzinfo)
-                for i in range(self.repeat)
+                add_duration(first, self.duration * (i + 1)) for i in range(self.repeat)
             )
         # A negative DURATION is malformed but readable, and would otherwise
         # contradict the ordering promised above. Sort by UTC instant so
