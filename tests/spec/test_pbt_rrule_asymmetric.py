@@ -11,7 +11,7 @@ Covers:
    `DATE-TIME`, UTC `DATE-TIME`, and IANA `TZID` `DATE-TIME` across DST
    transitions (`America/New_York`, `Europe/London`).
 3. `HOURLY` recurrences (pure and with `BYMINUTE`) across spring-forward and
-   fall-back DST transitions, with narrow `xfail(strict=True)` pins for `#1074`.
+   fall-back DST transitions.
 4. `UNTIL` boundary behavior near spring-forward and fall-back DST transitions.
 5. Narrow `xfail(strict=True)` pin for `BYHOUR` spring-forward gap-collision
    `COUNT` undercounting.
@@ -485,7 +485,7 @@ def test_pbt_daily_weekly_monthly_across_dst(
 
 
 # ---------------------------------------------------------------------------
-# 4. Differential PBTs: HOURLY across DST (passing controls + #1074 xfails)
+# 4. Differential PBTs: HOURLY across DST
 # ---------------------------------------------------------------------------
 
 
@@ -531,13 +531,6 @@ def test_pbt_hourly_byminute_non_dst_control(
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "#1074: _is_pure_subdaily excludes FREQ=HOURLY;BYMINUTE=... from UTC stepping, "
-        "so spring-forward gap collision drops a COUNT occurrence and fall-back skips fold=1"
-    ),
-)
 @given(case=_hourly_dst_case(with_byminute=True, use_until=False))
 def test_pbt_hourly_byminute_across_dst(
     case: tuple[datetime.datetime, OracleRule],
@@ -552,13 +545,6 @@ def test_pbt_hourly_byminute_across_dst(
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "#1074: FREQ=HOURLY;BYMINUTE=30 across fall-back with UNTIL skips the fold=1 "
-        "occurrence instead of stepping in elapsed UTC hours"
-    ),
-)
 def test_hourly_byminute_until_fall_back_includes_fold1() -> None:
     """`FREQ=HOURLY;BYMINUTE=30;UNTIL=...` across NY fall-back must include fold=1 (06:30Z)."""
     dtstart = resolve_local_time(datetime.datetime(2025, 11, 2, 0, 30), NY)
