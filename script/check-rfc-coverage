@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import ast
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum, StrEnum
 import gzip
@@ -18,6 +20,20 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INDEX = REPO_ROOT / "docs" / "rfcs" / "status" / "index.yaml"
 DEFAULT_INVARIANTS_DIR = REPO_ROOT / "tests" / "spec" / "invariants"
+DEFAULT_SPEC_TESTS_DIR = REPO_ROOT / "tests" / "spec"
+
+_ALL_STATE_TRANSITION_SHORTHAND = "ALL_STATE_TRANSITION"
+_STATE_TRANSITION_PREFIXES = ("I-C-", "I-K-", "I-T-")
+_DIFF_PBT_FILES = frozenset(
+    {
+        "test_ical_compliance.py",
+        "test_invariant_random.py",
+        "test_pbt_iter.py",
+        "test_pbt_tzif.py",
+        "test_pbt_wire.py",
+    }
+)
+_EXCLUDED_SCAN_FILES = frozenset({"test_rfc_coverage.py"})
 
 _SECTION_HEADING_RE = re.compile(
     r"^(?:Appendix\s+)?((?:[A-Z]|\d+)(?:\.\d+)*)\.\s{2,}(\S.*)$"
@@ -65,6 +81,15 @@ class UnbackedRequirement:
 
 
 @dataclass(frozen=True)
+class ComplianceScan:
+    """Static AST scan results for live `@pytest.mark.spec_invariant` tests."""
+
+    live_invariants: frozenset[str]
+    xfail_invariants: dict[str, tuple[str, ...]]
+    diff_pbt_invariants: frozenset[str]
+
+
+@dataclass(frozen=True)
 class _RequirementResult:
     """Validation outcome for a single requirement entry."""
 
@@ -75,6 +100,7 @@ class _RequirementResult:
     is_impl: bool
     is_pending: bool
     is_backed: bool
+    is_diff_pbt: bool
     unbacked: UnbackedRequirement | None
 
 
@@ -92,6 +118,7 @@ class RfcSummary:
     covered_normative: int
     total_normative: int
     unbacked_reqs: tuple[UnbackedRequirement, ...]
+    diff_pbt_reqs: int = 0
 
     @property
     def prod_pct(self) -> float | None:
@@ -157,6 +184,155 @@ def load_invariants(invariants_dir: Path) -> dict[str, InvariantInfo]:
     return invariants
 
 
+def _dotted_name(node: ast.expr) -> str | None:
+    """Return dotted attribute path for simple Name/Attribute expressions."""
+    parts: list[str] = []
+    cur: ast.expr = node
+    while isinstance(cur, ast.Attribute):
+        parts.append(cur.attr)
+        cur = cur.value
+    if isinstance(cur, ast.Name):
+        parts.append(cur.id)
+        return ".".join(reversed(parts))
+    return None
+
+
+def _decorator_marker_name(dec: ast.expr) -> str | None:
+    """Return pytest marker name (e.g. 'spec_invariant', 'xfail', 'skip') or None."""
+    target = dec.func if isinstance(dec, ast.Call) else dec
+    dotted = _dotted_name(target)
+    if dotted is None:
+        return None
+    if dotted.startswith("pytest.mark."):
+        return dotted.removeprefix("pytest.mark.")
+    if dotted.startswith("mark."):
+        return dotted.removeprefix("mark.")
+    return None
+
+
+def _extract_spec_invariant_args(
+    decorators: list[ast.expr], state_transition_ids: frozenset[str]
+) -> set[str]:
+    """Extract invariant IDs from `@pytest.mark.spec_invariant(...)` decorators."""
+    found: set[str] = set()
+    for dec in decorators:
+        if _decorator_marker_name(dec) != "spec_invariant" or not isinstance(
+            dec, ast.Call
+        ):
+            continue
+        for arg in dec.args:
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                if arg.value == _ALL_STATE_TRANSITION_SHORTHAND:
+                    found.update(state_transition_ids)
+                else:
+                    found.add(arg.value)
+    return found
+
+
+def _has_marker(decorators: list[ast.expr], marker_name: str) -> bool:
+    """Return True if any decorator is `@pytest.mark.<marker_name>`."""
+    return any(_decorator_marker_name(dec) == marker_name for dec in decorators)
+
+
+def _contains_xfail_call(node: ast.AST) -> bool:
+    """Return True if `node` calls `pytest.xfail(...)` or marks `pytest.mark.xfail`."""
+    for child in ast.walk(node):
+        if isinstance(child, ast.Call):
+            dotted = _dotted_name(child.func)
+            if dotted in ("pytest.xfail", "pytest.mark.xfail", "mark.xfail"):
+                return True
+        elif isinstance(child, ast.Attribute):
+            dotted = _dotted_name(child)
+            if dotted in ("pytest.mark.xfail", "mark.xfail"):
+                return True
+    return False
+
+
+def _scan_test_func(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    class_decorators: list[ast.expr],
+    filename: str,
+    is_diff_pbt_file: bool,
+    state_transition_ids: frozenset[str],
+    live: set[str],
+    xfails: dict[str, list[str]],
+    diff_pbt: set[str],
+) -> None:
+    if not node.name.startswith("test_"):
+        return
+    all_decs = [*class_decorators, *node.decorator_list]
+    if _has_marker(all_decs, "skip"):
+        return
+    inv_ids = _extract_spec_invariant_args(all_decs, state_transition_ids)
+    if not inv_ids:
+        return
+    is_xfail = (
+        _has_marker(all_decs, "xfail")
+        or any(_contains_xfail_call(dec) for dec in all_decs)
+        or _contains_xfail_call(node)
+    )
+    loc = f"{filename}::{node.name}"
+    for inv_id in inv_ids:
+        live.add(inv_id)
+        if is_diff_pbt_file:
+            diff_pbt.add(inv_id)
+        if is_xfail:
+            xfails.setdefault(inv_id, []).append(loc)
+
+
+def scan_compliance_tests(
+    spec_tests_dir: Path,
+    known_invariants: Iterable[str],
+) -> ComplianceScan:
+    """Statically scan `tests/spec/test_*.py` for live invariant markers, xfails, and Diff/PBT."""
+    state_transition_ids = frozenset(
+        inv_id
+        for inv_id in known_invariants
+        if inv_id.startswith(_STATE_TRANSITION_PREFIXES)
+    )
+    live: set[str] = set()
+    xfails: dict[str, list[str]] = {}
+    diff_pbt: set[str] = set()
+
+    if spec_tests_dir.is_dir():
+        for path in sorted(spec_tests_dir.glob("test_*.py")):
+            if path.name in _EXCLUDED_SCAN_FILES:
+                continue
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            is_diff_pbt_file = path.name in _DIFF_PBT_FILES
+            for stmt in tree.body:
+                if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    _scan_test_func(
+                        stmt,
+                        [],
+                        path.name,
+                        is_diff_pbt_file,
+                        state_transition_ids,
+                        live,
+                        xfails,
+                        diff_pbt,
+                    )
+                elif isinstance(stmt, ast.ClassDef) and stmt.name.startswith("Test"):
+                    for member in stmt.body:
+                        if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            _scan_test_func(
+                                member,
+                                list(stmt.decorator_list),
+                                path.name,
+                                is_diff_pbt_file,
+                                state_transition_ids,
+                                live,
+                                xfails,
+                                diff_pbt,
+                            )
+
+    return ComplianceScan(
+        live_invariants=frozenset(live),
+        xfail_invariants={k: tuple(sorted(v)) for k, v in xfails.items()},
+        diff_pbt_invariants=frozenset(diff_pbt),
+    )
+
+
 def _validate_requirement(
     rfc_label: str,
     rfc_key: str,
@@ -164,6 +340,7 @@ def _validate_requirement(
     seen_req_ids: set[str],
     invariants: dict[str, InvariantInfo],
     linked_invariants: set[str],
+    scan: ComplianceScan | None,
 ) -> _RequirementResult:
     """Validate one requirement dict and return its validation errors and counts."""
     errors: list[str] = []
@@ -215,6 +392,7 @@ def _validate_requirement(
             )
 
     has_valid_invariant = False
+    req_invs: list[str] = []
     direct_invs: list[str] = req.get("invariants") or []
     for inv_id in direct_invs:
         if inv_id not in invariants:
@@ -227,6 +405,7 @@ def _validate_requirement(
                 "use cross_rfc_invariants with an explicit rationale"
             )
         linked_invariants.add(inv_id)
+        req_invs.append(inv_id)
         has_valid_invariant = True
 
     cross_invs: list[dict[str, Any]] = req.get("cross_rfc_invariants") or []
@@ -244,11 +423,33 @@ def _validate_requirement(
                     "list it under invariants instead"
                 )
             linked_invariants.add(inv_id)
+            req_invs.append(inv_id)
             has_valid_invariant = True
         if not str(entry.get("rationale", "")).strip():
             errors.append(
                 f"{rfc_label} {req_id}: cross_rfc_invariant {inv_id!r} requires a non-empty rationale"
             )
+
+    if scan is not None:
+        for inv_id in req_invs:
+            if inv_id not in scan.live_invariants:
+                errors.append(
+                    f"{rfc_label} {req_id}: invariant {inv_id} has no live "
+                    "@pytest.mark.spec_invariant test"
+                )
+            if (
+                maturity == RequirementMaturity.PRODUCTION_GRADE
+                and inv_id in scan.xfail_invariants
+            ):
+                locs = ", ".join(scan.xfail_invariants[inv_id])
+                errors.append(
+                    f"{rfc_label} {req_id}: production_grade requirement links to "
+                    f"{inv_id} with xfail live test(s): {locs}"
+                )
+
+    is_diff_pbt = scan is not None and any(
+        inv_id in scan.diff_pbt_invariants for inv_id in req_invs
+    )
 
     is_applicable = status != RequirementStatus.OUT_OF_SCOPE
     unbacked = (
@@ -272,6 +473,7 @@ def _validate_requirement(
         is_impl=status in (RequirementStatus.IMPLEMENTED, RequirementStatus.PARTIAL),
         is_pending=status == RequirementStatus.NOT_IMPLEMENTED,
         is_backed=has_valid_invariant,
+        is_diff_pbt=is_diff_pbt,
         unbacked=unbacked,
     )
 
@@ -292,6 +494,7 @@ def validate_rfc_entry(
     repo_root: Path,
     invariants: dict[str, InvariantInfo],
     seen_req_ids: set[str],
+    scan: ComplianceScan | None = None,
 ) -> tuple[list[str], RfcSummary, set[str]]:
     """Validate one RFC entry from `index.yaml` and return `(errors, summary, linked_invs)`."""
     rfc_label = str(entry["rfc"])
@@ -323,6 +526,7 @@ def validate_rfc_entry(
     section_ids: set[str] = set()
     linked_invariants: set[str] = set()
     total_reqs = prod_reqs = basic_reqs = impl_reqs = pending_reqs = backed_reqs = 0
+    diff_pbt_reqs = 0
     unbacked_reqs: list[UnbackedRequirement] = []
 
     for section in doc.get("sections") or []:
@@ -344,7 +548,13 @@ def validate_rfc_entry(
 
         for req in section.get("requirements") or []:
             result = _validate_requirement(
-                rfc_label, rfc_key, req, seen_req_ids, invariants, linked_invariants
+                rfc_label,
+                rfc_key,
+                req,
+                seen_req_ids,
+                invariants,
+                linked_invariants,
+                scan,
             )
             errors.extend(result.errors)
             if result.is_applicable:
@@ -354,6 +564,7 @@ def validate_rfc_entry(
                 impl_reqs += int(result.is_impl)
                 pending_reqs += int(result.is_pending)
                 backed_reqs += int(result.is_backed)
+                diff_pbt_reqs += int(result.is_diff_pbt)
                 if result.unbacked is not None:
                     unbacked_reqs.append(result.unbacked)
 
@@ -375,6 +586,7 @@ def validate_rfc_entry(
         covered_normative=len(normative & accounted),
         total_normative=len(normative),
         unbacked_reqs=tuple(unbacked_reqs),
+        diff_pbt_reqs=diff_pbt_reqs,
     )
     return errors, summary, linked_invariants
 
@@ -383,12 +595,19 @@ def check_rfc_coverage(
     index_path: Path,
     invariants_dir: Path,
     repo_root: Path,
+    *,
+    spec_tests_dir: Path | None = None,
 ) -> tuple[list[str], list[RfcSummary]]:
     """Validate all RFCs registered in `index_path` and return `(errors, summaries)`."""
     entries: list[dict[str, Any]] = (
         yaml.safe_load(index_path.read_text(encoding="utf-8")) or []
     )
     invariants = load_invariants(invariants_dir)
+    scan = (
+        scan_compliance_tests(spec_tests_dir, invariants)
+        if spec_tests_dir is not None
+        else None
+    )
     errors: list[str] = []
     summaries: list[RfcSummary] = []
     seen_req_ids: set[str] = set()
@@ -400,7 +619,7 @@ def check_rfc_coverage(
         rfc_key = normalize_rfc_id(rfc_label)
         registered_rfcs[rfc_key] = rfc_label
         entry_errors, summary, linked = validate_rfc_entry(
-            entry, index_path.parent, repo_root, invariants, seen_req_ids
+            entry, index_path.parent, repo_root, invariants, seen_req_ids, scan
         )
         errors.extend(entry_errors)
         summaries.append(summary)
@@ -437,12 +656,21 @@ def _overall_summary(summaries: list[RfcSummary]) -> RfcSummary:
         covered_normative=sum(row.covered_normative for row in summaries),
         total_normative=sum(row.total_normative for row in summaries),
         unbacked_reqs=(),
+        diff_pbt_reqs=sum(row.diff_pbt_reqs for row in summaries),
     )
 
 
-def _format_row(row: RfcSummary, rfc_width: int, spec_width: int) -> str:
+def _format_diff_pbt(row: RfcSummary) -> str:
+    """Format Diff/PBT ratio for backed REQs, or `N/A` when no REQs are backed."""
+    return f"{row.diff_pbt_reqs}/{row.backed_reqs}" if row.backed_reqs else "N/A"
+
+
+def _format_row(
+    row: RfcSummary, rfc_width: int, spec_width: int, diff_width: int
+) -> str:
     """Render one aligned table row for `format_report`."""
     spec_ratio = f"{row.backed_reqs}/{row.total_reqs}"
+    diff_ratio = _format_diff_pbt(row)
     return (
         f"{row.rfc:<{rfc_width}} | "
         f"{row.total_reqs:>5} | "
@@ -452,7 +680,8 @@ def _format_row(row: RfcSummary, rfc_width: int, spec_width: int) -> str:
         f"{_format_pct(row.prod_pct):>6} | "
         f"{_format_pct(row.impl_pct):>6} | "
         f"{spec_ratio:>{spec_width}} | "
-        f"{_format_pct(row.spec_pct):>6}"
+        f"{_format_pct(row.spec_pct):>6} | "
+        f"{diff_ratio:>{diff_width}}"
     )
 
 
@@ -465,6 +694,7 @@ def format_report(summaries: list[RfcSummary], *, details: bool) -> str:
         len("Spec"),
         *(len(f"{row.backed_reqs}/{row.total_reqs}") for row in all_rows),
     )
+    diff_width = max(len("Diff/PBT"), *(len(_format_diff_pbt(row)) for row in all_rows))
     header = (
         f"{'RFC':<{rfc_width}} | "
         f"{'Total':>5} | "
@@ -474,13 +704,16 @@ def format_report(summaries: list[RfcSummary], *, details: bool) -> str:
         f"{'Prod %':>6} | "
         f"{'Impl %':>6} | "
         f"{'Spec':>{spec_width}} | "
-        f"{'Spec %':>6}"
+        f"{'Spec %':>6} | "
+        f"{'Diff/PBT':>{diff_width}}"
     )
     divider = "-" * len(header)
     lines = [header, divider]
-    lines.extend(_format_row(row, rfc_width, spec_width) for row in summaries)
+    lines.extend(
+        _format_row(row, rfc_width, spec_width, diff_width) for row in summaries
+    )
     lines.append(divider)
-    lines.append(_format_row(overall, rfc_width, spec_width))
+    lines.append(_format_row(overall, rfc_width, spec_width, diff_width))
     lines.append(
         f"\nNormative sections accounted: "
         f"{overall.covered_normative}/{overall.total_normative}"
@@ -522,12 +755,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--index", type=Path, default=DEFAULT_INDEX)
     parser.add_argument("--invariants-dir", type=Path, default=DEFAULT_INVARIANTS_DIR)
+    parser.add_argument("--spec-tests-dir", type=Path, default=DEFAULT_SPEC_TESTS_DIR)
     parser.add_argument(
         "--details", action="store_true", help="List REQs not backed by spec invariants"
     )
     args = parser.parse_args(argv)
 
-    errors, summaries = check_rfc_coverage(args.index, args.invariants_dir, REPO_ROOT)
+    errors, summaries = check_rfc_coverage(
+        args.index,
+        args.invariants_dir,
+        REPO_ROOT,
+        spec_tests_dir=args.spec_tests_dir,
+    )
     if summaries:
         print(format_report(summaries, details=args.details))
     if errors:

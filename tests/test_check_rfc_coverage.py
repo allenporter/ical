@@ -621,4 +621,128 @@ def test_cli_passes_on_repository_registered_rfcs(
     ):
         assert rfc in captured.out
     assert "OVERALL" in captured.out
+    assert "Diff/PBT" in captured.out
     assert "Normative sections accounted:" in captured.out
+
+
+def test_scan_compliance_tests_tracks_live_xfail_skip_and_diff_pbt(
+    tmp_path: Path,
+) -> None:
+    """AST scanner extracts live markers, xfails, Diff/PBT files, and skips skipped tests."""
+    (tmp_path / "test_demo_compliance.py").write_text(
+        """
+import pytest
+
+@pytest.mark.spec_invariant("I-W-001")
+def test_ok():
+    pass
+
+@pytest.mark.spec_invariant("I-W-002")
+@pytest.mark.xfail(strict=True)
+def test_xfailed():
+    pass
+
+@pytest.mark.spec_invariant("I-W-003")
+@pytest.mark.skip(reason="not ready")
+def test_skipped():
+    pass
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "test_pbt_wire.py").write_text(
+        """
+import pytest
+
+@pytest.mark.spec_invariant("ALL_STATE_TRANSITION", "I-W-001")
+def test_pbt():
+    pass
+""",
+        encoding="utf-8",
+    )
+
+    scan = MOD.scan_compliance_tests(
+        tmp_path, ["I-C-001", "I-W-001", "I-W-002", "I-W-003"]
+    )
+    assert scan.live_invariants == frozenset({"I-C-001", "I-W-001", "I-W-002"})
+    assert "I-W-003" not in scan.live_invariants
+    assert scan.xfail_invariants == {
+        "I-W-002": ("test_demo_compliance.py::test_xfailed",)
+    }
+    assert scan.diff_pbt_invariants == frozenset({"I-C-001", "I-W-001"})
+
+
+def test_check_rfc_coverage_flags_missing_live_test_and_prod_xfail(
+    tmp_path: Path,
+) -> None:
+    """Static AST scan rejects missing live tests and production_grade xfails."""
+    index_path, inv_dir = _write_fixture(
+        tmp_path,
+        rfc_text=_SAMPLE_RFC,
+        status_doc=_valid_status_doc(),
+        invariants=_valid_invariants(),
+    )
+    spec_dir = tmp_path / "spec_tests"
+    spec_dir.mkdir()
+    (spec_dir / "test_demo_compliance.py").write_text(
+        """
+import pytest
+
+@pytest.mark.spec_invariant("I-T-901")
+@pytest.mark.xfail(strict=True)
+def test_prod_xfail():
+    pass
+""",
+        encoding="utf-8",
+    )
+
+    errors, _ = MOD.check_rfc_coverage(
+        index_path, inv_dir, tmp_path, spec_tests_dir=spec_dir
+    )
+    assert any(
+        "production_grade requirement links to I-T-901 with xfail" in e for e in errors
+    )
+    assert any(
+        "I-K-902 has no live @pytest.mark.spec_invariant test" in e for e in errors
+    )
+
+
+def test_check_rfc_coverage_reports_diff_pbt_ratio(tmp_path: Path) -> None:
+    """Backed REQs linked to Diff/PBT tests are counted in the Diff/PBT column."""
+    index_path, inv_dir = _write_fixture(
+        tmp_path,
+        rfc_text=_SAMPLE_RFC,
+        status_doc=_valid_status_doc(),
+        invariants=_valid_invariants(),
+    )
+    spec_dir = tmp_path / "spec_tests"
+    spec_dir.mkdir()
+    (spec_dir / "test_pbt_wire.py").write_text(
+        """
+import pytest
+
+@pytest.mark.spec_invariant("I-T-901")
+def test_pbt_one():
+    pass
+""",
+        encoding="utf-8",
+    )
+    (spec_dir / "test_demo_compliance.py").write_text(
+        """
+import pytest
+
+@pytest.mark.spec_invariant("I-K-902")
+def test_live_two():
+    pass
+""",
+        encoding="utf-8",
+    )
+
+    errors, summaries = MOD.check_rfc_coverage(
+        index_path, inv_dir, tmp_path, spec_tests_dir=spec_dir
+    )
+    assert errors == []
+    assert summaries[0].backed_reqs == 1
+    assert summaries[0].diff_pbt_reqs == 1
+    report = MOD.format_report(summaries, details=False)
+    assert "Diff/PBT" in report
+    assert "1/1" in report
