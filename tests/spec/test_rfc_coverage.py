@@ -1,15 +1,18 @@
-"""Live pytest-marker collection and xfail traceability gate for registered RFCs.
+"""Live pytest-marker collection, xfail traceability, and granularity ratchet.
 
 Enforces that every spec invariant linked by an RFC registered in
 `docs/rfcs/status/index.yaml` is exercised by at least one live compliance test
-carrying `@pytest.mark.spec_invariant(...)`, and that no `production_grade`
-requirement depends on an `xfail`-marked invariant test.
+carrying `@pytest.mark.spec_invariant(...)`, that markers only reference known
+invariant IDs with positional string arguments, that skipped tests do not count
+as live coverage, that no `production_grade` requirement depends on an
+`xfail`-marked invariant test, and that RFC YAML `covers:` lists and invariant
+maturity links stay within granularity bounds.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -27,6 +30,55 @@ STATE_TRANSITION_IDS: frozenset[str] = frozenset(
     inv.id for inv in ALL_INVARIANTS if inv.id.startswith(STATE_TRANSITION_PREFIXES)
 )
 
+# Granularity ratchet thresholds and legacy allowlists.
+# Tighten entries downward whenever umbrella sections or shared invariants are split.
+MAX_SECTION_COVERS = 3
+
+LEGACY_OVERSIZED_COVERS: Mapping[str, int] = {
+    "RFC 5545 §3.1": 4,
+    "RFC 5545 §3.2": 13,
+    "RFC 5545 §3.3": 7,
+    "RFC 5545 §3.6.5": 4,
+    "RFC 5545 §3.8.1.1": 8,
+    "RFC 5546 §3.2.1": 9,
+    "RFC 5546 §3.4.1": 9,
+    "RFC 8984 §1.4.1": 5,
+    "RFC 8984 §2.1": 5,
+    "RFC 8984 §4.2.3": 5,
+    "RFC 8984 §4.3": 6,
+    "RFC 8984 §4.4.2": 5,
+    "RFC 8984 §5.1.3": 4,
+}
+
+LEGACY_MIXED_MATURITY_INVARIANTS: frozenset[str] = frozenset(
+    {
+        "I-C-001",
+        "I-C-003",
+        "I-C-012",
+        "I-K-001",
+        "I-T-005",
+        "I-T-010",
+        "I-W-002",
+        "I-W-005",
+        "I-W-009",
+        "I-W-015",
+        "I-W-021",
+    }
+)
+
+
+class _MarkLike(Protocol):
+    """Minimal subset of `pytest.Mark` inspected by the coverage gate."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def args(self) -> tuple[Any, ...]: ...
+
+    @property
+    def kwargs(self) -> Mapping[str, Any]: ...
+
 
 class _MarkedItem(Protocol):
     """Minimal subset of `pytest.Item` inspected by the coverage gate."""
@@ -34,9 +86,9 @@ class _MarkedItem(Protocol):
     @property
     def nodeid(self) -> str: ...
 
-    def iter_markers(self, name: str | None = None) -> Iterable[Any]: ...
+    def iter_markers(self, name: str | None = None) -> Iterable[_MarkLike]: ...
 
-    def get_closest_marker(self, name: str) -> Any | None: ...
+    def get_closest_marker(self, name: str) -> _MarkLike | None: ...
 
 
 @dataclass(frozen=True)
@@ -45,6 +97,14 @@ class RegisteredRfcScope:
 
     in_scope_invariants: frozenset[str]
     production_grade_links: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class CollectedCoverage:
+    """Collected marker coverage and any malformed `spec_invariant` marker errors."""
+
+    by_id: dict[str, list[tuple[str, bool]]]
+    marker_errors: tuple[str, ...]
 
 
 def load_registered_rfc_scope(index_path: Path) -> RegisteredRfcScope:
@@ -75,45 +135,66 @@ def load_registered_rfc_scope(index_path: Path) -> RegisteredRfcScope:
     )
 
 
+def _record_item_markers(
+    item: _MarkedItem,
+    state_transition_ids: frozenset[str],
+    by_id: dict[str, list[tuple[str, bool]]],
+    marker_errors: list[str],
+) -> None:
+    is_skipped = item.get_closest_marker("skip") is not None
+    is_xfail = item.get_closest_marker("xfail") is not None
+    for marker in item.iter_markers(name="spec_invariant"):
+        if not marker.args or marker.kwargs:
+            marker_errors.append(
+                f"Invalid @pytest.mark.spec_invariant on {item.nodeid}: "
+                "pass one or more positional invariant ID strings (no keyword args)"
+            )
+            continue
+        if is_skipped:
+            continue
+        for arg in marker.args:
+            expanded = (
+                state_transition_ids
+                if arg == ALL_STATE_TRANSITION_SHORTHAND
+                else frozenset({str(arg)})
+            )
+            for inv_id in expanded:
+                by_id.setdefault(inv_id, []).append((item.nodeid, is_xfail))
+
+
 def collect_invariant_coverage(
     items: Iterable[_MarkedItem],
     state_transition_ids: frozenset[str],
-) -> dict[str, list[tuple[str, bool]]]:
-    """Map each marked invariant ID to `(nodeid, is_xfail)` pairs from collected items."""
-    coverage: dict[str, list[tuple[str, bool]]] = {}
+) -> CollectedCoverage:
+    """Map each marked invariant ID to `(nodeid, is_xfail)` pairs and marker errors."""
+    by_id: dict[str, list[tuple[str, bool]]] = {}
+    marker_errors: list[str] = []
     for item in items:
-        is_xfail = item.get_closest_marker("xfail") is not None
-        for marker in item.iter_markers(name="spec_invariant"):
-            for arg in marker.args:
-                if arg == ALL_STATE_TRANSITION_SHORTHAND:
-                    expanded = state_transition_ids
-                else:
-                    expanded = frozenset({str(arg)})
-                for inv_id in expanded:
-                    coverage.setdefault(inv_id, []).append((item.nodeid, is_xfail))
-    return coverage
+        _record_item_markers(item, state_transition_ids, by_id, marker_errors)
+    return CollectedCoverage(by_id=by_id, marker_errors=tuple(marker_errors))
 
 
 def find_coverage_violations(
     scope: RegisteredRfcScope,
-    coverage: dict[str, list[tuple[str, bool]]],
+    coverage: CollectedCoverage,
     *,
     known_invariant_ids: frozenset[str] = ALL_INVARIANT_IDS,
 ) -> list[str]:
-    """Return unknown-marker, missing-test, and production-grade-xfail violations."""
-    violations = [
+    """Return malformed-marker, unknown-ID, missing-test, and prod-xfail violations."""
+    violations = list(coverage.marker_errors)
+    violations.extend(
         f"Unknown invariant ID {inv_id!r} in @pytest.mark.spec_invariant on: "
-        f"{', '.join(nodeid for nodeid, _ in coverage[inv_id])}"
-        for inv_id in sorted(set(coverage) - known_invariant_ids)
-    ]
+        f"{', '.join(nodeid for nodeid, _ in coverage.by_id[inv_id])}"
+        for inv_id in sorted(set(coverage.by_id) - known_invariant_ids)
+    )
     violations.extend(
         f"In-scope invariant {inv_id} has 0 live tests marked with @pytest.mark.spec_invariant"
         for inv_id in sorted(scope.in_scope_invariants)
-        if not coverage.get(inv_id)
+        if not coverage.by_id.get(inv_id)
     )
     for req_id, inv_id in scope.production_grade_links:
         xfailed_nodes = [
-            nodeid for nodeid, is_xfail in coverage.get(inv_id, []) if is_xfail
+            nodeid for nodeid, is_xfail in coverage.by_id.get(inv_id, []) if is_xfail
         ]
         if xfailed_nodes:
             violations.append(
@@ -121,6 +202,106 @@ def find_coverage_violations(
                 f"{', '.join(xfailed_nodes)}"
             )
     return violations
+
+
+def _check_capped_ratchet(
+    observed: Mapping[str, int],
+    legacy_caps: Mapping[str, int],
+    *,
+    max_allowed: int,
+    allowlist_name: str,
+    new_msg: str,
+    growth_msg: str,
+) -> list[str]:
+    """Compare observed counts against a legacy cap map and flag new, grown, or stale items."""
+    violations: list[str] = []
+    for key, count in sorted(observed.items()):
+        cap = legacy_caps.get(key)
+        if cap is None:
+            violations.append(
+                new_msg.format(key=key, count=count, max_allowed=max_allowed)
+            )
+        elif count > cap:
+            violations.append(growth_msg.format(key=key, cap=cap, count=count))
+        elif count < cap:
+            violations.append(
+                f"Loose {allowlist_name} cap on {key!r} ({cap} > observed {count}): "
+                f"lower the cap to {count} to tighten the ratchet."
+            )
+    violations.extend(
+        f"Stale {allowlist_name} allowlist entry {key!r}: "
+        "remove it to tighten the ratchet."
+        for key in sorted(set(legacy_caps) - set(observed))
+    )
+    return violations
+
+
+def _collect_yaml_granularity(index_path: Path) -> tuple[dict[str, int], set[str]]:
+    """Collect oversized `covers:` counts and mixed-maturity invariant IDs from RFC YAMLs."""
+    entries = yaml.safe_load(index_path.read_text(encoding="utf-8")) or []
+    oversized_covers: dict[str, int] = {}
+    inv_maturities: dict[str, set[str]] = {}
+
+    for entry in entries:
+        status_path = index_path.parent / str(entry["file"])
+        doc = yaml.safe_load(status_path.read_text(encoding="utf-8")) or {}
+        rfc_label = str(doc.get("rfc", ""))
+        for section in doc.get("sections") or []:
+            covers = section.get("covers") or []
+            if len(covers) > MAX_SECTION_COVERS:
+                oversized_covers[f"{rfc_label} §{section['id']}"] = len(covers)
+            for req in section.get("requirements") or []:
+                maturity = str(req.get("maturity", ""))
+                for inv_id in req.get("invariants") or []:
+                    inv_maturities.setdefault(str(inv_id), set()).add(maturity)
+
+    mixed_invs = {
+        inv_id
+        for inv_id, maturities in inv_maturities.items()
+        if "production_grade" in maturities and len(maturities) > 1
+    }
+    return oversized_covers, mixed_invs
+
+
+def find_granularity_violations(
+    index_path: Path,
+    *,
+    legacy_oversized_covers: Mapping[str, int] = LEGACY_OVERSIZED_COVERS,
+    legacy_mixed_maturity: frozenset[str] = LEGACY_MIXED_MATURITY_INVARIANTS,
+) -> list[str]:
+    """Return granularity ratchet violations across RFC YAML covers and maturity links."""
+    observed_covers, observed_mixed = _collect_yaml_granularity(index_path)
+    violations = _check_capped_ratchet(
+        observed_covers,
+        legacy_oversized_covers,
+        max_allowed=MAX_SECTION_COVERS,
+        allowlist_name="LEGACY_OVERSIZED_COVERS",
+        new_msg=(
+            "Oversized covers list on {key} ({count} > {max_allowed}): "
+            "split into narrower per-feature sections."
+        ),
+        growth_msg=(
+            "Legacy covers list on {key} grew from {cap} to {count}: "
+            "do not expand umbrella buckets."
+        ),
+    )
+    for inv_id in sorted(observed_mixed - legacy_mixed_maturity):
+        violations.append(
+            f"Invariant {inv_id} is shared across mixed production_grade and "
+            "non-production_grade REQs: split into separate invariants."
+        )
+    for inv_id in sorted(legacy_mixed_maturity - observed_mixed):
+        violations.append(
+            f"Stale LEGACY_MIXED_MATURITY_INVARIANTS allowlist entry {inv_id!r}: "
+            "remove it to tighten the ratchet."
+        )
+    return violations
+
+
+def test_rfc_rule_and_invariant_granularity_ratchet() -> None:
+    """No new coarse `covers:` buckets or mixed-maturity shared invariants."""
+    violations = find_granularity_violations(RFC_STATUS_INDEX)
+    assert not violations, "\n".join(violations)
 
 
 def test_registered_rfc_invariants_have_live_tests(
@@ -157,6 +338,7 @@ class _FakeMarker:
 
     name: str
     args: tuple[Any, ...] = ()
+    kwargs: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -189,7 +371,7 @@ def test_all_state_transition_shorthand_expands_only_c_k_t() -> None:
         markers=(_FakeMarker("spec_invariant", (ALL_STATE_TRANSITION_SHORTHAND,)),),
     )
     coverage = collect_invariant_coverage([item], STATE_TRANSITION_IDS)
-    assert set(coverage) == STATE_TRANSITION_IDS
+    assert set(coverage.by_id) == STATE_TRANSITION_IDS
 
 
 def test_find_coverage_violations_detects_missing_live_test() -> None:
@@ -198,7 +380,9 @@ def test_find_coverage_violations_detects_missing_live_test() -> None:
         in_scope_invariants=frozenset({"I-T-010"}),
         production_grade_links=(("REQ-9253-5-1", "I-T-010"),),
     )
-    violations = find_coverage_violations(scope, {})
+    violations = find_coverage_violations(
+        scope, CollectedCoverage(by_id={}, marker_errors=())
+    )
     assert len(violations) == 1
     assert "I-T-010" in violations[0]
     assert "0 live tests" in violations[0]
@@ -272,3 +456,158 @@ def test_find_coverage_violations_allows_algebraic_invariants_without_rfc_link()
     )
     coverage = collect_invariant_coverage([item], STATE_TRANSITION_IDS)
     assert find_coverage_violations(scope, coverage) == []
+
+
+def test_collect_invariant_coverage_excludes_skipped_tests() -> None:
+    """Tests marked with @pytest.mark.skip do not count toward live coverage."""
+    item = _FakeItem(
+        nodeid="tests/spec/test_demo.py::test_skipped",
+        markers=(
+            _FakeMarker("spec_invariant", ("I-T-010",)),
+            _FakeMarker("skip"),
+        ),
+    )
+    scope = RegisteredRfcScope(
+        in_scope_invariants=frozenset({"I-T-010"}),
+        production_grade_links=(),
+    )
+    coverage = collect_invariant_coverage([item], STATE_TRANSITION_IDS)
+    assert coverage.by_id == {}
+    violations = find_coverage_violations(scope, coverage)
+    assert len(violations) == 1
+    assert "0 live tests" in violations[0]
+
+
+def test_collect_invariant_coverage_flags_malformed_markers() -> None:
+    """Empty or keyword-argument @pytest.mark.spec_invariant markers fail the gate."""
+    items = [
+        _FakeItem(
+            nodeid="tests/spec/test_demo.py::test_empty",
+            markers=(_FakeMarker("spec_invariant", ()),),
+        ),
+        _FakeItem(
+            nodeid="tests/spec/test_demo.py::test_kwargs",
+            markers=(_FakeMarker("spec_invariant", ("I-T-010",), {"id": "I-T-010"}),),
+        ),
+    ]
+    coverage = collect_invariant_coverage(items, STATE_TRANSITION_IDS)
+    assert len(coverage.marker_errors) == 2
+    scope = RegisteredRfcScope(
+        in_scope_invariants=frozenset(),
+        production_grade_links=(),
+    )
+    violations = find_coverage_violations(scope, coverage)
+    assert len(violations) == 2
+    assert all("Invalid @pytest.mark.spec_invariant" in v for v in violations)
+
+
+def _write_synthetic_status(tmp_path: Path, rfc_doc: dict[str, Any]) -> Path:
+    """Write a synthetic index.yaml and single RFC YAML under `tmp_path`."""
+    rfc_file = tmp_path / "rfc_test.yaml"
+    rfc_file.write_text(yaml.safe_dump(rfc_doc), encoding="utf-8")
+    index_file = tmp_path / "index.yaml"
+    index_file.write_text(
+        yaml.safe_dump([{"rfc": "RFC 9999", "file": "rfc_test.yaml"}]),
+        encoding="utf-8",
+    )
+    return index_file
+
+
+def test_find_granularity_violations_flags_new_oversized_covers(
+    tmp_path: Path,
+) -> None:
+    """A new section with more than MAX_SECTION_COVERS entries fails the ratchet."""
+    index_file = _write_synthetic_status(
+        tmp_path,
+        {
+            "rfc": "RFC 9999",
+            "sections": [
+                {
+                    "id": "3.1",
+                    "covers": ["3.1.1", "3.1.2", "3.1.3", "3.1.4"],
+                    "requirements": [],
+                }
+            ],
+        },
+    )
+    violations = find_granularity_violations(
+        index_file,
+        legacy_oversized_covers={},
+        legacy_mixed_maturity=frozenset(),
+    )
+    assert len(violations) == 1
+    assert "Oversized covers list on RFC 9999 §3.1 (4 > 3)" in violations[0]
+
+
+def test_find_granularity_violations_flags_grown_loose_and_stale_covers(
+    tmp_path: Path,
+) -> None:
+    """Growth beyond a legacy cap, a loose cap, or a stale allowlist entry all fail."""
+    index_file = _write_synthetic_status(
+        tmp_path,
+        {
+            "rfc": "RFC 9999",
+            "sections": [
+                {
+                    "id": "3.1",
+                    "covers": ["3.1.1", "3.1.2", "3.1.3", "3.1.4", "3.1.5"],
+                    "requirements": [],
+                },
+                {
+                    "id": "3.2",
+                    "covers": ["3.2.1", "3.2.2", "3.2.3", "3.2.4"],
+                    "requirements": [],
+                },
+            ],
+        },
+    )
+    violations = find_granularity_violations(
+        index_file,
+        legacy_oversized_covers={
+            "RFC 9999 §3.1": 4,
+            "RFC 9999 §3.2": 6,
+            "RFC 9999 §3.9": 5,
+        },
+        legacy_mixed_maturity=frozenset(),
+    )
+    assert len(violations) == 3
+    assert any("grew from 4 to 5" in v for v in violations)
+    assert any("Loose LEGACY_OVERSIZED_COVERS cap" in v for v in violations)
+    assert any("Stale LEGACY_OVERSIZED_COVERS allowlist entry" in v for v in violations)
+
+
+def test_find_granularity_violations_flags_new_and_stale_mixed_maturity(
+    tmp_path: Path,
+) -> None:
+    """A new mixed-maturity invariant or stale allowlist entry fails the ratchet."""
+    index_file = _write_synthetic_status(
+        tmp_path,
+        {
+            "rfc": "RFC 9999",
+            "sections": [
+                {
+                    "id": "3.1",
+                    "requirements": [
+                        {
+                            "id": "REQ-9999-3-1",
+                            "maturity": "production_grade",
+                            "invariants": ["I-W-001"],
+                        },
+                        {
+                            "id": "REQ-9999-3-2",
+                            "maturity": "basic",
+                            "invariants": ["I-W-001"],
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+    violations = find_granularity_violations(
+        index_file,
+        legacy_oversized_covers={},
+        legacy_mixed_maturity=frozenset({"I-W-002"}),
+    )
+    assert len(violations) == 2
+    assert any("Invariant I-W-001 is shared across mixed" in v for v in violations)
+    assert any("Stale LEGACY_MIXED_MATURITY_INVARIANTS" in v for v in violations)
