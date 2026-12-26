@@ -5947,8 +5947,25 @@ def test_delete_instance_of_unknown_rscale_raises(store: EventStore) -> None:
         store.delete("series", recurrence_id="20250324")
 
 
+def test_edit_instance_of_hebrew_rscale(calendar: Calendar, store: EventStore) -> None:
+    """An instance of a series a calendar system can expand can be edited."""
+    store.add(
+        Event(
+            uid="series",
+            summary="Purim",
+            dtstart=datetime.date(2024, 3, 24),
+            rrule=Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY;COUNT=2"),
+        )
+    )
+    store.edit("series", Event(summary="Moved"), recurrence_id="20250314")
+    assert [(event.dtstart, event.summary) for event in calendar.timeline] == [
+        (datetime.date(2024, 3, 24), "Purim"),
+        (datetime.date(2025, 3, 14), "Moved"),
+    ]
+
+
 def test_edit_whole_series_keeps_rscale(calendar: Calendar, store: EventStore) -> None:
-    """A whole-series edit keeps the RSCALE rule of a series that can't be expanded."""
+    """A whole-series edit keeps the RSCALE rule with its leap month and SKIP."""
     store.add(
         Event(
             uid="series",

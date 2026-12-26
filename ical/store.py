@@ -398,8 +398,8 @@ class GenericStore(Generic[_T]):
             and not rule_is_expandable(rule)
         ):
             raise self._exc(
-                f"Cannot change an instance of {uid!r}: its RSCALE={rule.rscale} "
-                "calendar system is not supported"
+                f"Cannot change an instance of {uid!r}: cannot expand its "
+                f"RSCALE={rule.rscale} rule"
             )
 
     def _find_master(self, uid: str) -> _T | None:

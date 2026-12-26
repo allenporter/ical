@@ -172,6 +172,75 @@ When `EventStore` checks whether a `recurrence_id` belongs to a recurring series
 
 ---
 
+## Non-Gregorian recurrence (RFC 7529)
+
+RFC 7529 adds an `RSCALE` part to `RRULE` so a rule can repeat in another calendar system. `RSCALE=HEBREW;FREQ=YEARLY` repeats on the same Hebrew date each year, which falls on a different Gregorian date every time. `DTSTART`, `UNTIL`, and every produced instance stay Gregorian dates; the calendar system only decides which days match.
+
+Two other parts matter once a calendar can have irregular months. `SKIP` says what to do when a date does not exist in a period: `OMIT` (the default) drops it, `FORWARD` moves it to the next valid day, and `BACKWARD` moves it to the previous one. Leap months, like Adar I in a Hebrew leap year, are written with an `L` suffix, as in `BYMONTH=5L`. Under `RSCALE`, `BYMONTH`, `BYMONTHDAY`, `BYDAY`, and `BYSETPOS` apply to the calendar system's months and days (`BYSETPOS` is not supported on `WEEKLY` and `DAILY` rules).
+
+`ical` expands `RSCALE` rules for `YEARLY`, `MONTHLY`, `WEEKLY`, and `DAILY` frequencies. `WEEKLY` and `DAILY` rules step through Gregorian days and use the calendar system only to filter by `BYMONTH` and `BYMONTHDAY`. Four systems are built in: `GREGORIAN`, `HEBREW`, `ISLAMIC-CIVIL`, and `ISLAMIC-TBLA`. The two Islamic systems are the arithmetic (tabular) calendars, which differ only in their epoch. The epoch of `ISLAMIC-TBLA` is one day earlier, so each of its dates falls one Gregorian day before the same `ISLAMIC-CIVIL` date. `GREGORY` and `ISLAMICC` are accepted as aliases for `GREGORIAN` and `ISLAMIC-CIVIL`. The following expands the start of Ramadan:
+
+```python
+import datetime
+from ical.calendar import Calendar
+from ical.event import Event
+from ical.types import Recur
+
+event = Event(
+    summary="Ramadan begins",
+    dtstart=datetime.date(2024, 3, 11),
+    rrule=Recur.from_rrule(
+        "RSCALE=ISLAMIC-CIVIL;FREQ=YEARLY;BYMONTH=9;BYMONTHDAY=1;COUNT=3"
+    ),
+)
+cal = Calendar(events=[event])
+print([ev.dtstart for ev in cal.timeline])
+```
+
+The above example will output:
+```
+[datetime.date(2024, 3, 11), datetime.date(2025, 3, 1), datetime.date(2026, 2, 18)]
+```
+
+The tabular calendars follow a fixed arithmetic rule, so a date can differ by a day or two from a moon-sighting or Umm al-Qura calendar. They are not built in, because they need data tables that `ical` does not ship.
+
+### Rules that cannot be expanded
+
+If the `RSCALE` value names a calendar system that is not built in, or the rule uses a part `ical` cannot expand in a calendar system (`BYYEARDAY`, `BYWEEKNO`, `BYHOUR`, `BYMINUTE`, `BYSECOND`, `BYSETPOS` on a `WEEKLY` or `DAILY` rule, or a sub-daily frequency), the series yields only its first occurrence, `DTSTART`. A series with no instance inside the range its calendar system supports (which ends with Gregorian year 9999) also shows only `DTSTART`. Nothing is raised on read, and the rule keeps its `RSCALE` and `SKIP` parts when written back to `.ics`, so a calendar written by a client that knows the system loses nothing.
+
+`EventStore` and `TodoStore` refuse to edit a single instance of such a series, because they cannot tell which dates are real occurrences. Deleting or changing an instance raises `EventStoreError` (or `TodoStoreError`), while edits to the whole series work as usual:
+
+```python
+import datetime
+from ical.calendar import Calendar
+from ical.event import Event
+from ical.exceptions import EventStoreError
+from ical.store import EventStore
+from ical.types import Recur
+
+cal = Calendar()
+store = EventStore(cal)
+store.add(
+    Event(
+        summary="Moon watch",
+        dtstart=datetime.date(2024, 1, 1),
+        rrule=Recur.from_rrule("RSCALE=X-MOON;FREQ=MONTHLY"),
+    )
+)
+uid = cal.events[0].uid
+try:
+    store.delete(uid, recurrence_id="20240201")
+except EventStoreError as err:
+    print("refused:", "cannot expand" in str(err))
+```
+
+The above example will output:
+```
+refused: True
+```
+
+---
+
 ## Querying Timelines & Materializing Slices
 
 In application code, you rarely want to iterate over `cal.timeline` unboundedly because any calendar with an infinite `RRULE` will never terminate. Instead, use a bounded range method on `cal.timeline` (or `cal.timeline_tz(tz)` to specify an explicit viewer timezone):
