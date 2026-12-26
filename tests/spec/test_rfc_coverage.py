@@ -35,11 +35,6 @@ STATE_TRANSITION_IDS: frozenset[str] = frozenset(
 MAX_SECTION_COVERS = 3
 
 LEGACY_OVERSIZED_COVERS: Mapping[str, int] = {
-    "RFC 5545 §3.1": 4,
-    "RFC 5545 §3.2": 13,
-    "RFC 5545 §3.3": 7,
-    "RFC 5545 §3.6.5": 4,
-    "RFC 5545 §3.8.1.1": 8,
     "RFC 5546 §3.2.1": 9,
     "RFC 5546 §3.4.1": 9,
     "RFC 8984 §1.4.1": 5,
