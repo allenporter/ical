@@ -15,9 +15,10 @@ from dateutil import rrule
 from ._iter_cache import LazyCachedIterable
 from ._iter_combinators import SeekableIterable
 from .exceptions import CalendarParseError, RecurrenceError
-from .types._rscale import is_dateutil_expandable
+from .rscale import engine
+from .rscale.calendars import CalendarRangeError, CalendarSystem, get_calendar_system
 from .types.period import Period
-from .types.recur import Frequency, Recur
+from .types.recur import Frequency, Recur, is_dateutil_expandable
 from .util import comparable_in_series, is_aware, resolve_dst_gap, to_utc
 
 
@@ -113,9 +114,19 @@ class _UtcToZoneIterable(Iterable[datetime.datetime]):
         return str(self._rule)
 
 
+def _calendar_system(rule: Recur, rscale: str) -> CalendarSystem | None:
+    """Return the built-in calendar system that expands an RSCALE rule, if any."""
+    if engine.supports(rule):
+        return get_calendar_system(rscale)
+    return None
+
+
 def rule_is_expandable(rule: Recur) -> bool:
     """Return True if the rule produces more than its first occurrence."""
-    return is_dateutil_expandable(rule.rscale, rule.skip, rule.by_month)
+    rscale = rule.rscale
+    if rscale is None or is_dateutil_expandable(rscale, rule.skip, rule.by_month):
+        return True
+    return _calendar_system(rule, rscale) is not None
 
 
 class FirstOccurrenceIterable(Iterable[datetime.datetime]):
@@ -142,6 +153,35 @@ class FirstOccurrenceIterable(Iterable[datetime.datetime]):
         return self._rule.as_rrule_str()
 
 
+class RscaleRuleIterable(Iterable[datetime.datetime]):
+    """Occurrences of a rule expanded in a non-Gregorian calendar system."""
+
+    def __init__(
+        self,
+        rule: Recur,
+        dtstart: datetime.datetime | datetime.date,
+        system: CalendarSystem,
+    ):
+        """Initialize RscaleRuleIterable."""
+        self._rule = rule
+        self._dtstart = dtstart
+        self._system = system
+
+    def __iter__(self) -> Iterator[datetime.datetime]:
+        """Yield the occurrences in ascending order."""
+        try:
+            yield from engine.iter_occurrences(self._rule, self._dtstart, self._system)
+        except CalendarRangeError:
+            # DTSTART is always the first instance, so a series whose first
+            # instance lies outside the system's range still shows it rather
+            # than vanishing from the timeline.
+            yield from FirstOccurrenceIterable(self._rule, self._dtstart)
+
+    def __str__(self) -> str:
+        """Return the rule string for recurrence cache keys."""
+        return self._rule.as_rrule_str()
+
+
 def build_rrule(
     rule: Recur, dtstart: datetime.datetime | datetime.date
 ) -> Iterable[datetime.datetime | datetime.date]:
@@ -153,8 +193,13 @@ def build_rrule(
     `RulesetIterable` use this helper instead so pure sub-daily DST rules
     step in UTC and convert each occurrence back to `dtstart`'s timezone.
     """
-    if not rule_is_expandable(rule):
-        return FirstOccurrenceIterable(rule, dtstart)
+    rscale = rule.rscale
+    if rscale is not None and not is_dateutil_expandable(
+        rscale, rule.skip, rule.by_month
+    ):
+        if (system := _calendar_system(rule, rscale)) is None:
+            return FirstOccurrenceIterable(rule, dtstart)
+        return RscaleRuleIterable(rule, dtstart, system)
     try:
         if (
             isinstance(dtstart, datetime.datetime)

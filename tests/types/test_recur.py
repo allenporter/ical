@@ -1722,12 +1722,17 @@ def test_recurrence_id_keeps_local_tzinfo_when_not_ambiguous_fold1(
             "RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=OMIT",
             "FREQ=YEARLY;RSCALE=GREGORIAN;SKIP=OMIT",
         ),
+        (
+            "RSCALE=gregory;FREQ=YEARLY",
+            "FREQ=YEARLY;RSCALE=GREGORY",
+        ),
     ],
     ids=[
         "hebrew-leap-month",
         "lowercase-name",
         "lowercase-leap-suffix",
         "gregorian-omit",
+        "gregory-alias",
     ],
 )
 def test_rscale_round_trip(rrule: str, expected: str) -> None:
@@ -1771,6 +1776,7 @@ def test_by_month_lenient_integer_forms(rrule: str, expected: list[int]) -> None
         "FREQ=YEARLY;BYMONTH=5L",
         "FREQ=YEARLY;BYMONTH=13",
         "RSCALE=GREGORIAN;FREQ=YEARLY;BYMONTH=13",
+        "RSCALE=GREGORY;FREQ=YEARLY;BYMONTH=13",
         "RSCALE=;FREQ=YEARLY",
         "RSCALE=HE BREW;FREQ=YEARLY",
         "RSCALE=HEBREW;FREQ=YEARLY;SKIP=SIDEWAYS",
@@ -1782,6 +1788,7 @@ def test_by_month_lenient_integer_forms(rrule: str, expected: list[int]) -> None
         "leap-without-rscale",
         "month-13-without-rscale",
         "gregorian-month-13",
+        "gregory-alias-month-13",
         "empty-rscale",
         "rscale-with-space",
         "bad-skip",

@@ -1,0 +1,229 @@
+"""Built-in calendar systems for RSCALE rules: GREGORIAN and HEBREW."""
+
+from __future__ import annotations
+
+import calendar
+import datetime
+import functools
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Protocol
+
+from ical.exceptions import CalendarError
+from ical.types.recur import MonthValue
+
+
+class CalendarRangeError(CalendarError):
+    """Exception raised when a date is outside a calendar system's range.
+
+    A recurring series that reaches the end of a calendar system's range ends
+    there.
+    """
+
+
+@dataclass(frozen=True)
+class CalendarDate:
+    """A date in a calendar system."""
+
+    year: int
+    """Year number in the calendar system."""
+
+    month: MonthValue
+    """Month of the year, which may be a leap month."""
+
+    day: int
+    """Day of the month, starting at 1."""
+
+
+class CalendarSystem(Protocol):
+    """Converts dates between the Gregorian calendar and a calendar system.
+
+    The engine relies on these guarantees: `months` raises `CalendarRangeError`
+    for a year past the supported range, `from_calendar` returns a date for
+    day 1 of every month that `months` lists, the month of `to_calendar` is
+    one of `months(year)` for its year, and `from_calendar` inverts
+    `to_calendar`. Methods may raise `CalendarRangeError` for other dates
+    outside the range, which ends the series.
+    """
+
+    def to_calendar(self, day: datetime.date) -> CalendarDate:
+        """Return the date in this calendar system for a Gregorian date."""
+
+    def from_calendar(self, value: CalendarDate) -> datetime.date | None:
+        """Return the Gregorian date, or None if the date does not exist."""
+
+    def months(self, year: int) -> Sequence[MonthValue]:
+        """Return the months of a year in order, including leap months."""
+
+    def days_in_month(self, year: int, month: MonthValue) -> int:
+        """Return the number of days in a month of a year."""
+
+
+_GREGORIAN_MONTHS = tuple(MonthValue(month) for month in range(1, 13))
+
+
+def _check_gregorian_year(year: int) -> None:
+    if not datetime.MINYEAR <= year <= datetime.MAXYEAR:
+        raise CalendarRangeError(f"Gregorian year {year} is out of range")
+
+
+class GregorianCalendar:
+    """The Gregorian calendar."""
+
+    def to_calendar(self, day: datetime.date) -> CalendarDate:
+        """Return the date in this calendar system for a Gregorian date."""
+        return CalendarDate(day.year, MonthValue(day.month), day.day)
+
+    def from_calendar(self, value: CalendarDate) -> datetime.date | None:
+        """Return the Gregorian date, or None if the date does not exist."""
+        _check_gregorian_year(value.year)
+        month = value.month
+        if month.leap or month.month > 12:
+            return None
+        if value.day > calendar.monthrange(value.year, month.month)[1]:
+            return None
+        return datetime.date(value.year, month.month, value.day)
+
+    def months(self, year: int) -> Sequence[MonthValue]:
+        """Return the twelve months of a year."""
+        _check_gregorian_year(year)
+        return _GREGORIAN_MONTHS
+
+    def days_in_month(self, year: int, month: MonthValue) -> int:
+        """Return the number of days in a month of a year."""
+        return calendar.monthrange(year, month.month)[1]
+
+
+# Hebrew calendar arithmetic from Dershowitz and Reingold, "Calendrical
+# Calculations". Dates are fixed day numbers, which equal Python's proleptic
+# Gregorian ordinals (`datetime.date.toordinal`).
+_HEBREW_EPOCH = -1373427  # 1 Tishrei 1 AM
+_ADAR_I = MonthValue(5, leap=True)
+# Adar (Adar II in leap years) through Elul, which have fixed lengths.
+_HEBREW_LATER_MONTHS = tuple(
+    (MonthValue(month), 29 if month % 2 == 0 else 30) for month in range(6, 13)
+)
+
+
+def _hebrew_leap_year(year: int) -> bool:
+    return (7 * year + 1) % 19 < 7
+
+
+def _hebrew_calendar_elapsed_days(year: int) -> int:
+    months_elapsed = (235 * year - 234) // 19
+    parts_elapsed = 12084 + 13753 * months_elapsed
+    day = 29 * months_elapsed + parts_elapsed // 25920
+    if (3 * (day + 1)) % 7 < 3:
+        return day + 1
+    return day
+
+
+def _hebrew_year_length_correction(year: int) -> int:
+    ny0 = _hebrew_calendar_elapsed_days(year - 1)
+    ny1 = _hebrew_calendar_elapsed_days(year)
+    ny2 = _hebrew_calendar_elapsed_days(year + 1)
+    if ny2 - ny1 == 356:
+        return 2
+    if ny1 - ny0 == 382:
+        return 1
+    return 0
+
+
+@functools.lru_cache(maxsize=256)
+def _hebrew_new_year(year: int) -> int:
+    """Return the fixed day number of 1 Tishrei of a year."""
+    return (
+        _HEBREW_EPOCH
+        + _hebrew_calendar_elapsed_days(year)
+        + _hebrew_year_length_correction(year)
+    )
+
+
+@functools.lru_cache(maxsize=256)
+def _hebrew_months(year: int) -> tuple[tuple[MonthValue, int], ...]:
+    """Return each month of a year with its number of days, in RFC 7529 numbering.
+
+    Tishrei is month 1 and Elul month 12. Adar I (`5L`) is only in leap years,
+    where month 6 is Adar II.
+    """
+    year_length = _hebrew_new_year(year + 1) - _hebrew_new_year(year)
+    cheshvan = 30 if year_length in (355, 385) else 29
+    kislev = 29 if year_length in (353, 383) else 30
+    lengths: list[tuple[MonthValue, int]] = [
+        (MonthValue(1), 30),
+        (MonthValue(2), cheshvan),
+        (MonthValue(3), kislev),
+        (MonthValue(4), 29),
+        (MonthValue(5), 30),
+    ]
+    if _hebrew_leap_year(year):
+        lengths.append((_ADAR_I, 30))
+    lengths.extend(_HEBREW_LATER_MONTHS)
+    return tuple(lengths)
+
+
+class HebrewCalendar:
+    """The arithmetic Hebrew calendar, with RFC 7529 month numbers."""
+
+    def to_calendar(self, day: datetime.date) -> CalendarDate:
+        """Return the Hebrew date for a Gregorian date."""
+        fixed = day.toordinal()
+        # The year is within one of this approximation, so start just below it.
+        year = (fixed - _HEBREW_EPOCH) * 98496 // 35975351
+        while _hebrew_new_year(year + 1) <= fixed:
+            year += 1
+        remaining = fixed - _hebrew_new_year(year)
+        months = _hebrew_months(year)
+        for month, length in months[:-1]:
+            if remaining < length:
+                return CalendarDate(year, month, remaining + 1)
+            remaining -= length
+        return CalendarDate(year, months[-1][0], remaining + 1)
+
+    def from_calendar(self, value: CalendarDate) -> datetime.date | None:
+        """Return the Gregorian date, or None if the date does not exist."""
+        fixed = _hebrew_new_year(value.year)
+        for month, length in _hebrew_months(value.year):
+            if month == value.month:
+                if not 1 <= value.day <= length:
+                    return None
+                fixed += value.day - 1
+                if not 1 <= fixed <= datetime.date.max.toordinal():
+                    raise CalendarRangeError(f"{value} is out of range")
+                return datetime.date.fromordinal(fixed)
+            fixed += length
+        return None
+
+    def months(self, year: int) -> Sequence[MonthValue]:
+        """Return the months of a year in order, including Adar I in leap years."""
+        if not 1 <= _hebrew_new_year(year) <= datetime.date.max.toordinal():
+            raise CalendarRangeError(f"Hebrew year {year} is out of range")
+        return tuple(month for month, _ in _hebrew_months(year))
+
+    def days_in_month(self, year: int, month: MonthValue) -> int:
+        """Return the number of days in a month of a year."""
+        for candidate, length in _hebrew_months(year):
+            if candidate == month:
+                return length
+        raise ValueError(f"Month {month} is not in year {year}")
+
+
+# The built-in systems and aliases are fixed: nothing adds to or replaces them,
+# so every timeline sees the same systems and recurrence caches stay valid.
+
+# CLDR calendar identifiers that have a longer, preferred name.
+_ALIASES = {"GREGORY": "GREGORIAN"}
+
+_SYSTEMS: dict[str, CalendarSystem] = {
+    "GREGORIAN": GregorianCalendar(),
+    "HEBREW": HebrewCalendar(),
+}
+
+
+def get_calendar_system(name: str) -> CalendarSystem | None:
+    """Return the built-in calendar system for an RSCALE name, if there is one.
+
+    The name is case insensitive and CLDR aliases such as GREGORY are accepted.
+    """
+    upper = name.upper()
+    return _SYSTEMS.get(_ALIASES.get(upper, upper))
