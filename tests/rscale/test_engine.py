@@ -83,6 +83,21 @@ def _dates(values: str) -> list[datetime.date]:
             "20140302",
             "20140302,20150219,20160310,20170226,20180215",
         ),
+        (
+            "RSCALE=ISLAMIC-CIVIL;FREQ=MONTHLY;COUNT=4",
+            "20131025",
+            "20131025,20131124,20131224,20140122",
+        ),
+        (
+            "RSCALE=ISLAMIC-CIVIL;FREQ=YEARLY;BYMONTH=9;COUNT=5",
+            "20130709",
+            "20130709,20140629,20150618,20160607,20170527",
+        ),
+        (
+            "RSCALE=ISLAMIC-TBLA;FREQ=YEARLY;BYMONTH=9;COUNT=4",
+            "20130708",
+            "20130708,20140628,20150617,20160606",
+        ),
     ],
     ids=[
         "hebrew-leap-omit",
@@ -92,10 +107,13 @@ def _dates(values: str) -> list[datetime.date]:
         "hebrew-5L-last-forward",
         "hebrew-5L-day30-backward",
         "hebrew-5L-last-backward",
+        "islamic-civil-monthly",
+        "islamic-civil-ramadan",
+        "islamic-tbla-ramadan",
     ],
 )
 def test_libical_vectors(rrule: str, dtstart: str, instances: str) -> None:
-    """Hebrew leap month rules expand like libical does."""
+    """Hebrew and Islamic rules expand like libical does."""
     assert _timeline_starts(rrule, _dates(dtstart)[0]) == _dates(instances)
 
 
