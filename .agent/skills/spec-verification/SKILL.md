@@ -59,8 +59,8 @@ Confirm every `xfail` fails for the exact documented `ical` defect and **not** a
 
 Review `git diff origin/main` and new files from a fresh-context adversarial perspective using [rubric.md](./references/rubric.md) (**ship bar: 5–6/6 with no `0`s**), explicitly auditing:
 
-- **Phase 1 (Clause honesty):** `covers:` does not hide unimplemented or partial `MUST`s; `non_applicable_sections:` reasons are strictly boilerplate/IANA/informative/out-of-library-scope; YAML `status`/`maturity` matches actual code and live tests.
-- **Phase 2 (Semantic fidelity):** verbatim RFC citations, clean-room JSON (zero `ical` internals), justified `PolicyConfig` modes, and multi-branch positive + realistic failure negative examples.
+- **Phase 1 (Clause honesty & granularity):** `covers:` is narrow/cohesive (no new buckets > 3 sub-sections) and does not hide unimplemented or partial `MUST`s; `non_applicable_sections:` reasons are strictly boilerplate/IANA/informative/out-of-library-scope; YAML `status`/`maturity` matches actual code and live tests.
+- **Phase 2 (Semantic fidelity & scope):** verbatim RFC citations, clean-room JSON (zero `ical` internals), narrow per-rule invariant scope (no new mixed `production_grade`/non-`production_grade` sharing), justified `PolicyConfig` modes, and multi-branch positive + realistic failure negative examples.
 - **Phase 3 (Input matrix & wire fidelity):** full relevant coverage across `ical`'s Phase 3 Input-Matrix Checklist in [rubric.md](./references/rubric.md), zero-fixup bridge rules (`tests/spec/AGENTS.md`), `@pytest.mark.spec_invariant(...)` coverage, passing controls, and `--runxfail` failure reasons.
 
 Fix all blocking findings and re-run `./script/check-rfc-coverage --details`, `./script/check-predicate-quality --module <module> --details` (for touched check modules), `./script/lint`, and `./script/test` before committing.
