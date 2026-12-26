@@ -146,11 +146,18 @@ def test_duration_preserves_nominal_vs_exact_roundtrip(
     assert component.properties == [ParsedProperty(name="duration", value=encoded)]
 
 
-def test_duration_subclass_operations_and_copy() -> None:
-    """Duration supports unary ops, integer multiplication, deepcopy, pickle, and repr."""
+def test_duration_equality_hash_and_repr() -> None:
+    """Duration compares and hashes equal to timedelta and has a readable repr."""
     dur = Duration(1, 3600)
-    assert dur == datetime.timedelta(days=1, hours=1)
-    assert hash(dur) == hash(datetime.timedelta(days=1, hours=1))
+    td = datetime.timedelta(days=1, hours=1)
+    assert dur == td
+    assert hash(dur) == hash(td)
+    assert "nominal_days=1" in repr(dur)
+
+
+def test_duration_unary_operators() -> None:
+    """Unary +, -, and abs preserve Duration metadata."""
+    dur = Duration(1, 3600)
     assert +dur is dur
     assert abs(dur) is dur
 
@@ -164,14 +171,23 @@ def test_duration_subclass_operations_and_copy() -> None:
     assert abs(neg) == dur
     assert isinstance(abs(neg), Duration)
 
+
+def test_duration_multiplication() -> None:
+    """Integer multiplication preserves Duration; float multiplication returns timedelta."""
+    dur = Duration(1, 3600)
     scaled_l = dur * 3
     scaled_r = 3 * dur
-    assert isinstance(scaled_l, Duration) and isinstance(scaled_r, Duration)
+    assert isinstance(scaled_l, Duration)
+    assert isinstance(scaled_r, Duration)
     assert (scaled_l.nominal_days, scaled_l.elapsed_seconds) == (3, 10800)
     assert (scaled_r.nominal_days, scaled_r.elapsed_seconds) == (3, 10800)
     assert type(dur * 1.5) is datetime.timedelta
     assert type(1.5 * dur) is datetime.timedelta
 
+
+def test_duration_deepcopy_and_pickle() -> None:
+    """copy.deepcopy and pickle preserve Duration metadata."""
+    dur = Duration(1, 3600)
     cloned = copy.deepcopy(dur)
     assert isinstance(cloned, Duration)
     assert (cloned.nominal_days, cloned.elapsed_seconds, cloned.has_time_part) == (
@@ -186,22 +202,37 @@ def test_duration_subclass_operations_and_copy() -> None:
         unpickled.elapsed_seconds,
         unpickled.has_time_part,
     ) == (1, 3600, True)
-    assert "nominal_days=1" in repr(dur)
 
 
-def test_duration_rejects_invalid_constructor_args() -> None:
+@pytest.mark.parametrize(
+    ("args", "kwargs", "exc_type", "match"),
+    [
+        pytest.param((True, 0), {}, TypeError, "int values", id="bool-days"),
+        pytest.param((0, 1.5), {}, TypeError, "int values", id="float-seconds"),
+        pytest.param(
+            (1, -3600), {}, ValueError, "opposite signs", id="pos-days-neg-seconds"
+        ),
+        pytest.param(
+            (-1, 3600), {}, ValueError, "opposite signs", id="neg-days-pos-seconds"
+        ),
+        pytest.param(
+            (0, 3600),
+            {"has_time_part": False},
+            ValueError,
+            "has_time_part cannot be False",
+            id="false-has-time-part-with-seconds",
+        ),
+    ],
+)
+def test_duration_rejects_invalid_constructor_args(
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    exc_type: type[Exception],
+    match: str,
+) -> None:
     """Duration rejects non-int/bool args, opposite signs, and inconsistent has_time_part."""
-    with pytest.raises(TypeError, match="int values"):
-        Duration(True, 0)
-    bad_seconds: Any = 1.5
-    with pytest.raises(TypeError, match="int values"):
-        Duration(0, bad_seconds)
-    with pytest.raises(ValueError, match="opposite signs"):
-        Duration(1, -3600)
-    with pytest.raises(ValueError, match="opposite signs"):
-        Duration(-1, 3600)
-    with pytest.raises(ValueError, match="has_time_part cannot be False"):
-        Duration(0, 3600, has_time_part=False)
+    with pytest.raises(exc_type, match=match):
+        Duration(*args, **kwargs)
 
 
 @pytest.mark.parametrize(
