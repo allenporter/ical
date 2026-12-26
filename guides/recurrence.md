@@ -178,7 +178,31 @@ RFC 7529 adds an `RSCALE` part to `RRULE` so a rule can repeat in another calend
 
 Two other parts matter once a calendar can have irregular months. `SKIP` says what to do when a date does not exist in a period: `OMIT` (the default) drops it, `FORWARD` moves it to the next valid day, and `BACKWARD` moves it to the previous one. Leap months, like Adar I in a Hebrew leap year, are written with an `L` suffix, as in `BYMONTH=5L`. Under `RSCALE`, `BYMONTH`, `BYMONTHDAY`, `BYDAY`, and `BYSETPOS` apply to the calendar system's months and days (`BYSETPOS` is not supported on `WEEKLY` and `DAILY` rules).
 
-`ical` expands `RSCALE` rules for `YEARLY`, `MONTHLY`, `WEEKLY`, and `DAILY` frequencies. `WEEKLY` and `DAILY` rules step through Gregorian days and use the calendar system only to filter by `BYMONTH` and `BYMONTHDAY`. Two systems are built in: `GREGORIAN` and `HEBREW`. `GREGORY` is accepted as an alias for `GREGORIAN`.
+`ical` expands `RSCALE` rules for `YEARLY`, `MONTHLY`, `WEEKLY`, and `DAILY` frequencies. `WEEKLY` and `DAILY` rules step through Gregorian days and use the calendar system only to filter by `BYMONTH` and `BYMONTHDAY`. Four systems are built in: `GREGORIAN`, `HEBREW`, `ISLAMIC-CIVIL`, and `ISLAMIC-TBLA`. The two Islamic systems are the arithmetic (tabular) calendars, which differ only in their epoch. The epoch of `ISLAMIC-TBLA` is one day earlier, so each of its dates falls one Gregorian day before the same `ISLAMIC-CIVIL` date. `GREGORY` and `ISLAMICC` are accepted as aliases for `GREGORIAN` and `ISLAMIC-CIVIL`. The following expands the start of Ramadan:
+
+```python
+import datetime
+from ical.calendar import Calendar
+from ical.event import Event
+from ical.types import Recur
+
+event = Event(
+    summary="Ramadan begins",
+    dtstart=datetime.date(2024, 3, 11),
+    rrule=Recur.from_rrule(
+        "RSCALE=ISLAMIC-CIVIL;FREQ=YEARLY;BYMONTH=9;BYMONTHDAY=1;COUNT=3"
+    ),
+)
+cal = Calendar(events=[event])
+print([ev.dtstart for ev in cal.timeline])
+```
+
+The above example will output:
+```
+[datetime.date(2024, 3, 11), datetime.date(2025, 3, 1), datetime.date(2026, 2, 18)]
+```
+
+The tabular calendars follow a fixed arithmetic rule, so a date can differ by a day or two from a moon-sighting or Umm al-Qura calendar. They are not built in, because they need data tables that `ical` does not ship.
 
 ### Rules that cannot be expanded
 
