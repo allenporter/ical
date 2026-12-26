@@ -2,7 +2,7 @@
 
 Use this rubric during fresh-context hostile reviews of RFC status YAML updates (`docs/rfcs/status/rfc*.yaml`), clean-room JSON invariants/scenarios/modes, checkers, and live compliance tests (`tests/spec/`).
 
-**Why this exists:** Mechanical CI checks (`./script/check-rfc-coverage`, `verify_citation()`, `verify_invariant()`, `@pytest.mark.spec_invariant(...)` collection and `production_grade` `xfail` gating in `tests/spec/test_rfc_coverage.py`, and `--runxfail`) enforce structural completeness. This rubric scores the **semantic judgments** that scripts cannot enforce across Phases 1–3. *(Phase 4 — implementation fixes and `xfail` burndowns in `ical/` — is graded by `.agent/skills/code-review/references/rubric.md`.)*
+**Why this exists:** Mechanical CI checks (`./script/check-rfc-coverage`, `verify_citation()`, `verify_invariant()`, `@pytest.mark.spec_invariant(...)` collection and `production_grade` `xfail` gating in `tests/spec/test_rfc_coverage.py`, and `--runxfail`) enforce structural completeness. This rubric scores the **semantic judgments** that scripts cannot enforce across Phases 1–3. *(Phase 4 — implementation fixes and `xfail` burndowns in `ical/` — is graded by the `code-review` skill rubric.)*
 
 Score each phase touched by the change from `0` to `2` (`6` points total when all three phases apply). **Ship bar: 5–6/6 (or 100% of applicable phases >= 1, at most one `1`) with no `0`s.**
 
