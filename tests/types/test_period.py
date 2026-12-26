@@ -20,6 +20,18 @@ class FakeModel(ComponentModel):
     example: Period
 
 
+def test_invalid_free_busy_type_token() -> None:
+    """Malformed FBTYPE values are not extension tokens."""
+    with pytest.raises(ValidationError, match="FBTYPE"):
+        Period.model_validate(
+            {
+                "start": datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
+                "duration": datetime.timedelta(hours=1),
+                "FBTYPE": "BUSY.OTHER",
+            }
+        )
+
+
 def test_period() -> None:
     """Test for period fields."""
 

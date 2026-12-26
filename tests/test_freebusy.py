@@ -272,6 +272,30 @@ def test_freebusy_period_validation(period: Period, match: str) -> None:
         FreeBusy(freebusy=[period])
 
 
+@pytest.mark.parametrize(
+    ("token", "expected"),
+    [
+        ("X-CUSTOM", FreeBusyType.BUSY),
+        ("OTHER-1", FreeBusyType.BUSY),
+        ("free", FreeBusyType.FREE),
+        ("Busy-Tentative", FreeBusyType.BUSY_TENTATIVE),
+    ],
+)
+def test_freebusy_type_parameter(token: str, expected: FreeBusyType) -> None:
+    """Unknown FBTYPE tokens count as BUSY under RFC 5545 section 3.2.9."""
+    ics = (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n"
+        "BEGIN:VFREEBUSY\r\nUID:1\r\nDTSTAMP:20260101T000000Z\r\n"
+        f"FREEBUSY;FBTYPE={token}:20260101T000000Z/PT1H\r\n"
+        "END:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    )
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert calendar.freebusy[0].freebusy[0].free_busy_type == expected
+    assert f"FREEBUSY;FBTYPE={expected}:20260101T000000Z/PT1H" in (
+        IcsCalendarStream.calendar_to_ics(calendar)
+    )
+
+
 def test_freebusy_ics_roundtrip_and_tzid_rejection() -> None:
     """VFREEBUSY round-trips UTC periods and rejects TZID even at 0 offset (#705)."""
     cal = Calendar(

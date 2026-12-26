@@ -3,6 +3,7 @@
 import dataclasses
 import datetime
 import logging
+import re
 from typing import Any, Self
 
 from pydantic import (
@@ -11,6 +12,7 @@ from pydantic import (
     Field,
     SerializationInfo,
     field_serializer,
+    field_validator,
     model_validator,
 )
 
@@ -74,6 +76,17 @@ class Period(BaseModel):
     """Specifies the free or busy time type."""
 
     _parse_parameter_values = model_validator(mode="before")(parse_parameter_values)
+
+    @field_validator("free_busy_type", mode="before")
+    @classmethod
+    def _normalize_free_busy_type(cls, value: object) -> object:
+        """Treat unrecognized x-name and iana-token values as BUSY (RFC 5545 §3.2.9)."""
+        if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9-]+", value):
+            try:
+                return FreeBusyType(value)
+            except ValueError:
+                return FreeBusyType.BUSY
+        return value
 
     @property
     def end_value(self) -> datetime.datetime:
