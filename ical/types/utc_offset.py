@@ -52,7 +52,7 @@ class UtcOffset:
 
     @classmethod
     def __encode_property_json__(cls, value: UtcOffset) -> str:
-        """Serialize a time delta as a UTC-OFFSET ICS value."""
+        """Serialize a UtcOffset as a UTC-OFFSET ICS value."""
         duration = value.offset
         parts = []
         if duration < datetime.timedelta(days=0):
@@ -61,10 +61,10 @@ class UtcOffset:
         else:
             parts.append("+")
         seconds = int(duration.total_seconds())
-        hours = int(seconds // 3600)
+        hours = seconds // 3600
         seconds %= 3600
         parts.append(f"{hours:02}")
-        minutes = int(seconds // 60)
+        minutes = seconds // 60
         seconds %= 60
         parts.append(f"{minutes:02}")
         if seconds:

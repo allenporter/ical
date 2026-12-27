@@ -12,7 +12,7 @@ from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarParseError
-from ical.recur_adapter import FilteredRecurrenceIterable, RecurAdapter
+from ical.recur_adapter import FilteredRecurrenceIterable, items_by_uid, RecurAdapter
 from ical.store import EventStore
 from ical.timeline import generic_timeline, materialize_timeline
 from ical.types.duration import Duration
@@ -1318,6 +1318,13 @@ def test_undated_recurring_event_raises_calendar_parse_error(
         CalendarParseError, match="Event must have a start date to be recurring"
     ):
         list(cal.timeline_tz(datetime.UTC))
+
+
+def test_items_by_uid_missing_uid_raises() -> None:
+    """items_by_uid raises a component-generic ValueError when UID is None."""
+    event = Event.model_construct(uid=None)
+    with pytest.raises(ValueError, match="Component must have a UID"):
+        items_by_uid([event])
 
 
 @pytest.mark.parametrize(
