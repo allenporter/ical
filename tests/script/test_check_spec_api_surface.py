@@ -9,6 +9,8 @@ import subprocess
 import sys
 from typing import Any
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SCRIPT_PATH = REPO_ROOT / "script" / "check-spec-api-surface"
 
@@ -184,3 +186,56 @@ def test_cli_smoke_runs_and_exits_zero() -> None:
     assert "OVERALL" in proc.stdout
     assert "calendar.py" in proc.stdout
     assert "Unexercised public APIs:" in proc.stdout
+
+
+@pytest.mark.parametrize("threshold", ["40", "50.0"], ids=["below", "equal"])
+def test_main_min_coverage_passes_when_at_or_above_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    threshold: str,
+) -> None:
+    """Exit 0 without stderr error when overall coverage meets --min-coverage."""
+    hit = MOD.PublicApi("mod.py", "Foo.hit", "hit", MOD.ApiKind.METHOD)
+    miss = MOD.PublicApi("mod.py", "Foo.miss", "miss", MOD.ApiKind.PROPERTY)
+    results = [
+        MOD.ModuleCoverage(
+            module="mod.py",
+            apis=(hit, miss),
+            exercised=(hit,),
+            unexercised=(miss,),
+        )
+    ]
+    monkeypatch.setattr(MOD, "analyze_api_surface", lambda *_args, **_kwargs: results)
+
+    exit_code = MOD.main(["--min-coverage", threshold])
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert "OVERALL" in captured.out
+    assert captured.err == ""
+
+
+def test_main_min_coverage_fails_when_below_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Exit non-zero with actual vs minimum coverage when below --min-coverage."""
+    hit = MOD.PublicApi("mod.py", "Foo.hit", "hit", MOD.ApiKind.METHOD)
+    miss = MOD.PublicApi("mod.py", "Foo.miss", "miss", MOD.ApiKind.PROPERTY)
+    results = [
+        MOD.ModuleCoverage(
+            module="mod.py",
+            apis=(hit, miss),
+            exercised=(hit,),
+            unexercised=(miss,),
+        )
+    ]
+    monkeypatch.setattr(MOD, "analyze_api_surface", lambda *_args, **_kwargs: results)
+
+    exit_code = MOD.main(["--min-coverage", "75"])
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    assert "OVERALL" in captured.out
+    assert "50.0%" in captured.err
+    assert "75.0%" in captured.err

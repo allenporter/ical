@@ -248,6 +248,15 @@ def analyze_api_surface(
     return results
 
 
+def overall_coverage_pct(results: list[ModuleCoverage]) -> float:
+    """Calculate the overall percentage of discovered public APIs exercised."""
+    total_apis = sum(res.total for res in results)
+    total_exercised = sum(res.exercised_count for res in results)
+    if not total_apis:
+        return 100.0
+    return 100.0 * total_exercised / total_apis
+
+
 def format_report(results: list[ModuleCoverage], *, details: bool = False) -> str:
     """Format the per-module coverage table and optional unexercised API listing."""
     mod_width = max([len("Module"), len("OVERALL"), *(len(r.module) for r in results)])
@@ -265,7 +274,7 @@ def format_report(results: list[ModuleCoverage], *, details: bool = False) -> st
             f"{res.exercised_count:>9} | {res.coverage_pct:>5.1f}%"
         )
 
-    overall_pct = 100.0 * total_exercised / total_apis if total_apis else 100.0
+    overall_pct = overall_coverage_pct(results)
     lines.append(sep)
     lines.append(
         f"{'OVERALL':<{mod_width}} | {total_apis:>11} | "
@@ -296,10 +305,25 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="List every unexercised public API per module.",
     )
+    parser.add_argument(
+        "--min-coverage",
+        type=float,
+        default=None,
+        help="Fail if overall API coverage percentage is below this threshold.",
+    )
     args = parser.parse_args(argv)
 
     results = analyze_api_surface(ICAL_DIR, SPEC_DIR)
     print(format_report(results, details=args.details))
+    if args.min_coverage is not None:
+        actual = overall_coverage_pct(results)
+        if actual < args.min_coverage:
+            print(
+                f"ERROR: overall spec API coverage {actual:.1f}% is below "
+                f"minimum threshold {args.min_coverage:.1f}%",
+                file=sys.stderr,
+            )
+            return 1
     return 0
 
 
