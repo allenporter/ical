@@ -656,7 +656,9 @@ def test_skipped():
 """,
         encoding="utf-8",
     )
-    (tmp_path / "test_pbt_wire.py").write_text(
+    pbt_dir = tmp_path / "pbt"
+    pbt_dir.mkdir()
+    (pbt_dir / "test_pbt_wire.py").write_text(
         """
 import pytest
 
@@ -723,7 +725,9 @@ def test_check_rfc_coverage_reports_diff_pbt_ratio(tmp_path: Path) -> None:
     )
     spec_dir = tmp_path / "spec_tests"
     spec_dir.mkdir()
-    (spec_dir / "test_pbt_wire.py").write_text(
+    pbt_dir = spec_dir / "pbt"
+    pbt_dir.mkdir()
+    (pbt_dir / "test_pbt_wire.py").write_text(
         """
 import pytest
 
