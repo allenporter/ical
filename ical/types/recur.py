@@ -89,7 +89,7 @@ __all__ = [
 
 
 # RSCALE values that name the Gregorian calendar: the RFC 7529 name and its
-# CLDR alias. `ical.rrule.calendars` keeps the full alias map.
+# CLDR alias. `ical.rrule.rscale` keeps the full alias map.
 _GREGORIAN_NAMES = frozenset({"GREGORIAN", "GREGORY"})
 
 

@@ -9,7 +9,7 @@ import pytest
 from convertdate import hebrew, islamic
 
 from ical.rrule import MonthValue
-from ical.rrule.calendars import (
+from ical.rrule.rscale import (
     GregorianCalendar,
     HebrewCalendar,
     IslamicTabularCalendar,

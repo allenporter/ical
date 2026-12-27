@@ -16,7 +16,7 @@ from ._iter_cache import LazyCachedIterable
 from ._iter_combinators import SeekableIterable
 from .exceptions import CalendarParseError, RecurrenceError
 from .rrule import NativeRuleIterable
-from .rrule.calendars import get_calendar_system
+from .rrule.rscale import get_calendar_system
 from .rrule.types import CalendarSystem
 from .types.duration import Duration
 from .types.period import Period
