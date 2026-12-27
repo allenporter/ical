@@ -29,9 +29,6 @@ _DIFF_PBT_FILES = frozenset(
     {
         "test_ical_compliance.py",
         "test_invariant_random.py",
-        "test_pbt_iter.py",
-        "test_pbt_tzif.py",
-        "test_pbt_wire.py",
     }
 )
 _EXCLUDED_SCAN_FILES = frozenset({"test_rfc_coverage.py"})
@@ -331,7 +328,7 @@ def scan_compliance_tests(
             if path.name in _EXCLUDED_SCAN_FILES:
                 continue
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-            is_diff_pbt_file = path.name in _DIFF_PBT_FILES
+            is_diff_pbt_file = path.parent.name == "pbt" or path.name in _DIFF_PBT_FILES
             for stmt in tree.body:
                 if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     _scan_test_func(
