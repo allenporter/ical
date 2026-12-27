@@ -45,8 +45,8 @@ from ical.types.period import Period
 from ical.types.recur import Frequency, Recur
 from ical.util import to_utc
 
-from .checked_timeline import CheckedTimeline, item_interval, _to_utc
-from .checks.timespan import (
+from ..checked_timeline import CheckedTimeline, item_interval, _to_utc
+from ..checks.timespan import (
     Interval,
     QueryKind,
     check_timeline_query,

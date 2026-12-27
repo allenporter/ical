@@ -26,7 +26,7 @@ from ical.parsing.component import unfolded_lines
 from ical.parsing.property import ParsedProperty, parse_contentlines
 from ical.types import CalAddress, Recur
 
-from .checks.abnf import (
+from ..checks.abnf import (
     AbnfParameter,
     AbnfProperty,
     WireViolationKind,
@@ -34,7 +34,7 @@ from .checks.abnf import (
     parse_ics_abnf,
     validate_ics_wire_format,
 )
-from .ical_bridge import (
+from ..ical_bridge import (
     execute_scenario_on_ical,
     ical_compatible_scenarios,
 )

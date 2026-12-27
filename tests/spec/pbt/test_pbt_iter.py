@@ -42,8 +42,8 @@ from ical.timezone import IcsTimezoneInfo, Timezone
 from ical.types.period import Period
 from ical.types.recur import Frequency, Recur
 
-from .checked_timeline import _event_id, _event_interval, _to_utc
-from .checks.timespan import (
+from ..checked_timeline import _event_id, _event_interval, _to_utc
+from ..checks.timespan import (
     Interval,
     QueryKind,
     check_timeline_query,

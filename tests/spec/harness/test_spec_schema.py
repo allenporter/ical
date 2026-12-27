@@ -7,9 +7,9 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from .operation_schema import scenario_operations, validate_operation_dict
-from .scenario_runner import ScenarioVector, execute_scenario
-from .schema import RfcCitation, verify_citation
+from ..operation_schema import scenario_operations, validate_operation_dict
+from ..scenario_runner import ScenarioVector, execute_scenario
+from ..schema import RfcCitation, verify_citation
 
 
 @pytest.mark.parametrize(

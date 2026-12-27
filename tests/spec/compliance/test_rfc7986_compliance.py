@@ -22,9 +22,9 @@ from ical.todo import Todo
 from ical.types import Conference, Display, Feature, Image
 from ical.util import uid_factory
 
-from .checks.harness import ALL_INVARIANTS
-from .checks.registry import run_wire_check
-from .checks.wire import WirePair
+from ..checks.harness import ALL_INVARIANTS
+from ..checks.registry import run_wire_check
+from ..checks.wire import WirePair
 
 _INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
 _INV_CAL_META_REFRESH = _INV_BY_ID["I-W-015"]

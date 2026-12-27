@@ -26,7 +26,7 @@ from ical.recurrence import Recurrences
 from ical.timezone import IcsTimezoneInfo
 from ical.types import Period
 
-from .ical_bridge import (
+from ..ical_bridge import (
     IcalStoreBackend,
     execute_scenario_on_both,
     expand_ical_timeline,
@@ -36,14 +36,14 @@ from .ical_bridge import (
     roundtrip_ical_calendar,
     serialize_ical_calendar,
 )
-from .checks.common import CheckContext
-from .checks.harness import ALL_INVARIANTS
-from .checks.registry import check_state, run_state_check, run_wire_check
-from .checks.wire import WirePair
-from .operation_schema import scenario_operations
-from .oracle.temporal import parse_temporal
-from .scenario_runner import _project_components, _project_timeline
-from .state_explorer import BFS_SEEDS, ExploredState, bfs_explore
+from ..checks.common import CheckContext
+from ..checks.harness import ALL_INVARIANTS
+from ..checks.registry import check_state, run_state_check, run_wire_check
+from ..checks.wire import WirePair
+from ..operation_schema import scenario_operations
+from ..oracle.temporal import parse_temporal
+from ..scenario_runner import _project_components, _project_timeline
+from ..state_explorer import BFS_SEEDS, ExploredState, bfs_explore
 
 _INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
 _INV_UNTIL_MATCHES_DTSTART = _INV_BY_ID["I-C-007"]

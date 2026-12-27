@@ -7,9 +7,9 @@ import enum
 
 import pytest
 
-from .oracle.policy import PolicyConfig, single_axis_policies
-from .scenario_runner import load_scenarios
-from .schema import load_modes, verify_mode
+from ..oracle.policy import PolicyConfig, single_axis_policies
+from ..scenario_runner import load_scenarios
+from ..schema import load_modes, verify_mode
 
 MODES = load_modes()
 SCENARIOS = load_scenarios()

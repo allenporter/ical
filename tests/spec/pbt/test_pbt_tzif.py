@@ -18,11 +18,11 @@ from ical.tzif import timezoneinfo, tz_rule, tzif
 from ical.tzif.model import TimezoneInfo
 from ical.tzif.timezoneinfo import TimezoneInfoError, TzInfo
 
-from .checks.tzif import (
+from ..checks.tzif import (
     check_tzif_datablock_and_footer,
     check_tzif_format_and_header,
 )
-from .checks.wire import WirePair, wire_vtimezone_internal_validity
+from ..checks.wire import WirePair, wire_vtimezone_internal_validity
 
 _IANA_ZONES: tuple[str, ...] = tuple(
     sorted(z for z in zoneinfo.available_timezones() if z != "localtime")

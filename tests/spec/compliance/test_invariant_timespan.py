@@ -14,8 +14,8 @@ from ical.exceptions import CalendarParseError
 from ical.timespan import Timespan
 from ical.types import Period
 
-from .checked_timeline import CheckedTimeline, timespan_relations
-from .checks.timespan import (
+from ..checked_timeline import CheckedTimeline, timespan_relations
+from ..checks.timespan import (
     Interval,
     QueryKind,
     SpanRelations,

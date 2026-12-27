@@ -755,6 +755,38 @@ def test_live_two():
     assert "1/1" in report
 
 
+def test_scan_compliance_tests_discovers_subdirectories(tmp_path: Path) -> None:
+    """scan_compliance_tests recursively scans compliance/ and pbt/ subdirectories."""
+    pbt_dir = tmp_path / "pbt"
+    pbt_dir.mkdir()
+    (pbt_dir / "test_pbt_wire.py").write_text(
+        """
+import pytest
+
+@pytest.mark.spec_invariant("I-T-901")
+def test_pbt_one():
+    pass
+""",
+        encoding="utf-8",
+    )
+    compliance_dir = tmp_path / "compliance"
+    compliance_dir.mkdir()
+    (compliance_dir / "test_demo_compliance.py").write_text(
+        """
+import pytest
+
+@pytest.mark.spec_invariant("I-K-902")
+def test_live_two():
+    pass
+""",
+        encoding="utf-8",
+    )
+
+    scan = MOD.scan_compliance_tests(tmp_path, ("I-T-901", "I-K-902"))
+    assert scan.live_invariants == frozenset({"I-T-901", "I-K-902"})
+    assert scan.diff_pbt_invariants == frozenset({"I-T-901"})
+
+
 _MULTI_SUBSECTION_RFC = """\
 1.  Parent Rule
 

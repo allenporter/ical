@@ -29,7 +29,7 @@ import pytest
 
 from ical.calendar_stream import IcsCalendarStream
 
-from .checks.rrule_oracle import (
+from ..checks.rrule_oracle import (
     OracleByDay,
     OracleFreq,
     OracleRule,
@@ -61,7 +61,9 @@ _SPRING_GAP_HOUR_PAIRS: dict[ZoneInfo, frozenset[int]] = {
 }
 
 _WEEKDAYS = tuple(OracleWeekday)
-_ORACLE_PATH = pathlib.Path(__file__).resolve().parent / "checks" / "rrule_oracle.py"
+_ORACLE_PATH = (
+    pathlib.Path(__file__).resolve().parent.parent / "checks" / "rrule_oracle.py"
+)
 
 
 def _format_rrule(rule: OracleRule) -> str:

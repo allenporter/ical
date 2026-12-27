@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from .checks.harness import CheckedStore
-from .ical_bridge import ICAL_POLICY
-from .oracle.policy import (
+from ..checks.harness import CheckedStore
+from ..ical_bridge import ICAL_POLICY
+from ..oracle.policy import (
     ParentDeleteCascadeMode,
     PolicyConfig,
     SeriesEditOverrideMode,
@@ -20,7 +20,7 @@ from .oracle.policy import (
     policy_from_modes,
     single_axis_policies,
 )
-from .scenario_runner import SCENARIOS_DIR, execute_scenario, load_scenarios
+from ..scenario_runner import SCENARIOS_DIR, execute_scenario, load_scenarios
 
 ALL_SCENARIOS = load_scenarios()
 

@@ -19,9 +19,9 @@ from typing import Any, Protocol
 import pytest
 import yaml
 
-from .checks.harness import ALL_INVARIANTS
+from ..checks.harness import ALL_INVARIANTS
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 RFC_STATUS_INDEX = REPO_ROOT / "docs" / "rfcs" / "status" / "index.yaml"
 ALL_STATE_TRANSITION_SHORTHAND = "ALL_STATE_TRANSITION"
 STATE_TRANSITION_PREFIXES = ("I-C-", "I-K-", "I-T-")

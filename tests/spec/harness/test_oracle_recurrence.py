@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from .checks.harness import CheckedStore
-from .ical_bridge import ICAL_POLICY
-from .oracle.policy import (
+from ..checks.harness import CheckedStore
+from ..ical_bridge import ICAL_POLICY
+from ..oracle.policy import (
     PolicyConfig,
     SeriesEditOverrideMode,
     SplitFutureOverrideMode,

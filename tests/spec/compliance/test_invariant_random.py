@@ -16,9 +16,9 @@ from typing import Any
 
 import pytest
 
-from .checks.harness import CheckedStore
-from .ical_bridge import ICAL_ERROR_TYPES, make_checked_ical_store
-from .state_explorer import apply_action, sample_random_action
+from ..checks.harness import CheckedStore
+from ..ical_bridge import ICAL_ERROR_TYPES, make_checked_ical_store
+from ..state_explorer import apply_action, sample_random_action
 
 RANDOM_SEEDS = 2
 STEPS = 12

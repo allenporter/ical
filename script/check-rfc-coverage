@@ -316,7 +316,7 @@ def scan_compliance_tests(
     spec_tests_dir: Path,
     known_invariants: Iterable[str],
 ) -> ComplianceScan:
-    """Statically scan `tests/spec/test_*.py` for live invariant markers, xfails, and Diff/PBT."""
+    """Statically scan `tests/spec/**/test_*.py` for live invariant markers, xfails, and Diff/PBT."""
     state_transition_ids = frozenset(
         inv_id
         for inv_id in known_invariants
@@ -327,7 +327,7 @@ def scan_compliance_tests(
     diff_pbt: set[str] = set()
 
     if spec_tests_dir.is_dir():
-        for path in sorted(spec_tests_dir.glob("test_*.py")):
+        for path in sorted(spec_tests_dir.rglob("test_*.py")):
             if path.name in _EXCLUDED_SCAN_FILES:
                 continue
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))

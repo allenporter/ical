@@ -15,9 +15,9 @@ import pytest
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 
-from .checks.harness import ALL_INVARIANTS
-from .checks.registry import run_wire_check
-from .checks.wire import WirePair
+from ..checks.harness import ALL_INVARIANTS
+from ..checks.registry import run_wire_check
+from ..checks.wire import WirePair
 
 _INV_DURATION_DST = {inv.id: inv for inv in ALL_INVARIANTS}["I-W-025"]
 _NY = ZoneInfo("America/New_York")
