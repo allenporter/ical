@@ -15,11 +15,9 @@ from dateutil import rrule
 from ._iter_cache import LazyCachedIterable
 from ._iter_combinators import SeekableIterable
 from .exceptions import CalendarParseError, RecurrenceError
-from .rrule import (
-    CalendarSystem,
-    NativeRuleIterable,
-    get_calendar_system,
-)
+from .rrule import NativeRuleIterable
+from .rrule.calendars import get_calendar_system
+from .rrule.types import CalendarSystem
 from .types.duration import Duration
 from .types.period import Period
 from .types.recur import Frequency, Recur, is_dateutil_expandable

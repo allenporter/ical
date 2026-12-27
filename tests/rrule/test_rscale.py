@@ -9,12 +9,9 @@ import pytest
 
 from ical.calendar import Calendar
 from ical.event import Event
-from ical.rrule import (
-    CalendarSystem,
-    GregorianCalendar,
-    HebrewCalendar,
-    NativeRuleIterable,
-)
+from ical.rrule import NativeRuleIterable
+from ical.rrule.calendars import GregorianCalendar, HebrewCalendar
+from ical.rrule.types import CalendarSystem
 from ical.types.recur import MonthValue, Recur
 
 
