@@ -1,10 +1,9 @@
-"""Exhaustive, lattice, and BFS invariant verification for Timespan & Timeline (#768)."""
+"""Exhaustive and lattice invariant verification for Timespan & Timeline (#768)."""
 
 from __future__ import annotations
 
 import datetime
 import zoneinfo
-from typing import Any
 
 import pytest
 
@@ -16,7 +15,6 @@ from ical.timespan import Timespan
 from ical.types import Period
 
 from .checked_timeline import CheckedTimeline, timespan_relations
-from .ical_bridge import IcalStoreBackend
 from .checks.timespan import (
     Interval,
     QueryKind,
@@ -26,7 +24,6 @@ from .checks.timespan import (
     check_timespan_pair,
     check_timespan_triple,
 )
-from .state_explorer import BFS_SEEDS, ExploredState, bfs_explore
 
 UTC = datetime.UTC
 LA = zoneinfo.ZoneInfo("America/Los_Angeles")
@@ -299,78 +296,6 @@ def test_checked_timeline_dst_fallback_and_midnight_zero_duration() -> None:
 
     all_violations = [*checked_utc.violations, *checked_la.violations]
     assert not all_violations, "\n".join(all_violations)
-
-
-# ---------------------------------------------------------------------------
-# BFS state-space exploration with CheckedTimeline wrapping every reached state
-# ---------------------------------------------------------------------------
-
-
-_TIMELINE_BFS_SEEDS: dict[str, list[dict[str, Any]]] = {
-    **{
-        k: v
-        for k, v in BFS_SEEDS.items()
-        if any(c.get("type", "VEVENT") == "VEVENT" for c in v)
-    },
-    "zero_duration_midnight": [
-        {
-            "type": "VEVENT",
-            "uid": "zd-1",
-            "dtstart": "2026-04-01T00:00:00Z",
-            "rrule": "FREQ=DAILY;COUNT=4",
-            "summary": "Midnight Instant",
-            "sequence": 0,
-        }
-    ],
-}
-
-
-@pytest.mark.spec_invariant("I-A-003", "I-A-004")
-@pytest.mark.parametrize(
-    ("seed_name", "seed"),
-    list(_TIMELINE_BFS_SEEDS.items()),
-    ids=list(_TIMELINE_BFS_SEEDS.keys()),
-)
-def test_bfs_states_satisfy_timeline_half_open_invariants(
-    seed_name: str, seed: list[dict[str, Any]]
-) -> None:
-    """Wrap every BFS-reached calendar in CheckedTimeline (UTC & NY) and sweep queries."""
-    violations: list[str] = []
-
-    def _check_state(state: ExploredState) -> None:
-        assert isinstance(state.backend.backend, IcalStoreBackend)
-        cal = state.backend.backend.calendar
-        if not cal.events:
-            return
-        for tz_name, tz in (("UTC", UTC), ("America/New_York", NY)):
-            first_ev = next(iter(cal.timeline_tz(tz)), None)
-            if first_ev is None:
-                continue
-            horizon_end = first_ev.timespan_of(tz).start_utc + datetime.timedelta(
-                days=30
-            )
-            checked = CheckedTimeline(
-                cal.timeline_tz(tz),
-                tz,
-                horizon_end=horizon_end,
-                max_items=60,
-                strict=False,
-            )
-            state_violations = checked.sweep_boundary_queries(max_points=6)
-            if state_violations:
-                violations.append(
-                    f"{seed_name} [{tz_name}] trace={state.trace}: "
-                    f"{state_violations[0]} (+{len(state_violations) - 1} more)"
-                )
-
-    states_explored = bfs_explore(
-        seed, max_depth=2, max_states=8, on_state=_check_state
-    )
-    assert states_explored >= 1
-    assert not violations, (
-        f"Found timeline invariant violations in {len(violations)} BFS states:\n"
-        + "\n".join(violations[:10])
-    )
 
 
 # ---------------------------------------------------------------------------

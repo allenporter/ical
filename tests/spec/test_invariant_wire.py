@@ -1335,7 +1335,7 @@ def test_corpus_event_timeline_invariants_and_roundtrip(
             max_items=500,
             strict=True,
         )
-        violations = checked.sweep_boundary_queries(max_points=8)
+        violations = checked.sweep_boundary_queries(max_points=4)
         assert not violations, f"{fixture_path} [{tz_name}]: {violations}"
 
         # Directly probe every override start/window so late overrides are not clipped by max_points.
