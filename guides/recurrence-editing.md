@@ -300,6 +300,20 @@ Fall-back transitions add another wrinkle. When clocks repeat 1:30 AM on Novembe
 
 For full coverage of DST folds, gaps, and `VTIMEZONE` synthesis, see [Timezones and DST Folds in iCalendar](timezone.md).
 
+## How a store edit executes
+
+Every call to `store.edit(...)`—whether it updates a whole series, forks a single occurrence, or splits a series at `THIS_AND_FUTURE`—follows the same four-stage pipeline:
+
+1. **Resolve the target and mode.** The store checks that the series can be expanded, matches the target component(s) by `UID` and `RECURRENCE-ID`, and chooses one of three paths:
+   - *Whole-series edit* when no `recurrence_id` is given, or when a `THIS_AND_FUTURE` edit starts on the very first occurrence of the series (so no split is needed).
+   - *Single-instance edit* (`Range.NONE`) targeting an existing single-instance override in place, or the recurring master when forking a new override.
+   - *Split edit* (`Range.THIS_AND_FUTURE`) targeting the recurring master at the split point.
+2. **Plan the updates without mutating state.** Using the fields set on the caller's patch object, the store computes the new field values in plain dictionaries: bumping `SEQUENCE` and `LAST-MODIFIED`, shifting `DTEND` or `DUE` to preserve duration when `DTSTART` moves, clearing mutually exclusive `DURATION` / `DTEND` fields, and—for splits—computing both the truncated master (`UNTIL` and pruned `RDATE`s) and the new future segment linked with `RELATED-TO`.
+3. **Validate atomically before touching the calendar.** Every updated or newly forked component is constructed and validated as a Pydantic model, and any required `VTIMEZONE` definitions are resolved up front. If validation fails (for example, an invalid `RRULE` on a single instance or an unsupported fixed-offset timezone), `StoreError` is raised and the calendar's item list and timezones remain unchanged.
+4. **Commit and prune unused timezones.** Once validation succeeds, the store adds any new `VTIMEZONE`s, applies the item replacements or insertions, removes overrides invalidated by a reschedule or split, and prunes any `VTIMEZONE`s that are no longer referenced by any component on the calendar.
+
+Separating pure planning and validation (steps 2–3) from in-place mutation (step 4) is what makes failed edits atomic across multi-component operations like `THIS_AND_FUTURE` splits.
+
 ## Edge cases `EventStore` handles
 
 The table below summarizes how `EventStore` handles common multi-step editing edge cases:
