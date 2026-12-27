@@ -11,6 +11,7 @@ from unittest.mock import patch
 from freezegun import freeze_time
 import pytest
 
+from ical.alarm import Alarm, Related
 from ical.calendar import Calendar
 from ical.exceptions import CalendarParseError
 from ical.store import TodoStore
@@ -794,3 +795,65 @@ def test_todo_floating_pt24h_across_fall_back() -> None:
     span = todo_flt.timespan_of(ny)
     assert span.end.isoformat() == "2026-11-01T23:00:00-05:00"
     assert span.duration == datetime.timedelta(hours=24)
+
+
+def test_todo_alarm_trigger_times_start_and_end_with_tzinfo() -> None:
+    """Todo.alarm_trigger_times resolves START and END triggers in explicit tzinfo."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    todo = Todo(
+        summary="DST task",
+        dtstart=datetime.datetime(2026, 3, 8, 1, 0),
+        duration=datetime.timedelta(hours=2),
+        alarms=[
+            Alarm(
+                action="DISPLAY",
+                description="end",
+                trigger=datetime.timedelta(minutes=-15),
+                trigger_related=Related.END,
+            ),
+            Alarm(
+                action="DISPLAY",
+                description="start",
+                trigger=datetime.timedelta(minutes=-15),
+            ),
+        ],
+    )
+    triggers = todo.alarm_trigger_times(tzinfo=ny)
+    assert [t.time.isoformat() for t in triggers] == [
+        "2026-03-08T00:45:00-05:00",
+        "2026-03-08T03:45:00-04:00",
+    ]
+
+
+def test_todo_alarm_trigger_times_due_only_and_absolute() -> None:
+    """Todo.alarm_trigger_times supports DUE-only RELATED=END and absolute triggers."""
+    due = datetime.datetime(2026, 6, 15, 14, 0, tzinfo=datetime.UTC)
+    abs_time = datetime.datetime(2026, 6, 15, 12, 0, tzinfo=datetime.UTC)
+    todo = Todo(
+        summary="Due only",
+        due=due,
+        alarms=[
+            Alarm(
+                action="AUDIO",
+                trigger=datetime.timedelta(minutes=-30),
+                trigger_related=Related.END,
+            ),
+            Alarm(action="AUDIO", trigger=abs_time),
+        ],
+    )
+    triggers = todo.alarm_trigger_times()
+    assert [t.time for t in triggers] == [
+        abs_time,
+        datetime.datetime(2026, 6, 15, 13, 30, tzinfo=datetime.UTC),
+    ]
+
+
+def test_todo_alarm_trigger_times_missing_start_raises() -> None:
+    """A START-relative alarm on a todo without dtstart raises ValueError."""
+    todo = Todo(
+        summary="No start",
+        due=datetime.datetime(2026, 6, 15, 14, 0, tzinfo=datetime.UTC),
+        alarms=[Alarm(action="AUDIO", trigger=datetime.timedelta(minutes=-15))],
+    )
+    with pytest.raises(ValueError, match="no start was given"):
+        todo.alarm_trigger_times()

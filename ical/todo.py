@@ -22,7 +22,7 @@ from ical.parse_context import get_parse_context
 from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty
 
-from .alarm import Alarm
+from .alarm import Alarm, AlarmTrigger
 from .component import (
     ComponentModel,
     DateOrDateTime,
@@ -62,6 +62,7 @@ from .util import (
     dtstamp_factory,
     elapsed_duration,
     normalize_datetime,
+    to_utc,
     uid_factory,
     local_timezone,
 )
@@ -323,6 +324,30 @@ class Todo(ComponentModel):
         now = datetime.datetime.now(tz=tzinfo)
         due = self._end_in(tzinfo)
         return due is not None and normalize_datetime(due, tzinfo) < now
+
+    def alarm_trigger_times(
+        self, tzinfo: datetime.tzinfo | None = None
+    ) -> list[AlarmTrigger]:
+        """Resolve every alarm on this todo into absolute times.
+
+        Sorted by time. Alarms using `REPEAT` and `DURATION` contribute one
+        entry per repetition, each pointing back at the same alarm.
+
+        Floating datetimes and all-day dates anchor in `tzinfo` when provided,
+        or the host's local timezone otherwise.
+
+        Raises:
+            ValueError: if an alarm trigger is relative to start or end and
+                this todo has no corresponding start or due/computed end.
+        """
+        tz = tzinfo if tzinfo is not None else local_timezone()
+        triggers: list[AlarmTrigger] = []
+        end = self._end_in(tz)
+        for alarm in self.alarms:
+            times = alarm.trigger_times(self.dtstart, end, tzinfo=tz)
+            triggers.extend(AlarmTrigger(time=time, alarm=alarm) for time in times)
+        triggers.sort(key=lambda trigger: to_utc(trigger.time))
+        return triggers
 
     @property
     def timespan(self) -> Timespan:

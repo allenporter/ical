@@ -880,27 +880,27 @@ def _check_todo_timeline_laws(
     return items
 
 
-def _event_alarm_utcs(events: Sequence[Event]) -> list[list[datetime.datetime]]:
+def _event_alarm_utcs(
+    events: Sequence[Event], tzinfo: datetime.tzinfo
+) -> list[list[datetime.datetime]]:
     result: list[list[datetime.datetime]] = []
     for event in events:
-        triggers = event.alarm_trigger_times()
+        triggers = event.alarm_trigger_times(tzinfo)
         utcs = [to_utc(tr.time) for tr in triggers]
         assert utcs == sorted(utcs), f"Unsorted event alarm triggers: {triggers!r}"
         result.append(utcs)
     return result
 
 
-def _todo_alarm_utcs(todos: Sequence[Todo]) -> list[list[datetime.datetime]]:
+def _todo_alarm_utcs(
+    todos: Sequence[Todo], tzinfo: datetime.tzinfo
+) -> list[list[datetime.datetime]]:
     result: list[list[datetime.datetime]] = []
     for todo in todos:
-        assert todo.start is not None
-        item_utcs: list[datetime.datetime] = []
-        for alarm in todo.alarms:
-            times = alarm.trigger_times(todo.start, todo.end)
-            utcs = [to_utc(t) for t in times]
-            assert utcs == sorted(utcs), f"Unsorted todo alarm triggers: {times!r}"
-            item_utcs.extend(utcs)
-        result.append(item_utcs)
+        triggers = todo.alarm_trigger_times(tzinfo)
+        utcs = [to_utc(tr.time) for tr in triggers]
+        assert utcs == sorted(utcs), f"Unsorted todo alarm triggers: {triggers!r}"
+        result.append(utcs)
     return result
 
 
@@ -985,8 +985,8 @@ def _verify_calendar_invariants(
                 cal1.timeline_tz(caller_tz), caller_tz, max_items=60
             )
             checked.sweep_boundary_queries(max_points=6)
-            alarms1 = _event_alarm_utcs(items1)
-            alarms2 = _event_alarm_utcs(items2)
+            alarms1 = _event_alarm_utcs(items1, caller_tz)
+            alarms2 = _event_alarm_utcs(items2, caller_tz)
             assert alarms1 == alarms2, (
                 f"VEVENT alarm round-trip drift: {alarms1} != {alarms2}"
             )
@@ -1015,8 +1015,8 @@ def _verify_calendar_invariants(
 
             probe_dt = datetime.datetime(2026, 12, 31, 0, 0, tzinfo=caller_tz)
             _ = list(todo_list_view(cal1.todos, dtstart=probe_dt, tzinfo=caller_tz))
-            alarms1 = _todo_alarm_utcs(items1)
-            alarms2 = _todo_alarm_utcs(items2)
+            alarms1 = _todo_alarm_utcs(items1, caller_tz)
+            alarms2 = _todo_alarm_utcs(items2, caller_tz)
             assert alarms1 == alarms2, (
                 f"VTODO alarm round-trip drift: {alarms1} != {alarms2}"
             )

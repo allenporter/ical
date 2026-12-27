@@ -982,6 +982,25 @@ def test_alarm_trigger_times_for_each_occurrence() -> None:
     ]
 
 
+def test_alarm_trigger_times_with_explicit_tzinfo_for_floating_event() -> None:
+    """Event.alarm_trigger_times(tzinfo) anchors floating start and duration-based end."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    event = Event(
+        summary=SUMMARY,
+        start=datetime(2026, 3, 8, 1, 0),
+        duration=timedelta(hours=2),
+        alarm=[
+            _display_alarm(trigger=timedelta(minutes=-15)),
+            _display_alarm(trigger=timedelta(minutes=-15), trigger_related=Related.END),
+        ],
+    )
+    triggers = event.alarm_trigger_times(tzinfo=ny)
+    assert [t.time.isoformat() for t in triggers] == [
+        "2026-03-08T00:45:00-05:00",
+        "2026-03-08T03:45:00-04:00",
+    ]
+
+
 def test_event_dst_fallback_dtend_disambiguated_to_fold1() -> None:
     """ICS DTSTART/DTEND straddling DST fall-back disambiguates DTEND to fold=1 (#769)."""
     ics = (
