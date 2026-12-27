@@ -1429,3 +1429,66 @@ def test_wire_invariant_i_w_005_strict_rejects_invalid_inputs(bad_ics: str) -> N
         with_compat_options(CompatOptions.strict()),
     ):
         IcsCalendarStream.calendar_from_ics(bad_ics)
+
+
+@pytest.mark.spec_invariant("I-K-006")
+@pytest.mark.parametrize(
+    "bad_ics",
+    [
+        pytest.param(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\n"
+            "BEGIN:VEVENT\r\nUID:k6-1\r\n"
+            "DTSTART;TZID=America/New_York:20250501T090000\r\n"
+            "DTEND;TZID=America/New_York:20250501T100000\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n",
+            id="missing-vtimezone",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\n"
+            "BEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\n"
+            "BEGIN:STANDARD\r\nDTSTART:19701025T030000\r\n"
+            "TZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\n"
+            "END:VTIMEZONE\r\n"
+            "BEGIN:VEVENT\r\nUID:k6-2\r\n"
+            "DTSTART;TZID=America/New_York:20250501T090000\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n",
+            id="wrong-vtimezone",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\n"
+            "BEGIN:VEVENT\r\nUID:k6-3\r\n"
+            "DTSTART;TZID=Mars/Olympus_Mons:20250501T090000\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n",
+            id="unknown-tzid-without-vtimezone",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\n"
+            "BEGIN:VTIMEZONE\r\nTZID:America/New_York\r\n"
+            "BEGIN:STANDARD\r\nDTSTART:19701101T020000\r\n"
+            "TZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\n"
+            "END:VTIMEZONE\r\n"
+            "BEGIN:VTIMEZONE\r\nTZID:America/New_York\r\n"
+            "BEGIN:STANDARD\r\nDTSTART:19701101T020000\r\n"
+            "TZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\n"
+            "END:VTIMEZONE\r\nEND:VCALENDAR\r\n",
+            id="duplicate-vtimezone",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\n"
+            "BEGIN:VTIMEZONE\r\nTZID:\r\n"
+            "BEGIN:STANDARD\r\nDTSTART:19701101T020000\r\n"
+            "TZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\n"
+            "END:VTIMEZONE\r\nEND:VCALENDAR\r\n",
+            id="empty-vtimezone-tzid",
+        ),
+    ],
+)
+def test_calendar_invariant_i_k_006_strict_rejects_invalid_wire_inputs(
+    bad_ics: str,
+) -> None:
+    """I-K-006: CompatOptions.strict() rejects VTIMEZONE/TZID violations on wire parse."""
+    with (
+        pytest.raises(CalendarParseError),
+        with_compat_options(CompatOptions.strict()),
+    ):
+        IcsCalendarStream.calendar_from_ics(bad_ics)

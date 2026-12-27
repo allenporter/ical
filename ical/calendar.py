@@ -62,6 +62,54 @@ def _validate_strict_x_component(
         _validate_strict_x_component(child, reserved_names)
 
 
+def _validate_vtimezones(component: ParsedComponent) -> frozenset[str]:
+    """Require a unique non-empty VTIMEZONE per referenced TZID parameter per RFC 5545 §3.2.19."""
+    defined_tzids: set[str] = set()
+    for subcomponent in component.components:
+        if subcomponent.name != "vtimezone":
+            continue
+        tzid_props = [prop for prop in subcomponent.properties if prop.name == "tzid"]
+        if len(tzid_props) != 1 or not tzid_props[0].value.strip():
+            raise CalendarParseError(
+                "The calendar is not valid: VTIMEZONE must specify exactly one non-empty TZID"
+            )
+        tzid = tzid_props[0].value
+        if tzid in defined_tzids:
+            raise CalendarParseError(
+                f"The calendar is not valid: Duplicate VTIMEZONE for TZID {tzid!r}"
+            )
+        defined_tzids.add(tzid)
+
+    referenced_tzids: set[str] = set()
+    stack: list[ParsedComponent] = [component]
+    while stack:
+        current = stack.pop()
+        for prop in current.properties:
+            if not prop.params:
+                continue
+            tzid_seen = False
+            for param in prop.params:
+                if param.name.upper() != "TZID":
+                    continue
+                if tzid_seen:
+                    raise CalendarParseError(
+                        f"The calendar is not valid: Property {prop.name.upper()} must not specify multiple TZID parameters"
+                    )
+                tzid_seen = True
+                if len(param.values) != 1 or not param.values[0].strip():
+                    raise CalendarParseError(
+                        "The calendar is not valid: TZID parameter must specify a single non-empty value"
+                    )
+                referenced_tzids.add(param.values[0])
+        stack.extend(current.components)
+
+    if missing := sorted(referenced_tzids - defined_tzids):
+        raise CalendarParseError(
+            f"The calendar is not valid: Missing VTIMEZONE for referenced TZID(s): {', '.join(missing)}"
+        )
+    return frozenset(referenced_tzids)
+
+
 __all__ = ["Calendar"]
 
 
@@ -243,6 +291,13 @@ class Calendar(ComponentModel):
                         f"The calendar is not valid: {prop.name.upper()} must be a component block"
                     )
 
+        # Run before x-comp stripping and X-WR-TIMEZONE synthesis so wire TZIDs are verified verbatim.
+        referenced_tzids: frozenset[str] = (
+            _validate_vtimezones(component)
+            if not ctx.compat.allow_missing_vtimezone
+            else frozenset()
+        )
+
         x_comps: list[ParsedComponent] = []
         parsed_component = component
         if strict:
@@ -278,6 +333,13 @@ class Calendar(ComponentModel):
                 raw_timezones = validate_component_list(
                     Timezone, vtimezone_val, "VTIMEZONE"
                 )
+                # Ensure partial parsing cannot silently drop a referenced VTIMEZONE.
+                if referenced_tzids:
+                    surviving_tzids = {tz.tz_id for tz in raw_timezones}
+                    if missing := sorted(referenced_tzids - surviving_tzids):
+                        raise CalendarParseError(
+                            f"The calendar is not valid: Missing VTIMEZONE for referenced TZID(s): {', '.join(missing)}"
+                        )
             elif has_raw_vtimezone:
                 raw_timezones = list(
                     TimezoneModel.model_validate({"vtimezone": vtimezone_val}).timezones

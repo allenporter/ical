@@ -20,10 +20,12 @@ def test_default_parse_context_compat_defaults() -> None:
     assert ctx.compat == CompatOptions.defaults()
     assert ctx.compat.allow_missing_uid is True
     assert ctx.compat.allow_lenient_stream is True
+    assert ctx.compat.allow_missing_vtimezone is True
     assert all(
         getattr(ctx.compat, f.name) is False
         for f in dataclasses.fields(CompatOptions)
-        if f.name not in ("allow_missing_uid", "allow_lenient_stream")
+        if f.name
+        not in ("allow_missing_uid", "allow_lenient_stream", "allow_missing_vtimezone")
     )
 
 
