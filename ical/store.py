@@ -40,8 +40,10 @@ from ._store_recur import (
     align_recurrence_id_value,
     aligned_recurrence_id,
     collect_missing_timezones,
+    find_unused_timezones,
     is_first_instance,
     is_override_valid_for_master,
+    item_tzids,
     link_split_segments,
     match_items,
     parse_rid_with_default_tz,
@@ -213,15 +215,15 @@ class GenericStore(Generic[_T]):
 
     def __init__(
         self,
+        calendar: Calendar,
         items: list[_T],
-        timezones: list[Timezone],
         exc: type[StoreError],
         dtstamp_fn: Callable[[], datetime.datetime] | None = None,
         tzinfo: datetime.tzinfo | None = None,
     ):
         """Initialize the GenericStore."""
+        self._calendar = calendar
         self._items = items
-        self._timezones = timezones
         self._exc = exc
         self._dtstamp_fn = dtstamp_fn
         self._tzinfo = tzinfo or local_timezone()
@@ -236,13 +238,22 @@ class GenericStore(Generic[_T]):
         }
 
     def _add_timezones(self, *tz_lists: Iterable[Timezone]) -> None:
-        """Append new VTIMEZONEs to `self._timezones` without duplicates."""
-        seen_ids = {tz.tz_id for tz in self._timezones}
+        """Append new VTIMEZONEs to `self._calendar.timezones` without duplicates."""
+        timezones = self._calendar.timezones
+        seen_ids = {tz.tz_id for tz in timezones}
         for tz_list in tz_lists:
             for tz in tz_list:
                 if tz.tz_id not in seen_ids:
-                    self._timezones.append(tz)
+                    timezones.append(tz)
                     seen_ids.add(tz.tz_id)
+
+    def _prune_timezones(self, dropped_tzids: set[str]) -> None:
+        """Remove VTIMEZONEs in `dropped_tzids` no longer referenced on the calendar."""
+        if unused := find_unused_timezones(self._calendar, dropped_tzids):
+            # Mutate in place so callers holding a reference to calendar.timezones stay synced.
+            self._calendar.timezones[:] = [
+                tz for tz in self._calendar.timezones if tz.tz_id not in unused
+            ]
 
     def _validate_and_finalize(
         self, source: _T, update: dict[str, Any]
@@ -261,7 +272,7 @@ class GenericStore(Generic[_T]):
             if pruned != new_item.exdate:
                 final_item = new_item.copy_and_validate(update={"exdate": pruned})
         new_timezones = collect_missing_timezones(
-            final_item, self._timezones, self._exc
+            final_item, self._calendar.timezones, self._exc
         )
         return final_item, new_timezones
 
@@ -313,7 +324,9 @@ class GenericStore(Generic[_T]):
         new_item = item.copy_and_validate(update=update)
 
         _LOGGER.debug("Adding item: %s", new_item)
-        new_timezones = collect_missing_timezones(new_item, self._timezones, self._exc)
+        new_timezones = collect_missing_timezones(
+            new_item, self._calendar.timezones, self._exc
+        )
         self._add_timezones(new_timezones)
         self._items.append(new_item)
         return new_item
@@ -396,6 +409,12 @@ class GenericStore(Generic[_T]):
             for idx, store_item, update in pending_updates
         }
 
+        dropped_tzids: set[str] = set()
+        for idx in remove_indices:
+            dropped_tzids.update(item_tzids(self._items[idx]))
+        for idx, store_item, _ in pending_updates:
+            dropped_tzids.update(item_tzids(store_item) - item_tzids(replacements[idx]))
+
         self._items[:] = [
             replacements.get(idx, item)
             for idx, item in enumerate(self._items)
@@ -404,7 +423,8 @@ class GenericStore(Generic[_T]):
 
         # Cascade-delete PARENT-related children only when the entire UID is removed.
         if not any(item.uid == uid for item in self._items):
-            self._cascade_delete_children(uid)
+            dropped_tzids.update(self._cascade_delete_children(uid))
+        self._prune_timezones(dropped_tzids)
 
     def _check_instances_editable(self, uid: str, recurrence_id: str | None) -> None:
         """Reject instance-level changes to a series that can't be expanded."""
@@ -514,8 +534,9 @@ class GenericStore(Generic[_T]):
             and is_first_instance(master, master.dtstart, recurrence_id)
         )
 
-    def _cascade_delete_children(self, parent_uid: str) -> None:
-        """Remove items that reference parent_uid with reltype PARENT."""
+    def _cascade_delete_children(self, parent_uid: str) -> set[str]:
+        """Remove items that reference parent_uid with reltype PARENT and return their TZIDs."""
+        dropped_tzids: set[str] = set()
         queue = deque([parent_uid])
         while queue:
             current_uid = queue.popleft()
@@ -529,11 +550,13 @@ class GenericStore(Generic[_T]):
                 )
             ]
             for child in children:
+                dropped_tzids.update(item_tzids(child))
                 self._items.remove(child)
                 if child.uid is not None and not any(
                     item.uid == child.uid for item in self._items
                 ):
                     queue.append(child.uid)
+        return dropped_tzids
 
     def _plan_delete(
         self,
@@ -626,6 +649,7 @@ class GenericStore(Generic[_T]):
                 f"No existing item with uid/recurrence_id: {uid}/{recurrence_id}"
             )
 
+        dropped_tzids: set[str] = set()
         if recurrence_id is None:
             # Whole-series edit targets the master component (recurrence_id is None);
             # overrides are preserved (MASTER_ONLY) or pruned (PRUNE_INVALID).
@@ -635,15 +659,15 @@ class GenericStore(Generic[_T]):
             )
             targets = [master_match] if master_match is not None else matched
             for store_index, store_item in targets:
-                self._edit_whole_series(
-                    store_index,
-                    store_item,
-                    item,
-                    first_instance_rid=first_instance_rid,
+                dropped_tzids.update(
+                    self._edit_whole_series(
+                        store_index,
+                        store_item,
+                        item,
+                        first_instance_rid=first_instance_rid,
+                    )
                 )
-            return
-
-        if recurrence_range == Range.NONE:
+        elif recurrence_range == Range.NONE:
             # Prefer an existing single-instance override over the master series
             # so re-editing an override updates it in place without creating
             # duplicates. Never edit a RANGE=THISANDFUTURE override in place on
@@ -663,16 +687,20 @@ class GenericStore(Generic[_T]):
                     ((idx, itm) for idx, itm in matched if itm.recurring),
                     matched[0],
                 )
-            self._edit_single_instance(target[0], target[1], item, recurrence_id)
-            return
-
-        # THIS_AND_FUTURE targets the recurring master (not a standalone override
-        # that happens to sit at the split point).
-        target = next(
-            ((idx, itm) for idx, itm in matched if itm.recurring),
-            matched[0],
-        )
-        self._edit_this_and_future(target[0], target[1], item, recurrence_id)
+            dropped_tzids = self._edit_single_instance(
+                target[0], target[1], item, recurrence_id
+            )
+        else:
+            # THIS_AND_FUTURE targets the recurring master (not a standalone override
+            # that happens to sit at the split point).
+            target = next(
+                ((idx, itm) for idx, itm in matched if itm.recurring),
+                matched[0],
+            )
+            dropped_tzids = self._edit_this_and_future(
+                target[0], target[1], item, recurrence_id
+            )
+        self._prune_timezones(dropped_tzids)
 
     def _edit_whole_series(
         self,
@@ -681,7 +709,7 @@ class GenericStore(Generic[_T]):
         item: _T,
         *,
         first_instance_rid: str | None,
-    ) -> None:
+    ) -> set[str]:
         """Apply a whole-series (or non-recurring) edit in place."""
         partial_update, update = _base_update(store_item, item)
         if (
@@ -727,6 +755,7 @@ class GenericStore(Generic[_T]):
         new_item, new_timezones = self._validate_and_finalize(store_item, update)
         self._add_timezones(new_timezones)
         self._items[store_index] = new_item
+        dropped_tzids = item_tzids(store_item)
         if store_item.recurrence_id is None:
             # First-instance THIS_AND_FUTURE discards all standalone overrides
             # (matching split DISCARD mode); plain whole-series edits prune only
@@ -743,7 +772,9 @@ class GenericStore(Generic[_T]):
                 )
             ]
             for ov in overrides_to_remove:
+                dropped_tzids.update(item_tzids(ov))
                 self._items.remove(ov)
+        return dropped_tzids - item_tzids(new_item)
 
     def _edit_single_instance(
         self,
@@ -751,7 +782,7 @@ class GenericStore(Generic[_T]):
         store_item: _T,
         item: _T,
         recurrence_id: str,
-    ) -> None:
+    ) -> set[str]:
         """Apply a Range.NONE edit: update an override in place or fork a new one."""
         # Changing the recurrence rule of a single instance in a recurring series
         # (or on a single-instance override) is not allowed.
@@ -821,7 +852,7 @@ class GenericStore(Generic[_T]):
         # remain) so the calendar never has two components with the same
         # (UID, RECURRENCE-ID) (RFC 5545 / I-K-001).
         if taf_at_boundary is not None and slot is not None:
-            self._advance_this_and_future_override(
+            return self._advance_this_and_future_override(
                 store_index,
                 store_item,
                 taf_at_boundary,
@@ -830,14 +861,14 @@ class GenericStore(Generic[_T]):
                 new_item,
                 new_timezones,
             )
-            return
 
         self._add_timezones(new_timezones)
         if is_non_recurring_override(store_item):
             self._items[store_index] = new_item
-        else:
-            # Forking from a recurring master uses RFC_OVERRIDE_ONLY (no EXDATE).
-            self._items.insert(store_index, new_item)
+            return item_tzids(store_item) - item_tzids(new_item)
+        # Forking from a recurring master uses RFC_OVERRIDE_ONLY (no EXDATE).
+        self._items.insert(store_index, new_item)
+        return set()
 
     def _advance_this_and_future_override(
         self,
@@ -851,7 +882,7 @@ class GenericStore(Generic[_T]):
         slot: datetime.date | datetime.datetime,
         new_item: _T,
         new_timezones: list[Timezone],
-    ) -> None:
+    ) -> set[str]:
         """Advance a boundary RANGE=THISANDFUTURE override to the next slot (or replace it)."""
         tzinfo = tzinfo_of(store_item.dtstart)
         slot_key = comparable_in_series(slot, tzinfo)
@@ -873,7 +904,7 @@ class GenericStore(Generic[_T]):
         if next_occ is None:
             self._add_timezones(new_timezones)
             self._items[taf_idx] = new_item
-            return
+            return item_tzids(taf_override) - item_tzids(new_item)
         next_base_rid = RecurrenceId.from_value(next_occ)
         next_rid = RecurrenceId(
             str(next_base_rid),
@@ -893,6 +924,9 @@ class GenericStore(Generic[_T]):
         self._items[taf_idx] = advanced_taf
         self._add_timezones(new_timezones, adv_timezones)
         self._items.insert(store_index, new_item)
+        return (
+            item_tzids(taf_override) - item_tzids(advanced_taf) - item_tzids(new_item)
+        )
 
     def _build_split_future_updates(
         self,
@@ -984,7 +1018,7 @@ class GenericStore(Generic[_T]):
         store_item: _T,
         item: _T,
         recurrence_id: str,
-    ) -> None:
+    ) -> set[str]:
         """Split a recurring series at recurrence_id into a new-UID segment."""
         partial_update, update = _base_update(store_item, item)
         if not store_item.recurring or store_item.dtstart is None:
@@ -997,7 +1031,7 @@ class GenericStore(Generic[_T]):
             new_item, new_timezones = self._validate_and_finalize(store_item, update)
             self._add_timezones(new_timezones)
             self._items[store_index] = new_item
-            return
+            return item_tzids(store_item) - item_tzids(new_item)
 
         store_dtstart = store_item.dtstart
         plan = self._build_split_future_updates(
@@ -1032,6 +1066,9 @@ class GenericStore(Generic[_T]):
         truncated_master, trunc_timezones = self._validate_and_finalize(
             store_item, trunc_updates
         )
+        dropped_tzids = item_tzids(store_item)
+        for _, ov in future_overrides:
+            dropped_tzids.update(item_tzids(ov))
         self._items[store_index] = truncated_master
         for ov_idx in sorted(future_indices, reverse=True):
             self._items.pop(ov_idx)
@@ -1040,6 +1077,7 @@ class GenericStore(Generic[_T]):
         )
         self._add_timezones(new_timezones, trunc_timezones)
         self._items.insert(insert_index, new_item)
+        return dropped_tzids - item_tzids(truncated_master) - item_tzids(new_item)
 
 
 class EventStore(GenericStore[Event]):
@@ -1110,8 +1148,8 @@ class EventStore(GenericStore[Event]):
     ):
         """Initialize the EventStore."""
         super().__init__(
+            calendar,
             calendar.events,
-            calendar.timezones,
             EventStoreError,
             dtstamp_fn,
             tzinfo=None,
@@ -1128,8 +1166,8 @@ class JournalStore(GenericStore[Journal]):
     ):
         """Initialize the JournalStore."""
         super().__init__(
+            calendar,
             calendar.journal,
-            calendar.timezones,
             JournalStoreError,
             dtstamp_fn,
             tzinfo=None,
@@ -1153,13 +1191,12 @@ class TodoStore(GenericStore[Todo]):
         synthesized `dtstart` can be encoded without a `VTIMEZONE`.
         """
         super().__init__(
+            calendar,
             calendar.todos,
-            calendar.timezones,
             TodoStoreError,
             dtstamp_fn,
             tzinfo=tzinfo,
         )
-        self._calendar = calendar
 
     def todo_list(self, dtstart: datetime.datetime | None = None) -> Iterable[Todo]:
         """Return a list of all todos on the calendar.

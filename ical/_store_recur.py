@@ -5,18 +5,28 @@ from __future__ import annotations
 from collections.abc import Generator, Sequence
 import datetime
 from enum import Enum, auto
+from itertools import chain
 import logging
 from typing import Any, TypeVar
 
+from .calendar import Calendar
 from .component import adjust_recurrence_date
 from .event import Event
 from .exceptions import StoreError
 from ._iter_combinators import SeekableIterable
 from ._iter_rrule import as_rrule, has_occurrence, rule_is_expandable
 from .journal import Journal
-from .timezone import IcsTimezoneInfo, Timezone
+from .timezone import Timezone, tzinfo_tz_id
 from .todo import Todo
-from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType
+from .types import (
+    ExtraComponent,
+    ExtraProperty,
+    Period,
+    Recur,
+    RecurrenceId,
+    RelatedTo,
+    RelationshipType,
+)
 from .types.duration import add_duration
 from .tzif.timezoneinfo import TimezoneInfoError
 from .util import (
@@ -59,20 +69,11 @@ def rdate_start(
     return val.start if isinstance(val, Period) else val
 
 
-def collect_missing_timezones(
+def _item_tz_datetimes(
     item: Event | Todo | Journal,
-    timezones: list[Timezone],
-    exc: type[StoreError],
-) -> list[Timezone]:
-    """Return any VTIMEZONEs needed by item that are not already in timezones.
-
-    Inspects dtstart, dtend/due, recurrence_id, rdate, and exdate so every
-    referenced TZID is covered (RFC 5545 §3.2.19) and any invalid or
-    unresolvable timezone raises exc before calendar.timezones is mutated.
-    Custom IcsTimezoneInfo definitions are copied when absent; non-UTC
-    fixed-offset datetime.timezone values raise exc.
-    """
-    candidates: list[datetime.datetime | datetime.date | None] = [item.dtstart]
+) -> list[datetime.date | datetime.datetime | None]:
+    """Return all date/datetime fields on a component that may carry a TZID."""
+    candidates: list[datetime.date | datetime.datetime | None] = [item.dtstart]
     if isinstance(item, Event):
         candidates.append(item.dtend)
     elif isinstance(item, Todo):
@@ -86,6 +87,97 @@ def collect_missing_timezones(
         else:
             candidates.append(rd)
     candidates.extend(item.exdate)
+    return candidates
+
+
+def _tzids_from_extras(
+    properties: Sequence[ExtraProperty],
+    components: Sequence[ExtraComponent] = (),
+) -> set[str]:
+    """Collect TZID parameter values from unrecognized properties and components."""
+    tzids: set[str] = set()
+    for prop in properties:
+        for param in prop.params or ():
+            if param.name.upper() == "TZID":
+                tzids.update(param.values)
+    for comp in components:
+        tzids.update(_tzids_from_extras(comp.properties, comp.components))
+    return tzids
+
+
+def item_tzids(item: Event | Todo | Journal) -> set[str]:
+    """Return all TZID strings referenced by an item's date/time fields and extras."""
+    tzids = _tzids_from_extras(item.extras)
+    for dtvalue in _item_tz_datetimes(item):
+        if (
+            not isinstance(dtvalue, datetime.datetime)
+            or dtvalue.tzinfo is None
+            or isinstance(dtvalue.tzinfo, datetime.timezone)
+        ):
+            continue
+        tzids.add(tzinfo_tz_id(dtvalue.tzinfo))
+    for loc in item.locations:
+        tzids.update(_tzids_from_extras(loc.extras))
+    if isinstance(item, Event):
+        for alarm in item.alarm:
+            tzids.update(_tzids_from_extras(alarm.extras))
+    elif isinstance(item, Todo):
+        for alarm in item.alarms:
+            tzids.update(_tzids_from_extras(alarm.extras))
+    return tzids
+
+
+def _iter_calendar_tzid_sets(calendar: Calendar) -> Generator[set[str], None, None]:
+    """Lazily yield TZID sets referenced across calendar for early-exit scans."""
+    if calendar.x_wr_timezone is not None:
+        yield {calendar.x_wr_timezone}
+    if cal_extra := _tzids_from_extras(calendar.extras, calendar.extra_components):
+        yield cal_extra
+    for item in chain(calendar.events, calendar.todos, calendar.journal):
+        if tzids := item_tzids(item):
+            yield tzids
+    for fb in calendar.freebusy:
+        if tzids := _tzids_from_extras(fb.extras):
+            yield tzids
+        for loc in fb.locations:
+            if tzids := _tzids_from_extras(loc.extras):
+                yield tzids
+
+
+def find_unused_timezones(
+    calendar: Calendar,
+    candidate_tzids: set[str],
+) -> set[str]:
+    """Return the subset of candidate_tzids no longer referenced on calendar.
+
+    Stops scanning as soon as every candidate TZID is confirmed in use.
+    """
+    if not candidate_tzids or not calendar.timezones:
+        return set()
+    remaining = candidate_tzids & {tz.tz_id for tz in calendar.timezones}
+    if not remaining:
+        return set()
+    for used in _iter_calendar_tzid_sets(calendar):
+        remaining -= used
+        if not remaining:
+            return set()
+    return remaining
+
+
+def collect_missing_timezones(
+    item: Event | Todo | Journal,
+    timezones: list[Timezone],
+    exc: type[StoreError],
+) -> list[Timezone]:
+    """Return any VTIMEZONEs needed by item that are not already in timezones.
+
+    Inspects dtstart, dtend/due, recurrence_id, rdate, and exdate so every
+    referenced TZID is covered (RFC 5545 §3.2.19) and any invalid or
+    unresolvable timezone raises exc before calendar.timezones is mutated.
+    Custom IcsTimezoneInfo definitions are copied when absent; non-UTC
+    fixed-offset datetime.timezone values raise exc.
+    """
+    candidates = _item_tz_datetimes(item)
 
     seen_ids = {tz.tz_id for tz in timezones}
     added: list[Timezone] = []
@@ -100,11 +192,7 @@ def collect_missing_timezones(
         ):
             continue
         tzinfo = dtvalue.tzinfo
-        key = (
-            tzinfo.timezone.tz_id
-            if isinstance(tzinfo, IcsTimezoneInfo)
-            else str(tzinfo)
-        )
+        key = tzinfo_tz_id(tzinfo)
         # Skip already-registered TZIDs, except fixed-offset datetime.timezone
         # which must always fail even if its name collides with a registered TZID.
         if not isinstance(tzinfo, datetime.timezone) and key and key in seen_ids:
