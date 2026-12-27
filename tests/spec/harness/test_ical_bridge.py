@@ -23,7 +23,7 @@ from ical.exceptions import StoreError as IcalStoreError
 from ical.todo import Todo
 from ical.types import Frequency, Recur
 
-from .ical_bridge import (
+from ..ical_bridge import (
     IcalStoreBackend,
     dict_to_ical_component,
     execute_scenario_on_both,
@@ -35,10 +35,10 @@ from .ical_bridge import (
     serialize_ical_component,
     setup_ical_calendar,
 )
-from .checks.harness import ALL_INVARIANTS
-from .checks.registry import check_state
-from .oracle.store import ReferenceStore
-from .scenario_runner import _project_components, load_scenarios
+from ..checks.harness import ALL_INVARIANTS
+from ..checks.registry import check_state
+from ..oracle.store import ReferenceStore
+from ..scenario_runner import _project_components, load_scenarios
 
 ALL_SCENARIOS = load_scenarios()
 

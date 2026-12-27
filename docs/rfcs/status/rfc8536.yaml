@@ -24,7 +24,7 @@ sections:
         maturity: production_grade
         invariants:
           - I-W-013
-        details: Implemented in ical/tzif/tzif.py using big-endian struct formats and verified by live I-W-013 compliance tests in tests/spec/test_pbt_tzif.py with no remaining xfails.
+        details: Implemented in ical/tzif/tzif.py using big-endian struct formats and verified by live I-W-013 compliance tests in tests/spec/pbt/test_pbt_tzif.py with no remaining xfails.
 
   - id: "3.1"
     title: TZif Header

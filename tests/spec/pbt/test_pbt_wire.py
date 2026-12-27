@@ -39,15 +39,15 @@ from ical.types.recur import Frequency, Recur, Weekday, WeekdayValue
 from ical.types.text import TextEncoder
 from ical.types.utc_offset import UtcOffset
 
-from .checks.abnf import (
+from ..checks.abnf import (
     RFC5545_MAX_LINE_OCTETS,
     AbnfParameter,
     AbnfProperty,
     parse_contentline_abnf,
 )
-from .checks.harness import ALL_INVARIANTS
-from .checks.registry import run_wire_check
-from .checks.wire import WirePair
+from ..checks.harness import ALL_INVARIANTS
+from ..checks.registry import run_wire_check
+from ..checks.wire import WirePair
 
 _INV_RFC6868_CARET = next(inv for inv in ALL_INVARIANTS if inv.id == "I-W-011")
 

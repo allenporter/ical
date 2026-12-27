@@ -7,16 +7,16 @@ import datetime
 
 import pytest
 
-from .checks.harness import CheckedStore
-from .ical_bridge import ICAL_POLICY, IcalStoreBackend
-from .oracle.policy import (
+from ..checks.harness import CheckedStore
+from ..ical_bridge import ICAL_POLICY, IcalStoreBackend
+from ..oracle.policy import (
     PolicyConfig,
     SeriesRescheduleExceptionMode,
     SingleEditExdateMode,
     SplitFutureOverrideMode,
     StoreError,
 )
-from .oracle.temporal import parse_temporal
+from ..oracle.temporal import parse_temporal
 
 NY = "America/New_York"
 EXDATE_AXIS_POLICIES = [

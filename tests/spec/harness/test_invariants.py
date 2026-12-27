@@ -15,16 +15,16 @@ from typing import Any
 
 import pytest
 
-from .checks.common import Transition
-from .checks.harness import ALL_INVARIANTS, CheckedStore, check_scenario_vectors
-from .checks.registry import REGISTRY_SCOPES, check_transition, run_example
-from .checks.schema import InvariantExample, SpecInvariant, verify_invariants
-from .checks.timeline import expand_occurrences
-from .ical_bridge import ICAL_POLICY
-from .oracle.policy import StoreError, policy_from_modes
-from .oracle.store import ReferenceStore
-from .scenario_runner import dispatch_scenario_operations, load_scenarios
-from .schema import FORBIDDEN_IMPLEMENTATION_TERMS, SPEC_DIR
+from ..checks.common import Transition
+from ..checks.harness import ALL_INVARIANTS, CheckedStore, check_scenario_vectors
+from ..checks.registry import REGISTRY_SCOPES, check_transition, run_example
+from ..checks.schema import InvariantExample, SpecInvariant, verify_invariants
+from ..checks.timeline import expand_occurrences
+from ..ical_bridge import ICAL_POLICY
+from ..oracle.policy import StoreError, policy_from_modes
+from ..oracle.store import ReferenceStore
+from ..scenario_runner import dispatch_scenario_operations, load_scenarios
+from ..schema import FORBIDDEN_IMPLEMENTATION_TERMS, SPEC_DIR
 
 ALL_SCENARIOS = load_scenarios()
 
