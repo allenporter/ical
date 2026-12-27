@@ -24,7 +24,7 @@ from ical.parsing.component import unfolded_lines
 from ical.parsing.property import parse_contentlines
 from ical.types import CalAddress, Recur
 
-from ._builders import normalize_ical_property
+from .builders import normalize_ical_property
 from ..checks.abnf import (
     parse_contentline_abnf,
     parse_ics_abnf,

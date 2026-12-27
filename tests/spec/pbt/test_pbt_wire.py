@@ -46,7 +46,7 @@ from ..checks.abnf import (
 from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
-from ..compliance._builders import normalize_ical_property
+from ..compliance.builders import normalize_ical_property
 
 # ---------------------------------------------------------------------------
 # Shared strategies

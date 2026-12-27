@@ -20,7 +20,7 @@ from ical.journal import Journal
 from ical.todo import Todo
 from ical.types.relation import RelatedTo, RelationshipType
 
-from ._builders import wrap_component, wrap_vevent
+from .builders import wrap_component, wrap_vevent
 from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
 
 

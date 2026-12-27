@@ -22,7 +22,7 @@ from ical.todo import Todo
 from ical.types import Conference, Display, Feature, Image
 from ical.util import uid_factory
 
-from ._builders import wrap_vcalendar, wrap_vevent
+from .builders import wrap_vcalendar, wrap_vevent
 from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
 
 

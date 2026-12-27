@@ -15,7 +15,7 @@ import pytest
 from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 
-from ._builders import (
+from .builders import (
     materialize_event_dates_ics as _materialize_event_dates_ics,
     wrap_component,
 )

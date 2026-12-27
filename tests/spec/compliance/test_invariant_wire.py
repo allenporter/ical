@@ -25,7 +25,7 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 from ical.timezone import Timezone
 
-from ._builders import (
+from .builders import (
     wrap_component as _wrap_component,
     wrap_vevent as _wrap_vevent,
     wrap_vevent_date as _wrap_vevent_date,

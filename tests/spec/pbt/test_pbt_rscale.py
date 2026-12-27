@@ -21,7 +21,7 @@ from ical.util import to_utc
 from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
-from ..compliance._builders import (
+from ..compliance.builders import (
     materialize_event_dates_ics as _materialize_event_dates_ics,
     wrap_component,
 )

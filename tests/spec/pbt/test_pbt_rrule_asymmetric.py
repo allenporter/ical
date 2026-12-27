@@ -40,7 +40,7 @@ from ..checks.rrule_oracle import (
     expand_rrule,
     resolve_local_time,
 )
-from ..compliance._builders import format_dtstart_line, wrap_component
+from ..compliance.builders import format_dtstart_line, wrap_component
 
 UTC = datetime.UTC
 NY = ZoneInfo("America/New_York")

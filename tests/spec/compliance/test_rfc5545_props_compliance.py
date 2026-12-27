@@ -19,7 +19,7 @@ import pytest
 from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 
-from ._builders import wrap_component
+from .builders import wrap_component
 from .conftest import IcsRoundtripFn, WireCheckFn
 
 
