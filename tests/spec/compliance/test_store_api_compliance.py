@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from ical.calendar import Calendar
-from ical.calendar_stream import EncodeOptions, IcsCalendarStream
+from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event, EventStatus
 from ical.exceptions import EventStoreError, JournalStoreError
 from ical.freebusy import FreeBusy
@@ -25,16 +25,10 @@ from ical.timespan import Timespan
 from ical.todo import Todo, TodoStatus
 from ical.types import Range, Recur
 
-from ..checks.registry import run_wire_check
-from ..checks.wire import WirePair
+from .conftest import CRLF_OPTIONS, WireCheckFn
 
 _NY = ZoneInfo("America/New_York")
 _UTC = datetime.UTC
-_FIXED_NOW = datetime.datetime(2026, 6, 1, 12, 0, tzinfo=_UTC)
-
-
-def _fixed_dtstamp() -> datetime.datetime:
-    return _FIXED_NOW
 
 
 # ---------------------------------------------------------------------------
@@ -43,60 +37,60 @@ def _fixed_dtstamp() -> datetime.datetime:
 
 
 @pytest.mark.spec_invariant("I-W-007", "I-W-010")
-def test_journal_store_add_edit_delete_round_trip() -> None:
+def test_journal_store_add_edit_delete_round_trip(
+    calendar: Calendar,
+    journal_store: JournalStore,
+    fixed_now: datetime.datetime,
+    wire_check: WireCheckFn,
+) -> None:
     """`JournalStore` manages timestamps, sequence, VTIMEZONEs, and `.ics` round-trip."""
-    cal = Calendar()
-    store = JournalStore(cal, dtstamp_fn=_fixed_dtstamp)
-
-    added = store.add(
+    added = journal_store.add(
         Journal(
             summary="Daily log",
             start=datetime.datetime(2026, 6, 1, 9, 0, tzinfo=_NY),
             status=JournalStatus.DRAFT,
-            dtstamp=_FIXED_NOW,
+            dtstamp=fixed_now,
         )
     )
     assert added.uid is not None
-    assert added.created == _FIXED_NOW
+    assert added.created == fixed_now
     assert added.sequence == 0
-    assert any(tz.tz_id == "America/New_York" for tz in cal.timezones)
+    assert any(tz.tz_id == "America/New_York" for tz in calendar.timezones)
 
-    ics = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    pair = WirePair(ics_after=ics)
-    assert run_wire_check("I-W-007", pair) == []
-    assert run_wire_check("I-W-010", pair) == []
+    ics = IcsCalendarStream.calendar_to_ics(calendar, options=CRLF_OPTIONS)
+    assert wire_check(("I-W-007", "I-W-010"), ics_after=ics) == []
     reparsed = IcsCalendarStream.calendar_from_ics(ics)
     assert len(reparsed.journal) == 1
     assert reparsed.journal[0].summary == "Daily log"
     assert reparsed.journal[0].status == JournalStatus.DRAFT
 
-    store.edit(
+    journal_store.edit(
         added.uid,
         Journal(
             summary="Finalized log",
             status=JournalStatus.FINAL,
-            dtstamp=_FIXED_NOW,
+            dtstamp=fixed_now,
         ),
     )
-    assert len(cal.journal) == 1
-    edited = cal.journal[0]
+    assert len(calendar.journal) == 1
+    edited = calendar.journal[0]
     assert edited.uid == added.uid
     assert edited.summary == "Finalized log"
     assert edited.status == JournalStatus.FINAL
     assert edited.sequence == 1
-    assert edited.last_modified == _FIXED_NOW
+    assert edited.last_modified == fixed_now
 
-    store.delete(added.uid)
-    assert cal.journal == []
-    assert cal.timezones == []
+    journal_store.delete(added.uid)
+    assert calendar.journal == []
+    assert calendar.timezones == []
 
 
-def test_journal_store_recurring_override_and_delete() -> None:
+def test_journal_store_recurring_override_and_delete(
+    calendar: Calendar,
+    journal_store: JournalStore,
+) -> None:
     """`JournalStore` handles recurring series edits (Range.NONE) and single/future deletes."""
-    cal = Calendar()
-    store = JournalStore(cal, dtstamp_fn=_fixed_dtstamp)
-
-    master = store.add(
+    master = journal_store.add(
         Journal(
             summary="Standup notes",
             start=datetime.date(2026, 6, 1),
@@ -106,7 +100,7 @@ def test_journal_store_recurring_override_and_delete() -> None:
     )
     assert master.recurring is True
     assert master.uid is not None
-    assert [j.start for j in generic_timeline(cal.journal, _UTC)] == [
+    assert [j.start for j in generic_timeline(calendar.journal, _UTC)] == [
         datetime.date(2026, 6, 1),
         datetime.date(2026, 6, 2),
         datetime.date(2026, 6, 3),
@@ -114,14 +108,14 @@ def test_journal_store_recurring_override_and_delete() -> None:
     ]
 
     # Single-instance override forks a RECURRENCE-ID component without mutating siblings.
-    store.edit(
+    journal_store.edit(
         master.uid,
         Journal(summary="Retro notes"),
         recurrence_id="20260602",
         recurrence_range=Range.NONE,
     )
     summaries_by_date = {
-        j.start: j.summary for j in generic_timeline(cal.journal, _UTC)
+        j.start: j.summary for j in generic_timeline(calendar.journal, _UTC)
     }
     assert summaries_by_date == {
         datetime.date(2026, 6, 1): "Standup notes",
@@ -131,44 +125,47 @@ def test_journal_store_recurring_override_and_delete() -> None:
     }
 
     # Delete a single instance (2026-06-03) and then THIS_AND_FUTURE from 2026-06-04.
-    store.delete(master.uid, recurrence_id="20260603", recurrence_range=Range.NONE)
-    assert [j.start for j in generic_timeline(cal.journal, _UTC)] == [
+    journal_store.delete(
+        master.uid, recurrence_id="20260603", recurrence_range=Range.NONE
+    )
+    assert [j.start for j in generic_timeline(calendar.journal, _UTC)] == [
         datetime.date(2026, 6, 1),
         datetime.date(2026, 6, 2),
         datetime.date(2026, 6, 4),
     ]
 
-    store.delete(
+    journal_store.delete(
         master.uid,
         recurrence_id="20260604",
         recurrence_range=Range.THIS_AND_FUTURE,
     )
-    assert [j.start for j in generic_timeline(cal.journal, _UTC)] == [
+    assert [j.start for j in generic_timeline(calendar.journal, _UTC)] == [
         datetime.date(2026, 6, 1),
         datetime.date(2026, 6, 2),
     ]
 
 
-def test_journal_store_error_is_atomic() -> None:
+def test_journal_store_error_is_atomic(
+    calendar: Calendar,
+    journal_store: JournalStore,
+) -> None:
     """Failed `JournalStore` edit/delete raises `JournalStoreError` without mutating state."""
-    cal = Calendar()
-    store = JournalStore(cal, dtstamp_fn=_fixed_dtstamp)
-    added = store.add(
+    added = journal_store.add(
         Journal(
             summary="Immutable",
             start=datetime.date(2026, 6, 1),
             status=JournalStatus.CANCELLED,
         )
     )
-    before = IcsCalendarStream.calendar_to_ics(cal)
+    before = IcsCalendarStream.calendar_to_ics(calendar)
 
     with pytest.raises(JournalStoreError):
-        store.edit("nonexistent-uid", Journal(summary="Should fail"))
+        journal_store.edit("nonexistent-uid", Journal(summary="Should fail"))
     with pytest.raises(JournalStoreError):
-        store.delete("nonexistent-uid")
+        journal_store.delete("nonexistent-uid")
 
-    assert IcsCalendarStream.calendar_to_ics(cal) == before
-    assert cal.journal[0].uid == added.uid
+    assert IcsCalendarStream.calendar_to_ics(calendar) == before
+    assert calendar.journal[0].uid == added.uid
 
 
 # ---------------------------------------------------------------------------
@@ -209,12 +206,11 @@ def test_journal_temporal_and_recurring_properties() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_todo_store_todo_list_expands_recurring_and_overrides() -> None:
+def test_todo_store_todo_list_expands_recurring_and_overrides(
+    todo_store: TodoStore,
+) -> None:
     """`TodoStore.todo_list(dtstart=...)` expands recurring todos and honors overrides/EXDATE."""
-    cal = Calendar()
-    store = TodoStore(cal, tzinfo=_UTC, dtstamp_fn=_fixed_dtstamp)
-
-    master = store.add(
+    master = todo_store.add(
         Todo(
             summary="Pay bill",
             dtstart=datetime.datetime(2026, 6, 1, 9, 0, tzinfo=_UTC),
@@ -226,13 +222,13 @@ def test_todo_store_todo_list_expands_recurring_and_overrides() -> None:
     assert master.uid is not None
     assert master.recurring is True
 
-    store.edit(
+    todo_store.edit(
         master.uid,
         Todo(summary="Pay utility bill"),
         recurrence_id="20260602T090000Z",
         recurrence_range=Range.NONE,
     )
-    store.delete(
+    todo_store.delete(
         master.uid,
         recurrence_id="20260603T090000Z",
         recurrence_range=Range.NONE,
@@ -241,14 +237,14 @@ def test_todo_store_todo_list_expands_recurring_and_overrides() -> None:
     # TodoStore.todo_list(dtstart=...) yields the latest occurrence starting at
     # or before `dtstart` per UID, honoring RECURRENCE-ID overrides and EXDATEs.
     at_day1 = list(
-        store.todo_list(dtstart=datetime.datetime(2026, 6, 1, 12, 0, tzinfo=_UTC))
+        todo_store.todo_list(dtstart=datetime.datetime(2026, 6, 1, 12, 0, tzinfo=_UTC))
     )
     assert [(t.dtstart, t.summary) for t in at_day1] == [
         (datetime.datetime(2026, 6, 1, 9, 0, tzinfo=_UTC), "Pay bill"),
     ]
 
     at_day2 = list(
-        store.todo_list(dtstart=datetime.datetime(2026, 6, 2, 12, 0, tzinfo=_UTC))
+        todo_store.todo_list(dtstart=datetime.datetime(2026, 6, 2, 12, 0, tzinfo=_UTC))
     )
     assert [(t.dtstart, t.summary) for t in at_day2] == [
         (datetime.datetime(2026, 6, 2, 9, 0, tzinfo=_UTC), "Pay utility bill"),
@@ -256,14 +252,14 @@ def test_todo_store_todo_list_expands_recurring_and_overrides() -> None:
 
     # Day 3 was deleted via EXDATE, so querying on Day 3 stays on Day 2's override.
     at_day3 = list(
-        store.todo_list(dtstart=datetime.datetime(2026, 6, 3, 12, 0, tzinfo=_UTC))
+        todo_store.todo_list(dtstart=datetime.datetime(2026, 6, 3, 12, 0, tzinfo=_UTC))
     )
     assert [(t.dtstart, t.summary) for t in at_day3] == [
         (datetime.datetime(2026, 6, 2, 9, 0, tzinfo=_UTC), "Pay utility bill"),
     ]
 
     at_day4 = list(
-        store.todo_list(dtstart=datetime.datetime(2026, 6, 4, 12, 0, tzinfo=_UTC))
+        todo_store.todo_list(dtstart=datetime.datetime(2026, 6, 4, 12, 0, tzinfo=_UTC))
     )
     assert [(t.dtstart, t.summary) for t in at_day4] == [
         (datetime.datetime(2026, 6, 4, 9, 0, tzinfo=_UTC), "Pay bill"),
@@ -359,58 +355,66 @@ def test_freebusy_start_and_end_datetime() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_todo_store_non_completed_transition_keeps_completed_none() -> None:
+def test_todo_store_non_completed_transition_keeps_completed_none(
+    calendar: Calendar,
+    todo_store: TodoStore,
+    fixed_now: datetime.datetime,
+) -> None:
     """Transitioning a todo from NEEDS_ACTION to IN_PROCESS does not set `completed`."""
-    cal = Calendar()
-    store = TodoStore(cal, tzinfo=_UTC, dtstamp_fn=_fixed_dtstamp)
-    added = store.add(
+    added = todo_store.add(
         Todo(
             summary="Draft report",
             status=TodoStatus.NEEDS_ACTION,
-            dtstamp=_FIXED_NOW,
+            dtstamp=fixed_now,
         )
     )
     assert added.uid is not None
     assert added.completed is None
 
-    store.edit(added.uid, Todo(status=TodoStatus.IN_PROCESS, dtstamp=_FIXED_NOW))
-    assert cal.todos[0].status == TodoStatus.IN_PROCESS
-    assert cal.todos[0].completed is None
+    todo_store.edit(added.uid, Todo(status=TodoStatus.IN_PROCESS, dtstamp=fixed_now))
+    assert calendar.todos[0].status == TodoStatus.IN_PROCESS
+    assert calendar.todos[0].completed is None
 
 
-def test_todo_store_reopening_completed_todo_clears_completed() -> None:
+def test_todo_store_reopening_completed_todo_clears_completed(
+    calendar: Calendar,
+    todo_store: TodoStore,
+    fixed_now: datetime.datetime,
+) -> None:
     """Transitioning a todo from COMPLETED back to NEEDS_ACTION clears `completed`."""
-    cal = Calendar()
-    store = TodoStore(cal, tzinfo=_UTC, dtstamp_fn=_fixed_dtstamp)
-    added = store.add(
+    added = todo_store.add(
         Todo(
             summary="Submit report",
             status=TodoStatus.COMPLETED,
-            dtstamp=_FIXED_NOW,
+            dtstamp=fixed_now,
         )
     )
     assert added.uid is not None
-    assert added.completed == _FIXED_NOW
+    assert added.completed == fixed_now
 
-    store.edit(added.uid, Todo(status=TodoStatus.NEEDS_ACTION, dtstamp=_FIXED_NOW))
-    assert cal.todos[0].status == TodoStatus.NEEDS_ACTION
-    assert cal.todos[0].completed is None
+    todo_store.edit(added.uid, Todo(status=TodoStatus.NEEDS_ACTION, dtstamp=fixed_now))
+    assert calendar.todos[0].status == TodoStatus.NEEDS_ACTION
+    assert calendar.todos[0].completed is None
 
 
-def test_todo_store_synthesize_dtstart_sets_one_day_before_due() -> None:
+def test_todo_store_synthesize_dtstart_sets_one_day_before_due(
+    calendar: Calendar,
+    fixed_now: datetime.datetime,
+) -> None:
     """`TodoStore(..., synthesize_dtstart=True)` synthesizes `dtstart == due - 1 day`."""
-    cal = Calendar()
     store = TodoStore(
-        cal, tzinfo=_UTC, dtstamp_fn=_fixed_dtstamp, synthesize_dtstart=True
+        calendar, tzinfo=_UTC, dtstamp_fn=lambda: fixed_now, synthesize_dtstart=True
     )
     due = datetime.datetime(2026, 6, 5, 17, 0, tzinfo=_UTC)
-    added = store.add(Todo(summary="File taxes", due=due, dtstamp=_FIXED_NOW))
+    added = store.add(Todo(summary="File taxes", due=due, dtstamp=fixed_now))
     assert isinstance(added.dtstart, datetime.datetime)
     assert added.dtstart == due - datetime.timedelta(days=1)
     assert added.dtstart <= due
 
 
-def test_event_store_single_edit_under_taf_override_uses_max_sequence() -> None:
+def test_event_store_single_edit_under_taf_override_uses_max_sequence(
+    fixed_now: datetime.datetime,
+) -> None:
     """Single-instance edit under a RANGE=THISANDFUTURE override advances sequence past max."""
     ics = (
         "BEGIN:VCALENDAR\r\n"
@@ -437,7 +441,7 @@ def test_event_store_single_edit_under_taf_override_uses_max_sequence() -> None:
         "END:VCALENDAR\r\n"
     )
     cal = IcsCalendarStream.calendar_from_ics(ics)
-    store = EventStore(cal, dtstamp_fn=_fixed_dtstamp)
+    store = EventStore(cal, dtstamp_fn=lambda: fixed_now)
     store.edit(
         "taf-seq-1",
         Event(summary="Single edit"),
@@ -450,11 +454,9 @@ def test_event_store_single_edit_under_taf_override_uses_max_sequence() -> None:
     assert single_override.sequence == 6
 
 
-def test_event_store_taf_split_rejects_duplicate_uid() -> None:
+def test_event_store_taf_split_rejects_duplicate_uid(event_store: EventStore) -> None:
     """`THIS_AND_FUTURE` split passing an already-existing UID raises `EventStoreError`."""
-    cal = Calendar()
-    store = EventStore(cal, dtstamp_fn=_fixed_dtstamp)
-    master = store.add(
+    master = event_store.add(
         Event(
             uid="series-1",
             summary="Daily standup",
@@ -463,7 +465,7 @@ def test_event_store_taf_split_rejects_duplicate_uid() -> None:
             rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
         )
     )
-    store.add(
+    event_store.add(
         Event(
             uid="existing-uid",
             summary="Other event",
@@ -473,7 +475,7 @@ def test_event_store_taf_split_rejects_duplicate_uid() -> None:
     )
     assert master.uid == "series-1"
     with pytest.raises(EventStoreError):
-        store.edit(
+        event_store.edit(
             "series-1",
             Event(uid="existing-uid", summary="Conflicting split"),
             recurrence_id="20260603T090000Z",
@@ -481,11 +483,12 @@ def test_event_store_taf_split_rejects_duplicate_uid() -> None:
         )
 
 
-def test_event_store_taf_edit_removes_override_on_exact_split_slot() -> None:
+def test_event_store_taf_edit_removes_override_on_exact_split_slot(
+    calendar: Calendar,
+    event_store: EventStore,
+) -> None:
     """`THIS_AND_FUTURE` edit removes a standalone override sitting on the exact split slot."""
-    cal = Calendar()
-    store = EventStore(cal, dtstamp_fn=_fixed_dtstamp)
-    master = store.add(
+    master = event_store.add(
         Event(
             uid="boundary-ov-1",
             summary="Daily sync",
@@ -495,20 +498,20 @@ def test_event_store_taf_edit_removes_override_on_exact_split_slot() -> None:
         )
     )
     assert master.uid is not None
-    store.edit(
+    event_store.edit(
         master.uid,
         Event(summary="Custom day 3"),
         recurrence_id="20260603T090000Z",
         recurrence_range=Range.NONE,
     )
-    store.edit(
+    event_store.edit(
         master.uid,
         Event(summary="Updated future"),
         recurrence_id="20260603T090000Z",
         recurrence_range=Range.THIS_AND_FUTURE,
     )
-    assert all(ev.recurrence_id is None for ev in cal.events)
-    assert [(ev.start, ev.summary) for ev in cal.timeline_tz(_UTC)] == [
+    assert all(ev.recurrence_id is None for ev in calendar.events)
+    assert [(ev.start, ev.summary) for ev in calendar.timeline_tz(_UTC)] == [
         (datetime.datetime(2026, 6, 1, 9, 0, tzinfo=_UTC), "Daily sync"),
         (datetime.datetime(2026, 6, 2, 9, 0, tzinfo=_UTC), "Daily sync"),
         (datetime.datetime(2026, 6, 3, 9, 0, tzinfo=_UTC), "Updated future"),
@@ -516,11 +519,12 @@ def test_event_store_taf_edit_removes_override_on_exact_split_slot() -> None:
     ]
 
 
-def test_event_store_taf_delete_preserves_rrule_without_spurious_rdate() -> None:
+def test_event_store_taf_delete_preserves_rrule_without_spurious_rdate(
+    calendar: Calendar,
+    event_store: EventStore,
+) -> None:
     """Truncating an RRULE-only master with a prior override does not inject a spurious RDATE."""
-    cal = Calendar()
-    store = EventStore(cal, dtstamp_fn=_fixed_dtstamp)
-    master = store.add(
+    master = event_store.add(
         Event(
             uid="rrule-no-rdate-1",
             summary="Daily check-in",
@@ -530,32 +534,33 @@ def test_event_store_taf_delete_preserves_rrule_without_spurious_rdate() -> None
         )
     )
     assert master.uid is not None
-    store.edit(
+    event_store.edit(
         master.uid,
         Event(summary="Day 2 custom"),
         recurrence_id="20260602T090000Z",
         recurrence_range=Range.NONE,
     )
-    store.delete(
+    event_store.delete(
         master.uid,
         recurrence_id="20260604T090000Z",
         recurrence_range=Range.THIS_AND_FUTURE,
     )
-    updated_master = next(ev for ev in cal.events if ev.recurrence_id is None)
+    updated_master = next(ev for ev in calendar.events if ev.recurrence_id is None)
     assert updated_master.rrule is not None
     assert updated_master.rdate == []
-    assert [(ev.start, ev.summary) for ev in cal.timeline_tz(_UTC)] == [
+    assert [(ev.start, ev.summary) for ev in calendar.timeline_tz(_UTC)] == [
         (datetime.datetime(2026, 6, 1, 9, 0, tzinfo=_UTC), "Daily check-in"),
         (datetime.datetime(2026, 6, 2, 9, 0, tzinfo=_UTC), "Day 2 custom"),
         (datetime.datetime(2026, 6, 3, 9, 0, tzinfo=_UTC), "Daily check-in"),
     ]
 
 
-def test_event_store_first_instance_taf_edit_discards_standalone_override() -> None:
+def test_event_store_first_instance_taf_edit_discards_standalone_override(
+    calendar: Calendar,
+    event_store: EventStore,
+) -> None:
     """First-instance `THIS_AND_FUTURE` edit discards a still-valid standalone override."""
-    cal = Calendar()
-    store = EventStore(cal, dtstamp_fn=_fixed_dtstamp)
-    master = store.add(
+    master = event_store.add(
         Event(
             uid="first-taf-1",
             summary="Original series",
@@ -565,17 +570,17 @@ def test_event_store_first_instance_taf_edit_discards_standalone_override() -> N
         )
     )
     assert master.uid is not None
-    store.edit(
+    event_store.edit(
         master.uid,
         Event(summary="Day 2 custom"),
         recurrence_id="20260602T090000Z",
         recurrence_range=Range.NONE,
     )
-    store.edit(
+    event_store.edit(
         master.uid,
         Event(summary="Updated series"),
         recurrence_id="20260601T090000Z",
         recurrence_range=Range.THIS_AND_FUTURE,
     )
-    assert len(cal.events) == 1
-    assert [ev.summary for ev in cal.timeline_tz(_UTC)] == ["Updated series"] * 4
+    assert len(calendar.events) == 1
+    assert [ev.summary for ev in calendar.timeline_tz(_UTC)] == ["Updated series"] * 4

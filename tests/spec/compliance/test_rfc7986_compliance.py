@@ -14,7 +14,7 @@ import uuid
 import pytest
 
 from ical.calendar import Calendar
-from ical.calendar_stream import EncodeOptions, IcsCalendarStream
+from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.journal import Journal
@@ -22,15 +22,7 @@ from ical.todo import Todo
 from ical.types import Conference, Display, Feature, Image
 from ical.util import uid_factory
 
-from ..checks.registry import run_wire_check
-from ..checks.wire import WirePair
-
-_CRLF = EncodeOptions(crlf=True)
-
-
-def _roundtrip(ics: str) -> tuple[Calendar, str]:
-    cal = IcsCalendarStream.calendar_from_ics(ics)
-    return cal, IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
+from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
 
 
 # ---------------------------------------------------------------------------
@@ -40,7 +32,10 @@ def _roundtrip(ics: str) -> tuple[Calendar, str]:
 
 
 @pytest.mark.spec_invariant("I-W-015")
-def test_rfc7986_calendar_and_component_metadata_roundtrip() -> None:
+def test_rfc7986_calendar_and_component_metadata_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7986 §4/§5.1/§5.2/§5.3 calendar and component metadata round-trips cleanly."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
@@ -75,7 +70,7 @@ def test_rfc7986_calendar_and_component_metadata_roundtrip() -> None:
         "END:VJOURNAL\r\n"
         "END:VCALENDAR\r\n"
     )
-    cal, ics_after = _roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     assert cal.uid == "5FC53010-1267-4F8E-BC28-1D7AE55A7C99"
     assert cal.color == "turquoise"
     assert cal.name == ["Company Vacation Days", "Jours de Vacances"]
@@ -84,15 +79,12 @@ def test_rfc7986_calendar_and_component_metadata_roundtrip() -> None:
     assert cal.todos[0].color == "navy"
     assert cal.journal[0].color == "olive"
 
-    errors = run_wire_check(
-        "I-W-015",
-        WirePair(ics_before=ics_before, ics_after=ics_after),
-    )
+    errors = wire_check("I-W-015", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-015")
-def test_rfc7986_uid_factory_generates_opaque_uuid4() -> None:
+def test_rfc7986_uid_factory_generates_opaque_uuid4(wire_check: WireCheckFn) -> None:
     """RFC 7986 §5.3: uid_factory() generates random RFC 4122 UUIDv4 values satisfying I-W-015."""
     generated = [uid_factory() for _ in range(5)]
     assert len(set(generated)) == 5
@@ -115,8 +107,8 @@ def test_rfc7986_uid_factory_generates_opaque_uuid4() -> None:
         todos=[Todo(uid=generated[2], summary="Ship")],
         journal=[Journal(uid=generated[3], summary="Log")],
     )
-    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    errors = run_wire_check("I-W-015", WirePair(ics_after=ics_after))
+    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check("I-W-015", ics_after=ics_after)
     assert not errors, errors
 
 
@@ -135,16 +127,20 @@ def test_rfc7986_refresh_interval_parses_duration_control() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-015")
-def test_rfc7986_refresh_interval_serializes_value_duration() -> None:
+def test_rfc7986_refresh_interval_serializes_value_duration(
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7986 §5.7: Serialized REFRESH-INTERVAL MUST include VALUE=DURATION."""
     cal = Calendar(refresh_interval=datetime.timedelta(weeks=1))
-    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    errors = run_wire_check("I-W-015", WirePair(ics_after=ics_after))
+    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check("I-W-015", ics_after=ics_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-015")
-def test_rfc7986_multiple_name_requires_distinct_language() -> None:
+def test_rfc7986_multiple_name_requires_distinct_language(
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7986 §5.1: Multiple NAME properties with the same LANGUAGE MUST be rejected."""
     ics = (
         "BEGIN:VCALENDAR\r\n"
@@ -154,13 +150,15 @@ def test_rfc7986_multiple_name_requires_distinct_language() -> None:
         "NAME;LANGUAGE=en:Vacances\r\n"
         "END:VCALENDAR\r\n"
     )
-    assert run_wire_check("I-W-015", WirePair(ics_after=ics))
+    assert wire_check("I-W-015", ics_after=ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
 
 @pytest.mark.spec_invariant("I-W-015")
-def test_rfc7986_multiple_description_requires_distinct_language() -> None:
+def test_rfc7986_multiple_description_requires_distinct_language(
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7986 §5.2: Multiple DESCRIPTION properties with the same LANGUAGE MUST be rejected."""
     ics = (
         "BEGIN:VCALENDAR\r\n"
@@ -170,7 +168,7 @@ def test_rfc7986_multiple_description_requires_distinct_language() -> None:
         "DESCRIPTION;LANGUAGE=en:Jours feries\r\n"
         "END:VCALENDAR\r\n"
     )
-    assert run_wire_check("I-W-015", WirePair(ics_after=ics))
+    assert wire_check("I-W-015", ics_after=ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
@@ -192,7 +190,11 @@ def test_rfc7986_multiple_description_requires_distinct_language() -> None:
         pytest.param("FUTURE-DISPLAY", id="unknown-iana-token"),
     ],
 )
-def test_rfc7986_image_uri_and_display_tokens_roundtrip(display_val: str) -> None:
+def test_rfc7986_image_uri_and_display_tokens_roundtrip(
+    display_val: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7986 §5.10/§6.1: URI IMAGE with standard and unrecognized DISPLAY tokens round-trips."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
@@ -202,17 +204,18 @@ def test_rfc7986_image_uri_and_display_tokens_roundtrip(display_val: str) -> Non
         "https://example.com/logo.png\r\n"
         "END:VCALENDAR\r\n"
     )
-    cal, ics_after = _roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     assert len(cal.image) == 1
     assert str(cal.image[0].display) == display_val
-    errors = run_wire_check(
-        "I-W-016", WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    errors = wire_check("I-W-016", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-016")
-def test_rfc7986_image_binary_and_components_roundtrip() -> None:
+def test_rfc7986_image_binary_and_components_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7986 §4/§5.10: Binary and URI IMAGE properties across VCALENDAR, VEVENT, VTODO, VJOURNAL."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
@@ -238,29 +241,29 @@ def test_rfc7986_image_binary_and_components_roundtrip() -> None:
         "END:VJOURNAL\r\n"
         "END:VCALENDAR\r\n"
     )
-    cal, ics_after = _roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     assert cal.image[0].content == b"\x89PNG\r\n\x1a\n"
     assert len(cal.events[0].image) == 1
     assert len(cal.todos[0].image) == 1
     assert len(cal.journal[0].image) == 1
 
-    errors = run_wire_check(
-        "I-W-016", WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    errors = wire_check("I-W-016", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-016")
-def test_rfc7986_python_binary_image_emits_encoding_and_value() -> None:
+def test_rfc7986_python_binary_image_emits_encoding_and_value(
+    wire_check: WireCheckFn,
+) -> None:
     """Passing control: Python-constructed binary Image emits ENCODING=BASE64 and VALUE=BINARY."""
     cal = Calendar(image=[Image(content=b"\x89PNG\r\n\x1a\n", format_type="image/png")])
-    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    errors = run_wire_check("I-W-016", WirePair(ics_after=ics_after))
+    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check("I-W-016", ics_after=ics_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-016")
-def test_rfc7986_python_uri_image_emits_value_uri() -> None:
+def test_rfc7986_python_uri_image_emits_value_uri(wire_check: WireCheckFn) -> None:
     """RFC 7986 §5.10: Python-constructed URI Image MUST emit VALUE=URI."""
     cal = Calendar(
         image=[
@@ -271,13 +274,13 @@ def test_rfc7986_python_uri_image_emits_value_uri() -> None:
             )
         ]
     )
-    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    errors = run_wire_check("I-W-016", WirePair(ics_after=ics_after))
+    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check("I-W-016", ics_after=ics_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-016")
-def test_rfc7986_image_rejects_non_image_fmttype() -> None:
+def test_rfc7986_image_rejects_non_image_fmttype(wire_check: WireCheckFn) -> None:
     """RFC 7986 §5.10: IMAGE with a non-image/* FMTTYPE MUST be rejected."""
     ics = (
         "BEGIN:VCALENDAR\r\n"
@@ -286,7 +289,7 @@ def test_rfc7986_image_rejects_non_image_fmttype() -> None:
         "IMAGE;VALUE=URI;FMTTYPE=text/plain:https://example.com/doc.txt\r\n"
         "END:VCALENDAR\r\n"
     )
-    assert run_wire_check("I-W-016", WirePair(ics_after=ics))
+    assert wire_check("I-W-016", ics_after=ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
@@ -306,7 +309,10 @@ def test_rfc7986_image_display_defaults_to_badge() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-016")
-def test_rfc7986_image_multi_value_display_roundtrip() -> None:
+def test_rfc7986_image_multi_value_display_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7986 §6.1: DISPLAY accepts comma-separated displayval lists (e.g. BADGE,THUMBNAIL)."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
@@ -316,10 +322,8 @@ def test_rfc7986_image_multi_value_display_roundtrip() -> None:
         "https://example.com/weather.png\r\n"
         "END:VCALENDAR\r\n"
     )
-    _, ics_after = _roundtrip(ics_before)
-    errors = run_wire_check(
-        "I-W-016", WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-016", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
@@ -329,7 +333,10 @@ def test_rfc7986_image_multi_value_display_roundtrip() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-017")
-def test_rfc7986_conference_vevent_and_vtodo_roundtrip() -> None:
+def test_rfc7986_conference_vevent_and_vtodo_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7986 §5.11: CONFERENCE with VALUE=URI, FEATURE, LABEL, and LANGUAGE on VEVENT and VTODO."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
@@ -353,20 +360,18 @@ def test_rfc7986_conference_vevent_and_vtodo_roundtrip() -> None:
         "END:VTODO\r\n"
         "END:VCALENDAR\r\n"
     )
-    cal, ics_after = _roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     assert len(cal.events[0].conference) == 2
     assert cal.events[0].conference[0].label == "Web video chat"
     assert cal.events[0].conference[0].language == "en"
     assert len(cal.todos[0].conference) == 1
 
-    errors = run_wire_check(
-        "I-W-017", WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    errors = wire_check("I-W-017", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-017")
-def test_rfc7986_python_conference_emits_value_uri() -> None:
+def test_rfc7986_python_conference_emits_value_uri(wire_check: WireCheckFn) -> None:
     """RFC 7986 §5.11: Python-constructed Conference emits VALUE=URI and passes I-W-017."""
     cal = Calendar(
         events=[
@@ -386,13 +391,16 @@ def test_rfc7986_python_conference_emits_value_uri() -> None:
             )
         ]
     )
-    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    errors = run_wire_check("I-W-017", WirePair(ics_after=ics_after))
+    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check("I-W-017", ics_after=ics_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-017")
-def test_rfc7986_label_preserved_on_extra_property_control() -> None:
+def test_rfc7986_label_preserved_on_extra_property_control(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """Passing control: LABEL on non-standard ExtraProperty survives round-trip."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
@@ -407,15 +415,16 @@ def test_rfc7986_label_preserved_on_extra_property_control() -> None:
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
-    _, ics_after = _roundtrip(ics_before)
-    errors = run_wire_check(
-        "I-W-017", WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-017", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-017")
-def test_rfc7986_label_preserved_on_non_conference_typed_property() -> None:
+def test_rfc7986_label_preserved_on_non_conference_typed_property(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7986 §6.4: Clients MUST expect and preserve LABEL on properties beyond CONFERENCE."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
@@ -430,8 +439,6 @@ def test_rfc7986_label_preserved_on_non_conference_typed_property() -> None:
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
-    _, ics_after = _roundtrip(ics_before)
-    errors = run_wire_check(
-        "I-W-017", WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-017", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors

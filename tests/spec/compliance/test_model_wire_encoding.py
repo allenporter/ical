@@ -16,7 +16,7 @@ import pytest
 
 from ical.alarm import Alarm
 from ical.calendar import Calendar
-from ical.calendar_stream import EncodeOptions, IcsCalendarStream
+from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.freebusy import FreeBusy
@@ -35,8 +35,7 @@ from ical.types import (
     RelatedTo,
 )
 
-from ..checks.registry import run_wire_check
-from ..checks.wire import WirePair
+from .conftest import CRLF_OPTIONS, WireCheckFn
 
 
 def _base_event(**kwargs: Any) -> Event:
@@ -169,11 +168,12 @@ _VALARM_MODEL_EDGE_CASES: list[tuple[str, Callable[[], Event]]] = [
 )
 def test_wire_invariant_model_encoding_edge_cases(
     event_factory: Callable[[], Event],
+    wire_check: WireCheckFn,
 ) -> None:
     """I-W-001: Serializing Python models with EncodeOptions(crlf=True) yields valid ABNF."""
     cal = Calendar(events=[event_factory()])
-    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    errors = run_wire_check("I-W-001", WirePair(ics_after=ics_out))
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check("I-W-001", ics_after=ics_out)
     assert not errors, errors
 
 
@@ -188,7 +188,7 @@ def test_wire_invariant_model_encoding_rejects_invalid_inputs(
     """I-W-001: Malformed URIs, names, and tokens are rejected instead of emitting invalid ABNF."""
     with pytest.raises((CalendarParseError, ValueError)):
         cal = Calendar(events=[event_factory()])
-        IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+        IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
 
 
 @pytest.mark.spec_invariant("I-W-008")
@@ -198,16 +198,17 @@ def test_wire_invariant_model_encoding_rejects_invalid_inputs(
 )
 def test_wire_invariant_valarm_model_encoding_edge_cases(
     event_factory: Callable[[], Event],
+    wire_check: WireCheckFn,
 ) -> None:
     """I-W-008: Serializing Alarm models produces RFC 5545 §3.6.6 / §3.8.6.3 compliant VALARM."""
     cal = Calendar(events=[event_factory()])
-    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    errors = run_wire_check("I-W-008", WirePair(ics_after=ics_out))
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check("I-W-008", ics_after=ics_out)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-011")
-def test_wire_invariant_rfc6868_model_encoding() -> None:
+def test_wire_invariant_rfc6868_model_encoding(wire_check: WireCheckFn) -> None:
     """I-W-011: Python model parameter values with quotes, newlines, and carets encode cleanly."""
     event = _base_event(
         attendees=[
@@ -230,8 +231,8 @@ def test_wire_invariant_rfc6868_model_encoding() -> None:
         ],
     )
     cal = Calendar(events=[event])
-    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    assert not run_wire_check("I-W-011", WirePair(ics_after=ics_out))
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    assert not wire_check("I-W-011", ics_after=ics_out)
 
     cal2 = IcsCalendarStream.calendar_from_ics(ics_out)
     assert cal2.events[0].attendees[0].common_name == 'George "Babe"\nRuth ^x ^'
@@ -244,7 +245,7 @@ def test_wire_invariant_rfc6868_model_encoding() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-012")
-def test_wire_invariant_vlocation_model_encoding() -> None:
+def test_wire_invariant_vlocation_model_encoding(wire_check: WireCheckFn) -> None:
     """I-W-012: Serializing Location models on all four parent components satisfies RFC 9073 §7.2."""
     venue = Location(
         uid="loc-venue",
@@ -268,6 +269,6 @@ def test_wire_invariant_vlocation_model_encoding() -> None:
         journal=[Journal(summary="Site notes", locations=[minimal])],
         freebusy=[FreeBusy(locations=[minimal])],
     )
-    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    errors = run_wire_check("I-W-012", WirePair(ics_after=ics_out))
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check("I-W-012", ics_after=ics_out)
     assert not errors, errors

@@ -8,8 +8,8 @@ occurrence/DST preservation across event fixtures.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import datetime
-import functools
 import pathlib
 from typing import Any
 import zoneinfo
@@ -17,10 +17,10 @@ import zoneinfo
 import pytest
 
 from ical.calendar import Calendar
-from ical.calendar_stream import EncodeOptions, IcsCalendarStream
-from ical.compat import enable_compat_mode
+from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 
+from .conftest import CRLF_OPTIONS, WireCheckFn
 from ..checked_timeline import CheckedTimeline
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
@@ -118,17 +118,6 @@ _FIXTURE_VALARM_CASES = _xfail_params(
 )
 
 
-@functools.cache
-def _load_golden_fixture(
-    fixture_path: pathlib.Path,
-) -> tuple[str, Calendar, str]:
-    """Parse and serialize a golden fixture once for reuse across wire invariant checks."""
-    ics_in = fixture_path.read_text("utf-8")
-    cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
-    return ics_in, cal, ics_out
-
-
 def _common_wire_checks(
     ics_in: str, ics1: str, ics_crlf: str, ics2: str
 ) -> list[tuple[str, WirePair]]:
@@ -148,13 +137,15 @@ def _common_wire_checks(
 
 
 def _parse_corpus_fixture(
-    fixture_path: pathlib.Path, *, use_compat: bool
+    fixture_path: pathlib.Path,
+    *,
+    use_compat: bool,
+    compat_parse: Callable[[str], Calendar],
 ) -> tuple[str, Calendar]:
     """Read and parse a corpus fixture strictly or under `enable_compat_mode()`."""
     ics_in = fixture_path.read_text("utf-8")
     if use_compat:
-        with enable_compat_mode(ics_in) as compat_ics:
-            return ics_in, IcsCalendarStream.calendar_from_ics(compat_ics)
+        return ics_in, compat_parse(ics_in)
     return ics_in, IcsCalendarStream.calendar_from_ics(ics_in)
 
 
@@ -203,13 +194,12 @@ def _occurrence_signature(ev: Event, tz: datetime.tzinfo) -> tuple[Any, ...]:
 @pytest.mark.parametrize("fixture_path", _FIXTURE_PARAM_CASES)
 def test_wire_invariant_golden_fixtures_preserve_parameters(
     fixture_path: pathlib.Path,
+    golden_ics_cache: Callable[[pathlib.Path], tuple[str, Calendar, str]],
+    wire_check: WireCheckFn,
 ) -> None:
     """I-W-002: Golden ICS fixtures preserve all valid property parameters on round-trip."""
-    ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
-    errors = run_wire_check(
-        "I-W-002",
-        WirePair(ics_before=ics_in, ics_after=ics_out),
-    )
+    ics_in, _cal, ics_out = golden_ics_cache(fixture_path)
+    errors = wire_check("I-W-002", ics_before=ics_in, ics_after=ics_out)
     assert not errors, errors
 
 
@@ -230,10 +220,13 @@ def test_wire_invariant_golden_fixtures_preserve_parameters(
     _GOLDEN_FIXTURES,
     ids=[str(p) for p in _GOLDEN_FIXTURES],
 )
-def test_wire_invariants_golden_fixtures(fixture_path: pathlib.Path) -> None:
+def test_wire_invariants_golden_fixtures(
+    fixture_path: pathlib.Path,
+    golden_ics_cache: Callable[[pathlib.Path], tuple[str, Calendar, str]],
+) -> None:
     """I-W-001, I-W-003..007, I-W-009..012 hold on every golden ICS fixture."""
-    ics_in, cal, ics1 = _load_golden_fixture(fixture_path)
-    ics_crlf = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    ics_in, cal, ics1 = golden_ics_cache(fixture_path)
+    ics_crlf = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
     cal2 = IcsCalendarStream.calendar_from_ics(ics1)
     ics2 = IcsCalendarStream.calendar_to_ics(cal2)
 
@@ -246,10 +239,12 @@ def test_wire_invariants_golden_fixtures(fixture_path: pathlib.Path) -> None:
 @pytest.mark.parametrize("fixture_path", _FIXTURE_VALARM_CASES)
 def test_wire_invariant_golden_fixtures_valarm_valid(
     fixture_path: pathlib.Path,
+    golden_ics_cache: Callable[[pathlib.Path], tuple[str, Calendar, str]],
+    wire_check: WireCheckFn,
 ) -> None:
     """I-W-008: Serialized VALARM blocks in golden fixtures satisfy RFC 5545 §3.6.6."""
-    _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
-    errors = run_wire_check("I-W-008", WirePair(ics_after=ics_out))
+    _ics_in, _cal, ics_out = golden_ics_cache(fixture_path)
+    errors = wire_check("I-W-008", ics_after=ics_out)
     assert not errors, errors
 
 
@@ -272,15 +267,21 @@ def test_wire_invariant_golden_fixtures_valarm_valid(
     _COMPAT_FIXTURES,
     ids=[str(p) for p in _COMPAT_FIXTURES],
 )
-def test_wire_invariants_compat_fixtures(fixture_path: pathlib.Path) -> None:
+def test_wire_invariants_compat_fixtures(
+    fixture_path: pathlib.Path,
+    compat_parse: Callable[[str], Calendar],
+    wire_check: WireCheckFn,
+) -> None:
     """I-W-001 through I-W-012 hold after compat parse and strict ICS re-parse.
 
     Allows only the exact expected `TZID` rewrites/drops on the two Office 365
     timezone fixtures for `I-W-002`.
     """
-    ics_in, cal = _parse_corpus_fixture(fixture_path, use_compat=True)
+    ics_in, cal = _parse_corpus_fixture(
+        fixture_path, use_compat=True, compat_parse=compat_parse
+    )
     ics1 = IcsCalendarStream.calendar_to_ics(cal)
-    ics_crlf = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    ics_crlf = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
     # Serialized output from compat mode must parse cleanly in strict mode.
     cal2 = IcsCalendarStream.calendar_from_ics(ics1)
     ics2 = IcsCalendarStream.calendar_to_ics(cal2)
@@ -298,9 +299,7 @@ def test_wire_invariants_compat_fixtures(fixture_path: pathlib.Path) -> None:
     )
     param_errors = [
         err
-        for err in run_wire_check(
-            "I-W-002", WirePair(ics_before=ics_in, ics_after=ics1)
-        )
+        for err in wire_check("I-W-002", ics_before=ics_in, ics_after=ics1)
         if err not in expected_tzid_diffs
     ]
     assert not param_errors, f"{fixture_path} I-W-002: {param_errors}"
@@ -310,9 +309,12 @@ def test_wire_invariants_compat_fixtures(fixture_path: pathlib.Path) -> None:
 def test_corpus_event_timeline_invariants_and_roundtrip(
     fixture_path: pathlib.Path,
     use_compat: bool,
+    compat_parse: Callable[[str], Calendar],
 ) -> None:
     """Compat and example event fixtures satisfy CheckedTimeline laws and preserve occurrences/DST."""
-    _ics_in, cal1 = _parse_corpus_fixture(fixture_path, use_compat=use_compat)
+    _ics_in, cal1 = _parse_corpus_fixture(
+        fixture_path, use_compat=use_compat, compat_parse=compat_parse
+    )
     ics1 = IcsCalendarStream.calendar_to_ics(cal1)
     cal2 = IcsCalendarStream.calendar_from_ics(ics1)
 
