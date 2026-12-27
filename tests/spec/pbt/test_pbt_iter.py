@@ -33,6 +33,7 @@ from ical.iter import (
 from ical.timeline import calendar_timeline, materialize_timeline
 from ical.timespan import Timespan
 from ical.timezone import IcsTimezoneInfo, Timezone
+from ical.types.duration import Duration
 from ical.types.period import Period
 from ical.types.recur import Frequency, Recur, Weekday, WeekdayValue
 
@@ -611,3 +612,58 @@ def test_monthly_and_yearly_end_of_month_count_start_after_matches_full_scan(
     actual = [ev.start for ev in timeline.start_after(cutoff)]
     assert expected
     assert actual == expected
+
+
+def test_dst_fallback_nominal_p1d_seek_matches_full_scan() -> None:
+    """Fast-path seek during the 25th hour of a fall-back P1D occurrence matches full scan."""
+    start = datetime.datetime(2026, 11, 1, 0, 0, tzinfo=NY)
+    event = Event(
+        uid="dst-fallback-p1d",
+        summary="Fall-back P1D",
+        start=start,
+        duration=Duration(nominal_days=1),
+        rrule=Recur(freq=Frequency.DAILY, count=3),
+    )
+    timeline = calendar_timeline([event], NY)
+    # 2026-11-01 in America/New_York is 25h long; 23:30 EST is 24h30m after start.
+    instant = datetime.datetime(2026, 11, 2, 4, 30, tzinfo=UTC)
+    window_end = instant + datetime.timedelta(minutes=15)
+
+    full = list(timeline)
+    expected_at = [
+        ev.start
+        for ev in full
+        if ev.timespan_of(NY).includes(Timespan.of(instant, instant, NY))
+    ]
+    expected_ov = [
+        ev.start
+        for ev in full
+        if ev.timespan_of(NY).intersects(Timespan.of(instant, window_end, NY))
+    ]
+    assert expected_at == [start]
+    assert [ev.start for ev in timeline.at_instant(instant)] == expected_at
+    assert [ev.start for ev in timeline.overlapping(instant, window_end)] == expected_ov
+
+
+def test_sorted_item_iterable_iter_after_excludes_item_ending_at_cutoff() -> None:
+    """SortedItemIterable.iter_after(cutoff) excludes a positive-duration item ending at cutoff."""
+    cutoff = datetime.datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
+    ending_at_cutoff = SortableItemValue(
+        Timespan(datetime.datetime(2026, 6, 1, 9, 0, tzinfo=UTC), cutoff),
+        "ending-at-cutoff",
+    )
+    starting_at_cutoff = SortableItemValue(
+        Timespan(cutoff, datetime.datetime(2026, 6, 1, 11, 0, tzinfo=UTC)),
+        "starting-at-cutoff",
+    )
+    items = [ending_at_cutoff, starting_at_cutoff]
+
+    from_sorted = SortedItemIterable.from_sorted(items, UTC)
+    from_factory = SortedItemIterable(lambda: list(items), UTC)
+
+    assert [item.item for item in from_sorted.iter_after(cutoff)] == [
+        "starting-at-cutoff"
+    ]
+    assert [item.item for item in from_factory.iter_after(cutoff)] == [
+        "starting-at-cutoff"
+    ]

@@ -16,10 +16,10 @@ import pytest
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event, EventStatus
-from ical.exceptions import JournalStoreError
+from ical.exceptions import EventStoreError, JournalStoreError
 from ical.freebusy import FreeBusy
 from ical.journal import Journal, JournalStatus
-from ical.store import JournalStore, TodoStore
+from ical.store import EventStore, JournalStore, TodoStore
 from ical.timeline import generic_timeline
 from ical.timespan import Timespan
 from ical.todo import Todo, TodoStatus
@@ -354,3 +354,230 @@ def test_freebusy_start_and_end_datetime() -> None:
     empty_fb = FreeBusy()
     assert empty_fb.start_datetime is None
     assert empty_fb.end_datetime is None
+
+
+# ---------------------------------------------------------------------------
+# TodoStore lifecycle & EventStore recurrence-override mutation compliance
+# ---------------------------------------------------------------------------
+
+
+def test_todo_store_non_completed_transition_keeps_completed_none() -> None:
+    """Transitioning a todo from NEEDS_ACTION to IN_PROCESS does not set `completed`."""
+    cal = Calendar()
+    store = TodoStore(cal, tzinfo=_UTC, dtstamp_fn=_fixed_dtstamp)
+    added = store.add(
+        Todo(
+            summary="Draft report",
+            status=TodoStatus.NEEDS_ACTION,
+            dtstamp=_FIXED_NOW,
+        )
+    )
+    assert added.uid is not None
+    assert added.completed is None
+
+    store.edit(added.uid, Todo(status=TodoStatus.IN_PROCESS, dtstamp=_FIXED_NOW))
+    assert cal.todos[0].status == TodoStatus.IN_PROCESS
+    assert cal.todos[0].completed is None
+
+
+def test_todo_store_reopening_completed_todo_clears_completed() -> None:
+    """Transitioning a todo from COMPLETED back to NEEDS_ACTION clears `completed`."""
+    cal = Calendar()
+    store = TodoStore(cal, tzinfo=_UTC, dtstamp_fn=_fixed_dtstamp)
+    added = store.add(
+        Todo(
+            summary="Submit report",
+            status=TodoStatus.COMPLETED,
+            dtstamp=_FIXED_NOW,
+        )
+    )
+    assert added.uid is not None
+    assert added.completed == _FIXED_NOW
+
+    store.edit(added.uid, Todo(status=TodoStatus.NEEDS_ACTION, dtstamp=_FIXED_NOW))
+    assert cal.todos[0].status == TodoStatus.NEEDS_ACTION
+    assert cal.todos[0].completed is None
+
+
+def test_todo_store_synthesize_dtstart_sets_one_day_before_due() -> None:
+    """`TodoStore(..., synthesize_dtstart=True)` synthesizes `dtstart == due - 1 day`."""
+    cal = Calendar()
+    store = TodoStore(
+        cal, tzinfo=_UTC, dtstamp_fn=_fixed_dtstamp, synthesize_dtstart=True
+    )
+    due = datetime.datetime(2026, 6, 5, 17, 0, tzinfo=_UTC)
+    added = store.add(Todo(summary="File taxes", due=due, dtstamp=_FIXED_NOW))
+    assert isinstance(added.dtstart, datetime.datetime)
+    assert added.dtstart == due - datetime.timedelta(days=1)
+    assert added.dtstart <= due
+
+
+def test_event_store_single_edit_under_taf_override_uses_max_sequence() -> None:
+    """Single-instance edit under a RANGE=THISANDFUTURE override advances sequence past max."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Spec//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:taf-seq-1\r\n"
+        "DTSTAMP:20260601T120000Z\r\n"
+        "DTSTART:20260601T090000Z\r\n"
+        "DTEND:20260601T100000Z\r\n"
+        "RRULE:FREQ=DAILY;COUNT=5\r\n"
+        "SEQUENCE:1\r\n"
+        "SUMMARY:Master\r\n"
+        "END:VEVENT\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:taf-seq-1\r\n"
+        "DTSTAMP:20260601T120000Z\r\n"
+        "RECURRENCE-ID;RANGE=THISANDFUTURE:20260603T090000Z\r\n"
+        "DTSTART:20260603T090000Z\r\n"
+        "DTEND:20260603T100000Z\r\n"
+        "SEQUENCE:5\r\n"
+        "SUMMARY:TAF Override\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    store = EventStore(cal, dtstamp_fn=_fixed_dtstamp)
+    store.edit(
+        "taf-seq-1",
+        Event(summary="Single edit"),
+        recurrence_id="20260604T090000Z",
+        recurrence_range=Range.NONE,
+    )
+    single_override = next(
+        ev for ev in cal.events if ev.recurrence_id == "20260604T090000Z"
+    )
+    assert single_override.sequence == 6
+
+
+def test_event_store_taf_split_rejects_duplicate_uid() -> None:
+    """`THIS_AND_FUTURE` split passing an already-existing UID raises `EventStoreError`."""
+    cal = Calendar()
+    store = EventStore(cal, dtstamp_fn=_fixed_dtstamp)
+    master = store.add(
+        Event(
+            uid="series-1",
+            summary="Daily standup",
+            dtstart=datetime.datetime(2026, 6, 1, 9, 0, tzinfo=_UTC),
+            dtend=datetime.datetime(2026, 6, 1, 9, 30, tzinfo=_UTC),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+    store.add(
+        Event(
+            uid="existing-uid",
+            summary="Other event",
+            dtstart=datetime.datetime(2026, 6, 10, 9, 0, tzinfo=_UTC),
+            dtend=datetime.datetime(2026, 6, 10, 10, 0, tzinfo=_UTC),
+        )
+    )
+    assert master.uid == "series-1"
+    with pytest.raises(EventStoreError):
+        store.edit(
+            "series-1",
+            Event(uid="existing-uid", summary="Conflicting split"),
+            recurrence_id="20260603T090000Z",
+            recurrence_range=Range.THIS_AND_FUTURE,
+        )
+
+
+def test_event_store_taf_edit_removes_override_on_exact_split_slot() -> None:
+    """`THIS_AND_FUTURE` edit removes a standalone override sitting on the exact split slot."""
+    cal = Calendar()
+    store = EventStore(cal, dtstamp_fn=_fixed_dtstamp)
+    master = store.add(
+        Event(
+            uid="boundary-ov-1",
+            summary="Daily sync",
+            dtstart=datetime.datetime(2026, 6, 1, 9, 0, tzinfo=_UTC),
+            dtend=datetime.datetime(2026, 6, 1, 10, 0, tzinfo=_UTC),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+    assert master.uid is not None
+    store.edit(
+        master.uid,
+        Event(summary="Custom day 3"),
+        recurrence_id="20260603T090000Z",
+        recurrence_range=Range.NONE,
+    )
+    store.edit(
+        master.uid,
+        Event(summary="Updated future"),
+        recurrence_id="20260603T090000Z",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    assert all(ev.recurrence_id is None for ev in cal.events)
+    assert [(ev.start, ev.summary) for ev in cal.timeline_tz(_UTC)] == [
+        (datetime.datetime(2026, 6, 1, 9, 0, tzinfo=_UTC), "Daily sync"),
+        (datetime.datetime(2026, 6, 2, 9, 0, tzinfo=_UTC), "Daily sync"),
+        (datetime.datetime(2026, 6, 3, 9, 0, tzinfo=_UTC), "Updated future"),
+        (datetime.datetime(2026, 6, 4, 9, 0, tzinfo=_UTC), "Updated future"),
+    ]
+
+
+def test_event_store_taf_delete_preserves_rrule_without_spurious_rdate() -> None:
+    """Truncating an RRULE-only master with a prior override does not inject a spurious RDATE."""
+    cal = Calendar()
+    store = EventStore(cal, dtstamp_fn=_fixed_dtstamp)
+    master = store.add(
+        Event(
+            uid="rrule-no-rdate-1",
+            summary="Daily check-in",
+            dtstart=datetime.datetime(2026, 6, 1, 9, 0, tzinfo=_UTC),
+            dtend=datetime.datetime(2026, 6, 1, 10, 0, tzinfo=_UTC),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=5"),
+        )
+    )
+    assert master.uid is not None
+    store.edit(
+        master.uid,
+        Event(summary="Day 2 custom"),
+        recurrence_id="20260602T090000Z",
+        recurrence_range=Range.NONE,
+    )
+    store.delete(
+        master.uid,
+        recurrence_id="20260604T090000Z",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    updated_master = next(ev for ev in cal.events if ev.recurrence_id is None)
+    assert updated_master.rrule is not None
+    assert updated_master.rdate == []
+    assert [(ev.start, ev.summary) for ev in cal.timeline_tz(_UTC)] == [
+        (datetime.datetime(2026, 6, 1, 9, 0, tzinfo=_UTC), "Daily check-in"),
+        (datetime.datetime(2026, 6, 2, 9, 0, tzinfo=_UTC), "Day 2 custom"),
+        (datetime.datetime(2026, 6, 3, 9, 0, tzinfo=_UTC), "Daily check-in"),
+    ]
+
+
+def test_event_store_first_instance_taf_edit_discards_standalone_override() -> None:
+    """First-instance `THIS_AND_FUTURE` edit discards a still-valid standalone override."""
+    cal = Calendar()
+    store = EventStore(cal, dtstamp_fn=_fixed_dtstamp)
+    master = store.add(
+        Event(
+            uid="first-taf-1",
+            summary="Original series",
+            dtstart=datetime.datetime(2026, 6, 1, 9, 0, tzinfo=_UTC),
+            dtend=datetime.datetime(2026, 6, 1, 10, 0, tzinfo=_UTC),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+    assert master.uid is not None
+    store.edit(
+        master.uid,
+        Event(summary="Day 2 custom"),
+        recurrence_id="20260602T090000Z",
+        recurrence_range=Range.NONE,
+    )
+    store.edit(
+        master.uid,
+        Event(summary="Updated series"),
+        recurrence_id="20260601T090000Z",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    assert len(cal.events) == 1
+    assert [ev.summary for ev in cal.timeline_tz(_UTC)] == ["Updated series"] * 4
