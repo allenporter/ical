@@ -22,6 +22,7 @@ from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
 from ..compliance._builders import (
     materialize_event_dates_ics as _materialize_event_dates_ics,
+    wrap_component,
 )
 
 _CRLF = EncodeOptions(crlf=True)
@@ -65,20 +66,12 @@ def _format_dtstart_line(case: _RscaleCase) -> str:
 
 
 def _build_ics(case: _RscaleCase, *, uid: str = "rscale-pbt-1") -> str:
-    dtstart_line = _format_dtstart_line(case)
-    return (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//SpecPBT//EN\r\n"
-        "CALSCALE:GREGORIAN\r\n"
-        "BEGIN:VEVENT\r\n"
-        f"UID:{uid}\r\n"
-        "DTSTAMP:20250101T000000Z\r\n"
-        f"{dtstart_line}\r\n"
-        f"RRULE:{case.rrule_str}\r\n"
-        "SUMMARY:RSCALE PBT\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    return wrap_component(
+        "VEVENT",
+        [_format_dtstart_line(case), f"RRULE:{case.rrule_str}", "SUMMARY:RSCALE PBT"],
+        uid=uid,
+        dtstamp="20250101T000000Z",
+        cal_lines=["CALSCALE:GREGORIAN"],
     )
 
 

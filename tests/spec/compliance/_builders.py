@@ -4,10 +4,24 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 import datetime
+from zoneinfo import ZoneInfo
 
 from ical.parsing.property import ParsedProperty
 
 from ..checks.abnf import AbnfParameter, AbnfProperty
+
+
+def format_dtstart_line(dtstart: datetime.date | datetime.datetime) -> str:
+    """Format a Python date or datetime as an RFC 5545 DTSTART property line."""
+    if type(dtstart) is datetime.date:
+        return f"DTSTART;VALUE=DATE:{dtstart.strftime('%Y%m%d')}"
+    assert isinstance(dtstart, datetime.datetime)
+    if dtstart.tzinfo is None:
+        return f"DTSTART:{dtstart.strftime('%Y%m%dT%H%M%S')}"
+    if dtstart.tzinfo == datetime.UTC:
+        return f"DTSTART:{dtstart.strftime('%Y%m%dT%H%M%SZ')}"
+    assert isinstance(dtstart.tzinfo, ZoneInfo)
+    return f"DTSTART;TZID={dtstart.tzinfo.key}:{dtstart.strftime('%Y%m%dT%H%M%S')}"
 
 
 def wrap_vcalendar(lines: Sequence[str], *, extra: str = "") -> str:

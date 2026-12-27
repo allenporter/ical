@@ -40,6 +40,7 @@ from ..checks.rrule_oracle import (
     expand_rrule,
     resolve_local_time,
 )
+from ..compliance._builders import format_dtstart_line, wrap_component
 
 UTC = datetime.UTC
 NY = ZoneInfo("America/New_York")
@@ -101,35 +102,19 @@ def _format_rrule(rule: OracleRule) -> str:
     return ";".join(parts)
 
 
-def _format_dtstart_line(dtstart: datetime.date | datetime.datetime) -> str:
-    if type(dtstart) is datetime.date:
-        return f"DTSTART;VALUE=DATE:{dtstart.strftime('%Y%m%d')}"
-    assert isinstance(dtstart, datetime.datetime)
-    if dtstart.tzinfo is None:
-        return f"DTSTART:{dtstart.strftime('%Y%m%dT%H%M%S')}"
-    if dtstart.tzinfo == UTC:
-        return f"DTSTART:{dtstart.strftime('%Y%m%dT%H%M%SZ')}"
-    assert isinstance(dtstart.tzinfo, ZoneInfo)
-    return f"DTSTART;TZID={dtstart.tzinfo.key}:{dtstart.strftime('%Y%m%dT%H%M%S')}"
-
-
 def _build_ics(dtstart: datetime.date | datetime.datetime, rule: OracleRule) -> str:
     duration = "P1D" if type(dtstart) is datetime.date else "PT30M"
-    lines = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//Spec//AsymmetricRruleOracle//EN",
-        "BEGIN:VEVENT",
-        "UID:asym-rrule-1",
-        "DTSTAMP:20250101T000000Z",
-        "SUMMARY:Asymmetric RRULE test",
-        _format_dtstart_line(dtstart),
-        f"DURATION:{duration}",
-        f"RRULE:{_format_rrule(rule)}",
-        "END:VEVENT",
-        "END:VCALENDAR",
-    ]
-    return "\r\n".join(lines) + "\r\n"
+    return wrap_component(
+        "VEVENT",
+        [
+            "SUMMARY:Asymmetric RRULE test",
+            format_dtstart_line(dtstart),
+            f"DURATION:{duration}",
+            f"RRULE:{_format_rrule(rule)}",
+        ],
+        uid="asym-rrule-1",
+        dtstamp="20250101T000000Z",
+    )
 
 
 def _normalize_occurrence(
