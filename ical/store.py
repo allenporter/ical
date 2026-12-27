@@ -135,10 +135,10 @@ class _StoreMutation(Generic[_T]):
     """
 
     replacements: dict[int, _T]
-    """Existing `self._items` indices mapped to validated replacement items."""
+    """Pre-mutation `self._items` indices mapped to validated replacement items."""
 
     remove_indices: set[int]
-    """Indices to drop (for example, invalidated or split future overrides)."""
+    """Pre-mutation `self._items` indices to drop (disjoint from `replacements`; e.g., invalidated or split future overrides)."""
 
     insert: tuple[int, _T] | None
     """Optional `(orig_index, new_item)` inserted after removals, adjusted for any indices removed ahead of `orig_index`."""
