@@ -49,7 +49,6 @@ _CLEANROOM_DIRS = ("checks", "oracle")
 _CLEANROOM_TOP_LEVEL_MODULES = (
     "operation_schema.py",
     "scenario_runner.py",
-    "state_explorer.py",
 )
 CLEANROOM_FILES = sorted(
     [
