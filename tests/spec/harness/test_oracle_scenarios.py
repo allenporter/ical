@@ -1,48 +1,34 @@
-"""Scenario, citation, and policy-lifecycle tests for the clean-room Reference Store Oracle."""
+"""Scenario and multi-step lifecycle tests for the clean-room Reference Store Oracle."""
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from ..checks.harness import CheckedStore
 from ..ical_bridge import ICAL_POLICY
-from ..oracle.policy import (
-    ParentDeleteCascadeMode,
-    PolicyConfig,
-    SeriesEditOverrideMode,
-    SeriesRescheduleExceptionMode,
-    SingleEditExdateMode,
-    SplitFutureOverrideMode,
-    is_policy_compatible,
-    policy_from_modes,
-    single_axis_policies,
-)
+from ..oracle.policy import PolicyConfig, SeriesEditOverrideMode, StoreError
+from ..oracle.store import ReferenceStore
 from ..scenario_runner import SCENARIOS_DIR, execute_scenario, load_scenarios
 
 ALL_SCENARIOS = load_scenarios()
-
-SINGLE_AXIS_ICAL_POLICIES = single_axis_policies(ICAL_POLICY)
-EDIT_AND_EXDATE_AXIS_POLICIES = [
-    ICAL_POLICY,
-    replace(
-        ICAL_POLICY,
-        series_edit_override_mode=SeriesEditOverrideMode.PROPAGATE_PATCH,
-    ),
-    replace(
-        ICAL_POLICY,
-        single_edit_exdate_mode=SingleEditExdateMode.LEGACY_DUAL_EXDATE,
-    ),
-]
 
 
 def test_scenario_count() -> None:
     """Ensure all layer scenario files and scenarios are discovered."""
     scenario_files = sorted(SCENARIOS_DIR.glob("*.json"))
     assert len(scenario_files) == 5
-    assert len(ALL_SCENARIOS) == 81
+    assert len(ALL_SCENARIOS) == 73
+
+
+def test_reference_store_rejects_unsupported_policy() -> None:
+    """ReferenceStore executes only ICAL_POLICY and rejects unsupported policy axes."""
+    unsupported = PolicyConfig(
+        series_edit_override_mode=SeriesEditOverrideMode.PROPAGATE_PATCH
+    )
+    with pytest.raises(StoreError, match="default ical policy"):
+        ReferenceStore(policy=unsupported)
 
 
 @pytest.mark.parametrize(
@@ -53,7 +39,7 @@ def test_scenario_count() -> None:
 def test_all_rule_scenarios(
     rule_id: str, scen_idx: int, scen_name: str, scenario: dict[str, Any]
 ) -> None:
-    """Execute each ScenarioVector under its effective mode policy and compatible variants."""
+    """Execute each ScenarioVector under ICAL_POLICY."""
     actual_components, actual_timeline = execute_scenario(scenario)
     if scenario.get("expected_components") is not None:
         assert actual_components == scenario["expected_components"], (
@@ -62,120 +48,6 @@ def test_all_rule_scenarios(
     assert actual_timeline == scenario["expected_timeline"], (
         f"[{rule_id} #{scen_idx} {scen_name}] actual_timeline != expected_timeline"
     )
-
-    eff_modes = {m: [opt] for m, opt in scenario.get("modes", {}).items()}
-    default_policy = policy_from_modes(scenario.get("modes"))
-    compatible = [
-        p for p in SINGLE_AXIS_ICAL_POLICIES if is_policy_compatible(p, eff_modes)
-    ]
-    assert compatible, (
-        f"No compatible single-axis PolicyConfig for {rule_id}[{scen_idx}]"
-    )
-    for alt_policy in compatible:
-        if alt_policy == default_policy:
-            continue
-        alt_comps, alt_tl = execute_scenario(scenario, policy=alt_policy)
-        assert alt_tl == scenario["expected_timeline"], (
-            f"[{rule_id} #{scen_idx}] timeline diverged under compatible policy {alt_policy}"
-        )
-        if scenario.get("expected_components") is not None:
-            assert alt_comps == scenario["expected_components"], (
-                f"[{rule_id} #{scen_idx}] components diverged under compatible policy {alt_policy}"
-            )
-
-
-@pytest.mark.parametrize(
-    "policy",
-    EDIT_AND_EXDATE_AXIS_POLICIES,
-    ids=[p.id for p in EDIT_AND_EXDATE_AXIS_POLICIES],
-)
-def test_multi_step_chain_timed_tzid_across_policy_configs(
-    policy: PolicyConfig,
-) -> None:
-    """Execute a 6-step operation chain on a timezone-aware series across edit/exdate axes."""
-    store = CheckedStore(policy=policy)
-    store.add(
-        {
-            "type": "VEVENT",
-            "uid": "tz-chain-1",
-            "summary": "Daily Standup",
-            "dtstart": "2025-05-01T09:00:00-04:00[America/New_York]",
-            "dtend": "2025-05-01T09:30:00-04:00[America/New_York]",
-            "rrule": "FREQ=DAILY;COUNT=6",
-            "exdate": [],
-            "sequence": 0,
-        }
-    )
-    assert len(store.expand_timeline()) == 6
-
-    store.edit(
-        uid="tz-chain-1",
-        recurrence_id="20250502T090000",
-        recurrence_range="NONE",
-        patch={
-            "summary": "May 2 Moved Standup",
-            "dtstart": "2025-05-02T10:30:00-04:00[America/New_York]",
-            "dtend": "2025-05-02T11:00:00-04:00[America/New_York]",
-        },
-    )
-    assert len(store.expand_timeline()) == 6
-    master = next(
-        c
-        for c in store.components
-        if c.get("uid") == "tz-chain-1" and c.get("recurrence_id") is None
-    )
-    expected_exdate = (
-        ["2025-05-02T09:00:00-04:00[America/New_York]"]
-        if policy.single_edit_exdate_mode == SingleEditExdateMode.LEGACY_DUAL_EXDATE
-        else []
-    )
-    assert master["exdate"] == expected_exdate
-
-    store.edit(
-        uid="tz-chain-1",
-        recurrence_id="TZID=America/New_York:20250502T090000",
-        recurrence_range="NONE",
-        patch={"summary": "May 2 Re-Edited Standup"},
-    )
-    assert len(store.expand_timeline()) == 6
-
-    store.edit(
-        uid="tz-chain-1",
-        recurrence_id=None,
-        recurrence_range="NONE",
-        patch={"summary": "Global Standup Renamed"},
-    )
-    assert len(store.expand_timeline()) == 6
-    ov_comp = next(
-        c
-        for c in store.components
-        if c.get("uid") == "tz-chain-1"
-        and c.get("recurrence_id") == "TZID=America/New_York:20250502T090000"
-    )
-    expected_ov_sum = (
-        "Global Standup Renamed"
-        if policy.series_edit_override_mode == SeriesEditOverrideMode.PROPAGATE_PATCH
-        else "May 2 Re-Edited Standup"
-    )
-    assert ov_comp["summary"] == expected_ov_sum
-
-    store.delete(
-        uid="tz-chain-1", recurrence_id="20250503T090000", recurrence_range="NONE"
-    )
-    assert len(store.expand_timeline()) == 5
-
-    store.edit(
-        uid="tz-chain-1",
-        recurrence_id="20250505T090000",
-        recurrence_range="THIS_AND_FUTURE",
-        patch={
-            "summary": "Phase 2 Standup",
-            "dtstart": "2025-05-05T11:00:00-04:00[America/New_York]",
-        },
-    )
-    assert len(store.expand_timeline()) == 5
-    uids = {c.get("uid") for c in store.components if c.get("type") != "VTIMEZONE"}
-    assert uids == {"tz-chain-1", "tz-chain-1-split-20250505T090000"}
 
 
 def test_multi_step_chain_allday_overrides_and_relations() -> None:
@@ -231,285 +103,3 @@ def test_multi_step_chain_allday_overrides_and_relations() -> None:
     tl4 = store.expand_timeline()
     assert store.components == []
     assert tl4 == []
-
-
-def test_series_reschedule_shift_with_series_mode() -> None:
-    """Test SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES shifts EXDATE, RDATE, and override RECURRENCE-ID."""
-    policy = PolicyConfig(
-        series_reschedule_exception_mode=SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES
-    )
-    store = CheckedStore(
-        [
-            {
-                "type": "VEVENT",
-                "uid": "shift-1",
-                "recurrence_id": None,
-                "summary": "Standup",
-                "dtstart": "2025-05-01T09:00:00",
-                "dtend": "2025-05-01T09:30:00",
-                "rrule": "FREQ=DAILY;COUNT=4",
-                "rdate": ["2025-05-10T09:00:00"],
-                "exdate": ["2025-05-02T09:00:00"],
-            },
-            {
-                "type": "VEVENT",
-                "uid": "shift-1",
-                "recurrence_id": "20250503T090000",
-                "summary": "Custom Day 3",
-                "dtstart": "2025-05-03T11:00:00",
-                "dtend": "2025-05-03T11:30:00",
-                "rrule": None,
-            },
-        ],
-        policy=policy,
-    )
-    store.edit(
-        uid="shift-1", recurrence_id=None, patch={"dtstart": "2025-05-01T10:00:00"}
-    )
-    tl = store.expand_timeline()
-    master = next(c for c in store.components if c.get("recurrence_id") is None)
-    ov = next(c for c in store.components if c.get("recurrence_id") is not None)
-    assert master["exdate"] == ["2025-05-02T10:00:00"]
-    assert master["rdate"] == ["2025-05-10T10:00:00"]
-    assert (ov["recurrence_id"], ov["dtstart"]) == (
-        "20250503T100000",
-        "2025-05-03T12:00:00",
-    )
-    assert [item["dtstart"] for item in tl] == [
-        "2025-05-01T10:00:00",
-        "2025-05-03T12:00:00",
-        "2025-05-04T10:00:00",
-        "2025-05-10T10:00:00",
-    ]
-
-
-def test_split_future_override_migrate_mode() -> None:
-    """MIGRATE_TO_FUTURE_SERIES re-keys a candidate override to the new UID, RID unchanged (R-L3-006)."""
-    policy = PolicyConfig(
-        split_future_override_mode=SplitFutureOverrideMode.MIGRATE_TO_FUTURE_SERIES,
-    )
-    initial = [
-        {
-            "type": "VEVENT",
-            "uid": "mig-1",
-            "recurrence_id": None,
-            "summary": "Sync",
-            "dtstart": "2025-05-01T09:00:00",
-            "dtend": "2025-05-01T10:00:00",
-            "rrule": "FREQ=DAILY;COUNT=4",
-        },
-        {
-            "type": "VEVENT",
-            "uid": "mig-1",
-            "recurrence_id": "20250504T090000",
-            "summary": "Day 4 Custom",
-            "dtstart": "2025-05-04T14:00:00",
-            "dtend": "2025-05-04T15:00:00",
-            "rrule": None,
-        },
-    ]
-    store = CheckedStore(initial, policy=policy)
-    store.edit(
-        uid="mig-1",
-        recurrence_id="20250502T090000",
-        recurrence_range="THIS_AND_FUTURE",
-        patch={"summary": "Future"},
-        new_uid="mig-2",
-    )
-    tl = store.expand_timeline()
-    ov = next(c for c in store.components if c.get("recurrence_id") is not None)
-    assert (ov["uid"], ov["recurrence_id"], ov["dtstart"], len(tl)) == (
-        "mig-2",
-        "20250504T090000",
-        "2025-05-04T14:00:00",
-        4,
-    )
-
-    shifted = CheckedStore(initial, policy=policy)
-    shifted.edit(
-        uid="mig-1",
-        recurrence_id="20250502T090000",
-        recurrence_range="THIS_AND_FUTURE",
-        patch={"dtstart": "2025-05-02T10:00:00"},
-        new_uid="mig-2",
-    )
-    tl_shift = shifted.expand_timeline()
-    assert not any(c.get("recurrence_id") for c in shifted.components)
-    assert [item["dtstart"] for item in tl_shift] == [
-        "2025-05-01T09:00:00",
-        "2025-05-02T10:00:00",
-        "2025-05-03T10:00:00",
-        "2025-05-04T10:00:00",
-    ]
-
-
-@pytest.mark.parametrize(
-    "policy",
-    SINGLE_AXIS_ICAL_POLICIES,
-    ids=[p.id for p in SINGLE_AXIS_ICAL_POLICIES],
-)
-def test_single_axis_policy_lifecycle(policy: PolicyConfig) -> None:
-    """Exercise every PolicyConfig axis option around ICAL_POLICY through a full lifecycle."""
-    store = CheckedStore(policy=policy)
-    store.add(
-        {
-            "uid": "m96-parent",
-            "summary": "Series V1",
-            "dtstart": "2025-05-01T09:00:00-04:00[America/New_York]",
-            "dtend": "2025-05-01T10:00:00-04:00[America/New_York]",
-            "rrule": "FREQ=DAILY;COUNT=6",
-        },
-        now="2025-05-01T00:00:00Z",
-    )
-    store.add(
-        {
-            "uid": "m96-child",
-            "summary": "Child Task",
-            "dtstart": "2025-05-01T12:00:00-04:00[America/New_York]",
-            "dtend": "2025-05-01T13:00:00-04:00[America/New_York]",
-            "related_to": [{"uid": "m96-parent", "reltype": "PARENT"}],
-        },
-        now="2025-05-01T00:00:00Z",
-    )
-    assert any(
-        c == {"type": "VTIMEZONE", "tz_id": "America/New_York"}
-        for c in store.components
-    )
-
-    store.edit(
-        "m96-parent",
-        {"summary": "Day 2 Ov"},
-        recurrence_id="20250502T090000",
-        recurrence_range="NONE",
-        now="2025-05-01T01:00:00Z",
-    )
-    store.edit(
-        "m96-parent",
-        {
-            "summary": "Day 5 Ov",
-            "dtstart": "2025-05-05T15:00:00-04:00[America/New_York]",
-        },
-        recurrence_id="20250505T090000",
-        recurrence_range="NONE",
-        now="2025-05-01T02:00:00Z",
-    )
-    assert len(store.expand_timeline()) == 7
-
-    store.edit(
-        "m96-parent",
-        {
-            "dtstart": "2025-05-01T10:00:00-04:00[America/New_York]",
-            "summary": "Series V2",
-        },
-        recurrence_id=None,
-        now="2025-05-01T03:00:00Z",
-    )
-    tl_resched = store.expand_timeline()
-    assert len(tl_resched) == 7
-
-    split_rid = "20250504T100000"
-    store.edit(
-        "m96-parent",
-        {
-            "dtstart": "2025-05-04T11:00:00-04:00[America/New_York]",
-            "summary": "Future Seg",
-        },
-        recurrence_id=split_rid,
-        recurrence_range="THIS_AND_FUTURE",
-        now="2025-05-01T04:00:00Z",
-    )
-    tl_split = store.expand_timeline()
-    assert len(tl_split) == 7
-
-    store.delete("m96-parent", now="2025-05-01T05:00:00Z")
-    tl_del = store.expand_timeline()
-    remaining_uids = {
-        c["uid"] for c in store.components if c.get("type") != "VTIMEZONE"
-    }
-    # Whole-series delete addresses one UID; the split segment survives (R-L4-001).
-    segment_uid = "m96-parent-split-20250504T100000"
-    assert {item["uid"] for item in tl_del} == remaining_uids
-    if policy.parent_delete_cascade_mode == ParentDeleteCascadeMode.CASCADE_DELETE:
-        assert remaining_uids == {segment_uid}
-    else:
-        assert remaining_uids == {"m96-child", segment_uid}
-
-
-def test_parent_delete_cascade_modes_and_reltypes() -> None:
-    """Test ParentDeleteCascadeMode (transitive CASCADE_DELETE, DETACH_CHILDREN, LEAVE_DANGLING) and R-L5-009."""
-    dt0, dt1 = "2025-05-01T09:00:00", "2025-05-01T10:00:00"
-    base_comps = [
-        {"uid": "p-1", "summary": "Parent", "dtstart": dt0, "dtend": dt1},
-        {
-            "uid": "c-omitted",
-            "summary": "Omitted",
-            "dtstart": dt0,
-            "dtend": dt1,
-            "related_to": [{"uid": "p-1"}],
-        },
-        {
-            "uid": "gc-1",
-            "summary": "Grandchild",
-            "dtstart": dt0,
-            "dtend": dt1,
-            "related_to": [{"uid": "c-omitted", "reltype": "PARENT"}],
-        },
-        {
-            "uid": "c-xname",
-            "summary": "X-Name",
-            "dtstart": dt0,
-            "dtend": dt1,
-            "related_to": [{"uid": "p-1", "reltype": "X-DEPENDS-ON"}],
-        },
-        {
-            "uid": "s-peer",
-            "summary": "Sibling",
-            "dtstart": dt0,
-            "dtend": dt1,
-            "related_to": [{"uid": "p-1", "reltype": "SIBLING"}],
-        },
-    ]
-    st_cascade = CheckedStore(
-        base_comps,
-        policy=PolicyConfig(
-            parent_delete_cascade_mode=ParentDeleteCascadeMode.CASCADE_DELETE
-        ),
-    )
-    st_cascade.delete("p-1")
-    assert [c["uid"] for c in st_cascade.components] == ["s-peer"]
-
-    st_detach = CheckedStore(
-        base_comps,
-        policy=PolicyConfig(
-            parent_delete_cascade_mode=ParentDeleteCascadeMode.DETACH_CHILDREN
-        ),
-    )
-    st_detach.delete("p-1", now="2025-06-01T00:00:00Z")
-    assert [c["uid"] for c in st_detach.components] == [
-        "c-omitted",
-        "gc-1",
-        "c-xname",
-        "s-peer",
-    ]
-    assert st_detach.components[0]["related_to"] == []
-    assert st_detach.components[0]["sequence"] == 1
-    assert st_detach.components[0]["last_modified"] == "2025-06-01T00:00:00Z"
-    assert st_detach.components[1]["related_to"] == [
-        {"uid": "c-omitted", "reltype": "PARENT"}
-    ]
-    assert st_detach.components[2]["related_to"] == []
-    assert st_detach.components[3]["related_to"] == [
-        {"uid": "p-1", "reltype": "SIBLING"}
-    ]
-
-    st_dangling = CheckedStore(
-        base_comps,
-        policy=PolicyConfig(
-            parent_delete_cascade_mode=ParentDeleteCascadeMode.LEAVE_DANGLING
-        ),
-    )
-    st_dangling.delete("p-1")
-    assert len(st_dangling.components) == 4
-    assert st_dangling.components[0]["related_to"] == [
-        {"uid": "p-1", "reltype": "PARENT"}
-    ]

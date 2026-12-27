@@ -6,7 +6,7 @@ in `tests/spec/modes/<field>.json`.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, fields
 from enum import StrEnum
 from typing import Any
 
@@ -62,10 +62,10 @@ _MODE_ENUM_BY_FIELD: dict[str, type[StrEnum]] = {
 
 @dataclass(frozen=True)
 class PolicyConfig:
-    """Explicit policy configuration for the Reference Store Oracle."""
+    """Explicit policy configuration for the Reference Store Oracle (defaults to ical's policy)."""
 
     series_edit_override_mode: SeriesEditOverrideMode = (
-        SeriesEditOverrideMode.PROPAGATE_PATCH
+        SeriesEditOverrideMode.MASTER_ONLY
     )
     single_edit_exdate_mode: SingleEditExdateMode = (
         SingleEditExdateMode.RFC_OVERRIDE_ONLY
@@ -119,17 +119,3 @@ def is_policy_compatible(
         if allowed is not None and getattr(policy, f.name).value not in allowed:
             return False
     return True
-
-
-def single_axis_policies(base: PolicyConfig = PolicyConfig()) -> list[PolicyConfig]:
-    """Return `base` plus one config per non-base option across each policy axis."""
-    policies: list[PolicyConfig] = [base]
-    for f in fields(PolicyConfig):
-        enum_cls = _MODE_ENUM_BY_FIELD[f.name]
-        base_val = getattr(base, f.name)
-        policies.extend(
-            replace(base, **{f.name: option})
-            for option in enum_cls
-            if option != base_val
-        )
-    return policies

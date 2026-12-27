@@ -32,12 +32,7 @@ from .duration import (
     coerce_duration_for_date,
 )
 from .policy import (
-    ParentDeleteCascadeMode,
     PolicyConfig,
-    SeriesEditOverrideMode,
-    SeriesRescheduleExceptionMode,
-    SingleEditExdateMode,
-    SplitFutureOverrideMode,
     StoreError,
 )
 from .schedule import (
@@ -50,7 +45,6 @@ from .schedule import (
     filter_valid_exdates,
     partition_future_dates,
     shift_comp_end_or_due,
-    shift_override_in_place,
     shift_rrule_until_wall_clock,
     shift_temporal_list_wall_clock,
     truncate_segment_terms,
@@ -144,6 +138,10 @@ class ReferenceStore:
         policy: PolicyConfig | None = None,
     ) -> None:
         self.policy = policy or PolicyConfig()
+        if self.policy != PolicyConfig():
+            raise StoreError(
+                f"ReferenceStore only executes the default ical policy; got {self.policy.id}"
+            )
         self.components: list[dict[str, Any]] = []
         for raw_comp in initial_components or ():
             if raw_comp.get("type") == "VTIMEZONE":
@@ -459,26 +457,6 @@ class ReferenceStore:
                 return ov
         return None
 
-    def _should_shift_series_exceptions(
-        self,
-        patch: dict[str, Any],
-        pt_old_start: ParsedTemporal | None,
-        pt_new_start: ParsedTemporal,
-        normalized_from_first_instance: bool,
-    ) -> datetime.timedelta:
-        """Return wall-clock shift delta when SHIFT_WITH_SERIES applies, else 0."""
-        if (
-            self.policy.series_reschedule_exception_mode
-            == SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES
-            and not normalized_from_first_instance
-            and "dtstart" in patch
-            and "rrule" not in patch
-            and pt_old_start is not None
-            and temporal_class(pt_old_start) == temporal_class(pt_new_start)
-        ):
-            return compute_wall_clock_delta(pt_old_start, pt_new_start)
-        return datetime.timedelta(0)
-
     @staticmethod
     def _collect_future_overrides(
         standalone_overrides: list[dict[str, Any]],
@@ -728,79 +706,6 @@ class ReferenceStore:
                     future_comp[k] = copy.deepcopy(v)
         return future_comp
 
-    @staticmethod
-    def _rekey_override(
-        ov: dict[str, Any],
-        pt_owner: ParsedTemporal,
-        future_comp: dict[str, Any],
-        future_rids: set[str],
-    ) -> bool:
-        """Re-key an override to the new segment, keeping its RECURRENCE-ID instant (R-L3-006)."""
-        pt_future_start = parse_temporal(future_comp["dtstart"], "dtstart")
-        if temporal_class(pt_owner) != temporal_class(pt_future_start):
-            return False
-        if ov.get("dtstart") and temporal_class(
-            parse_temporal(ov["dtstart"], "dtstart")
-        ) != temporal_class(pt_future_start):
-            return False
-        try:
-            pt_inst = align_rid_to_master(ov["recurrence_id"], pt_owner)
-            pt_aligned = align_rid_to_master(pt_inst.raw, pt_future_start)
-            canon = format_canonical_rid(pt_aligned)
-        except StoreError:
-            return False
-        if canon not in future_rids:
-            return False
-        ov["recurrence_id"] = format_stored_rid(pt_aligned)
-        ov["uid"] = future_comp["uid"]
-        return True
-
-    def _migrate_split_overrides(
-        self,
-        future_comp: dict[str, Any],
-        target_overrides: list[tuple[dict[str, Any], ParsedTemporal]],
-        patch: dict[str, Any],
-    ) -> None:
-        """MIGRATE_TO_FUTURE_SERIES: keep overrides on active candidates of the new segment."""
-        ordered_overrides = sorted(
-            target_overrides,
-            key=lambda item: (
-                align_rid_to_master(item[0]["recurrence_id"], item[1]).dt_utc_or_naive,
-                format_canonical_rid(
-                    align_rid_to_master(item[0]["recurrence_id"], item[1])
-                ),
-            ),
-        )
-        pt_future_start = parse_temporal(future_comp["dtstart"], "dtstart")
-        future_rids = {
-            rid
-            for rid, _, _ in expand_component_candidates(
-                future_comp, include_exdates=False
-            )
-        }
-        legacy_dual = (
-            self.policy.single_edit_exdate_mode
-            == SingleEditExdateMode.LEGACY_DUAL_EXDATE
-            and "exdate" not in patch
-        )
-        for ov, pt_owner in ordered_overrides:
-            if not self._rekey_override(ov, pt_owner, future_comp, future_rids):
-                if ov in self.components:
-                    self.components.remove(ov)
-                continue
-            validate_component_state(ov)
-            self._register_comp_timezones(ov)
-            cur_ex = {
-                format_canonical_rid(align_rid_to_master(x, pt_future_start))
-                for x in (future_comp.get("exdate") or [])
-            }
-            pt_ov_rid = align_rid_to_master(ov["recurrence_id"], pt_future_start)
-            if legacy_dual and format_canonical_rid(pt_ov_rid) not in cur_ex:
-                future_comp["exdate"].append(
-                    format_temporal_like(pt_ov_rid.value, pt_future_start)
-                )
-        future_comp["exdate"] = filter_valid_exdates(future_comp)
-
     def _apply_split_override_policy(
         self,
         future_comp: dict[str, Any],
@@ -809,7 +714,7 @@ class ReferenceStore:
         pt_split: ParsedTemporal,
         pt_seg_start: ParsedTemporal,
     ) -> None:
-        """Discard or migrate overrides >= the split and realign EXDATE/RDATE (R-L3-006, R-L3-010)."""
+        """Discard overrides >= the split and realign EXDATE/RDATE (R-L3-006, R-L3-010)."""
         old_ov_rids = {
             format_canonical_rid(align_rid_to_master(ov["recurrence_id"], pt_owner))
             for ov, pt_owner in target_overrides
@@ -840,9 +745,6 @@ class ReferenceStore:
                                 wall_delta,
                                 list_k,
                             )
-        if self.policy.split_future_override_mode != SplitFutureOverrideMode.DISCARD:
-            self._migrate_split_overrides(future_comp, target_overrides, patch)
-            return
         for ov, _ in target_overrides:
             if ov in self.components:
                 self.components.remove(ov)
@@ -897,24 +799,6 @@ class ReferenceStore:
         self._register_comp_timezones(future_comp)
         self.components.insert(self.components.index(target_seg), future_comp)
 
-    def _propagate_non_schedule_to_comp(
-        self,
-        comp: dict[str, Any],
-        patch: dict[str, Any],
-        non_schedule_keys: set[str],
-        eff_now: str,
-    ) -> None:
-        """Apply non-schedule patch fields to a surviving segment or override and bump revision metadata."""
-        if not non_schedule_keys:
-            return
-        old_s, old_c = comp.get("status"), comp.get("completed")
-        sub_patch = {k: patch[k] for k in non_schedule_keys}
-        apply_patch_fields_in_place(comp, sub_patch)
-        self._update_todo_completed(comp, sub_patch, old_s, old_c, eff_now)
-        self._apply_in_place_edit_metadata(comp, eff_now)
-        validate_component_state(comp)
-        self._register_comp_timezones(comp)
-
     def _propagate_whole_series_patch(
         self,
         master_comp: dict[str, Any],
@@ -922,12 +806,8 @@ class ReferenceStore:
         patch: dict[str, Any],
         eff_now: str,
     ) -> None:
-        """Prune orphaned overrides and propagate metadata patches (R-L4-003, R-L4-005, R-L4-008)."""
-        non_schedule_keys = set(patch) - _SCHEDULE_KEYS
-        propagate = (
-            self.policy.series_edit_override_mode
-            == SeriesEditOverrideMode.PROPAGATE_PATCH
-        )
+        """Prune orphaned overrides after a whole-series edit (R-L4-003, R-L4-005, R-L4-008)."""
+        del patch, eff_now
         pt_master = parse_temporal(master_comp["dtstart"], "dtstart")
         master_rids = {
             rid
@@ -952,71 +832,6 @@ class ReferenceStore:
             )
             if not is_valid:
                 self.components.remove(ov)
-            elif propagate:
-                self._propagate_non_schedule_to_comp(
-                    ov, patch, non_schedule_keys, eff_now
-                )
-
-    def _shift_overrides_with_series(
-        self,
-        standalone_overrides: list[dict[str, Any]],
-        wall_delta: datetime.timedelta,
-        pt_old_start: ParsedTemporal,
-        pt_new_start: ParsedTemporal,
-        eff_now: str,
-    ) -> None:
-        """SHIFT_WITH_SERIES: re-key overrides by wall_delta, resolving DST collisions (R-L4-009)."""
-        prior_meta: dict[str, tuple[int, str | None, str | None, str | None]] = {}
-        pre_keys: list[tuple[str, dict[str, Any]]] = []
-        for ov in standalone_overrides:
-            canon_old = format_canonical_rid(
-                align_rid_to_master(ov["recurrence_id"], pt_old_start)
-            )
-            prior_meta[canon_old] = (
-                ov.get("sequence") or 0,
-                ov.get("created"),
-                ov.get("dtstamp"),
-                ov.get("last_modified"),
-            )
-            pre_keys.append((canon_old, ov))
-
-        grouped: dict[str, list[tuple[bool, str, dict[str, Any]]]] = {}
-        for canon_old, ov in pre_keys:
-            was_gap = shift_override_in_place(
-                ov, wall_delta, pt_old_start, pt_new_start
-            )
-            canon_new = format_canonical_rid(
-                align_rid_to_master(ov["recurrence_id"], pt_new_start)
-            )
-            grouped.setdefault(canon_new, []).append((was_gap, canon_old, ov))
-
-        for canon_new, entries in grouped.items():
-            entries.sort(key=lambda item: (item[0], item[1]))
-            winner = entries[0][2]
-            group_max_seq = max((o.get("sequence") or 0) for _, _, o in entries)
-            for _, _, loser in entries[1:]:
-                if loser in self.components:
-                    self.components.remove(loser)
-                if loser in standalone_overrides:
-                    standalone_overrides.remove(loser)
-            p_seq, p_created, p_dtstamp, p_lm = prior_meta.get(
-                canon_new, (0, None, None, None)
-            )
-            winner["sequence"] = max(group_max_seq, p_seq) + 1
-            winner["created"] = (
-                p_created
-                if p_created is not None
-                else (winner.get("created") or winner.get("dtstamp") or eff_now)
-            )
-            mono_ts = max_utc_timestamp(
-                eff_now,
-                winner.get("dtstamp"),
-                winner.get("last_modified"),
-                p_dtstamp,
-                p_lm,
-            )
-            winner["dtstamp"] = mono_ts
-            winner["last_modified"] = mono_ts
 
     def _apply_master_dtstart_change(
         self,
@@ -1028,7 +843,8 @@ class ReferenceStore:
         normalized_from_first_instance: bool,
         eff_now: str,
     ) -> None:
-        """Update master exdate, rdate, rrule.until, dtend/due, and shifted overrides when dtstart changes."""
+        """Update master exdate, rdate, rrule.until, and dtend/due when dtstart changes."""
+        del standalone_overrides, eff_now
         pt_new_start = parse_temporal(master_comp["dtstart"], "dtstart")
         if pt_old_start is not None and temporal_class(pt_old_start) != temporal_class(
             pt_new_start
@@ -1037,22 +853,6 @@ class ReferenceStore:
                 master_comp["exdate"] = []
             if "rdate" not in patch:
                 master_comp["rdate"] = []
-        wall_delta = self._should_shift_series_exceptions(
-            patch, pt_old_start, pt_new_start, normalized_from_first_instance
-        )
-        if wall_delta and pt_old_start is not None:
-            for list_k in ("exdate", "rdate"):
-                if list_k not in patch and master_comp.get(list_k):
-                    master_comp[list_k] = shift_temporal_list_wall_clock(
-                        master_comp[list_k],
-                        pt_old_start,
-                        pt_new_start,
-                        wall_delta,
-                        list_k,
-                    )
-            self._shift_overrides_with_series(
-                standalone_overrides, wall_delta, pt_old_start, pt_new_start, eff_now
-            )
         if (
             "rrule" not in patch
             and master_comp.get("rrule")
@@ -1063,7 +863,7 @@ class ReferenceStore:
                 if (
                     pt_old_start is not None
                     and temporal_class(pt_old_start) == temporal_class(pt_new_start)
-                    and (wall_delta or normalized_from_first_instance)
+                    and normalized_from_first_instance
                 )
                 else datetime.timedelta(0)
             )
@@ -1270,7 +1070,6 @@ class ReferenceStore:
         assert target_seg is not None
         pt_seg_start = parse_temporal(target_seg["dtstart"], "dtstart")
         pt_rid = align_rid_to_master(recurrence_id, pt_seg_start)
-        canon_rid = format_canonical_rid(pt_rid)
         stored_rid = format_stored_rid(pt_rid)
         default_dtstart = format_temporal_like(pt_rid.value, pt_seg_start)
         override_comp = self._build_forked_override_comp(
@@ -1282,19 +1081,6 @@ class ReferenceStore:
             override_comp["uid"], override_comp["recurrence_id"]
         )
         self._register_comp_timezones(override_comp)
-        if (
-            self.policy.single_edit_exdate_mode
-            == SingleEditExdateMode.LEGACY_DUAL_EXDATE
-        ):
-            ex_list = list(target_seg.get("exdate") or [])
-            ex_rids = {
-                format_canonical_rid(align_rid_to_master(x, pt_seg_start))
-                for x in ex_list
-            }
-            if canon_rid not in ex_rids:
-                ex_list.append(default_dtstart)
-                target_seg["exdate"] = ex_list
-                self._bump_revision_metadata(target_seg, eff_now)
         self.components.insert(self.components.index(target_seg), override_comp)
 
     def add(
@@ -1320,10 +1106,10 @@ class ReferenceStore:
             return out_comp
 
     def _delete_whole_uid_and_children(self, uid: str, eff_now: str) -> None:
-        """Delete one UID plus PARENT-linked children per mode (R-L4-001, R-L5-007, R-L5-008, R-L5-009, R-L5-010, R-L5-011)."""
+        """Delete one UID plus all PARENT-linked children (R-L4-001, R-L5-007..R-L5-011)."""
+        del eff_now
         delete_uids: set[str] = {uid}
-        cascade_mode = self.policy.parent_delete_cascade_mode
-        changed = cascade_mode == ParentDeleteCascadeMode.CASCADE_DELETE
+        changed = True
         while changed:
             changed = False
             for comp in self.components:
@@ -1342,18 +1128,6 @@ class ReferenceStore:
             for c in self.components
             if c.get("type") == "VTIMEZONE" or c.get("uid") not in delete_uids
         ]
-        if cascade_mode != ParentDeleteCascadeMode.DETACH_CHILDREN:
-            return
-        for comp in self.components:
-            rels = comp.get("related_to") or []
-            kept_rels = [
-                r
-                for r in rels
-                if not (r.get("uid") in delete_uids and is_parent_relation(r))
-            ]
-            if len(kept_rels) != len(rels):
-                comp["related_to"] = kept_rels
-                self._bump_revision_metadata(comp, eff_now)
 
     def _delete_single_instance(
         self,
