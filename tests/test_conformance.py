@@ -72,6 +72,8 @@ class _PytestAsyncioMarkVisitor(ast.NodeVisitor):
 
 
 def _find_pytest_asyncio_marks(source: str, path: str) -> list[str]:
+    if "asyncio" not in source:
+        return []
     tree = ast.parse(source, filename=path)
     visitor = _PytestAsyncioMarkVisitor(
         path=path, has_mark_import=_imports_pytest_mark(tree)
@@ -94,6 +96,8 @@ def _extract_docstring_node(node: ast.AST) -> tuple[int, str] | None:
 
 
 def _find_double_backtick_docstrings(source: str, path: str) -> list[str]:
+    if "``" not in source:
+        return []
     tree = ast.parse(source, filename=path)
     violations: list[str] = []
     for node in ast.walk(tree):
