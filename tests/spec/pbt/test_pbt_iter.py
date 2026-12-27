@@ -48,7 +48,6 @@ T = TypeVar("T")
 
 UTC = datetime.UTC
 
-pytestmark = pytest.mark.spec_invariant("I-A-003", "I-A-004")
 NY = zoneinfo.ZoneInfo("America/New_York")
 LA = zoneinfo.ZoneInfo("America/Los_Angeles")
 _VIEW_TIMEZONES = (UTC, NY, LA)
@@ -234,6 +233,7 @@ def _linear_universe(
     return universe
 
 
+@pytest.mark.spec_invariant("I-A-003", "I-A-004")
 @given(scenario=_calendar_scenario())
 def test_calendar_timeline_overlapping_matches_linear_oracle(
     scenario: tuple[
@@ -261,6 +261,7 @@ def test_calendar_timeline_overlapping_matches_linear_oracle(
         assert not violations, violations
 
 
+@pytest.mark.spec_invariant("I-A-003", "I-A-004")
 @given(scenario=_calendar_scenario())
 def test_calendar_timeline_included_matches_linear_oracle(
     scenario: tuple[
@@ -288,6 +289,7 @@ def test_calendar_timeline_included_matches_linear_oracle(
         assert not violations, violations
 
 
+@pytest.mark.spec_invariant("I-A-003", "I-A-004")
 @given(scenario=_calendar_scenario())
 def test_calendar_timeline_start_after_active_after_and_at_instant_match_oracle(
     scenario: tuple[
@@ -315,6 +317,7 @@ def test_calendar_timeline_start_after_active_after_and_at_instant_match_oracle(
             assert not violations, violations
 
 
+@pytest.mark.spec_invariant("I-A-003", "I-A-004")
 @given(
     scenario=_calendar_scenario(),
     max_events=st.one_of(st.none(), st.integers(min_value=0, max_value=5)),
@@ -396,6 +399,7 @@ def _combinator_items(
     return static_items, ruleset, rec_dur, windows
 
 
+@pytest.mark.spec_invariant("I-A-003", "I-A-004")
 @given(data=_combinator_items())
 def test_seekable_combinators_match_non_seekable_timeline(
     data: tuple[
@@ -451,6 +455,7 @@ def test_seekable_combinators_match_non_seekable_timeline(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.spec_invariant("I-W-007")
 @given(
     tz_name=st.sampled_from(_DST_ZONE_NAMES),
     queries=st.lists(

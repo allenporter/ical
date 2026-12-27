@@ -37,7 +37,6 @@ from ..checks.rrule_oracle import (
 )
 from ..compliance.builders import format_dtstart_line, wrap_component
 
-pytestmark = pytest.mark.spec_invariant("I-C-007", "I-C-011")
 
 UTC = datetime.UTC
 NY = ZoneInfo("America/New_York")
@@ -416,6 +415,7 @@ def _hourly_non_dst_case(draw: st.DrawFn) -> tuple[datetime.datetime, OracleRule
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(case=_non_dst_case())
 def test_pbt_daily_weekly_monthly_date_floating_utc(
     case: tuple[datetime.date | datetime.datetime, OracleRule],
@@ -429,6 +429,7 @@ def test_pbt_daily_weekly_monthly_date_floating_utc(
     ]
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(case=_dst_calendar_case())
 def test_pbt_daily_weekly_monthly_across_dst(
     case: tuple[datetime.datetime, OracleRule],
@@ -448,6 +449,7 @@ def test_pbt_daily_weekly_monthly_across_dst(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(case=_hourly_dst_case(with_byminute=False, use_until=False))
 def test_pbt_hourly_pure_count_across_dst(
     case: tuple[datetime.datetime, OracleRule],
@@ -462,6 +464,7 @@ def test_pbt_hourly_pure_count_across_dst(
     ]
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(case=_hourly_dst_case(with_byminute=False, use_until=True))
 def test_pbt_hourly_pure_until_across_dst(
     case: tuple[datetime.datetime, OracleRule],
@@ -476,6 +479,7 @@ def test_pbt_hourly_pure_until_across_dst(
     ]
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(case=_hourly_non_dst_case())
 def test_pbt_hourly_byminute_non_dst_control(
     case: tuple[datetime.datetime, OracleRule],
@@ -490,6 +494,7 @@ def test_pbt_hourly_byminute_non_dst_control(
     ]
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(case=_hourly_dst_case(with_byminute=True, use_until=False))
 def test_pbt_hourly_byminute_across_dst(
     case: tuple[datetime.datetime, OracleRule],
@@ -509,6 +514,7 @@ def test_pbt_hourly_byminute_across_dst(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(
     tz=st.sampled_from(_DST_ZONES),
     until_offset_minutes=st.integers(min_value=-90, max_value=180),
@@ -535,6 +541,7 @@ def test_pbt_until_boundary_near_dst_spring_forward_gap(
     ]
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(
     tz=st.sampled_from(_DST_ZONES),
     until_offset_minutes=st.integers(min_value=-90, max_value=180),
