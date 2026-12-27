@@ -17,7 +17,7 @@ from __future__ import annotations
 import enum
 import re
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, lru_cache
 from typing import Any
 
 from pyparsing import (
@@ -166,6 +166,7 @@ def _build_contentline_grammar() -> ParserElement:
     return contentline
 
 
+@lru_cache(maxsize=8192)
 def parse_contentline_abnf(
     line: str, *, decode_caret_escapes: bool = False
 ) -> AbnfProperty:
