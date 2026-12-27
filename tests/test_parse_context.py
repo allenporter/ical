@@ -29,6 +29,14 @@ def test_default_parse_context_compat_defaults() -> None:
     )
 
 
+def test_parse_context_is_frozen() -> None:
+    """ParseContext is immutable."""
+    ctx = get_parse_context()
+    frozen_attr = "skip_invalid_components"
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        setattr(ctx, frozen_attr, True)
+
+
 def test_compat_options_strict_disables_every_flag() -> None:
     """CompatOptions.strict() sets every flag to False and overrides outer compat scopes."""
     strict = CompatOptions.strict()
