@@ -67,46 +67,41 @@ def get_invariant(inv_id: str) -> SpecInvariant:
     return _invariants_by_id()[inv_id]
 
 
-def _resolve_invariant(inv: SpecInvariant | str) -> SpecInvariant:
-    return get_invariant(inv) if isinstance(inv, str) else inv
-
-
 def run_state_check(
-    inv: SpecInvariant | str, components: list[Component], ctx: CheckContext
+    inv_id: str, components: list[Component], ctx: CheckContext
 ) -> list[str]:
     """Apply one COMPONENT or CALENDAR invariant to a calendar state."""
-    resolved = _resolve_invariant(inv)
-    if resolved.scope == InvariantScope.COMPONENT:
-        check = COMPONENT_CHECKS[resolved.check]
+    inv = get_invariant(inv_id)
+    if inv.scope == InvariantScope.COMPONENT:
+        check = COMPONENT_CHECKS[inv.check]
         return [e for comp in items(components) for e in check(comp, ctx)]
-    if resolved.scope == InvariantScope.CALENDAR:
-        return CALENDAR_CHECKS[resolved.check](components, ctx)
+    if inv.scope == InvariantScope.CALENDAR:
+        return CALENDAR_CHECKS[inv.check](components, ctx)
     raise ValueError(
         f"run_state_check requires COMPONENT or CALENDAR scope, "
-        f"got {resolved.id} ({resolved.scope.value})"
+        f"got {inv.id} ({inv.scope.value})"
     )
 
 
-def run_transition_check(inv: SpecInvariant | str, transition: Transition) -> list[str]:
+def run_transition_check(inv_id: str, transition: Transition) -> list[str]:
     """Apply one TRANSITION invariant to a transition."""
-    resolved = _resolve_invariant(inv)
-    if resolved.scope != InvariantScope.TRANSITION:
+    inv = get_invariant(inv_id)
+    if inv.scope != InvariantScope.TRANSITION:
         raise ValueError(
             f"run_transition_check requires TRANSITION scope, "
-            f"got {resolved.id} ({resolved.scope.value})"
+            f"got {inv.id} ({inv.scope.value})"
         )
-    return TRANSITION_CHECKS[resolved.check](transition)
+    return TRANSITION_CHECKS[inv.check](transition)
 
 
-def run_wire_check(inv: SpecInvariant | str, pair: WirePair) -> list[str]:
+def run_wire_check(inv_id: str, pair: WirePair) -> list[str]:
     """Apply one WIRE invariant to a raw ICS or TZif wire pair."""
-    resolved = _resolve_invariant(inv)
-    if resolved.scope != InvariantScope.WIRE:
+    inv = get_invariant(inv_id)
+    if inv.scope != InvariantScope.WIRE:
         raise ValueError(
-            f"run_wire_check requires WIRE scope, "
-            f"got {resolved.id} ({resolved.scope.value})"
+            f"run_wire_check requires WIRE scope, got {inv.id} ({inv.scope.value})"
         )
-    return ALL_WIRE_CHECKS[resolved.check](pair)
+    return ALL_WIRE_CHECKS[inv.check](pair)
 
 
 def check_state(
@@ -123,7 +118,7 @@ def check_state(
         for inv in invariants
         if inv.scope in _STATE_SCOPES
         and (not vector or inv.applies_to_scenario_vectors)
-        for err in run_state_check(inv, components, eff_ctx)
+        for err in run_state_check(inv.id, components, eff_ctx)
     ]
 
 
@@ -135,7 +130,7 @@ def check_transition(
         f"[{inv.id}] {err}"
         for inv in invariants
         if inv.scope == InvariantScope.TRANSITION
-        for err in run_transition_check(inv, transition)
+        for err in run_transition_check(inv.id, transition)
     ]
 
 
@@ -143,7 +138,7 @@ def run_example(inv: SpecInvariant, example: InvariantExample) -> list[str]:
     """Evaluate one positive/negative example of an invariant; returns its violations."""
     if inv.scope == InvariantScope.WIRE:
         return run_wire_check(
-            inv,
+            inv.id,
             WirePair(
                 ics_before=example.ics_before,
                 ics_after=example.ics_after or "",
@@ -157,6 +152,6 @@ def run_example(inv: SpecInvariant, example: InvariantExample) -> list[str]:
             failed=example.failed,
             permuted_afters=list(example.permuted_afters),
         )
-        return run_transition_check(inv, transition)
+        return run_transition_check(inv.id, transition)
     ctx = CheckContext(legacy_input=example.legacy_input)
-    return run_state_check(inv, example.components or [], ctx)
+    return run_state_check(inv.id, example.components or [], ctx)
