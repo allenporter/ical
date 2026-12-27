@@ -22,10 +22,14 @@ from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.journal import Journal, JournalStatus
+from ical.timeline import generic_timeline
 from ical.todo import Todo, TodoStatus
 from ical.store import (
     EventStore,
     EventStoreError,
+    JournalStore,
+    JournalStoreError,
     StoreError,
     TodoStore,
     TodoStoreError,
@@ -6183,3 +6187,170 @@ def test_edit_first_instance_this_and_future_of_unknown_rscale_drops_overrides(
     assert ics.count("BEGIN:VEVENT") == 1
     assert "RRULE:FREQ=YEARLY;RSCALE=X-UNKNOWN" in ics
     assert "SUMMARY:Renamed" in ics
+
+
+def test_journal_store_add_edit_delete(calendar: Calendar) -> None:
+    """JournalStore manages add/edit/delete without synthesizing dtstart."""
+    journal_store = JournalStore(calendar)
+    added = journal_store.add(
+        Journal(uid="j-1", summary="Initial", description=["Line 1"])
+    )
+    assert added.dtstart is None
+    assert added.created == added.dtstamp
+    assert added.sequence == 0
+    assert not calendar.timezones
+
+    journal_store.edit(
+        "j-1",
+        Journal(
+            summary="Updated",
+            description=["Line 1", "Line 2"],
+            status=JournalStatus.FINAL,
+        ),
+    )
+    updated = calendar.journal[0]
+    assert updated.summary == "Updated"
+    assert updated.description == ["Line 1", "Line 2"]
+    assert updated.status == JournalStatus.FINAL
+    assert updated.sequence == 1
+
+    ics = IcsCalendarStream.calendar_to_ics(calendar)
+    roundtripped = IcsCalendarStream.calendar_from_ics(ics)
+    assert roundtripped.journal[0].summary == "Updated"
+    assert roundtripped.journal[0].description == ["Line 1", "Line 2"]
+    assert roundtripped.journal[0].dtstart is None
+
+    journal_store.delete("j-1")
+    assert calendar.journal == []
+
+
+def test_journal_store_missing_uid_raises(calendar: Calendar) -> None:
+    """JournalStore raises JournalStoreError when editing or deleting an unknown UID."""
+    journal_store = JournalStore(calendar)
+    with pytest.raises(JournalStoreError, match="No existing"):
+        journal_store.edit("missing", Journal(summary="Nope"))
+    with pytest.raises(JournalStoreError, match="No existing"):
+        journal_store.delete("missing")
+
+
+def test_journal_store_timezone_collection(calendar: Calendar) -> None:
+    """JournalStore collects TZIDs from dtstart, rdate, exdate, and custom IcsTimezoneInfo."""
+    chi = zoneinfo.ZoneInfo("America/Chicago")
+    ics_tz = IcsTimezoneInfo.from_timezone(_custom_timezone(tz_id="Custom/Journal"))
+    journal_store = JournalStore(calendar)
+    journal_store.add(
+        Journal(
+            uid="j-tz",
+            summary="Zoned note",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            rdate=[
+                Period(
+                    start=datetime.datetime(2026, 5, 3, 9, 0, tzinfo=TZ),
+                    end=datetime.datetime(2026, 5, 3, 10, 0, tzinfo=TZ),
+                )
+            ],
+            exdate=[datetime.datetime(2026, 5, 2, 9, 0, tzinfo=chi)],
+        )
+    )
+    journal_store.add(
+        Journal(
+            uid="j-custom",
+            summary="Custom TZ note",
+            dtstart=datetime.datetime(2026, 5, 4, 9, 0, tzinfo=ics_tz),
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == [
+        "America/New_York",
+        "America/Los_Angeles",
+        "America/Chicago",
+        "Custom/Journal",
+    ]
+
+
+def test_journal_store_rejects_fixed_offset_atomically(calendar: Calendar) -> None:
+    """JournalStore rejects non-UTC fixed-offset datetime.timezone without mutating calendar."""
+    fixed_tz = datetime.timezone(datetime.timedelta(hours=-5))
+    journal_store = JournalStore(calendar)
+    with pytest.raises(
+        JournalStoreError,
+        match=r"Fixed-offset datetime\.timezone \(UTC-05:00\) is not supported",
+    ):
+        journal_store.add(
+            Journal(
+                uid="j-fixed",
+                summary="Bad",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=fixed_tz),
+            )
+        )
+    assert calendar.journal == []
+    assert calendar.timezones == []
+
+
+def test_journal_store_recurring_edits_and_delete(calendar: Calendar) -> None:
+    """JournalStore supports single-instance, THIS_AND_FUTURE, and whole-series operations."""
+    journal_store = JournalStore(calendar)
+    journal_store.add(
+        Journal(
+            uid="j-rec",
+            summary="Daily log",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+    journal_store.edit(
+        "j-rec",
+        Journal(
+            summary="Day 2 special",
+            dtstart=datetime.datetime(2026, 5, 2, 11, 0, tzinfo=NY_TZ),
+        ),
+        recurrence_id="TZID=America/New_York:20260502T090000",
+        recurrence_range=Range.NONE,
+    )
+    journal_store.edit(
+        "j-rec",
+        Journal(
+            uid="j-rec-part2",
+            summary="Later log",
+            dtstart=datetime.datetime(2026, 5, 3, 10, 0, tzinfo=NY_TZ),
+        ),
+        recurrence_id="TZID=America/New_York:20260503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    entries = list(generic_timeline(calendar.journal, NY_TZ))
+    assert [(e.dtstart, e.summary) for e in entries] == [
+        (datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ), "Daily log"),
+        (datetime.datetime(2026, 5, 2, 11, 0, tzinfo=NY_TZ), "Day 2 special"),
+        (datetime.datetime(2026, 5, 3, 10, 0, tzinfo=NY_TZ), "Later log"),
+        (datetime.datetime(2026, 5, 4, 10, 0, tzinfo=NY_TZ), "Later log"),
+    ]
+    journal_store.delete("j-rec")
+    assert [j.uid for j in calendar.journal] == ["j-rec-part2"]
+    journal_store.delete("j-rec-part2")
+    assert calendar.journal == []
+
+
+def test_journal_store_delete_single_and_this_and_future(calendar: Calendar) -> None:
+    """JournalStore supports single-instance and THIS_AND_FUTURE deletes."""
+    journal_store = JournalStore(calendar)
+    journal_store.add(
+        Journal(
+            uid="j-del",
+            summary="Daily log",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+    journal_store.delete(
+        "j-del",
+        recurrence_id="TZID=America/New_York:20260502T090000",
+        recurrence_range=Range.NONE,
+    )
+    journal_store.delete(
+        "j-del",
+        recurrence_id="TZID=America/New_York:20260503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    entries = list(generic_timeline(calendar.journal, NY_TZ))
+    assert [e.dtstart for e in entries] == [
+        datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ)
+    ]
