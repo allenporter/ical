@@ -19,7 +19,7 @@ from .parsing.property import parse_contentlines
 from .parsing.component import ParsedComponent
 
 from .types.period import Period
-from .types.recur import Frequency, Recur, RecurrenceId, is_gregorian_expandable
+from .types.recur import Frequency, Recur, RecurrenceId
 from .component import (
     ComponentModel,
     DateOrDateTime,
@@ -33,7 +33,7 @@ from .component import (
 )
 from .exceptions import CalendarParseError, RecurrenceError
 from .rrule import RuleIterable, RulesetIterable
-from .rrule.rscale import get_calendar_system
+from .rrule.rscale import get_calendar_system, is_gregorian_expandable
 from .rrule.ruleset import has_occurrence
 from .rrule.types import CalendarSystem
 from .util import resolve_dst_gap

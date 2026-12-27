@@ -247,6 +247,32 @@ _SYSTEMS: dict[str, CalendarSystem] = {
 }
 
 
+def is_gregorian_rscale(rscale: str | None) -> bool:
+    """Return True if `rscale` is omitted or names the Gregorian calendar."""
+    if rscale is None:
+        return True
+    name = rscale.upper()
+    return _ALIASES.get(name, name) == "GREGORIAN"
+
+
+def is_gregorian_expandable(
+    rscale: str | None, skip: str | None, by_month: Sequence[int | object]
+) -> bool:
+    """Return True if a rule can be expanded with plain Gregorian RFC 5545 semantics.
+
+    Rules without RSCALE, and Gregorian rules (including the GREGORY alias)
+    that omit invalid dates and have no leap months, need no RSCALE calendar
+    system conversion.
+    """
+    if rscale is None:
+        return True
+    return (
+        is_gregorian_rscale(rscale)
+        and skip in (None, "OMIT")
+        and all(isinstance(val, int) for val in by_month)
+    )
+
+
 def get_calendar_system(name: str) -> CalendarSystem | None:
     """Return the built-in calendar system for an RSCALE name, if there is one.
 

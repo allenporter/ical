@@ -38,7 +38,6 @@ import datetime
 import enum
 import logging
 import re
-from collections.abc import Sequence
 from typing import Annotated, Any, Self
 
 from pydantic import (
@@ -66,6 +65,7 @@ from ical.rrule import (
     Weekday,
     WeekdayValue,
 )
+from ical.rrule.rscale import is_gregorian_expandable, is_gregorian_rscale
 from ical.util import parse_date_and_datetime, to_utc
 from ical.tzif import timezoneinfo
 
@@ -86,29 +86,6 @@ __all__ = [
     "Weekday",
     "WeekdayValue",
 ]
-
-
-# RSCALE values that name the Gregorian calendar: the RFC 7529 name and its
-# CLDR alias. `ical.rrule.rscale` keeps the full alias map.
-_GREGORIAN_NAMES = frozenset({"GREGORIAN", "GREGORY"})
-
-
-def is_gregorian_expandable(
-    rscale: str | None, skip: str | None, by_month: Sequence[int | object]
-) -> bool:
-    """Return True if a rule can be expanded with plain Gregorian RFC 5545 semantics.
-
-    Rules without RSCALE, and Gregorian rules (including the GREGORY alias)
-    that omit invalid dates and have no leap months, need no RSCALE calendar
-    system conversion.
-    """
-    if rscale is None:
-        return True
-    return (
-        rscale in _GREGORIAN_NAMES
-        and skip in (None, "OMIT")
-        and all(isinstance(val, int) for val in by_month)
-    )
 
 
 class Range(CaseInsensitiveEnum):
@@ -541,7 +518,7 @@ class Recur(BaseModel):
         and the zero rule are kept.
         The time-of-day parts keep their bounds.
         """
-        relaxed = self.rscale is not None and self.rscale not in _GREGORIAN_NAMES
+        relaxed = not is_gregorian_rscale(self.rscale)
         if self.rscale is None:
             if self.skip is not None:
                 raise ValueError("SKIP requires RSCALE")
