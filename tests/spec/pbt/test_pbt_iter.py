@@ -17,6 +17,7 @@ from typing import TypeVar
 import zoneinfo
 
 from hypothesis import given, strategies as st
+import pytest
 
 from ical.calendar import Calendar
 from ical.event import Event
@@ -33,7 +34,7 @@ from ical.timeline import calendar_timeline, materialize_timeline
 from ical.timespan import Timespan
 from ical.timezone import IcsTimezoneInfo, Timezone
 from ical.types.period import Period
-from ical.types.recur import Frequency, Recur
+from ical.types.recur import Frequency, Recur, Weekday, WeekdayValue
 
 from ..checked_timeline import _event_id, _event_interval, _to_utc
 from ..checks.timespan import (
@@ -487,3 +488,126 @@ def test_timezone_cached_transitions_match_uncached_across_dst(
     for spec in reversed(queries):
         fresh_tzinfo = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(tz_name))
         assert _probe(shared_tzinfo, spec) == _probe(fresh_tzinfo, spec)
+
+
+# ---------------------------------------------------------------------------
+# 3. COUNT + BY* and end-of-month fast-forward seek parity
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("dtstart", "rrule", "cutoff"),
+    [
+        pytest.param(
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=UTC),
+            Recur(
+                freq=Frequency.DAILY,
+                count=10,
+                by_weekday=[
+                    WeekdayValue(Weekday.MONDAY),
+                    WeekdayValue(Weekday.WEDNESDAY),
+                    WeekdayValue(Weekday.FRIDAY),
+                ],
+            ),
+            datetime.datetime(2025, 1, 15, 0, 0, tzinfo=UTC),
+            id="daily_byday_count",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=UTC),
+            Recur(
+                freq=Frequency.WEEKLY,
+                count=15,
+                by_weekday=[
+                    WeekdayValue(Weekday.MONDAY),
+                    WeekdayValue(Weekday.WEDNESDAY),
+                    WeekdayValue(Weekday.FRIDAY),
+                ],
+            ),
+            datetime.datetime(2025, 1, 25, 0, 0, tzinfo=UTC),
+            id="weekly_byday_count",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=UTC),
+            Recur(
+                freq=Frequency.MONTHLY,
+                count=10,
+                by_monthday=[1, 15],
+            ),
+            datetime.datetime(2025, 4, 10, 0, 0, tzinfo=UTC),
+            id="monthly_bymonthday_count",
+        ),
+    ],
+)
+def test_count_with_by_rules_start_after_matches_full_scan(
+    dtstart: datetime.datetime,
+    rrule: Recur,
+    cutoff: datetime.datetime,
+) -> None:
+    """COUNT rules with BYDAY/BYMONTHDAY match full-scan parity when seeking past DTSTART."""
+    event = Event(
+        uid="seek-by-count",
+        summary="Seek BY* COUNT",
+        start=dtstart,
+        duration=datetime.timedelta(hours=1),
+        rrule=rrule,
+    )
+    timeline = calendar_timeline([event], UTC)
+    full_starts = [ev.start for ev in timeline]
+    expected = [
+        s for s in full_starts if isinstance(s, datetime.datetime) and s > cutoff
+    ]
+    actual = [ev.start for ev in timeline.start_after(cutoff)]
+    assert expected
+    assert actual == expected
+
+
+@pytest.mark.parametrize(
+    ("dtstart", "rrule", "cutoff"),
+    [
+        pytest.param(
+            datetime.datetime(2025, 1, 29, 9, 0, tzinfo=UTC),
+            Recur(freq=Frequency.MONTHLY, count=6),
+            datetime.datetime(2025, 5, 1, 0, 0, tzinfo=UTC),
+            id="monthly_day29_past_feb",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 30, 9, 0, tzinfo=UTC),
+            Recur(freq=Frequency.MONTHLY, count=6),
+            datetime.datetime(2025, 5, 1, 0, 0, tzinfo=UTC),
+            id="monthly_day30_past_feb",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 31, 9, 0, tzinfo=UTC),
+            Recur(freq=Frequency.MONTHLY, count=6),
+            datetime.datetime(2025, 6, 1, 0, 0, tzinfo=UTC),
+            id="monthly_day31_past_feb_apr",
+        ),
+        pytest.param(
+            datetime.datetime(2024, 2, 29, 9, 0, tzinfo=UTC),
+            Recur(freq=Frequency.YEARLY, count=4),
+            datetime.datetime(2030, 1, 1, 0, 0, tzinfo=UTC),
+            id="yearly_feb29_leap_seek",
+        ),
+    ],
+)
+def test_monthly_and_yearly_end_of_month_count_start_after_matches_full_scan(
+    dtstart: datetime.datetime,
+    rrule: Recur,
+    cutoff: datetime.datetime,
+) -> None:
+    """MONTHLY/YEARLY COUNT rules starting on days 29-31 match full-scan parity when seeking."""
+    event = Event(
+        uid="seek-eom-count",
+        summary="Seek End-of-Month COUNT",
+        start=dtstart,
+        duration=datetime.timedelta(hours=1),
+        rrule=rrule,
+    )
+    timeline = calendar_timeline([event], UTC)
+    full_starts = [ev.start for ev in timeline]
+    expected = [
+        s for s in full_starts if isinstance(s, datetime.datetime) and s > cutoff
+    ]
+    actual = [ev.start for ev in timeline.start_after(cutoff)]
+    assert expected
+    assert actual == expected

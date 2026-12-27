@@ -523,6 +523,108 @@ def test_from_tzif_agrees_with_zoneinfo_around_transitions(
         assert ics_local.fold == zi_local.fold
 
 
+@pytest.mark.parametrize(
+    ("tz_key", "local_dt"),
+    [
+        pytest.param(
+            "America/New_York",
+            datetime.datetime(2025, 1, 15, 12, 0),
+            id="ny_winter",
+        ),
+        pytest.param(
+            "America/New_York",
+            datetime.datetime(2025, 7, 15, 12, 0),
+            id="ny_summer",
+        ),
+        pytest.param(
+            "Europe/London",
+            datetime.datetime(2025, 1, 15, 12, 0),
+            id="london_winter",
+        ),
+        pytest.param(
+            "Europe/London",
+            datetime.datetime(2025, 7, 15, 12, 0),
+            id="london_summer",
+        ),
+        pytest.param(
+            "Australia/Lord_Howe",
+            datetime.datetime(2025, 1, 15, 12, 0),
+            id="lord_howe_summer",
+        ),
+        pytest.param(
+            "Australia/Lord_Howe",
+            datetime.datetime(2025, 7, 15, 12, 0),
+            id="lord_howe_winter",
+        ),
+    ],
+)
+def test_from_tzif_dst_matches_zoneinfo_across_seasons(
+    tz_key: str,
+    local_dt: datetime.datetime,
+) -> None:
+    """IcsTimezoneInfo.dst() matches ZoneInfo.dst() in both standard and daylight time."""
+    ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(tz_key))
+    zi = zoneinfo.ZoneInfo(tz_key)
+    assert ics_tz.dst(local_dt.replace(tzinfo=ics_tz)) == zi.dst(
+        local_dt.replace(tzinfo=zi)
+    )
+
+
+def test_vtimezone_historical_observance_utc_until_transitions() -> None:
+    """Multi-era VTIMEZONE with UTC UNTIL on a historical observance switches cleanly."""
+    ics = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Spec//MultiEraVtimezone//EN",
+            "BEGIN:VTIMEZONE",
+            "TZID:X-Spec-MultiEra-Eastern",
+            "BEGIN:STANDARD",
+            "DTSTART:19701101T020000",
+            "TZOFFSETFROM:-0400",
+            "TZOFFSETTO:-0500",
+            "TZNAME:EST",
+            "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU",
+            "END:STANDARD",
+            "BEGIN:DAYLIGHT",
+            "DTSTART:19870405T020000",
+            "TZOFFSETFROM:-0500",
+            "TZOFFSETTO:-0400",
+            "TZNAME:EDT",
+            "RRULE:FREQ=YEARLY;BYMONTH=4;BYDAY=1SU;UNTIL=20060402T070000Z",
+            "END:DAYLIGHT",
+            "BEGIN:DAYLIGHT",
+            "DTSTART:20070311T020000",
+            "TZOFFSETFROM:-0500",
+            "TZOFFSETTO:-0400",
+            "TZNAME:EDT",
+            "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU",
+            "END:DAYLIGHT",
+            "END:VTIMEZONE",
+            "END:VCALENDAR",
+            "",
+        ]
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert len(cal.timezones) == 1
+    ics_tz = IcsTimezoneInfo.from_timezone(cal.timezones[0])
+
+    # Before the 2006 April DST onset: still EST (-05:00).
+    mar_2006 = datetime.datetime(2006, 3, 20, 12, 0, tzinfo=ics_tz)
+    assert mar_2006.utcoffset() == datetime.timedelta(hours=-5)
+    assert mar_2006.dst() == datetime.timedelta(0)
+
+    # After the 2006 April DST onset (inclusive of UNTIL=20060402T070000Z): EDT (-04:00).
+    apr_2006 = datetime.datetime(2006, 4, 10, 12, 0, tzinfo=ics_tz)
+    assert apr_2006.utcoffset() == datetime.timedelta(hours=-4)
+    assert apr_2006.dst() == datetime.timedelta(hours=1)
+
+    # After the 2007 March DST rule takes over: March 20 is now EDT (-04:00).
+    mar_2007 = datetime.datetime(2007, 3, 20, 12, 0, tzinfo=ics_tz)
+    assert mar_2007.utcoffset() == datetime.timedelta(hours=-4)
+    assert mar_2007.dst() == datetime.timedelta(hours=1)
+
+
 # ---------------------------------------------------------------------------
 # 4. RFC 8536 live spec compliance (I-W-013 & I-W-014)
 # ---------------------------------------------------------------------------
