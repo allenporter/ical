@@ -1313,10 +1313,11 @@ class TodoStore(GenericStore[Todo]):
     ):
         """Initialize the TodoStore.
 
-        `tzinfo` is used when synthesizing a missing `dtstart` for an undated
-        todo (defaulting to the host local timezone). Fixed-offset
-        `datetime.timezone` values are normalized to `datetime.UTC` so the
-        synthesized `dtstart` can be encoded without a `VTIMEZONE`.
+        `tzinfo` (defaulting to the host local timezone) is used when
+        synthesizing a missing `dtstart` for an undated todo and by
+        `todo_list()` when `dtstart` is omitted or naive. Fixed-offset
+        `datetime.timezone` values are normalized to `datetime.UTC` when
+        synthesizing `dtstart` so it can be encoded without a `VTIMEZONE`.
 
         Set `synthesize_dtstart=False` to preserve undated and `DUE`-only
         todos without automatically filling in `dtstart`.
@@ -1333,6 +1334,7 @@ class TodoStore(GenericStore[Todo]):
     def todo_list(self, dtstart: datetime.datetime | None = None) -> Iterable[Todo]:
         """Return a list of all todos on the calendar.
 
-        This view accounts for recurring todos.
+        This view accounts for recurring todos. When `dtstart` is omitted or
+        naive, the store's `tzinfo` is used to determine the reference time.
         """
         return todo_list_view(self._calendar.todos, dtstart, tzinfo=self._tzinfo)

@@ -62,6 +62,7 @@ from .util import (
     dtstamp_factory,
     elapsed_duration,
     normalize_datetime,
+    resolve_dst_gap,
     to_utc,
     uid_factory,
     local_timezone,
@@ -478,7 +479,9 @@ class Todo(ComponentModel):
                 due,
                 dtstart,
             )
-            self._set_field_unvalidated("dtstart", due - datetime.timedelta(days=1))
+            self._set_field_unvalidated(
+                "dtstart", resolve_dst_gap(due - datetime.timedelta(days=1))
+            )
         return self
 
     _validate_until_dtstart = model_validator(mode="after")(validate_until_dtstart)
