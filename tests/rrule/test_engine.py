@@ -862,3 +862,205 @@ def test_iter_from_rejects_tz_mismatch() -> None:
     )
     with pytest.raises(TypeError, match="timezone-aware cutoff"):
         list(naive.iter_from(datetime.datetime(2025, 1, 3, 9, 0, tzinfo=UTC)))
+
+
+def test_aware_dst_minutely_and_secondly() -> None:
+    """Aware MINUTELY and SECONDLY rules step in UTC across DST fall-back."""
+    dtstart = datetime.datetime(2025, 11, 2, 1, 58, 0, tzinfo=NY)
+    minutely = NativeRuleIterable(
+        Frequency.MINUTELY, dtstart, by_second=(0, 30), count=6
+    )
+    assert [dt.isoformat() for dt in minutely] == [
+        "2025-11-02T01:58:00-04:00",
+        "2025-11-02T01:58:30-04:00",
+        "2025-11-02T01:59:00-04:00",
+        "2025-11-02T01:59:30-04:00",
+        "2025-11-02T01:00:00-05:00",
+        "2025-11-02T01:00:30-05:00",
+    ]
+
+    secondly = NativeRuleIterable(
+        Frequency.SECONDLY,
+        datetime.datetime(2025, 11, 2, 1, 59, 58, tzinfo=NY),
+        by_second=(0, 58, 59),
+        count=3,
+    )
+    assert [dt.isoformat() for dt in secondly] == [
+        "2025-11-02T01:59:58-04:00",
+        "2025-11-02T01:59:59-04:00",
+        "2025-11-02T01:00:00-05:00",
+    ]
+
+
+def test_lord_howe_hourly_byminute_across_30min_transition() -> None:
+    """HOURLY;BYMINUTE aligns local minutes across Australia/Lord_Howe's 30-min DST."""
+    dtstart = datetime.datetime(2025, 4, 6, 1, 15, tzinfo=LORD_HOWE)
+    engine = NativeRuleIterable(Frequency.HOURLY, dtstart, by_minute=(15, 45), count=6)
+    assert [dt.isoformat() for dt in engine] == [
+        "2025-04-06T01:15:00+11:00",
+        "2025-04-06T01:45:00+11:00",
+        "2025-04-06T01:45:00+10:30",
+        "2025-04-06T02:15:00+10:30",
+        "2025-04-06T02:45:00+10:30",
+        "2025-04-06T03:15:00+10:30",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("dtstart", "cutoff", "expected"),
+    [
+        (
+            datetime.date(2025, 1, 1),
+            datetime.datetime(2025, 1, 6, 0, 0),
+            [datetime.date(2025, 1, 4), datetime.date(2025, 1, 5)],
+        ),
+        (
+            datetime.datetime(2025, 1, 1, 9, 0),
+            datetime.datetime(2025, 1, 6, 0, 0),
+            [
+                datetime.datetime(2025, 1, 4, 9, 0),
+                datetime.datetime(2025, 1, 5, 9, 0),
+            ],
+        ),
+        (
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=UTC),
+            datetime.datetime(2025, 1, 6, 0, 0, tzinfo=UTC),
+            [
+                datetime.datetime(2025, 1, 4, 9, 0, tzinfo=UTC),
+                datetime.datetime(2025, 1, 5, 9, 0, tzinfo=UTC),
+            ],
+        ),
+        (
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=UTC),
+            datetime.datetime(2025, 1, 6, 0, 0),
+            [datetime.datetime(2025, 1, d, 9, 0, tzinfo=UTC) for d in range(1, 6)],
+        ),
+        (
+            datetime.date(2025, 1, 1),
+            datetime.datetime.min,
+            [datetime.date(2025, 1, d) for d in range(1, 6)],
+        ),
+    ],
+    ids=["date", "naive", "aware", "naive-cutoff-on-aware", "min-overflow"],
+)
+def test_iter_after_modes(
+    dtstart: datetime.date | datetime.datetime,
+    cutoff: datetime.datetime,
+    expected: list[datetime.date | datetime.datetime],
+) -> None:
+    """`iter_after` fast-forwards across date, naive, aware, and boundary cutoffs."""
+    engine = NativeRuleIterable(Frequency.DAILY, dtstart, count=5)
+    assert list(engine.iter_after(cutoff)) == expected
+
+
+@pytest.mark.parametrize(
+    ("freq", "dtstart", "by_week_no", "by_weekday", "expected"),
+    [
+        (
+            Frequency.YEARLY,
+            datetime.date(9999, 12, 27),
+            (52,),
+            (WeekdayValue(Weekday.MONDAY),),
+            [datetime.date(9999, 12, 27)],
+        ),
+        (
+            Frequency.MONTHLY,
+            datetime.date(9999, 12, 1),
+            (),
+            (),
+            [datetime.date(9999, 12, 1)],
+        ),
+        (
+            Frequency.WEEKLY,
+            datetime.date(9999, 12, 27),
+            (),
+            (),
+            [datetime.date(9999, 12, 27)],
+        ),
+    ],
+    ids=["yearly-maxyear", "monthly-maxyear", "weekly-maxyear"],
+)
+def test_maxyear_overflow_terminates_cleanly(
+    freq: Frequency,
+    dtstart: datetime.date,
+    by_week_no: tuple[int, ...],
+    by_weekday: tuple[WeekdayValue, ...],
+    expected: list[datetime.date],
+) -> None:
+    """Rules reaching datetime.MAXYEAR terminate cleanly instead of raising OverflowError."""
+    engine = NativeRuleIterable(
+        freq, dtstart, count=5, by_week_no=by_week_no, by_weekday=by_weekday
+    )
+    assert list(engine) == expected
+
+
+@pytest.mark.parametrize(
+    ("dtstart", "rule"),
+    [
+        (
+            datetime.date(2025, 1, 1),
+            Recur(freq=Frequency.YEARLY, by_week_no=[1, 20], by_month=[5], count=3),
+        ),
+        (
+            datetime.date(2025, 1, 1),
+            Recur(freq=Frequency.YEARLY, by_year_day=[1, 100], by_month=[4], count=3),
+        ),
+        (
+            datetime.date(2025, 1, 1),
+            Recur(
+                freq=Frequency.MONTHLY, by_month=[3, 6], by_year_day=[60, 152], count=3
+            ),
+        ),
+        (
+            datetime.date(2025, 1, 1),
+            Recur(
+                freq=Frequency.WEEKLY, by_month=[1, 3], by_month_day=[1, 15], count=3
+            ),
+        ),
+        (
+            datetime.datetime(2025, 1, 1, 9, 0, 0),
+            Recur(freq=Frequency.SECONDLY, by_second=[0, 5], count=3),
+        ),
+    ],
+    ids=[
+        "yearly-byweekno-bymonth",
+        "yearly-byyearday-bymonth",
+        "monthly-bymonth-byyearday",
+        "weekly-bymonth-bymonthday",
+        "secondly-bysecond",
+    ],
+)
+def test_combined_bypart_filters_match_dateutil(
+    dtstart: datetime.date | datetime.datetime,
+    rule: Recur,
+) -> None:
+    """Combined BY* filter intersections match dateutil.rrule."""
+    assert _native_expand(rule, dtstart, limit=10) == _dateutil_expand(
+        rule, dtstart, limit=10
+    )
+
+
+def test_bound_coercion_empty_rules_and_repr() -> None:
+    """Empty bounds, date-on-datetime coercion, MonthValue, and repr behave cleanly."""
+    dtstart = datetime.datetime(2025, 3, 1, 9, 0)
+    assert list(NativeRuleIterable(Frequency.DAILY, dtstart, count=0)) == []
+    assert (
+        list(
+            NativeRuleIterable(
+                Frequency.DAILY, dtstart, until=datetime.datetime(2025, 2, 1, 9, 0)
+            )
+        )
+        == []
+    )
+    engine = NativeRuleIterable(
+        Frequency.MONTHLY,
+        dtstart,
+        by_month=(MonthValue(3),),
+        count=2,
+    )
+    assert list(engine.iter_from(datetime.date(2025, 1, 1))) == [
+        datetime.datetime(2025, 3, 1, 9, 0),
+        datetime.datetime(2026, 3, 1, 9, 0),
+    ]
+    assert list(engine.iter_from(datetime.datetime(2030, 1, 1, 0, 0))) == []
+    assert "NativeRuleIterable(freq='MONTHLY'" in repr(engine)

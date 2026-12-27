@@ -191,12 +191,10 @@ def _apply_setpos(values: Sequence[_T], by_setpos: Sequence[int]) -> list[_T]:
 
 def _resolve_local_datetime(
     naive: datetime.datetime,
-    tz: datetime.tzinfo | None,
+    tz: datetime.tzinfo,
     dtstart_fold1: datetime.datetime | None,
 ) -> datetime.datetime:
     """Attach `tz` with RFC 5545 §3.3.5 gap resolution and `dtstart.fold=1` preservation."""
-    if tz is None:
-        return naive
     if isinstance(tz, datetime.timezone):
         return naive.replace(tzinfo=tz)
     resolved = resolve_dst_gap(naive.replace(tzinfo=tz, fold=0))
@@ -333,11 +331,12 @@ class NativeRuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
         self._week0_ord = (
             self._start_date.toordinal() - (self._start_date.weekday() - self._wkst) % 7
         )
-        week_wds = (
-            self._by_weekday_ints
-            if self._by_weekday
-            else frozenset({self._start_date.weekday()})
-        )
+        if self._by_weekday:
+            week_wds: Sequence[int] | frozenset[int] = self._by_weekday_ints
+        elif self._by_month_day or self._by_year_day:
+            week_wds = range(7)
+        else:
+            week_wds = (self._start_date.weekday(),)
         self._week_offsets: tuple[int, ...] = tuple(
             sorted((w - self._wkst) % 7 for w in week_wds)
         )
