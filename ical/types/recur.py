@@ -54,7 +54,7 @@ from pydantic import (
 from pydantic_core import CoreSchema, core_schema
 
 from ical.exceptions import CalendarParseError
-from ical.parse_context import get_parse_context
+from ical.parse_context import ParseContext, get_parse_context
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.rrule import (
     Frequency,
@@ -108,6 +108,79 @@ def _parse_inline_recurrence_id(value: str) -> ParsedProperty | None:
     if ":" not in value or "=" not in value.split(":", 1)[0]:
         return None
     return ParsedProperty.from_ics(f"RECURRENCE-ID;{value}")
+
+
+def _is_utc_datetime_str(raw_str: str) -> bool:
+    """Return True if raw_str is an ICS UTC DATE-TIME string."""
+    return raw_str.endswith("Z") and DATETIME_REGEX.fullmatch(raw_str) is not None
+
+
+def _recurrence_id_from_datetime(value: datetime.datetime) -> RecurrenceId:
+    """Build a RecurrenceId from a datetime, preserving its timezone or UTC fold."""
+    encoded = DateTimeEncoder.__encode_property_json__(value)
+    if isinstance(encoded, dict):
+        return RecurrenceId(encoded["VALUE"], tzinfo=value.tzinfo)
+    # DateTimeEncoder emits UTC "Z" for UTC and ambiguous fold=1 datetimes.
+    tzinfo = datetime.UTC if encoded.endswith("Z") else value.tzinfo
+    return RecurrenceId(encoded, tzinfo=tzinfo)
+
+
+def _resolve_recurrence_id_tzid(
+    raw_tz: str, ctx: ParseContext
+) -> datetime.tzinfo | None:
+    """Resolve a RECURRENCE-ID TZID parameter from the parse context or TZIF."""
+    if (ctx_tz := ctx.tzinfos.get(raw_tz)) is not None:
+        return ctx_tz
+    try:
+        return timezoneinfo.resolve_tzinfo(
+            raw_tz,
+            allow_invalid=bool(ctx.compat.allow_invalid_timezones),
+            extended=bool(ctx.compat.extended_timezones),
+        )
+    except timezoneinfo.TimezoneInfoError:
+        _LOGGER.warning("RecurrenceId: unrecognised TZID '%s', ignoring", raw_tz)
+        return None
+
+
+def _recurrence_id_from_property(prop: ParsedProperty) -> RecurrenceId:
+    """Build a RecurrenceId from a ParsedProperty, preserving TZID and RANGE."""
+    raw_str = prop.value
+    ctx = get_parse_context()
+    tzinfo: datetime.tzinfo | None = None
+    range_val = Range.NONE
+    has_tzid = False
+    for param in prop.params or []:
+        param_name = param.name.upper()
+        if param_name == "TZID" and param.values:
+            has_tzid = True
+            if (
+                resolved := _resolve_recurrence_id_tzid(param.values[0], ctx)
+            ) is not None:
+                tzinfo = resolved
+        elif (
+            param_name == "RANGE"
+            and param.values
+            and any(v.upper() == "THISANDFUTURE" for v in param.values)
+        ):
+            range_val = Range.THIS_AND_FUTURE
+
+    if (
+        not has_tzid
+        and tzinfo is None
+        and ctx.default_tzinfo is not None
+        and prop.name.lower() == "recurrence-id"
+        and DATETIME_REGEX.fullmatch(raw_str)
+        and not raw_str.endswith("Z")
+    ):
+        tzinfo = ctx.default_tzinfo
+    elif tzinfo is None and _is_utc_datetime_str(raw_str):
+        tzinfo = datetime.UTC
+
+    # The string value is always the plain ICS datetime without TZID
+    # (e.g. "20250511T020000") for backward compatibility. The timezone
+    # is accessible via the .tzinfo attribute. Unparsable values are
+    # stored as-is.
+    return RecurrenceId(raw_str, tzinfo=tzinfo, range=range_val)
 
 
 @DATA_TYPE.register(disable_value_param=True)
@@ -245,93 +318,30 @@ class RecurrenceId(str):
         """Parse a recurrence-id property value, preserving TZID and RANGE params."""
         # When Pydantic's before-validator runs after ComponentModel._parse_component
         # has already invoked this method directly (via DATA_TYPE.parse_field), the
-        # value will already be a fully-populated RecurrenceId.  Pass it through
+        # value will already be a fully-populated RecurrenceId. Pass it through
         # unchanged so that tzinfo/range metadata is not lost.
         if isinstance(value, RecurrenceId):
             return value
-
-        tzinfo: datetime.tzinfo | None = None
-        range_val: Range = Range.NONE
-
-        # Handle datetime/date objects directly (e.g. from RecurrenceId.from_value).
-        # Convert to the canonical ICS string first; datetime must be checked before date
-        # since datetime is a subclass of date.
+        # Check datetime before date since datetime is a subclass of date.
         if isinstance(value, datetime.datetime):
-            encoded = DateTimeEncoder.__encode_property_json__(value)
-            if isinstance(encoded, dict):
-                raw_str = encoded["VALUE"]
-                tzinfo = value.tzinfo
-            else:
-                raw_str = encoded
-                # DateTimeEncoder emits UTC "Z" for UTC and ambiguous fold=1 datetimes.
-                tzinfo = datetime.UTC if raw_str.endswith("Z") else value.tzinfo
-        elif isinstance(value, datetime.date):
-            raw_str = DateEncoder.__encode_property_json__(value)
-        elif isinstance(value, ParsedProperty):
-            raw_str = value.value
-        elif isinstance(value, str):
+            return _recurrence_id_from_datetime(value)
+        if isinstance(value, datetime.date):
+            return RecurrenceId(DateEncoder.__encode_property_json__(value))
+        if isinstance(value, ParsedProperty):
+            return _recurrence_id_from_property(value)
+        if isinstance(value, str):
             try:
                 parsed_prop = _parse_inline_recurrence_id(value)
             except CalendarParseError:
                 parsed_prop = None
             if parsed_prop is not None:
-                value = parsed_prop
-                raw_str = parsed_prop.value
-            else:
-                raw_str = value
+                return _recurrence_id_from_property(parsed_prop)
+            raw_str = value
         else:
             raw_str = str(value)
 
-        if isinstance(value, ParsedProperty):
-            ctx = get_parse_context()
-            has_tzid = False
-            # Extract TZID and RANGE from property parameters before discarding them.
-            for param in value.params or []:
-                if param.name.upper() == "TZID" and param.values:
-                    has_tzid = True
-                    raw_tz = param.values[0]
-                    if (ctx_tz := ctx.tzinfos.get(raw_tz)) is not None:
-                        tzinfo = ctx_tz
-                    else:
-                        try:
-                            tzinfo = timezoneinfo.resolve_tzinfo(
-                                raw_tz,
-                                allow_invalid=bool(ctx.compat.allow_invalid_timezones),
-                                extended=bool(ctx.compat.extended_timezones),
-                            )
-                        except timezoneinfo.TimezoneInfoError:
-                            _LOGGER.warning(
-                                "RecurrenceId: unrecognised TZID '%s', ignoring", raw_tz
-                            )
-                elif (
-                    param.name.upper() == "RANGE"
-                    and param.values
-                    and any(v.upper() == "THISANDFUTURE" for v in param.values)
-                ):
-                    range_val = Range.THIS_AND_FUTURE
-
-            if (
-                not has_tzid
-                and tzinfo is None
-                and ctx.default_tzinfo is not None
-                and value.name.lower() == "recurrence-id"
-                and DATETIME_REGEX.fullmatch(raw_str)
-                and not raw_str.endswith("Z")
-            ):
-                tzinfo = ctx.default_tzinfo
-
-        if (
-            tzinfo is None
-            and raw_str.endswith("Z")
-            and DATETIME_REGEX.fullmatch(raw_str)
-        ):
-            tzinfo = datetime.UTC
-
-        # The string value is always the plain ICS datetime without TZID
-        # (e.g. "20250511T020000") for backward compatibility.  The timezone
-        # is accessible via the .tzinfo attribute.  Unparsable values are
-        # stored as-is.
-        return RecurrenceId(raw_str, tzinfo=tzinfo, range=range_val)
+        tzinfo = datetime.UTC if _is_utc_datetime_str(raw_str) else None
+        return RecurrenceId(raw_str, tzinfo=tzinfo)
 
     @classmethod
     def __get_pydantic_core_schema__(
