@@ -21,7 +21,11 @@ from .abnf import (
     parse_component_tree,
     walk_component_properties,
 )
-from .wire import WirePair
+from .wire import (
+    WirePair,
+    props_by_name as _props_by_name,
+    single_param_value as _single_param_value,
+)
 
 _IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
 _URI_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:\S+$")
@@ -39,30 +43,6 @@ _COLOR_COMPONENTS = frozenset({"VEVENT", "VTODO", "VJOURNAL"})
 _UID_COMPONENTS = frozenset({"VCALENDAR", "VEVENT", "VTODO", "VJOURNAL"})
 _IMAGE_COMPONENTS = frozenset({"VCALENDAR", "VEVENT", "VTODO", "VJOURNAL"})
 _CONFERENCE_COMPONENTS = frozenset({"VEVENT", "VTODO"})
-
-
-def _props_by_name(node: ComponentNode) -> dict[str, list[AbnfProperty]]:
-    grouped: dict[str, list[AbnfProperty]] = {}
-    for prop in node.props:
-        grouped.setdefault(prop.name, []).append(prop)
-    return grouped
-
-
-def _single_param_value(
-    prop: AbnfProperty, name: str, prop_path: str
-) -> tuple[str | None, list[str]]:
-    """Return the single value of a non-repeatable parameter, reporting duplicates."""
-    target = name.upper()
-    matches = [param for param in prop.params if param.name.upper() == target]
-    if not matches:
-        return None, []
-    if len(matches) > 1:
-        return None, [f"{prop_path}: parameter {target} must not occur more than once"]
-    if len(matches[0].values) != 1:
-        return None, [
-            f"{prop_path}: parameter {target} must have a single value, got {matches[0].values!r}"
-        ]
-    return matches[0].values[0], []
 
 
 def _multi_value_single_param(
