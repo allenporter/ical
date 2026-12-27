@@ -1744,3 +1744,353 @@ def test_strict_uid_composes_with_allow_partial_parse(
     assert [e.summary for e in cal.timeline] == ["Valid Event"]
     assert "UID is required" in caplog.text
     assert "UID must not be empty" in caplog.text
+
+
+_NY_VTIMEZONE = (
+    "BEGIN:VTIMEZONE\n"
+    "TZID:America/New_York\n"
+    "BEGIN:STANDARD\n"
+    "DTSTART:19701101T020000\n"
+    "TZOFFSETFROM:-0400\n"
+    "TZOFFSETTO:-0500\n"
+    "TZNAME:EST\n"
+    "END:STANDARD\n"
+    "END:VTIMEZONE\n"
+)
+
+_BERLIN_VTIMEZONE = (
+    "BEGIN:VTIMEZONE\n"
+    "TZID:Europe/Berlin\n"
+    "BEGIN:STANDARD\n"
+    "DTSTART:19701025T030000\n"
+    "TZOFFSETFROM:+0200\n"
+    "TZOFFSETTO:+0100\n"
+    "TZNAME:CET\n"
+    "END:STANDARD\n"
+    "END:VTIMEZONE\n"
+)
+
+
+def _wrap_vcalendar(body: str, header: str = "") -> str:
+    return (
+        "BEGIN:VCALENDAR\n"
+        "PRODID:-//example//1.2.3\n"
+        "VERSION:2.0\n"
+        f"{header}"
+        f"{body}"
+        "END:VCALENDAR\n"
+    )
+
+
+def test_default_parsing_allows_missing_vtimezone_for_iana_tzid() -> None:
+    """Default mode (allow_missing_vtimezone=True) resolves IANA TZID without VTIMEZONE."""
+    ics = _wrap_vcalendar(
+        "BEGIN:VEVENT\nUID:ny-1\nDTSTART;TZID=America/New_York:20260115T090000\n"
+        "DTEND;TZID=America/New_York:20260115T100000\nSUMMARY:NY Meeting\nEND:VEVENT\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.summary for e in cal.timeline] == ["NY Meeting"]
+    assert isinstance(cal.events[0].start, datetime.datetime)
+    assert str(cal.events[0].start.tzinfo) == "America/New_York"
+    assert cal.timezones == []
+
+
+@pytest.mark.parametrize(
+    ("ics", "expected_summary", "expected_tz", "expected_vtz_ids"),
+    [
+        pytest.param(
+            _wrap_vcalendar(
+                "BEGIN:VEVENT\nUID:u1\nDTSTART:20260115T140000Z\n"
+                "DTEND:20260115T150000Z\nSUMMARY:UTC\nEND:VEVENT\n"
+            ),
+            "UTC",
+            "UTC",
+            [],
+            id="utc",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                "BEGIN:VEVENT\nUID:f1\nDTSTART:20260115T090000\n"
+                "DTEND:20260115T100000\nSUMMARY:Floating\nEND:VEVENT\n"
+            ),
+            "Floating",
+            None,
+            [],
+            id="floating",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                "BEGIN:VEVENT\nUID:d1\nDTSTART;VALUE=DATE:20260115\n"
+                "DTEND;VALUE=DATE:20260116\nSUMMARY:All Day\nEND:VEVENT\n"
+            ),
+            "All Day",
+            None,
+            [],
+            id="value-date",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                "BEGIN:VEVENT\nUID:xwr1\nDTSTART:20260115T090000\n"
+                "DTEND:20260115T100000\nSUMMARY:XWR\nEND:VEVENT\n",
+                header="X-WR-TIMEZONE:America/New_York\n",
+            ),
+            "XWR",
+            "America/New_York",
+            ["America/New_York"],
+            id="x-wr-timezone-floating",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                f"{_NY_VTIMEZONE}BEGIN:VEVENT\nUID:ny1\n"
+                "DTSTART;TZID=America/New_York:20260115T090000\n"
+                "DTEND;TZID=America/New_York:20260115T100000\nSUMMARY:NY\nEND:VEVENT\n"
+            ),
+            "NY",
+            "America/New_York",
+            ["America/New_York"],
+            id="matching-iana-vtimezone",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                "BEGIN:VTIMEZONE\nTZID:Custom/MyZone\nBEGIN:STANDARD\n"
+                "DTSTART:19700101T000000\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0200\n"
+                "TZNAME:CST\nEND:STANDARD\nEND:VTIMEZONE\n"
+                "BEGIN:VEVENT\nUID:c1\nDTSTART;TZID=Custom/MyZone:20260115T090000\n"
+                "DTEND;TZID=Custom/MyZone:20260115T100000\nSUMMARY:Custom\nEND:VEVENT\n"
+            ),
+            "Custom",
+            "Custom/MyZone",
+            ["Custom/MyZone"],
+            id="matching-custom-vtimezone",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                f"{_NY_VTIMEZONE}BEGIN:VEVENT\nUID:unused1\nDTSTART:20260115T140000Z\n"
+                "DTEND:20260115T150000Z\nSUMMARY:Unused TZ\nEND:VEVENT\n"
+            ),
+            "Unused TZ",
+            "UTC",
+            ["America/New_York"],
+            id="unused-unique-vtimezone",
+        ),
+    ],
+)
+def test_strict_vtimezone_accepts_valid_calendars(
+    ics: str,
+    expected_summary: str,
+    expected_tz: str | None,
+    expected_vtz_ids: list[str],
+) -> None:
+    """allow_missing_vtimezone=False accepts valid TZID/VTIMEZONE, UTC, floating, and DATE events."""
+    with with_compat_options(CompatOptions(allow_missing_vtimezone=False)):
+        cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.summary for e in cal.timeline] == [expected_summary]
+    assert [tz.tz_id for tz in cal.timezones] == expected_vtz_ids
+    start = cal.events[0].start
+    actual_tz = (
+        str(start.tzinfo)
+        if isinstance(start, datetime.datetime) and start.tzinfo is not None
+        else None
+    )
+    assert actual_tz == expected_tz
+
+
+@pytest.mark.parametrize(
+    ("ics", "match"),
+    [
+        pytest.param(
+            _wrap_vcalendar(
+                "BEGIN:VEVENT\nUID:m1\n"
+                "DTSTART;TZID=America/New_York:20260115T090000\nEND:VEVENT\n"
+            ),
+            "Missing VTIMEZONE for referenced TZID\\(s\\): America/New_York",
+            id="missing-iana-vtimezone",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                f"{_BERLIN_VTIMEZONE}BEGIN:VEVENT\nUID:w1\n"
+                "DTSTART;TZID=America/New_York:20260115T090000\nEND:VEVENT\n"
+            ),
+            "Missing VTIMEZONE for referenced TZID\\(s\\): America/New_York",
+            id="wrong-vtimezone",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                "BEGIN:VEVENT\nUID:xwr-mask\n"
+                "DTSTART;TZID=America/New_York:20260115T090000\nEND:VEVENT\n",
+                header="X-WR-TIMEZONE:America/New_York\n",
+            ),
+            "Missing VTIMEZONE for referenced TZID\\(s\\): America/New_York",
+            id="x-wr-timezone-does-not-mask-missing-vtimezone",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                f"{_NY_VTIMEZONE}BEGIN:VEVENT\nUID:case1\n"
+                "DTSTART;TZID=america/new_york:20260115T090000\nEND:VEVENT\n"
+            ),
+            "Missing VTIMEZONE for referenced TZID\\(s\\): america/new_york",
+            id="case-sensitive-tzid-mismatch",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                "BEGIN:VEVENT\nUID:ex1\nDTSTART:20260115T140000Z\n"
+                "RRULE:FREQ=DAILY;COUNT=3\n"
+                "EXDATE;TZID=America/New_York:20260116T090000\nEND:VEVENT\n"
+            ),
+            "Missing VTIMEZONE for referenced TZID\\(s\\): America/New_York",
+            id="missing-vtimezone-on-exdate",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                "BEGIN:VTODO\nUID:t1\nDUE;TZID=America/New_York:20260115T090000\nEND:VTODO\n"
+            ),
+            "Missing VTIMEZONE for referenced TZID\\(s\\): America/New_York",
+            id="missing-vtimezone-on-vtodo-due",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                "BEGIN:X-CUSTOM\nX-START;TZID=America/New_York:20260115T090000\nEND:X-CUSTOM\n"
+            ),
+            "Missing VTIMEZONE for referenced TZID\\(s\\): America/New_York",
+            id="missing-vtimezone-in-x-component",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                f"{_NY_VTIMEZONE}{_BERLIN_VTIMEZONE}BEGIN:VEVENT\nUID:dup-param\n"
+                "DTSTART;TZID=America/New_York;TZID=Europe/Berlin:20260115T090000\nEND:VEVENT\n"
+            ),
+            "Property DTSTART must not specify multiple TZID parameters",
+            id="duplicate-tzid-param-both-defined",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                f"{_NY_VTIMEZONE}{_BERLIN_VTIMEZONE}BEGIN:VEVENT\nUID:mv-param\n"
+                "DTSTART;TZID=America/New_York,Europe/Berlin:20260115T090000\nEND:VEVENT\n"
+            ),
+            "TZID parameter must specify a single non-empty value",
+            id="multivalued-tzid-param-both-defined",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                'BEGIN:VEVENT\nUID:ws-param\nDTSTART;TZID="   ":20260115T090000\nEND:VEVENT\n'
+            ),
+            "TZID parameter must specify a single non-empty value",
+            id="whitespace-tzid-parameter",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                f"{_NY_VTIMEZONE}{_NY_VTIMEZONE}"
+                "BEGIN:VEVENT\nUID:dup1\nDTSTART:20260115T140000Z\nEND:VEVENT\n"
+            ),
+            "Duplicate VTIMEZONE for TZID 'America/New_York'",
+            id="duplicate-vtimezone",
+        ),
+        pytest.param(
+            _wrap_vcalendar("BEGIN:VTIMEZONE\nEND:VTIMEZONE\n"),
+            "VTIMEZONE must specify exactly one non-empty TZID",
+            id="vtimezone-missing-tzid",
+        ),
+        pytest.param(
+            _wrap_vcalendar("BEGIN:VTIMEZONE\nTZID:   \nEND:VTIMEZONE\n"),
+            "VTIMEZONE must specify exactly one non-empty TZID",
+            id="vtimezone-whitespace-tzid",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                "BEGIN:VTIMEZONE\nTZID:America/New_York\nTZID:Europe/Berlin\nEND:VTIMEZONE\n"
+            ),
+            "VTIMEZONE must specify exactly one non-empty TZID",
+            id="vtimezone-duplicate-tzid-property",
+        ),
+        pytest.param(
+            _wrap_vcalendar(
+                "BEGIN:VEVENT\nUID:two-missing\n"
+                "DTSTART;TZID=Zeta/Two:20260115T090000\n"
+                "DTEND;TZID=Alpha/One:20260115T100000\nEND:VEVENT\n"
+            ),
+            "Missing VTIMEZONE for referenced TZID\\(s\\): Alpha/One, Zeta/Two",
+            id="multiple-missing-tzids-sorted",
+        ),
+    ],
+)
+def test_strict_vtimezone_rejects_invalid_vtimezone_and_tzid(
+    ics: str, match: str
+) -> None:
+    """allow_missing_vtimezone=False rejects missing, empty, duplicate, and multi-valued VTIMEZONE/TZID."""
+    with (
+        pytest.raises(CalendarParseError, match=match),
+        with_compat_options(CompatOptions(allow_missing_vtimezone=False)),
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_strict_preset_enforces_and_allows_opting_out_of_vtimezone() -> None:
+    """CompatOptions.strict() enforces VTIMEZONE-per-TZID and can opt out individually."""
+    ics = _wrap_vcalendar(
+        "BEGIN:VEVENT\nUID:opt-out\n"
+        "DTSTART;TZID=America/New_York:20260115T090000\n"
+        "DTEND;TZID=America/New_York:20260115T100000\n"
+        "SUMMARY:Opt Out\nEND:VEVENT\n"
+    )
+    with (
+        pytest.raises(
+            CalendarParseError,
+            match="Missing VTIMEZONE for referenced TZID\\(s\\): America/New_York",
+        ),
+        with_compat_options(CompatOptions.strict()),
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+    strict_without_vtz = CompatOptions.strict().merge(
+        CompatOptions(allow_missing_vtimezone=True)
+    )
+    with with_compat_options(strict_without_vtz):
+        cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.summary for e in cal.timeline] == ["Opt Out"]
+
+
+def test_strict_vtimezone_independent_of_lenient_stream() -> None:
+    """allow_missing_vtimezone=False enforces VTIMEZONE rules while stream leniency stays enabled."""
+    valid_with_vpoll = _wrap_vcalendar(
+        f"{_NY_VTIMEZONE}BEGIN:VPOLL\nEND:VPOLL\nBEGIN:VEVENT\nUID:p2\n"
+        "DTSTART;TZID=America/New_York:20260115T090000\n"
+        "DTEND;TZID=America/New_York:20260115T100000\n"
+        "SUMMARY:Lenient Stream\nEND:VEVENT\n"
+    )
+    with with_compat_options(CompatOptions(allow_missing_vtimezone=False)):
+        cal = IcsCalendarStream.calendar_from_ics(valid_with_vpoll)
+    assert [e.summary for e in cal.timeline] == ["Lenient Stream"]
+    assert [tz.tz_id for tz in cal.timezones] == ["America/New_York"]
+
+
+def test_strict_vtimezone_partial_parse_rejects_dropped_referenced_vtimezone() -> None:
+    """allow_partial_parse() cannot silently drop a VTIMEZONE referenced by a TZID."""
+    ics = _wrap_vcalendar(
+        "BEGIN:VTIMEZONE\nTZID:America/New_York\nEND:VTIMEZONE\n"
+        "BEGIN:VEVENT\nUID:p1\nDTSTART;TZID=America/New_York:20260115T090000\nEND:VEVENT\n"
+    )
+    with (
+        pytest.raises(
+            CalendarParseError,
+            match="Missing VTIMEZONE for referenced TZID\\(s\\): America/New_York",
+        ),
+        allow_partial_parse(),
+        with_compat_options(CompatOptions(allow_missing_vtimezone=False)),
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_strict_vtimezone_partial_parse_skips_dropped_unreferenced_vtimezone() -> None:
+    """allow_partial_parse() still skips a broken VTIMEZONE when no property references it."""
+    ics = _wrap_vcalendar(
+        f"{_NY_VTIMEZONE}BEGIN:VTIMEZONE\nTZID:Europe/Berlin\nEND:VTIMEZONE\n"
+        "BEGIN:VEVENT\nUID:p2\nDTSTART;TZID=America/New_York:20260115T090000\n"
+        "DTEND;TZID=America/New_York:20260115T100000\nSUMMARY:Kept\nEND:VEVENT\n"
+    )
+    with (
+        allow_partial_parse(),
+        with_compat_options(CompatOptions(allow_missing_vtimezone=False)),
+    ):
+        cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.summary for e in cal.timeline] == ["Kept"]
+    assert [tz.tz_id for tz in cal.timezones] == ["America/New_York"]

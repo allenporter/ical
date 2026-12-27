@@ -98,7 +98,11 @@ class CalendarStream(ComponentModel):
         `VERSION`, component-named properties, and unrecognized sub-components
         (other than valid top-level `VCALENDAR` `X-*` extension components),
         parse inside `with_compat_options(CompatOptions.strict())` or set
-        `CompatOptions(allow_lenient_stream=False)`.
+        `CompatOptions(allow_lenient_stream=False)`. Set
+        `CompatOptions(allow_missing_vtimezone=False)` (also included in
+        `CompatOptions.strict()`) to enforce RFC 5545 §3.2.19: each `TZID`
+        parameter must appear once with a single non-empty value backed by a
+        unique non-empty `VTIMEZONE`.
         """
         strict = not get_parse_context().compat.allow_lenient_stream
         components = parse_content(content)

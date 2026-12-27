@@ -62,6 +62,7 @@ The table below summarizes every flag in `ical.parse_context.CompatOptions` and 
 | `DATE-TIME` `DTSTART` with `DATE` `UNTIL` (`dtstart_until`) | Coerced by default | Legacy no-op (not set) | No difference between strict and compat mode |
 | Missing `UID` on `VEVENT`/`VTODO`/`VJOURNAL`/`VFREEBUSY` (`allow_missing_uid`) | Synthesizes a UUID by default (`True`) | Unchanged | Set to `False` (or use `CompatOptions.strict()`) to reject missing or blank `UID`s |
 | Empty stream, stray root, missing/non-`2.0` `VERSION`, or unknown sub-components (`allow_lenient_stream`) | Accepted by default (`True`) | Unchanged | Set to `False` (or use `CompatOptions.strict()`) to enforce strict RFC 5545 envelope and component rules |
+| Missing, duplicate, or empty `VTIMEZONE`/`TZID` definitions (`allow_missing_vtimezone`) | Accepted by default (`True`); unresolvable `TZID`s still fail unless `allow_invalid_timezones=True` | Unchanged | Set to `False` (or use `CompatOptions.strict()`) to require single non-empty `TZID` params with unique non-empty `VTIMEZONE`s before `X-WR-TIMEZONE` synthesis |
 
 ## How `ical.compat` Works
 
@@ -102,7 +103,7 @@ assert calendar.events[0].start.tzinfo is None
 
 Individual wrapper context managers also exist in `ical/compat/` (such as `enable_extended_timezones`, `enable_same_day_dtend_compat`, and `enable_duration_compat`) for callers that already import them.
 
-To disable every relaxation at once (including the two default-enabled flags, `allow_missing_uid` and `allow_lenient_stream`), pass `CompatOptions.strict()` to `with_compat_options()`:
+To disable every relaxation at once (including the three default-enabled flags, `allow_missing_uid`, `allow_lenient_stream`, and `allow_missing_vtimezone`), pass `CompatOptions.strict()` to `with_compat_options()`:
 
 ```python
 from ical.calendar_stream import IcsCalendarStream
@@ -191,7 +192,7 @@ Unknown or vendor-specific properties (such as `X-MICROSOFT-CDO-BUSYSTATUS` or `
 
 ### Missing `VTIMEZONE` With a Valid IANA `TZID`
 
-An event referencing a standard IANA timezone such as `TZID=America/New_York` without a `VTIMEZONE` component already resolves in strict mode via Python's `zoneinfo` and `tzdata`. You only need compatibility mode when the missing `VTIMEZONE` uses a non-IANA Windows name (`extended_timezones`) or an unrecognized custom identifier (`allow_invalid_timezones`).
+An event referencing a standard IANA timezone such as `TZID=America/New_York` without a `VTIMEZONE` component resolves in default mode (`allow_missing_vtimezone=True`) via Python's `zoneinfo` and `tzdata`. You only need compatibility mode when the missing `VTIMEZONE` uses a non-IANA Windows name (`extended_timezones`) or an unrecognized custom identifier (`allow_invalid_timezones`). To require matching `VTIMEZONE` components per RFC 5545 §3.2.19, set `allow_missing_vtimezone=False` or use `CompatOptions.strict()`.
 
 ### Other Patterns Supported in Strict Mode
 
