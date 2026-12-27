@@ -17,7 +17,7 @@ import enum
 import logging
 import operator
 from dataclasses import dataclass
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, ClassVar, Self
 from collections.abc import Iterable, Mapping
 
 from pydantic import (
@@ -242,6 +242,10 @@ class Timezone(ComponentModel):
 
     # Unknown or unsupported properties
     extras: list[ExtraProperty] = Field(default_factory=list)
+
+    _eq_ignored_private_attrs: ClassVar[frozenset[str]] = (
+        ComponentModel._eq_ignored_private_attrs | {"_year_transitions"}
+    )
 
     # Per-year cached UTC-ordered transitions `(utc_onset, transition)` covering
     # `[year - 1d, year + 1y + 1d)` so hot-path `utcoffset()`/`fromutc()` lookups
