@@ -210,7 +210,7 @@ def test_rrule_str() -> None:
     assert result.rule.dst_end.rrule_str == "FREQ=YEARLY;BYMONTH=11;BYDAY=1SU"
 
 
-@pytest.mark.parametrize("key", zoneinfo.available_timezones())
+@pytest.mark.parametrize("key", sorted(zoneinfo.available_timezones()))
 def test_all_zoneinfo(key: str) -> None:
     """Verify that all available timezones in the system have valid tzdata."""
     if key.startswith("System") or key == "localtime" or key in IGNORED_TIMEZONES:

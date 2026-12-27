@@ -7,8 +7,13 @@ cd "$(dirname "$0")/.."
 
 echo "==> Running tests..."
 
+args=("$@")
+if [ "$#" -eq 0 ]; then
+  args=(-n auto --maxprocesses=4 --dist loadscope)
+fi
+
 if command -v uv >/dev/null 2>&1; then
-  uv run pytest "$@"
+  uv run pytest "${args[@]}"
 else
-  pytest "$@"
+  pytest "${args[@]}"
 fi
