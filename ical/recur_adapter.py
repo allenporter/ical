@@ -33,7 +33,7 @@ from .event import Event
 from .todo import Todo
 from .journal import Journal
 from .timespan import Timespan
-from .util import elapsed_duration, try_to_utc
+from .util import elapsed_duration, is_ambiguous_fold1, try_to_utc
 
 
 ItemType = TypeVar("ItemType", bound="Event | Todo | Journal")
@@ -99,7 +99,13 @@ class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
             return dt in self._dates
         if dt.tzinfo is None:
             return dt in self._wall_times
-        if self._floating and dt.replace(tzinfo=None) in self._floating:
+        # RFC 5545 §3.3.5: a floating local time refers to the first
+        # occurrence (fold=0) on an ambiguous DST fall-back wall time.
+        if (
+            self._floating
+            and not is_ambiguous_fold1(dt)
+            and dt.replace(tzinfo=None) in self._floating
+        ):
             return True
         if self._instants and (utc := try_to_utc(dt)) is not None:
             return utc in self._instants

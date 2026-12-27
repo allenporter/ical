@@ -1229,19 +1229,11 @@ def test_control_rdate_period_without_shift_dt_preserves_span(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Issue #1075: RulesetIterable / as_rrule with aware dtstart and floating "
-        "exdate falls out of _InstantMergedRuleset into dateutil.rruleset and "
-        "raises RecurrenceError wrapping TypeError (naive vs aware comparison)."
-    ),
-)
 @given(tz=st.sampled_from(_CALLER_TIMEZONES))
-def test_xfail_1075_aware_dtstart_floating_exdate_raises_type_error(
+def test_aware_dtstart_floating_exdate_excludes_cleanly(
     tz: datetime.tzinfo,
 ) -> None:
-    """Aware dtstart with floating exdate in as_rrule must not raise TypeError/RecurrenceError."""
+    """Aware dtstart with floating exdate in as_rrule excludes without TypeError."""
     dtstart = datetime.datetime(2026, 6, 15, 9, 0, tzinfo=tz)
     floating_exdate = datetime.datetime(2026, 6, 16, 9, 0)
     recur = as_rrule(
@@ -1251,8 +1243,29 @@ def test_xfail_1075_aware_dtstart_floating_exdate_raises_type_error(
         dtstart,
     )
     assert recur is not None
-    occurrences = list(recur)
-    assert len(occurrences) == 2
+    assert list(recur) == [
+        datetime.datetime(2026, 6, 15, 9, 0, tzinfo=tz),
+        datetime.datetime(2026, 6, 17, 9, 0, tzinfo=tz),
+    ]
+
+
+def test_aware_dtstart_floating_exdate_fallback_preserves_fold1() -> None:
+    """Floating EXDATE on an ambiguous fall-back hour excludes only fold=0."""
+    dtstart = datetime.datetime(2026, 11, 1, 0, 30, tzinfo=NY)
+    recur = as_rrule(
+        Recur(freq=Frequency.HOURLY, count=4),
+        [],
+        [datetime.datetime(2026, 11, 1, 1, 30, fold=1)],
+        dtstart,
+    )
+    assert recur is not None
+    assert [
+        (dt.isoformat(), dt.fold) for dt in recur if isinstance(dt, datetime.datetime)
+    ] == [
+        ("2026-11-01T00:30:00-04:00", 0),
+        ("2026-11-01T01:30:00-05:00", 1),
+        ("2026-11-01T02:30:00-05:00", 0),
+    ]
 
 
 @given(tz=st.sampled_from(_CALLER_TIMEZONES))

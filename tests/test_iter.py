@@ -251,6 +251,16 @@ _UTC = datetime.UTC
                 datetime.datetime(2026, 10, 27, 16, 0, tzinfo=_UTC),
             ],
         ),
+        # Aware DTSTART with floating RDATE anchors RDATE to DTSTART's zone
+        (
+            datetime.datetime(2026, 9, 22, 12, 0, tzinfo=_NY),
+            [datetime.datetime(2026, 10, 27, 12, 0)],
+            [],
+            [
+                datetime.datetime(2026, 9, 22, 12, 0, tzinfo=_NY),
+                datetime.datetime(2026, 10, 27, 12, 0, tzinfo=_NY),
+            ],
+        ),
         # RDATE as a PERIOD
         (
             datetime.datetime(2026, 9, 22, 12, 0, tzinfo=_UTC),
@@ -275,6 +285,7 @@ _UTC = datetime.UTC
         "floating",
         "timezone-aware",
         "same-instant-other-timezone",
+        "aware-dtstart-floating-rdate",
         "period",
     ],
 )
@@ -297,10 +308,6 @@ def test_rdate_without_rrule_includes_dtstart(
     ("dtstart", "rdate"),
     [
         (
-            datetime.datetime(2026, 9, 22, 12, 0, tzinfo=_NY),
-            [datetime.datetime(2026, 10, 27, 12, 0)],
-        ),
-        (
             datetime.date(2026, 9, 22),
             [datetime.datetime(2026, 10, 27, 12, 0, tzinfo=_UTC)],
         ),
@@ -309,7 +316,7 @@ def test_rdate_without_rrule_includes_dtstart(
             [datetime.date(2026, 10, 27)],
         ),
     ],
-    ids=["aware-dtstart-floating-rdate", "date-dtstart", "date-rdate"],
+    ids=["date-dtstart", "date-rdate"],
 )
 def test_rdate_without_rrule_incomparable_dtstart(
     dtstart: datetime.datetime | datetime.date,
@@ -335,6 +342,37 @@ def test_exdate_only_excludes_the_matching_fold() -> None:
     rule = rrule.rrule(freq=rrule.DAILY, dtstart=first, count=1)
     dates = RulesetIterable(first, [rule], [second], [second])
     assert [dt.isoformat() for dt in dates] == [first.isoformat()]
+
+
+@pytest.mark.parametrize("exdate_fold", [0, 1], ids=["fold0", "fold1"])
+def test_aware_dtstart_floating_exdate_excludes_only_fold0(exdate_fold: int) -> None:
+    """Floating EXDATE on an aware series anchors to DTSTART's zone with fold=0."""
+    dtstart = datetime.datetime(2026, 11, 1, 0, 30, tzinfo=_NY)
+    recur = Recur.from_rrule("FREQ=HOURLY;COUNT=4")
+    floating_exdate = datetime.datetime(2026, 11, 1, 1, 30, fold=exdate_fold)
+    occurrences = list(
+        iter_rrule_mod.as_rrule(recur, [], [floating_exdate], dtstart) or ()
+    )
+    assert [
+        (dt.isoformat(), dt.fold)
+        for dt in occurrences
+        if isinstance(dt, datetime.datetime)
+    ] == [
+        ("2026-11-01T00:30:00-04:00", 0),
+        ("2026-11-01T01:30:00-05:00", 1),
+        ("2026-11-01T02:30:00-05:00", 0),
+    ]
+
+
+def test_aware_dtstart_floating_rdate_resolves_dst_gap() -> None:
+    """Floating RDATE anchored to an aware DTSTART resolves spring-forward gaps."""
+    dtstart = datetime.datetime(2026, 3, 7, 2, 30, tzinfo=_NY)
+    gap_rdate = datetime.datetime(2026, 3, 8, 2, 30)
+    occurrences = list(RulesetIterable(dtstart, [], [gap_rdate], []))
+    assert [dt.isoformat() for dt in occurrences] == [
+        "2026-03-07T02:30:00-05:00",
+        "2026-03-08T03:30:00-04:00",
+    ]
 
 
 @pytest.mark.parametrize(
