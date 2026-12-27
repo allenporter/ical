@@ -1588,29 +1588,58 @@ def test_modify_todo_due_without_dtstart(
     ("due", "expected_tz"),
     [
         (None, TZ),
-        ("2024-01-07T10:00:00Z", datetime.UTC),
-        ("2024-01-07T10:00:00-05:00", zoneinfo.ZoneInfo("America/New_York")),
+        (datetime.datetime(2024, 1, 7, 10, tzinfo=datetime.UTC), datetime.UTC),
+        (
+            datetime.datetime(
+                2024, 1, 7, 10, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            zoneinfo.ZoneInfo("America/New_York"),
+        ),
     ],
+    ids=["store", "utc-due", "zoned-due"],
 )
 def test_dtstart_timezone(
-    calendar: Calendar,
     todo_store: TodoStore,
-    due: str | None,
-    expected_tz: zoneinfo.ZoneInfo,
+    due: datetime.datetime | None,
+    expected_tz: datetime.tzinfo,
 ) -> None:
-    """Validate that a due date modification without updating dtstart will be repaired."""
-    # Create a recurring to-do item to wash the card every Saturday
+    """A synthesized start uses the due timezone, defaulting to the store timezone."""
+    todo_store.add(Todo(summary="Wash car", due=due))
+    (todo,) = todo_store.todo_list()
+    assert todo.due == due
+    assert isinstance(todo.dtstart, datetime.datetime)
+    assert todo.dtstart.tzinfo == expected_tz
+
+
+def test_todo_start_in_dst_gap(todo_store: TodoStore) -> None:
+    """A synthesized start in the spring-forward gap moves to the valid local time."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    due = datetime.datetime(2026, 3, 9, 2, 30, tzinfo=ny)
+    todo_store.add(Todo(summary="Wash car", due=due))
+
+    (todo,) = todo_store.todo_list()
+    assert todo.dtstart == datetime.datetime(2026, 3, 8, 3, 30, tzinfo=ny)
+    assert todo.due == due
+
+
+def test_todo_list_uses_store_timezone_for_naive_time(
+    calendar: Calendar, todo_store: TodoStore
+) -> None:
+    """At 09:00 in Los Angeles the 15:00 UTC occurrence has already started."""
+    start = datetime.datetime(2024, 1, 6, 15, tzinfo=datetime.UTC)
     todo_store.add(
         Todo(
             summary="Wash car",
+            dtstart=start,
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
         )
     )
-    todos = list(todo_store.todo_list())
-    assert len(todos) == 1
-    todo = todos[0]
-    assert todo.due is None
-    assert isinstance(todo.dtstart, datetime.datetime)
-    assert todo.dtstart.tzinfo == TZ
+    as_of = datetime.datetime(2024, 1, 7, 9)
+    (pacific,) = todo_store.todo_list(as_of)
+    (utc,) = TodoStore(calendar, tzinfo=datetime.UTC).todo_list(as_of)
+
+    assert pacific.dtstart == start + datetime.timedelta(days=1)
+    assert utc.dtstart == start
 
 
 @pytest.mark.parametrize(

@@ -68,7 +68,7 @@ from .timezone import Timezone
 from .todo import Todo, TodoStatus
 from .types import Range, Recur, RecurrenceId, RelationshipType
 from .util import comparable_in_series
-from .util import dtstamp_factory, local_timezone
+from .util import dtstamp_factory, local_timezone, resolve_dst_gap
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -395,7 +395,9 @@ class GenericStore(Generic[_T]):
             update["sequence"] = 0
         if self._synthesize_dtstart and isinstance(item, Todo) and not item.dtstart:
             if item.due:
-                update["dtstart"] = item.due - datetime.timedelta(days=1)
+                update["dtstart"] = resolve_dst_gap(
+                    item.due - datetime.timedelta(days=1)
+                )
             else:
                 # local_timezone() returns a fixed-offset datetime.timezone;
                 # normalize fixed offsets to UTC so the store's synthesized
@@ -1333,4 +1335,4 @@ class TodoStore(GenericStore[Todo]):
 
         This view accounts for recurring todos.
         """
-        return todo_list_view(self._calendar.todos, dtstart)
+        return todo_list_view(self._calendar.todos, dtstart, tzinfo=self._tzinfo)
