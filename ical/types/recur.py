@@ -60,7 +60,8 @@ from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.rrule import (
     Frequency,
     MonthValue,
-    NativeRuleIterable,
+    RuleIterable,
+    SeekableIterable,
     Skip,
     Weekday,
     WeekdayValue,
@@ -591,13 +592,13 @@ class Recur(BaseModel):
 
     def as_rrule(
         self, dtstart: datetime.datetime | datetime.date
-    ) -> NativeRuleIterable:
+    ) -> SeekableIterable[datetime.datetime | datetime.date]:
         """Create a seekable recurrence rule iterable for the specified event."""
         if not is_dateutil_expandable(self.rscale, self.skip, self.by_month):
             raise ValueError(
                 f"RRULE with RSCALE={self.rscale} cannot be expanded as Gregorian"
             )
-        return NativeRuleIterable(
+        return RuleIterable(
             freq=self.freq,
             dtstart=dtstart,
             interval=self.interval,

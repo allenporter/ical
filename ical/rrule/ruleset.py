@@ -11,7 +11,7 @@ from typing import Any, Protocol
 
 from ..exceptions import RecurrenceError
 from ..util import comparable_in_series, is_aware, resolve_dst_gap, to_utc
-from .engine import NativeRuleIterable
+from .engine import RuleIterable
 from .types import SeekableIterable
 
 _INSTANT_KEY = operator.itemgetter(0)
@@ -134,7 +134,7 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
                 and not self._rdate
                 and not self._exdate
                 and isinstance(self._dtstart, datetime.datetime)
-                and isinstance(rule := self._rrule[0], NativeRuleIterable)
+                and isinstance(rule := self._rrule[0], RuleIterable)
             ):
                 yield from rule.iter_from(cutoff) if cutoff is not None else rule
                 return
@@ -182,7 +182,7 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
             excluded = {key_fn(dt) for dt in exdates}
             streams: list[Iterable[tuple[Any, datetime.datetime | datetime.date]]] = []
             for rule in self._rrule:
-                if cutoff is not None and isinstance(rule, NativeRuleIterable):
+                if cutoff is not None and isinstance(rule, RuleIterable):
                     src: Iterable[datetime.datetime | datetime.date] = rule.iter_from(
                         cutoff
                     )
@@ -194,7 +194,7 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
                     src = rule.iter_after(cutoff)
                 else:
                     src = rule
-                if isinstance(rule, NativeRuleIterable):
+                if isinstance(rule, RuleIterable):
                     streams.append((key_fn(dt), dt) for dt in src)
                 else:
                     streams.append(

@@ -32,7 +32,7 @@ import logging
 import re
 from typing import Any
 
-from ..rrule import Frequency, NativeRuleIterable, Weekday, WeekdayValue
+from ..rrule import Frequency, RuleIterable, Weekday, WeekdayValue
 
 _WEEKDAYS = (
     Weekday.MONDAY,
@@ -119,7 +119,7 @@ class RuleDay:
 class _OffsetRRule(Iterable[datetime.datetime]):
     """Reusable iterable shifting midnight rrule occurrences by a timedelta."""
 
-    base_rule: NativeRuleIterable
+    base_rule: RuleIterable
     offset: datetime.timedelta
 
     def __iter__(self) -> Iterator[datetime.datetime]:
@@ -171,7 +171,7 @@ class RuleDate:
                 hour=0, minute=0, second=0, microsecond=0
             )
         )
-        base_rule = NativeRuleIterable(
+        base_rule = RuleIterable(
             Frequency.YEARLY,
             start,
             by_month=[self.month],
@@ -209,7 +209,7 @@ class RuleDate:
         if day_shift == 0:
             dtstart = next(
                 iter(
-                    NativeRuleIterable(
+                    RuleIterable(
                         Frequency.YEARLY,
                         base_start,
                         by_month=[self.month],
@@ -250,7 +250,7 @@ class RuleDate:
         for bymonth, bymonthday in buckets.items():
             first = next(
                 iter(
-                    NativeRuleIterable(
+                    RuleIterable(
                         Frequency.YEARLY,
                         base_start,
                         by_month=[bymonth],

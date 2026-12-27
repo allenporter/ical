@@ -32,7 +32,7 @@ from .component import (
     validate_until_dtstart,
 )
 from .exceptions import CalendarParseError, RecurrenceError
-from .rrule import NativeRuleIterable, RulesetIterable
+from .rrule import RuleIterable, RulesetIterable
 from .rrule.rscale import get_calendar_system
 from .rrule.ruleset import has_occurrence
 from .rrule.types import CalendarSystem
@@ -91,7 +91,7 @@ def build_rrule(
     ):
         if (system := _calendar_system(rule, rscale)) is None:
             return (dtstart,)
-        return NativeRuleIterable(
+        return RuleIterable(
             rule.freq,
             dtstart,
             interval=rule.interval,
