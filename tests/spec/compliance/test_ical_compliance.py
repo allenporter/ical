@@ -317,6 +317,7 @@ def _timeline_key(
     return _timeline_key_from_entries(store.expand_timeline(), uid_reverse_map)
 
 
+@pytest.mark.spec_invariant("ALL_STATE_TRANSITION")
 @pytest.mark.parametrize(
     ("seed_name", "seed"),
     list(BFS_SEEDS.items()),
@@ -640,6 +641,7 @@ def _recurrences_to_spec_components(rec: Recurrences) -> list[dict[str, Any]]:
         ),
     ],
 )
+@pytest.mark.spec_invariant("I-C-007", "I-C-011")
 def test_recurrences_align_until_exdate_rdate_with_dtstart(
     contentlines: list[str],
 ) -> None:

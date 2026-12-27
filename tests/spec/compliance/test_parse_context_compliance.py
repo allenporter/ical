@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from ical.calendar_stream import IcsCalendarStream
+from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.exceptions import CalendarParseError
 from ical.parse_context import (
     CompatOptions,
@@ -27,12 +27,8 @@ from ical.parse_context import (
 from ical.timezone import IcsTimezoneInfo, Observance, Timezone
 from ical.types import UtcOffset
 
-from ..checks.wire import (
-    WirePair,
-    wire_calendar_structure_and_nesting,
-    wire_valarm_structural_validity,
-    wire_vtimezone_internal_validity,
-)
+from ..checks.registry import run_wire_check
+from ..checks.wire import WirePair
 
 
 def _custom_fixed_ics_tz(tz_id: str, hours: int) -> IcsTimezoneInfo:
@@ -149,6 +145,7 @@ def test_with_timezones_resolves_custom_tzid_and_restores_scope() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.spec_invariant("I-W-005", "I-W-007", "I-W-008")
 def test_allow_partial_parse_isolates_invalid_components_and_preserves_invariants() -> (
     None
 ):
@@ -214,11 +211,12 @@ def test_allow_partial_parse_isolates_invalid_components_and_preserves_invariant
     assert [todo.uid for todo in cal.todos] == ["valid-todo-1"]
 
     # Re-serialized output satisfies wire invariants.
-    serialized = IcsCalendarStream.calendar_to_ics(cal)
-    pair = WirePair(ics_before=serialized, ics_after=serialized)
-    assert wire_calendar_structure_and_nesting(pair) == []
-    assert wire_valarm_structural_validity(pair) == []
-    assert wire_vtimezone_internal_validity(pair) == []
+    serialized = IcsCalendarStream.calendar_to_ics(
+        cal, options=EncodeOptions(crlf=True)
+    )
+    pair = WirePair(ics_after=serialized)
+    for inv_id in ("I-W-005", "I-W-007", "I-W-008"):
+        assert run_wire_check(inv_id, pair) == []
 
 
 # ---------------------------------------------------------------------------

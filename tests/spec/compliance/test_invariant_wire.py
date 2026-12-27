@@ -28,6 +28,8 @@ from ical.timezone import Timezone
 from ..checks.registry import get_invariant, run_wire_check
 from ..checks.wire import WirePair
 
+_CRLF = EncodeOptions(crlf=True)
+
 
 def _wrap_component(component: str, body_lines: list[str], extra: str = "") -> str:
     body = "\r\n".join(body_lines)
@@ -260,7 +262,7 @@ _MATRIX_PARAMS = [pytest.param(ics, id=case_id) for case_id, ics in _PARAM_MATRI
 def test_wire_invariant_param_matrix_conservation(ics_in: str) -> None:
     """I-W-002: RFC 5545 / 7986 property parameters survive ICS round-trip."""
     cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
     errors = run_wire_check(
         "I-W-002",
         WirePair(ics_before=ics_in, ics_after=ics_out),
@@ -276,9 +278,9 @@ def test_wire_invariant_param_matrix_conservation(ics_in: str) -> None:
 def test_wire_invariant_param_matrix_idempotent(ics_in: str) -> None:
     """I-W-003: Second ICS round-trip is idempotent across the entire parameter matrix."""
     cal1 = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics1 = IcsCalendarStream.calendar_to_ics(cal1)
+    ics1 = IcsCalendarStream.calendar_to_ics(cal1, options=_CRLF)
     cal2 = IcsCalendarStream.calendar_from_ics(ics1)
-    ics2 = IcsCalendarStream.calendar_to_ics(cal2)
+    ics2 = IcsCalendarStream.calendar_to_ics(cal2, options=_CRLF)
     errors = run_wire_check(
         "I-W-003",
         WirePair(ics_before=ics1, ics_after=ics2),
@@ -361,7 +363,7 @@ _TEXT_ESCAPE_CASES: list[tuple[str, str]] = [
 def test_wire_invariant_text_escaping_matrix(ics_in: str) -> None:
     """I-W-004: TEXT escaping and logical unescaped values survive ICS round-trip."""
     cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
     errors = run_wire_check(
         "I-W-004",
         WirePair(ics_before=ics_in, ics_after=ics_out),
@@ -379,7 +381,7 @@ def test_wire_invariant_from_tzif_all_iana_zones_vtimezone_valid() -> None:
             continue
         cal = Calendar()
         cal.timezones.append(Timezone.from_tzif(tz_key))
-        ics_out = IcsCalendarStream.calendar_to_ics(cal)
+        ics_out = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
         errors = run_wire_check("I-W-007", WirePair(ics_after=ics_out))
         tested += 1
         if errors:
@@ -507,7 +509,7 @@ _VALARM_MATRIX_CASES: list[tuple[str, str]] = [
 def test_wire_invariant_valarm_matrix_valid(ics_in: str) -> None:
     """I-W-008: Round-tripped VALARM matrix satisfies RFC 5545 §3.6.6 / §3.8.6.3."""
     cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
     errors = run_wire_check("I-W-008", WirePair(ics_after=ics_out))
     assert not errors, errors
 
@@ -596,7 +598,7 @@ _RFC6868_MATRIX_CASES: list[tuple[str, str]] = [
 def test_wire_invariant_rfc6868_caret_roundtrip(ics_in: str) -> None:
     """I-W-011: RFC 6868 ^n/^'/^^ escapes and unknown ^X pass-through survive round-trip."""
     cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
     errors = run_wire_check("I-W-011", WirePair(ics_before=ics_in, ics_after=ics_out))
     assert not errors, errors
 
@@ -651,7 +653,7 @@ def test_wire_invariants_vlocation_roundtrip(parent: str) -> None:
         ),
     )
     cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
     pair = WirePair(ics_before=ics_in, ics_after=ics_out)
     for inv_id in (
         "I-W-001",
@@ -764,7 +766,7 @@ def test_wire_invariants_strict_top_level_x_comp_roundtrip() -> None:
     )
     with with_compat_options(CompatOptions.strict()):
         cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
     pair = WirePair(ics_before=ics_in, ics_after=ics_out)
     for inv_id in ("I-W-001", "I-W-002", "I-W-003", "I-W-004", "I-W-005"):
         errors = run_wire_check(inv_id, pair)

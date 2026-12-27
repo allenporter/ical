@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from ical.calendar import Calendar
-from ical.calendar_stream import IcsCalendarStream
+from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.event import Event, EventStatus
 from ical.exceptions import EventStoreError, JournalStoreError
 from ical.freebusy import FreeBusy
@@ -25,11 +25,8 @@ from ical.timespan import Timespan
 from ical.todo import Todo, TodoStatus
 from ical.types import Range, Recur
 
-from ..checks.wire import (
-    WirePair,
-    wire_vjournal_structural_validity,
-    wire_vtimezone_internal_validity,
-)
+from ..checks.registry import run_wire_check
+from ..checks.wire import WirePair
 
 _NY = ZoneInfo("America/New_York")
 _UTC = datetime.UTC
@@ -45,6 +42,7 @@ def _fixed_dtstamp() -> datetime.datetime:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.spec_invariant("I-W-007", "I-W-010")
 def test_journal_store_add_edit_delete_round_trip() -> None:
     """`JournalStore` manages timestamps, sequence, VTIMEZONEs, and `.ics` round-trip."""
     cal = Calendar()
@@ -63,10 +61,10 @@ def test_journal_store_add_edit_delete_round_trip() -> None:
     assert added.sequence == 0
     assert any(tz.tz_id == "America/New_York" for tz in cal.timezones)
 
-    ics = IcsCalendarStream.calendar_to_ics(cal)
-    pair = WirePair(ics_before=ics, ics_after=ics)
-    assert wire_vtimezone_internal_validity(pair) == []
-    assert wire_vjournal_structural_validity(pair) == []
+    ics = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    pair = WirePair(ics_after=ics)
+    assert run_wire_check("I-W-007", pair) == []
+    assert run_wire_check("I-W-010", pair) == []
     reparsed = IcsCalendarStream.calendar_from_ics(ics)
     assert len(reparsed.journal) == 1
     assert reparsed.journal[0].summary == "Daily log"

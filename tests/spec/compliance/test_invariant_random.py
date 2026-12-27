@@ -104,6 +104,7 @@ def _run_sequence(
     return applied
 
 
+@pytest.mark.spec_invariant("ALL_STATE_TRANSITION")
 @pytest.mark.parametrize("seed", range(RANDOM_SEEDS))
 def test_random_operation_sequences_preserve_invariants_on_ical(seed: int) -> None:
     """Every invariant holds after every step of random sequences against real ical."""
