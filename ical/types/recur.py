@@ -93,14 +93,14 @@ __all__ = [
 _GREGORIAN_NAMES = frozenset({"GREGORIAN", "GREGORY"})
 
 
-def is_dateutil_expandable(
+def is_gregorian_expandable(
     rscale: str | None, skip: str | None, by_month: Sequence[int | object]
 ) -> bool:
-    """Return True if `dateutil` can expand a rule with these parts exactly.
+    """Return True if a rule can be expanded with plain Gregorian RFC 5545 semantics.
 
     Rules without RSCALE, and Gregorian rules (including the GREGORY alias)
-    that omit invalid dates and have no leap months, follow the RFC 5545
-    semantics `dateutil` implements.
+    that omit invalid dates and have no leap months, need no RSCALE calendar
+    system conversion.
     """
     if rscale is None:
         return True
@@ -520,8 +520,8 @@ class Recur(BaseModel):
     def validate_by_second(cls, values: list[int]) -> list[int]:
         """Validate bysecond is between 0 and 60, mapping the leap second.
 
-        rfc5545 permits 60 for a leap second, which `dateutil` rejects, so
-        it is folded onto 59 rather than failing the calendar over a value
+        RFC 5545 permits 60 for a leap second, which Python's datetime rejects,
+        so it is folded onto 59 rather than failing the calendar over a value
         the spec allows.
         """
         result = []
@@ -576,8 +576,7 @@ class Recur(BaseModel):
         """Reject monthly BYDAY occurrences outside -5..5.
 
         Within a MONTHLY rule (or a YEARLY rule scoped by BYMONTH), no month
-        has more than 5 occurrences of a weekday, and larger ordinals can
-        trigger an IndexError in dateutil.rrule.
+        has more than 5 occurrences of a weekday.
         """
         if self.by_weekday and (
             self.freq == Frequency.MONTHLY
@@ -594,7 +593,7 @@ class Recur(BaseModel):
         self, dtstart: datetime.datetime | datetime.date
     ) -> SeekableIterable[datetime.datetime | datetime.date]:
         """Create a seekable recurrence rule iterable for the specified event."""
-        if not is_dateutil_expandable(self.rscale, self.skip, self.by_month):
+        if not is_gregorian_expandable(self.rscale, self.skip, self.by_month):
             raise ValueError(
                 f"RRULE with RSCALE={self.rscale} cannot be expanded as Gregorian"
             )

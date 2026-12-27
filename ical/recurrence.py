@@ -19,7 +19,7 @@ from .parsing.property import parse_contentlines
 from .parsing.component import ParsedComponent
 
 from .types.period import Period
-from .types.recur import Frequency, Recur, RecurrenceId, is_dateutil_expandable
+from .types.recur import Frequency, Recur, RecurrenceId, is_gregorian_expandable
 from .component import (
     ComponentModel,
     DateOrDateTime,
@@ -76,7 +76,7 @@ def _calendar_system(rule: Recur, rscale: str) -> CalendarSystem | None:
 def rule_is_expandable(rule: Recur) -> bool:
     """Return True if the rule produces more than its first occurrence."""
     rscale = rule.rscale
-    if rscale is None or is_dateutil_expandable(rscale, rule.skip, rule.by_month):
+    if rscale is None or is_gregorian_expandable(rscale, rule.skip, rule.by_month):
         return True
     return _calendar_system(rule, rscale) is not None
 
@@ -86,7 +86,7 @@ def build_rrule(
 ) -> Iterable[datetime.datetime | datetime.date]:
     """Build a seekable recurrence iterable for `rule` anchored at `dtstart`."""
     rscale = rule.rscale
-    if rscale is not None and not is_dateutil_expandable(
+    if rscale is not None and not is_gregorian_expandable(
         rscale, rule.skip, rule.by_month
     ):
         if (system := _calendar_system(rule, rscale)) is None:
