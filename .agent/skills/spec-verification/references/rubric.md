@@ -27,6 +27,8 @@ Before grading Phase 3 a `2`, verify the live compliance tests cover every dimen
 - **Temporal & TZ (3-Axis Temporal Matrix)**: Cross `{Event, Todo, Period, Alarm, RecurAdapter}` × `{DATE, floating, UTC, TZID, VTIMEZONE}` × `{normal, spring-forward, fall-back}` under `timeline_tz(caller_tz)`, including ambiguous (`fold=0/1`) and non-existent local times, and TZif v2/v3 inputs where timezone loading applies.
 - **Wire & parser fidelity**: CRLF 75-octet UTF-8 line folding/unfolding, RFC 6868 `^n`/`^'`/`^^` parameter escaping, `TEXT` value escaping, standard/`VALUE`/`X-*` parameter round-trips, and malformed or real-world compatibility `.ics` payloads.
 - **Bridge & `xfail` hygiene**: zero-fixup bridges (`tests/spec/ical_bridge.py`) with negative canary tests, passing controls beside every `xfail(strict=True)`, and a mandatory `./script/test --runxfail --tb=line` audit confirming each `xfail` fails for the exact documented `ical` defect.
+- **PBT geometry & fast-path parity**: When PBT or seek/bisect/cache optimizations apply, generators cover weird calendar geometry (30-min DST `Australia/Lord_Howe`, half-hour offset `America/St_Johns`, `UNTIL == DTSTART`, `fold=1` seeds, days 29–31, multi-era `VTIMEZONE` `UNTIL=...Z`), and every fast path has a differential PBT against a full scan across `COUNT`+`BY*` and days 29–31.
+- **Production-mutation probe (major subsystems)**: For new or refactored core subsystems (e.g., native `rrule`, `store`, JSCalendar), verify a sampled production-mutation probe against `tests/spec/` was run alongside `./script/check-predicate-quality` (which only mutates checkers).
 
 ---
 
