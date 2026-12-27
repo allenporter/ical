@@ -220,6 +220,8 @@ class GenericStore(Generic[_T]):
         exc: type[StoreError],
         dtstamp_fn: Callable[[], datetime.datetime] | None = None,
         tzinfo: datetime.tzinfo | None = None,
+        *,
+        synthesize_dtstart: bool,
     ):
         """Initialize the GenericStore."""
         self._calendar = calendar
@@ -227,6 +229,7 @@ class GenericStore(Generic[_T]):
         self._exc = exc
         self._dtstamp_fn = dtstamp_fn
         self._tzinfo = tzinfo or local_timezone()
+        self._synthesize_dtstart = synthesize_dtstart
 
     def _revision_update(self, store_item: _T) -> dict[str, Any]:
         """Return field updates advancing dtstamp, last_modified, and sequence."""
@@ -302,7 +305,7 @@ class GenericStore(Generic[_T]):
             update["created"] = item.dtstamp
         if item.sequence is None:
             update["sequence"] = 0
-        if isinstance(item, Todo) and not item.dtstart:
+        if self._synthesize_dtstart and isinstance(item, Todo) and not item.dtstart:
             if item.due:
                 update["dtstart"] = item.due - datetime.timedelta(days=1)
             else:
@@ -1153,6 +1156,7 @@ class EventStore(GenericStore[Event]):
             EventStoreError,
             dtstamp_fn,
             tzinfo=None,
+            synthesize_dtstart=False,
         )
 
 
@@ -1171,6 +1175,7 @@ class JournalStore(GenericStore[Journal]):
             JournalStoreError,
             dtstamp_fn,
             tzinfo=None,
+            synthesize_dtstart=False,
         )
 
 
@@ -1182,6 +1187,8 @@ class TodoStore(GenericStore[Todo]):
         calendar: Calendar,
         tzinfo: datetime.tzinfo | None = None,
         dtstamp_fn: Callable[[], datetime.datetime] | None = None,
+        *,
+        synthesize_dtstart: bool = True,
     ):
         """Initialize the TodoStore.
 
@@ -1189,6 +1196,9 @@ class TodoStore(GenericStore[Todo]):
         todo (defaulting to the host local timezone). Fixed-offset
         `datetime.timezone` values are normalized to `datetime.UTC` so the
         synthesized `dtstart` can be encoded without a `VTIMEZONE`.
+
+        Set `synthesize_dtstart=False` to preserve undated and `DUE`-only
+        todos without automatically filling in `dtstart`.
         """
         super().__init__(
             calendar,
@@ -1196,6 +1206,7 @@ class TodoStore(GenericStore[Todo]):
             TodoStoreError,
             dtstamp_fn,
             tzinfo=tzinfo,
+            synthesize_dtstart=synthesize_dtstart,
         )
 
     def todo_list(self, dtstart: datetime.datetime | None = None) -> Iterable[Todo]:
