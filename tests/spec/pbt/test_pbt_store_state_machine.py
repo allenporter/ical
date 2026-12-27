@@ -37,8 +37,6 @@ from ..oracle.policy import StoreError
 from ..oracle.store import ReferenceStore
 from ..oracle.temporal import format_temporal_like, parse_temporal, shift_wall_clock
 
-pytestmark = pytest.mark.spec_invariant("ALL_STATE_TRANSITION")
-
 _NY = "America/New_York"
 
 _SEEDS: tuple[list[dict[str, Any]], ...] = (
@@ -497,4 +495,7 @@ StoreComplianceStateMachine.TestCase.settings = settings(
     suppress_health_check=[HealthCheck.too_slow],
 )
 
-TestStoreComplianceStateMachine = StoreComplianceStateMachine.TestCase
+
+TestStoreComplianceStateMachine = pytest.mark.spec_invariant("ALL_STATE_TRANSITION")(
+    StoreComplianceStateMachine.TestCase
+)

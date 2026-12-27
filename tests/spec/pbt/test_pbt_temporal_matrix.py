@@ -51,8 +51,6 @@ from .temporal_matrix_gen import (
     render_ics,
 )
 
-pytestmark = pytest.mark.spec_invariant("I-C-008", "I-C-011", "I-W-007")
-
 _CRLF_OPTIONS = EncodeOptions(crlf=True)
 
 
@@ -165,6 +163,7 @@ def _verify_calendar_invariants(
         )
 
 
+@pytest.mark.spec_invariant("I-C-008", "I-C-011", "I-W-007")
 @given(
     spec=calendar_spec_strategy(
         components=(ComponentKind.VEVENT,),
@@ -184,6 +183,7 @@ def test_pbt_vevent_compositional_matrix(spec: CalendarSpec) -> None:
     )
 
 
+@pytest.mark.spec_invariant("I-C-008", "I-C-011", "I-W-007")
 @given(
     spec=calendar_spec_strategy(
         components=(ComponentKind.VTODO,),
@@ -203,6 +203,7 @@ def test_pbt_vtodo_compositional_matrix(spec: CalendarSpec) -> None:
     )
 
 
+@pytest.mark.spec_invariant("I-C-008", "I-W-007")
 @given(
     spec=calendar_spec_strategy(
         time_kinds=(
@@ -228,6 +229,7 @@ def test_pbt_dst_boundary_duration_and_alarm_matrix(spec: CalendarSpec) -> None:
     )
 
 
+@pytest.mark.spec_invariant("I-C-008", "I-C-011")
 @given(
     spec=calendar_spec_strategy(
         time_kinds=(
@@ -260,6 +262,7 @@ def test_pbt_rdate_period_and_override_matrix(spec: CalendarSpec) -> None:
     )
 
 
+@pytest.mark.spec_invariant("I-W-007")
 @given(
     spec=calendar_spec_strategy(
         time_kinds=(TimeKind.VTIMEZONE_CUSTOM,),
