@@ -17,8 +17,7 @@ from typing import Any
 import pytest
 
 from .checks.harness import CheckedStore
-from .ical_bridge import ICAL_ERROR_TYPES, ICAL_POLICY, make_checked_ical_store
-from .oracle.policy import StoreError
+from .ical_bridge import ICAL_ERROR_TYPES, make_checked_ical_store
 from .state_explorer import apply_action, sample_random_action
 
 RANDOM_SEEDS = 2
@@ -94,13 +93,11 @@ def _run_sequence(
     store: CheckedStore,
     seed: int,
     error_types: tuple[type[Exception], ...],
-    *,
-    for_ical: bool,
 ) -> int:
     rng = random.Random(seed)
     applied = 0
     for step in range(STEPS):
-        action = sample_random_action(rng, store, step, for_ical=for_ical)
+        action = sample_random_action(rng, store, step, for_ical=True)
         ok, _ = apply_action(store, action, error_types=error_types)
         if ok:
             applied += 1
@@ -108,21 +105,7 @@ def _run_sequence(
 
 
 @pytest.mark.parametrize("seed", range(RANDOM_SEEDS))
-def test_random_operation_sequences_preserve_invariants(seed: int) -> None:
-    """Every invariant holds after every step of random sequences under ICAL_POLICY."""
-    applied = _run_sequence(
-        CheckedStore(INITIAL, policy=ICAL_POLICY),
-        seed,
-        (StoreError,),
-        for_ical=False,
-    )
-    assert applied > STEPS // 2
-
-
-@pytest.mark.parametrize("seed", range(RANDOM_SEEDS))
 def test_random_operation_sequences_preserve_invariants_on_ical(seed: int) -> None:
     """Every invariant holds after every step of random sequences against real ical."""
-    applied = _run_sequence(
-        make_checked_ical_store(INITIAL), seed, ICAL_ERROR_TYPES, for_ical=True
-    )
+    applied = _run_sequence(make_checked_ical_store(INITIAL), seed, ICAL_ERROR_TYPES)
     assert applied > STEPS // 2

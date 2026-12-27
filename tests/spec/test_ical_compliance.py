@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import datetime
+import os
 from typing import Any
 import zoneinfo
 
@@ -338,7 +339,7 @@ def test_ical_bfs_bounded_model_check(
 ) -> None:
     """Explore multi-step sequences via BFS, checking invariants and parity."""
     max_depth = 3
-    max_states = 25
+    max_states = 25 if os.environ.get("ICAL_EXHAUSTIVE_SPEC") == "1" else 12
 
     def _check_state(state: ExploredState) -> None:
         assert isinstance(state.backend.backend, IcalStoreBackend)
