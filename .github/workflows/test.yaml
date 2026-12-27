@@ -42,7 +42,7 @@ jobs:
           uv pip install -r requirements_dev.txt
       - name: Test with pytest
         run: |
-          pytest --ignore=tests/spec ${{ matrix.coverage && '--cov=ical --cov-report=term-missing' || '' }}
+          pytest --ignore=tests/spec -n auto --maxprocesses=4 --dist loadscope ${{ matrix.coverage && '--cov=ical --cov-report=term-missing' || '' }}
       - name: Upload coverage to Codecov
         if: matrix.coverage
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
@@ -68,7 +68,7 @@ jobs:
           uv pip install -r requirements_dev.txt
       - name: Run spec and invariant suite
         run: |
-          pytest tests/spec --cov=ical --cov-report=term-missing
+          pytest tests/spec -n auto --maxprocesses=4 --dist loadscope --cov=ical --cov-report=term-missing
       - name: Upload spec coverage to Codecov
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
