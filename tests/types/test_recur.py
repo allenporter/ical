@@ -207,6 +207,14 @@ def test_invalid_recurrence_id() -> None:
     assert model.recurrence_id == "invalid"
 
 
+def test_recurrence_id_non_string_coercion() -> None:
+    """Test that non-string values are coerced via str()."""
+    model = FakeModel.model_validate({"recurrence_id": 20250511})
+    assert model.recurrence_id == "20250511"
+    assert model.recurrence_id.tzinfo is None
+    assert model.recurrence_id.range == Range.NONE
+
+
 @pytest.mark.parametrize(
     "recurrence_id_str,expected",
     [
