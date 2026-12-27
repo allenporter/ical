@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 # Add root folder to sys.path so we can import script.build_doc
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 

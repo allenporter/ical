@@ -9,7 +9,7 @@ import subprocess
 import sys
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SCRIPT_PATH = REPO_ROOT / "script" / "check-spec-api-surface"
 
 
