@@ -38,6 +38,16 @@
       "name": "period_rdate_in_spring_forward_gap",
       "description": "RDATE;VALUE=PERIOD starting in a spring-forward gap is caught.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:dst3\r\nDTSTART;TZID=America/New_York:20260307T090000\r\nRDATE;TZID=America/New_York;VALUE=PERIOD:20260308T023000/PT1H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "malformed_abnf_stream",
+      "description": "Malformed ABNF content line returns an ABNF parse error.",
+      "ics_after": "NOT-A-CONTENTLINE\r\n"
+    },
+    {
+      "name": "invalid_calendar_date_with_tzid",
+      "description": "TZID-qualified DTSTART specifies impossible calendar date February 30.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:dst4\r\nDTSTART;TZID=America/New_York:20250230T090000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

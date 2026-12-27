@@ -433,6 +433,286 @@
           "sequence": 1
         }
       ]
+    },
+    {
+      "name": "new_segment_missing_main_component",
+      "description": "Minted UID only has a RECURRENCE-ID override and no main component.",
+      "before": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "rrule": "FREQ=DAILY;COUNT=3",
+          "sequence": 0
+        }
+      ],
+      "operation": {
+        "op": "edit",
+        "uid": "s1",
+        "recurrence_id": "20250502T090000",
+        "range": "THIS_AND_FUTURE",
+        "new_uid": "s1-b",
+        "patch": {
+          "summary": "New"
+        }
+      },
+      "after": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "rrule": "FREQ=DAILY;UNTIL=20250502T085959",
+          "sequence": 1,
+          "related_to": [
+            {
+              "uid": "s1-b",
+              "reltype": "NEXT"
+            }
+          ]
+        },
+        {
+          "type": "VEVENT",
+          "uid": "s1-b",
+          "recurrence_id": "20250502T090000",
+          "summary": "New",
+          "dtstart": "2025-05-02T09:00:00",
+          "dtend": "2025-05-02T10:00:00",
+          "sequence": 0
+        }
+      ]
+    },
+    {
+      "name": "original_has_extra_next_target",
+      "description": "Original carries NEXT to both new segment and an extra UID (single holder of new_uid, but original NEXT list is not [new_uid]).",
+      "before": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "rrule": "FREQ=DAILY;COUNT=3",
+          "sequence": 0
+        }
+      ],
+      "operation": {
+        "op": "edit",
+        "uid": "s1",
+        "recurrence_id": "20250502T090000",
+        "range": "THIS_AND_FUTURE",
+        "new_uid": "s1-b",
+        "patch": {
+          "summary": "New"
+        }
+      },
+      "after": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "rrule": "FREQ=DAILY;UNTIL=20250502T085959",
+          "sequence": 1,
+          "related_to": [
+            {
+              "uid": "s1-b",
+              "reltype": "NEXT"
+            },
+            {
+              "uid": "s-extra",
+              "reltype": "NEXT"
+            }
+          ]
+        },
+        {
+          "type": "VEVENT",
+          "uid": "s1-b",
+          "summary": "New",
+          "dtstart": "2025-05-02T09:00:00",
+          "dtend": "2025-05-02T10:00:00",
+          "rrule": "FREQ=DAILY;COUNT=2",
+          "sequence": 0,
+          "related_to": [
+            {
+              "uid": "s1",
+              "reltype": "FIRST"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "duplicate_next_holder_for_new_segment",
+      "description": "Both original and another component link NEXT to the new segment.",
+      "before": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "rrule": "FREQ=DAILY;COUNT=3",
+          "sequence": 0
+        },
+        {
+          "type": "VEVENT",
+          "uid": "other",
+          "summary": "Other",
+          "dtstart": "2025-05-01T12:00:00",
+          "dtend": "2025-05-01T13:00:00",
+          "sequence": 0
+        }
+      ],
+      "operation": {
+        "op": "edit",
+        "uid": "s1",
+        "recurrence_id": "20250502T090000",
+        "range": "THIS_AND_FUTURE",
+        "new_uid": "s1-b",
+        "patch": {
+          "summary": "New"
+        }
+      },
+      "after": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "rrule": "FREQ=DAILY;UNTIL=20250502T085959",
+          "sequence": 1,
+          "related_to": [
+            {
+              "uid": "s1-b",
+              "reltype": "NEXT"
+            }
+          ]
+        },
+        {
+          "type": "VEVENT",
+          "uid": "s1-b",
+          "summary": "New",
+          "dtstart": "2025-05-02T09:00:00",
+          "dtend": "2025-05-02T10:00:00",
+          "rrule": "FREQ=DAILY;COUNT=2",
+          "sequence": 0,
+          "related_to": [
+            {
+              "uid": "s1",
+              "reltype": "FIRST"
+            }
+          ]
+        },
+        {
+          "type": "VEVENT",
+          "uid": "other",
+          "summary": "Other",
+          "dtstart": "2025-05-01T12:00:00",
+          "dtend": "2025-05-01T13:00:00",
+          "sequence": 0,
+          "related_to": [
+            {
+              "uid": "s1-b",
+              "reltype": "NEXT"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mid_chain_split_drops_old_next",
+      "description": "Splitting s1 mid-chain omits s1's previous NEXT link to s2 on the new segment s1-b.",
+      "before": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "rrule": "FREQ=DAILY;UNTIL=20250503T085959",
+          "sequence": 0,
+          "related_to": [
+            {
+              "uid": "s2",
+              "reltype": "NEXT"
+            }
+          ]
+        },
+        {
+          "type": "VEVENT",
+          "uid": "s2",
+          "dtstart": "2025-05-03T09:00:00",
+          "dtend": "2025-05-03T10:00:00",
+          "rrule": "FREQ=DAILY;COUNT=1",
+          "related_to": [
+            {
+              "uid": "s1",
+              "reltype": "FIRST"
+            }
+          ]
+        }
+      ],
+      "operation": {
+        "op": "edit",
+        "uid": "s1",
+        "recurrence_id": "20250502T090000",
+        "range": "THIS_AND_FUTURE",
+        "new_uid": "s1-b",
+        "patch": {
+          "summary": "New"
+        }
+      },
+      "after": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "rrule": "FREQ=DAILY;UNTIL=20250502T085959",
+          "sequence": 1,
+          "related_to": [
+            {
+              "uid": "s1-b",
+              "reltype": "NEXT"
+            }
+          ]
+        },
+        {
+          "type": "VEVENT",
+          "uid": "s1-b",
+          "summary": "New",
+          "dtstart": "2025-05-02T09:00:00",
+          "dtend": "2025-05-02T10:00:00",
+          "rrule": "FREQ=DAILY;UNTIL=20250503T085959",
+          "sequence": 0,
+          "related_to": [
+            {
+              "uid": "s1",
+              "reltype": "FIRST"
+            }
+          ]
+        },
+        {
+          "type": "VEVENT",
+          "uid": "s2",
+          "dtstart": "2025-05-03T09:00:00",
+          "dtend": "2025-05-03T10:00:00",
+          "rrule": "FREQ=DAILY;COUNT=1",
+          "related_to": [
+            {
+              "uid": "s1",
+              "reltype": "FIRST"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

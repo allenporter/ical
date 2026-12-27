@@ -150,6 +150,66 @@
       "name": "multivalue_categories_multiple_language_variants",
       "description": "CATEGORIES specifies multiple language variants on the same VEVENT, violating Section 3.1.2.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:lang-bad\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nCATEGORIES;LANGUAGE=en:WORK\r\nCATEGORIES;LANGUAGE=fr:TRAVAIL\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "binary_invalid_encoding_value",
+      "description": "ATTACH specifies unsupported ENCODING=QUOTED-PRINTABLE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bin-enc-bad\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTACH;ENCODING=QUOTED-PRINTABLE;VALUE=BINARY:SGVsbG8=\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "base64_missing_value_binary",
+      "description": "ATTACH specifies ENCODING=BASE64 without VALUE=BINARY.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bin-val-miss\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTACH;ENCODING=BASE64:SGVsbG8=\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "binary_bad_base64_length",
+      "description": "ATTACH inline BINARY payload length is not a multiple of 4.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bin-len-bad\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTACH;ENCODING=BASE64;VALUE=BINARY:abc\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "period_empty_value",
+      "description": "FREEBUSY has an empty PERIOD value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-empty\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "period_missing_slash",
+      "description": "FREEBUSY PERIOD omits the required '/' separator.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-noslash\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T090000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "period_invalid_start_datetime",
+      "description": "FREEBUSY PERIOD has an unparsable start date-time.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-badstart\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:not-a-date/20250501T100000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "period_invalid_duration_syntax",
+      "description": "FREEBUSY PERIOD uses invalid RFC 5545 duration P1Y.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-baddur\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T090000Z/P1Y\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "period_zero_duration",
+      "description": "FREEBUSY PERIOD specifies zero duration PT0S instead of strictly positive duration.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-zerodur\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T090000Z/PT0S\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "period_invalid_end_datetime",
+      "description": "FREEBUSY PERIOD has an unparsable end date-time.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-badend\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T090000Z/not-a-date\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "period_mismatched_utc_and_local",
+      "description": "RDATE;VALUE=PERIOD mixes UTC start with floating local end.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rdate-mix\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nRDATE;VALUE=PERIOD:20250502T090000Z/20250502T100000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "uri_param_invalid_uri",
+      "description": "Quoted ALTREP parameter carries a value that is not a valid RFC 3986 URI.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:altrep-bad\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDESCRIPTION;ALTREP=\"not-a-uri\":Details\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "external_attach_invalid_uri",
+      "description": "External ATTACH without VALUE=BINARY carries a non-URI value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:attach-bad\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTACH:not-a-uri\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

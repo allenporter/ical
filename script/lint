@@ -10,9 +10,9 @@ echo "==> Running linters..."
 if command -v uv >/dev/null 2>&1; then
   uv run pre-commit run --all-files
   uv run python script/check-rfc-coverage
-  uv run python script/check-predicate-quality --ratchet
+  uv run python script/check-predicate-quality --ratchet --min-kill-rate 95
 else
   pre-commit run --all-files
   python3 script/check-rfc-coverage
-  python3 script/check-predicate-quality --ratchet
+  python3 script/check-predicate-quality --ratchet --min-kill-rate 95
 fi

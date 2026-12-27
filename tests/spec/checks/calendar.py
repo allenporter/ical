@@ -244,9 +244,10 @@ def related_to_split_graph_valid(
             next_edge[uid] = nexts[0]
             incoming_next.setdefault(nexts[0], []).append(uid)
         if len(firsts) == 1 and firsts[0] != uid:
-            first_edge[uid] = firsts[0]
             if next_edge.get(uid) == firsts[0]:
                 errors.append(f"uid {uid!r} links both NEXT and FIRST to {firsts[0]!r}")
+            else:
+                first_edge[uid] = firsts[0]
 
     for target, sources in sorted(incoming_next.items()):
         if len(sources) > 1:

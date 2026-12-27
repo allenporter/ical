@@ -94,8 +94,8 @@
       ]
     },
     {
-      "name": "multiple_next_and_first_links",
-      "description": "Main component with more than one NEXT or FIRST link.",
+      "name": "multiple_next_links",
+      "description": "Main component with more than one NEXT link.",
       "components": [
         {
           "uid": "u1",
@@ -108,7 +108,19 @@
             {
               "uid": "u3",
               "reltype": "NEXT"
-            },
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "multiple_first_links",
+      "description": "Main component with more than one FIRST link.",
+      "components": [
+        {
+          "uid": "u1",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "related_to": [
             {
               "uid": "u0",
               "reltype": "FIRST"

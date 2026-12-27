@@ -120,6 +120,16 @@
           "tz_id": "America/New_York"
         }
       ]
+    },
+    {
+      "name": "empty_vtimezone_tz_id",
+      "description": "VTIMEZONE component has an empty tz_id.",
+      "components": [
+        {
+          "type": "VTIMEZONE",
+          "tz_id": ""
+        }
+      ]
     }
   ]
 }

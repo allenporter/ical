@@ -45,6 +45,21 @@
       "name": "vjournal_missing_uid",
       "description": "VJOURNAL without required UID.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nDTSTAMP:20250501T080000Z\r\nSUMMARY:Orphan note\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vjournal_duplicate_status",
+      "description": "VJOURNAL specifies STATUS twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nUID:j4\r\nDTSTAMP:20250501T080000Z\r\nSTATUS:DRAFT\r\nSTATUS:FINAL\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vjournal_duplicate_created",
+      "description": "VJOURNAL specifies CREATED twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nUID:j5\r\nDTSTAMP:20250501T080000Z\r\nCREATED:20250501T080000Z\r\nCREATED:20250501T080500Z\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vjournal_non_utc_created",
+      "description": "VJOURNAL CREATED is floating local time instead of UTC.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nUID:j6\r\nDTSTAMP:20250501T080000Z\r\nCREATED:20250501T080000\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

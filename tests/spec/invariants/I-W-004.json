@@ -37,9 +37,25 @@
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:t1\r\nSUMMARY:Path\\\\\\\\file\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
-      "name": "unescaped_semicolon_and_invalid_escape",
-      "description": "Unescaped semicolon and unknown backslash escape violate RFC 5545 Section 3.3.11.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:t1\r\nSUMMARY:A;B\\x\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+      "name": "unescaped_semicolon_in_summary",
+      "description": "Unescaped semicolon in SUMMARY violates RFC 5545 Section 3.3.11.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:t1\r\nSUMMARY:A;B\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_backslash_escape_in_summary",
+      "description": "Unknown backslash escape \\x in SUMMARY violates RFC 5545 Section 3.3.11.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:t1\r\nSUMMARY:Bad\\xEscape\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dangling_backslash_at_end_of_summary",
+      "description": "Trailing unescaped backslash at the end of SUMMARY violates RFC 5545 Section 3.3.11.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:t1\r\nSUMMARY:Trailing\\\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "added_categories_list_item",
+      "description": "Round-trip spuriously adds an extra CATEGORIES list item not in ics_before.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:t1\r\nCATEGORIES:Work\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:t1\r\nCATEGORIES:Work,Extra\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
       "name": "lost_categories_list_item",

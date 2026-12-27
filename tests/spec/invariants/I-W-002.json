@@ -44,6 +44,11 @@
       "description": "Dropping LANGUAGE on SUMMARY or RELATED=END on VALARM TRIGGER violates conservation.",
       "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w2b\r\nSUMMARY;LANGUAGE=fr-FR:R\u00e9union\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Wrap up\r\nTRIGGER;RELATED=END:PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:w2b\r\nSUMMARY:R\u00e9union\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Wrap up\r\nTRIGGER:PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "missing_ics_before",
+      "description": "Parameter preservation check rejects an example missing ics_before.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

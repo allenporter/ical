@@ -79,6 +79,16 @@
       "description": "LANGUAGE parameter on REQUEST-STATUS is dropped during round-trip.",
       "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-bad-7\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS;LANGUAGE=en:2.0;Success\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-bad-7\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS:2.0;Success\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "empty_statdesc",
+      "description": "REQUEST-STATUS carries an empty statdesc field.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-bad-8\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS:2.0;\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "empty_extdata",
+      "description": "REQUEST-STATUS carries a trailing semicolon with empty extdata.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rs-bad-9\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nREQUEST-STATUS:2.0;Success;\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

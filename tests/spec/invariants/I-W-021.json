@@ -104,6 +104,32 @@
       "name": "duplicate_reltype_parameter",
       "description": "RELATED-TO specifies RELTYPE twice, violating RFC 9253 Section 9.1 relparam single-occurrence grammar.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=FINISHTOSTART;RELTYPE=DEPENDS-ON:todo-2\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "empty_related_to_value",
+      "description": "RELATED-TO has an empty property value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO:\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_reltype_token",
+      "description": "RELATED-TO carries a RELTYPE value that is not a valid iana-token/x-name.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=\"bad/rel\":todo-2\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "non_hierarchical_invalid_value_type",
+      "description": "RELATED-TO with non-hierarchical RELTYPE=DEPENDS-ON specifies unsupported VALUE=DATE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;VALUE=DATE;RELTYPE=DEPENDS-ON:20250501\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "non_hierarchical_invalid_uri_value",
+      "description": "RELATED-TO with VALUE=URI and RELTYPE=DEPENDS-ON carries a non-URI value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;VALUE=URI;RELTYPE=DEPENDS-ON:not-a-uri\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "malformed_ics_before_abnf",
+      "description": "Input ICS before round-trip contains a syntactically malformed content line.",
+      "ics_before": "NOT-A-CONTENTLINE\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

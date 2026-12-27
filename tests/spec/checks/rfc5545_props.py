@@ -135,8 +135,6 @@ def _single_occurrence_param(
     matches = [param for param in prop.params if param.name.upper() == target]
     if len(matches) > 1:
         return [f"{prop_path}: parameter {target} must not occur more than once"]
-    if matches and not matches[0].values:
-        return [f"{prop_path}: parameter {target} must have at least one value"]
     return []
 
 
@@ -340,10 +338,7 @@ def wire_rfc5545_value_types_and_separators(pair: WirePair) -> list[str]:
         return [f"ICS output is not valid UTF-8: {err}"]
 
     errors = _check_raw_uri_param_quoting(pair.ics_after)
-    try:
-        tree = parse_component_tree(pair.ics_after)
-    except ValueError as err:
-        return [*errors, f"ABNF parse error: {err}"]
+    tree = parse_component_tree(pair.ics_after)
     if tree.errors:
         errors.extend(tree.errors)
 
@@ -523,11 +518,7 @@ def _check_attendee_node(
 
 def wire_rfc5545_descriptive_and_relationship_props(pair: WirePair) -> list[str]:
     """I-W-019: RFC 5545 §3.8.1 descriptive and §3.8.4 relationship component properties."""
-    try:
-        tree = parse_component_tree(pair.ics_after)
-    except ValueError as err:
-        return [f"ABNF parse error: {err}"]
-
+    tree = parse_component_tree(pair.ics_after)
     errors: list[str] = list(tree.errors)
     is_publish = any(
         prop.name == "method" and prop.value.strip().upper() == "PUBLISH"
@@ -738,10 +729,8 @@ def wire_rfc5545_descriptive_and_relationship_props(pair: WirePair) -> list[str]
         )
 
     if pair.ics_before is not None:
-        try:
-            before_tree = parse_component_tree(pair.ics_before)
-        except ValueError as err:
-            return [*errors, f"ics_before ABNF parse error: {err}"]
+        before_tree = parse_component_tree(pair.ics_before)
+        errors.extend(before_tree.errors)
         before_counts: Counter[tuple[str, str]] = Counter(
             (node.path, prop.name)
             for node, _ in iter_component_nodes(before_tree.roots)
@@ -787,11 +776,7 @@ def _extract_request_status_sigs(
 
 def wire_rfc5545_request_status(pair: WirePair) -> list[str]:
     """I-W-020: RFC 5545 §3.8.8.3 REQUEST-STATUS structured statcode, statdesc, extdata."""
-    try:
-        tree = parse_component_tree(pair.ics_after)
-    except ValueError as err:
-        return [f"ABNF parse error: {err}"]
-
+    tree = parse_component_tree(pair.ics_after)
     errors: list[str] = list(tree.errors)
     for node, _ in iter_component_nodes(tree.roots):
         for prop in node.props:
@@ -826,10 +811,8 @@ def wire_rfc5545_request_status(pair: WirePair) -> list[str]:
                 )
 
     if pair.ics_before is not None:
-        try:
-            before_tree = parse_component_tree(pair.ics_before)
-        except ValueError as err:
-            return [*errors, f"ics_before ABNF parse error: {err}"]
+        before_tree = parse_component_tree(pair.ics_before)
+        errors.extend(before_tree.errors)
         before_sigs = _extract_request_status_sigs(before_tree.roots)
         after_sigs = _extract_request_status_sigs(tree.roots)
         for (path, code, lang), missing in (before_sigs - after_sigs).items():

@@ -57,18 +57,10 @@ _INFRA_MODULES = frozenset(
     }
 )
 
-# Per-module upper bound on uncovered violation sites; new modules default to 0.
+# Per-module upper bound on uncovered violation sites; unlisted/new modules default to 0.
 # Tighten entries downward whenever uncovered sites are burned down.
 _UNCOVERED_RATCHET: dict[str, int] = {
-    "calendar.py": 4,
-    "component.py": 7,
-    "rfc5545_props.py": 29,
-    "rfc7529.py": 14,
-    "rfc7986.py": 10,
-    "rfc9253.py": 4,
-    "transition.py": 9,
-    "tzif.py": 7,
-    "wire.py": 44,
+    "rfc5545_props.py": 1,  # lone-surrogate UTF-8 guard cannot be encoded in JSON
 }
 
 

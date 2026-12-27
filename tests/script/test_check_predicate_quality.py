@@ -116,14 +116,14 @@ def test_uncovered_ratchet_enforces_caps_and_defaults_new_modules_to_zero(
     assert "FAIL (ratchet): brand_new_module.py" in capsys.readouterr().err
 
     improved = MOD.ModuleAuditResult(
-        module="rfc9253.py",
-        total_sites=7,
+        module="rfc5545_props.py",
+        total_sites=42,
         killed_sites=(dummy_site,),
         uncovered_sites=(),
         masked_sites=(),
     )
     assert MOD._check_uncovered_ratchet([improved]) is False
-    assert "TIP: rfc9253.py uncovered dropped" in capsys.readouterr().out
+    assert "TIP: rfc5545_props.py uncovered dropped" in capsys.readouterr().out
 
 
 def test_audit_module_runs_on_real_check_module() -> None:

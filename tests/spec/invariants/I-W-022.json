@@ -89,6 +89,60 @@
       "description": "Serialization drops RSCALE=GREGORIAN and SKIP=FORWARD from the RRULE.",
       "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-rt-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nRRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-rt-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nRRULE:FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "roundtrip_drops_rscale_only",
+      "description": "Serialization drops RSCALE=CHINESE while leaving default SKIP unchanged.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-rt-2\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:RSCALE=CHINESE;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-rt-2\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "roundtrip_changes_rscale",
+      "description": "Serialization changes RSCALE from CHINESE to HEBREW.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-rt-3\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:RSCALE=CHINESE;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-rt-3\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "roundtrip_changes_skip_only",
+      "description": "Serialization changes SKIP=FORWARD to SKIP=BACKWARD while keeping RSCALE intact.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-rt-4\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nRRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-rt-4\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20120229\r\nRRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=BACKWARD\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "roundtrip_drops_leap_month_suffix",
+      "description": "Serialization strips the 'L' leap-month suffix from BYMONTH=5L on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-rt-5\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140208\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5L;BYMONTHDAY=8\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-rt-5\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140208\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=5;BYMONTHDAY=8\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "malformed_rrule_part_missing_equals",
+      "description": "RRULE contains a part without '=' separator.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-mal-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140101\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY;BADPART\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "empty_rrule_part_value",
+      "description": "RRULE contains a part with an empty value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-mal-2\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140101\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY;INTERVAL=\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_rrule_part",
+      "description": "RRULE specifies INTERVAL twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-mal-3\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140101\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY;INTERVAL=1;INTERVAL=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_bymonth_monthnum_token",
+      "description": "BYMONTH carries a non-numeric monthnum token.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-bm-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140101\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=abc\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "zero_bymonth_monthnum",
+      "description": "BYMONTH specifies month number 0, which must be >= 1.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-bm-2\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140101\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY;BYMONTH=0\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "zero_byyearday_value",
+      "description": "BYYEARDAY specifies 0, which is invalid.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:neg-yd-2\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20140101\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY;BYYEARDAY=0\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

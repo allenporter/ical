@@ -183,6 +183,48 @@
           "sequence": 1
         }
       ]
+    },
+    {
+      "name": "unparsable_rid_on_series",
+      "description": "Override carries an unparsable RECURRENCE-ID value.",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=3"
+        },
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "recurrence_id": "not-a-timestamp",
+          "dtstart": "2025-05-02T11:00:00Z",
+          "dtend": "2025-05-02T12:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "fixed_offset_rid_on_series",
+      "description": "Override carries a bare fixed-offset RECURRENCE-ID.",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=3"
+        },
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "recurrence_id": "2025-05-02T09:00:00+02:00",
+          "dtstart": "2025-05-02T11:00:00Z",
+          "dtend": "2025-05-02T12:00:00Z"
+        }
+      ]
     }
   ]
 }

@@ -74,6 +74,12 @@
       "description": "Double-encoding ^^ into ^^^^ corrupts the logical caret parameter value on round-trip.",
       "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:n6\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=a^^b:mailto:a@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:n6\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=a^^^^b:mailto:a@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "malformed_ics_before_abnf",
+      "description": "Input ICS before round-trip contains a syntactically malformed content line.",
+      "ics_before": "NOT-A-CONTENTLINE\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
     }
   ]
 }
