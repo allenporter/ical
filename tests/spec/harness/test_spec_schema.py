@@ -274,6 +274,17 @@ def test_compliance_modules_declare_spec_invariant_markers() -> None:
     )
 
 
+def _is_hypothesis_test(node: ast.FunctionDef) -> bool:
+    if any("given" in ast.unparse(dec) for dec in node.decorator_list):
+        return True
+    return any(
+        isinstance(child, ast.Call)
+        and isinstance(child.func, ast.Name)
+        and child.func.id == "run_state_machine_as_test"
+        for child in ast.walk(node)
+    )
+
+
 def test_pbt_modules_use_hypothesis() -> None:
     """Every `pbt/test_*.py` module must be named `test_pbt_*.py`, use Hypothesis on every test, and use per-test `spec_invariant` markers."""
     bad_names: list[str] = []
@@ -289,50 +300,31 @@ def test_pbt_modules_use_hypothesis() -> None:
         tree = ast.parse(source, filename=str(path))
         if _module_assigns_pytestmark(tree):
             module_marks.append(path.name)
-        has_state_machine = any(
-            isinstance(node, ast.ClassDef)
-            and any("RuleBasedStateMachine" in ast.unparse(base) for base in node.bases)
-            for node in tree.body
-        )
-        has_given = False
-        has_per_item_invariant = False
+        has_hypothesis = False
+        has_per_test_invariant = False
         for node in tree.body:
             if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
-                if any("given" in ast.unparse(dec) for dec in node.decorator_list):
-                    has_given = True
+                if _is_hypothesis_test(node):
+                    has_hypothesis = True
                 else:
                     plain_tests.append(f"{path.name}::{node.name}")
                 if any(
                     "spec_invariant" in ast.unparse(dec) for dec in node.decorator_list
                 ):
-                    has_per_item_invariant = True
-            elif (
-                isinstance(node, ast.ClassDef)
-                and any(
-                    "spec_invariant" in ast.unparse(dec) for dec in node.decorator_list
-                )
-            ) or (
-                isinstance(node, ast.Assign)
-                and any(
-                    isinstance(t, ast.Name) and t.id.startswith("Test")
-                    for t in node.targets
-                )
-                and "spec_invariant" in ast.unparse(node.value)
-            ):
-                has_per_item_invariant = True
-        if not (has_given or has_state_machine):
+                    has_per_test_invariant = True
+        if not has_hypothesis:
             missing_hypothesis.append(path.name)
-        if not has_per_item_invariant:
+        if not has_per_test_invariant:
             missing_invariant.append(path.name)
 
     assert not bad_names, f"PBT modules must be named test_pbt_*.py: {bad_names}"
     assert not module_marks, (
         "Do not use module-level `pytestmark` in tests/spec/pbt/ "
-        "(decorate each test function or TestCase class directly with @pytest.mark.spec_invariant): "
+        "(decorate each test function directly with @pytest.mark.spec_invariant): "
         f"{module_marks}"
     )
     assert not missing_hypothesis, (
-        f"PBT modules must define at least one @given or RuleBasedStateMachine test: "
+        f"PBT modules must define at least one @given or run_state_machine_as_test test: "
         f"{missing_hypothesis}"
     )
     assert not plain_tests, (
