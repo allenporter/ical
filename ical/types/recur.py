@@ -40,7 +40,6 @@ import enum
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Self
 
 from dateutil import rrule
@@ -60,6 +59,13 @@ from pydantic_core import CoreSchema, core_schema
 from ical.exceptions import CalendarParseError
 from ical.parse_context import get_parse_context
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
+from ical.rrule.types import (
+    Frequency,
+    MonthValue,
+    Skip,
+    Weekday,
+    WeekdayValue,
+)
 from ical.util import parse_date_and_datetime, to_utc
 from ical.tzif import timezoneinfo
 
@@ -69,78 +75,6 @@ from .date import DATE_REGEX, DateEncoder
 from .date_time import DATETIME_REGEX, DateTimeEncoder
 
 _LOGGER = logging.getLogger(__name__)
-
-
-# Note: This can be StrEnum in python 3.11 and higher
-class Weekday(CaseInsensitiveEnum):
-    """Corresponds to a day of the week."""
-
-    SUNDAY = "SU"
-    MONDAY = "MO"
-    TUESDAY = "TU"
-    WEDNESDAY = "WE"
-    THURSDAY = "TH"
-    FRIDAY = "FR"
-    SATURDAY = "SA"
-
-    def __str__(self) -> str:
-        """Return string representation."""
-        return self.value
-
-
-@dataclass
-class WeekdayValue:
-    """Holds a weekday value and optional occurrence value."""
-
-    weekday: Weekday
-    """Day of the week value."""
-
-    occurrence: int | None = None
-    """The occurrence value indicates the nth occurrence.
-    Indicates the nth occurrence of a specific day within the MONTHLY or
-    YEARLY "RRULE". For example +1 represents the first Monday of the
-    month, or -1 represents the last Monday of the month.
-    """
-
-    def __post_init__(self) -> None:
-        """Validate properties."""
-        if self.occurrence is not None and (
-            self.occurrence < -53 or self.occurrence > 53 or self.occurrence == 0
-        ):
-            raise ValueError(
-                f"Weekday occurrence must be between -53 and 53 (excluding 0): {self.occurrence}"
-            )
-
-    def __str__(self) -> str:
-        """Return the WeekdayValue as an encoded string."""
-        return f"{self.occurrence or ''}{self.weekday}"
-
-    def as_rrule_weekday(self) -> rrule.weekday:
-        """Convert the occurrence to a weekday value."""
-        wd = RRULE_WEEKDAY[self.weekday]
-        if self.occurrence is None:
-            return wd
-        return wd(self.occurrence)
-
-
-@dataclass(frozen=True)
-class MonthValue:
-    """Holds a BYMONTH value that may name a leap month (RFC 7529 `monthnum`)."""
-
-    month: int
-    """Month number, starting at 1. Its upper bound depends on the calendar."""
-
-    leap: bool = False
-    """True when the month is a leap month, written with an `L` suffix."""
-
-    def __post_init__(self) -> None:
-        """Validate properties."""
-        if self.month < 1:
-            raise ValueError(f"Month must be at least 1: {self.month}")
-
-    def __str__(self) -> str:
-        """Return the MonthValue as an encoded string."""
-        return f"{self.month}{'L' if self.leap else ''}"
 
 
 # RSCALE values that name the Gregorian calendar: the RFC 7529 name and its
@@ -165,51 +99,6 @@ def is_dateutil_expandable(
         and skip in (None, "OMIT")
         and all(isinstance(val, int) for val in by_month)
     )
-
-
-class Skip(CaseInsensitiveEnum):
-    """How to handle recurrence instances that do not exist in the calendar.
-
-    See RFC 7529 §4.1. Only valid when the rule has an RSCALE part.
-    """
-
-    OMIT = "OMIT"
-    """Drop instances that do not exist."""
-
-    BACKWARD = "BACKWARD"
-    """Move the instance to the previous valid date."""
-
-    FORWARD = "FORWARD"
-    """Move the instance to the next valid date."""
-
-    def __str__(self) -> str:
-        """Return string representation."""
-        return self.value
-
-
-class Frequency(CaseInsensitiveEnum):
-    """Type of recurrence rule."""
-
-    DAILY = "DAILY"
-    """Repeating events based on an interval of a day or more."""
-
-    WEEKLY = "WEEKLY"
-    """Repeating events based on an interval of a week or more."""
-
-    MONTHLY = "MONTHLY"
-    """Repeating events based on an interval of a month or more."""
-
-    YEARLY = "YEARLY"
-    """Repeating events based on an interval of a year or more."""
-
-    HOURLY = "HOURLY"
-    """Repeating events based on an interval of an hour or more."""
-
-    MINUTELY = "MINUTELY"
-    """Repeating events based on an interval of a minute or more."""
-
-    SECONDLY = "SECONDLY"
-    """Repeating events based on an interval of a second or more."""
 
 
 class Range(CaseInsensitiveEnum):
@@ -720,7 +609,12 @@ class Recur(BaseModel):
 
         byweekday: list[rrule.weekday] | None = None
         if self.by_weekday:
-            byweekday = [weekday.as_rrule_weekday() for weekday in self.by_weekday]
+            byweekday = [
+                RRULE_WEEKDAY[weekday.weekday]
+                if weekday.occurrence is None
+                else RRULE_WEEKDAY[weekday.weekday](weekday.occurrence)
+                for weekday in self.by_weekday
+            ]
 
         # `is_dateutil_expandable` rejects leap months, so this drops nothing.
         bymonth = [month for month in self.by_month if isinstance(month, int)]
