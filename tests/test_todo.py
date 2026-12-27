@@ -635,6 +635,20 @@ def test_todo_dst_fallback_due_disambiguation_and_fold1_preserved() -> None:
     assert explicit_fold1.computed_duration == datetime.timedelta(minutes=30)
 
 
+def test_todo_due_earlier_than_dtstart_resolves_dst_gap() -> None:
+    """Repairing due < dtstart resolves a spring-forward DST gap per RFC 5545 §3.3.5."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    due = datetime.datetime(2026, 3, 9, 2, 30, tzinfo=ny)
+    todo = Todo(
+        summary="Spring-forward repair",
+        dtstart=datetime.datetime(2026, 3, 10, 2, 30, tzinfo=ny),
+        due=due,
+    )
+    assert todo.dtstart == datetime.datetime(2026, 3, 8, 3, 30, tzinfo=ny)
+    assert todo.due == due
+    assert todo.computed_duration == datetime.timedelta(hours=23)
+
+
 @pytest.mark.parametrize(
     ("dtstart", "expected"),
     [
