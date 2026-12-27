@@ -670,5 +670,172 @@
         "dtstart": "2025-05-01T10:00:00"
       }
     ]
+  },
+  {
+    "rule_id": "R-L5-010",
+    "name": "full_delete_of_parent_detaches_parent_links_and_bumps_child_revision_metadata",
+    "description": "Under parent_delete_cascade_mode=DETACH_CHILDREN, deleting parent-1 keeps child-1, removes its PARENT link to parent-1 while keeping its SIBLING link to peer-1, and updates child-1's sequence, dtstamp, and last_modified.",
+    "modes": {
+      "parent_delete_cascade_mode": "DETACH_CHILDREN"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "parent-1",
+        "summary": "Parent project",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "child-1",
+        "summary": "Subtask",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "related_to": [
+          {
+            "uid": "parent-1",
+            "reltype": "PARENT"
+          },
+          {
+            "uid": "peer-1",
+            "reltype": "SIBLING"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "peer-1",
+        "summary": "Peer task",
+        "dtstart": "2025-05-01T11:00:00",
+        "dtend": "2025-05-01T11:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z"
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "parent-1",
+      "recurrence_id": null,
+      "now": "2025-05-01T12:00:00Z"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "child-1",
+        "summary": "Subtask",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "sequence": 1,
+        "dtstamp": "2025-05-01T12:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "last_modified": "2025-05-01T12:00:00Z",
+        "related_to": [
+          {
+            "uid": "peer-1",
+            "reltype": "SIBLING"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "peer-1",
+        "summary": "Peer task",
+        "dtstart": "2025-05-01T11:00:00",
+        "dtend": "2025-05-01T11:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z"
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "child-1",
+        "dtstart": "2025-05-01T10:00:00",
+        "summary": "Subtask",
+        "sequence": 1
+      },
+      {
+        "uid": "peer-1",
+        "dtstart": "2025-05-01T11:00:00",
+        "summary": "Peer task",
+        "sequence": 0
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L5-011",
+    "name": "full_delete_of_parent_leaves_child_and_related_to_unchanged",
+    "description": "Under parent_delete_cascade_mode=LEAVE_DANGLING, deleting parent-1 removes only parent-1 and keeps child-1 and its RELATED-TO link, sequence, and timestamps untouched.",
+    "modes": {
+      "parent_delete_cascade_mode": "LEAVE_DANGLING"
+    },
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "parent-1",
+        "summary": "Parent project",
+        "dtstart": "2025-05-01T09:00:00",
+        "dtend": "2025-05-01T09:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z"
+      },
+      {
+        "type": "VEVENT",
+        "uid": "child-1",
+        "summary": "Subtask",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "related_to": [
+          {
+            "uid": "parent-1",
+            "reltype": "PARENT"
+          }
+        ]
+      }
+    ],
+    "operation": {
+      "op": "delete",
+      "uid": "parent-1",
+      "recurrence_id": null,
+      "now": "2025-05-01T12:00:00Z"
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "child-1",
+        "summary": "Subtask",
+        "dtstart": "2025-05-01T10:00:00",
+        "dtend": "2025-05-01T10:30:00",
+        "sequence": 0,
+        "dtstamp": "2025-05-01T08:00:00Z",
+        "created": "2025-05-01T08:00:00Z",
+        "related_to": [
+          {
+            "uid": "parent-1",
+            "reltype": "PARENT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "child-1",
+        "dtstart": "2025-05-01T10:00:00",
+        "summary": "Subtask",
+        "sequence": 0
+      }
+    ]
   }
 ]

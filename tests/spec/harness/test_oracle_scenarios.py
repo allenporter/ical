@@ -7,19 +7,21 @@ from typing import Any
 import pytest
 
 from ..checks.harness import CheckedStore
-from ..ical_bridge import ICAL_POLICY
+from ..ical_bridge import ICAL_POLICY, ical_compatible_scenarios
 from ..oracle.policy import PolicyConfig, SeriesEditOverrideMode, StoreError
 from ..oracle.store import ReferenceStore
 from ..scenario_runner import SCENARIOS_DIR, execute_scenario, load_scenarios
 
 ALL_SCENARIOS = load_scenarios()
+ICAL_SCENARIOS = ical_compatible_scenarios()
 
 
 def test_scenario_count() -> None:
-    """Ensure all layer scenario files and scenarios are discovered."""
+    """Ensure all layer scenario files and ICAL_POLICY-executable scenarios are discovered."""
     scenario_files = sorted(SCENARIOS_DIR.glob("*.json"))
     assert len(scenario_files) == 5
-    assert len(ALL_SCENARIOS) == 73
+    assert len(ALL_SCENARIOS) == 81
+    assert len(ICAL_SCENARIOS) == 73
 
 
 def test_reference_store_rejects_unsupported_policy() -> None:
@@ -33,8 +35,8 @@ def test_reference_store_rejects_unsupported_policy() -> None:
 
 @pytest.mark.parametrize(
     ("rule_id", "scen_idx", "scen_name", "scenario"),
-    ALL_SCENARIOS,
-    ids=[f"{r}[{i}]-{n}" for r, i, n, _ in ALL_SCENARIOS],
+    ICAL_SCENARIOS,
+    ids=[f"{r}[{i}]-{n}" for r, i, n, _ in ICAL_SCENARIOS],
 )
 def test_all_rule_scenarios(
     rule_id: str, scen_idx: int, scen_name: str, scenario: dict[str, Any]
