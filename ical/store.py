@@ -101,22 +101,18 @@ class _SingleInstanceTarget(Generic[_T]):
 
     Packages the base item and any active `RANGE=THISANDFUTURE` override covering
     the requested occurrence so update construction and boundary advancement
-    share one validated view:
-
-    - `base_item`: component whose properties the edit inherits from (either
-      `store_item` or an active `RANGE=THISANDFUTURE` override).
-    - `slot`: occurrence start aligned to the master's `dtstart` when forking
-      from a recurring master, or `None` when updating a standalone override.
-    - `taf_at_boundary`: set when `base_item` is a `RANGE=THISANDFUTURE` override
-      sitting directly on `slot` and must be advanced (or replaced) to keep
-      `(UID, RECURRENCE-ID)` unique.
-    - `taf_shift_fn`: start-time shift from the active `RANGE=THISANDFUTURE`
-      override, or `None` when no shift applies.
+    share one validated view.
     """
 
     base_item: _T
+    """Component whose properties the edit inherits from (`store_item` or an active `RANGE=THISANDFUTURE` override)."""
+
     slot: datetime.datetime | datetime.date | None
+    """Occurrence start aligned to the master's `dtstart` when forking from a recurring master, or `None` when updating a standalone override."""
+
     taf_at_boundary: _T | None
+    """Active `RANGE=THISANDFUTURE` override sitting directly on `slot` that must be advanced (or replaced) to keep `(UID, RECURRENCE-ID)` unique."""
+
     taf_shift_fn: (
         Callable[
             [datetime.datetime | datetime.date],
@@ -124,6 +120,7 @@ class _SingleInstanceTarget(Generic[_T]):
         ]
         | None
     )
+    """Start-time shift from the active `RANGE=THISANDFUTURE` override, or `None` when no shift applies."""
 
 
 @dataclass(frozen=True)
@@ -134,19 +131,20 @@ class _StoreMutation(Generic[_T]):
     front and return a `_StoreMutation` instead of mutating `self._items` or
     `self._calendar` directly. `GenericStore._commit_mutation` then applies the
     plan in one place, keeping failed edits atomic and centralizing `VTIMEZONE`
-    pruning:
-
-    - `replacements`: existing `self._items` indices mapped to validated replacements.
-    - `remove_indices`: indices to drop (e.g., invalidated or split future overrides).
-    - `insert`: optional `(orig_index, new_item)` inserted after removals, with
-      `orig_index` adjusted for any indices removed ahead of it.
-    - `new_timezones`: `VTIMEZONE` blocks required by the replacement/inserted items.
+    pruning.
     """
 
     replacements: dict[int, _T]
+    """Existing `self._items` indices mapped to validated replacement items."""
+
     remove_indices: set[int]
+    """Indices to drop (for example, invalidated or split future overrides)."""
+
     insert: tuple[int, _T] | None
+    """Optional `(orig_index, new_item)` inserted after removals, adjusted for any indices removed ahead of `orig_index`."""
+
     new_timezones: list[Timezone]
+    """`VTIMEZONE` blocks required by the replacement and inserted items."""
 
 
 class _DeleteAction(Enum):
