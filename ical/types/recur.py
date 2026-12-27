@@ -76,6 +76,17 @@ from .date_time import DATETIME_REGEX, DateTimeEncoder
 
 _LOGGER = logging.getLogger(__name__)
 
+__all__ = [
+    "Frequency",
+    "MonthValue",
+    "Range",
+    "Recur",
+    "RecurrenceId",
+    "Skip",
+    "Weekday",
+    "WeekdayValue",
+]
+
 
 # RSCALE values that name the Gregorian calendar: the RFC 7529 name and its
 # CLDR alias. `ical.rscale` keeps the full alias map; this module cannot
