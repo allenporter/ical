@@ -27,7 +27,6 @@ import itertools
 from collections.abc import Sequence
 
 from hypothesis import given, strategies as st
-import pytest
 
 from ical.recurrence import as_rrule
 from ical.calendar import Calendar
@@ -425,8 +424,8 @@ def test_pbt_rdate_period_and_override_matrix(spec: CalendarSpec) -> None:
 def test_pbt_vtimezone_compositional_matrix(spec: CalendarSpec) -> None:
     """Embedded VTIMEZONE calendars preserve half-open laws and round-trip equivalence."""
     ics = render_ics(spec)
-    # Raw datetime.__eq__ fails on fall-back fold across separate IcsTimezoneInfo
-    # parses (pinned separately in test_xfail_vtimezone_fallback_fold_roundtrip_datetime_equality);
+    # CPython PEP 495 datetime.__eq__ intentionally checks `tzinfo is tzinfo`
+    # across distinct IcsTimezoneInfo parses (just like ZoneInfo.no_cache);
     # _timeline_tuples still asserts exact type, UTC instant, ISO wall/offset, and fold.
     _verify_calendar_invariants(
         ics,
@@ -437,7 +436,7 @@ def test_pbt_vtimezone_compositional_matrix(spec: CalendarSpec) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 5. Narrow burnable xfail(strict=True) pins for discovered interaction bugs
+# 5. Regression tests for discovered interaction bugs
 #    (each paired with a passing control)
 # ---------------------------------------------------------------------------
 
@@ -559,16 +558,8 @@ def test_control_aware_dtstart_matching_exdate_expands_cleanly(
     assert len(occurrences) == 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "IcsTimezoneInfo lacks value __eq__; after .ics round-trip, two "
-        "separate IcsTimezoneInfo instances for the same VTIMEZONE trigger "
-        "PEP 495 inter-zone inequality (dt1 == dt2 is False) during fall-back fold."
-    ),
-)
-def test_xfail_vtimezone_fallback_fold_roundtrip_datetime_equality() -> None:
-    """VTIMEZONE calendar ending in fall-back fold should satisfy raw (start, end, summary) ==."""
+def test_vtimezone_fallback_fold_roundtrip_preserves_fold_and_instant() -> None:
+    """Round-tripping a custom VTIMEZONE fall-back fold preserves instant, wall/offset, and fold."""
     ics = (
         "\r\n".join(
             [
@@ -591,9 +582,26 @@ def test_xfail_vtimezone_fallback_fold_roundtrip_datetime_equality() -> None:
     cal1 = IcsCalendarStream.calendar_from_ics(ics)
     wire = IcsCalendarStream.calendar_to_ics(cal1, options=_CRLF_OPTIONS)
     cal2 = IcsCalendarStream.calendar_from_ics(wire)
-    tl1 = [(e.start, e.end, e.summary) for e in cal1.timeline_tz(UTC)]
-    tl2 = [(e.start, e.end, e.summary) for e in cal2.timeline_tz(UTC)]
-    assert tl1 == tl2
+
+    events1 = list(cal1.timeline_tz(UTC))
+    events2 = list(cal2.timeline_tz(UTC))
+    assert len(events1) == len(events2) == 1
+    ev1, ev2 = events1[0], events2[0]
+    assert isinstance(ev1.start, datetime.datetime)
+    assert isinstance(ev1.end, datetime.datetime)
+    assert isinstance(ev2.start, datetime.datetime)
+    assert isinstance(ev2.end, datetime.datetime)
+
+    # CPython PEP 495 datetime.__eq__ intentionally checks `tzinfo is tzinfo`
+    # across distinct parses (just like ZoneInfo.no_cache), so assert exact
+    # semantic equivalence on start and end.
+    for dt1, dt2 in ((ev1.start, ev2.start), (ev1.end, ev2.end)):
+        assert (to_utc(dt1), dt1.isoformat(), dt1.fold, dt1.utcoffset()) == (
+            to_utc(dt2),
+            dt2.isoformat(),
+            dt2.fold,
+            dt2.utcoffset(),
+        )
 
 
 def test_control_vtimezone_non_fold_roundtrip_datetime_equality() -> None:

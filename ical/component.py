@@ -22,7 +22,7 @@ import datetime
 from functools import cache
 import logging
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Annotated, Any, Self, TypeVar, overload
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Self, TypeVar, overload
 
 from pydantic import (
     BaseModel,
@@ -388,6 +388,7 @@ def validate_component_list(
 class ComponentModel(BaseModel):
     """Abstract class for rfc5545 component model."""
 
+    _eq_ignored_private_attrs: ClassVar[frozenset[str]] = frozenset({"_raw_properties"})
     _property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = (
         PrivateAttr(default_factory=dict)
     )
@@ -417,23 +418,22 @@ class ComponentModel(BaseModel):
         return MappingProxyType(self._raw_properties)
 
     def __eq__(self, other: Any) -> bool:
-        """Compare components ignoring opt-in retained raw property metadata."""
-        if not isinstance(other, ComponentModel) or (
-            self._raw_properties is None and other._raw_properties is None
-        ):
+        """Compare components ignoring retained metadata and internal caches."""
+        if not isinstance(other, ComponentModel):
             return super().__eq__(other)
-        # Exclude _raw_properties so opt-in metadata retention stays transparent
-        # to domain equality across plain, retained, and updated components.
+        # Exclude non-semantic private attrs (opt-in raw metadata, caches) so
+        # they stay transparent to domain equality.
         if (
             self.__class__ is not other.__class__
             or (self.__pydantic_extra__ or {}) != (other.__pydantic_extra__ or {})
             or self.__dict__ != other.__dict__
         ):
             return False
+        ignored = self._eq_ignored_private_attrs
         self_private = self.__pydantic_private__ or {}
         other_private = other.__pydantic_private__ or {}
-        return {k: v for k, v in self_private.items() if k != "_raw_properties"} == {
-            k: v for k, v in other_private.items() if k != "_raw_properties"
+        return {k: v for k, v in self_private.items() if k not in ignored} == {
+            k: v for k, v in other_private.items() if k not in ignored
         }
 
     def __init__(self, **data: Any) -> None:

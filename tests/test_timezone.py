@@ -1558,3 +1558,16 @@ def test_observance_dtstart_takes_precedence_over_start_alias() -> None:
         }
     )
     assert obs.dtstart == dtstart
+
+
+def test_timezone_equality_ignores_observance_cache() -> None:
+    """Populating the internal observance cache does not affect Timezone equality."""
+    tz1 = Timezone.from_tzif("America/New_York")
+    tz2 = Timezone.from_tzif("America/New_York")
+    assert tz1 == tz2
+
+    assert tz1.get_observance(datetime.datetime(2026, 7, 15, 12, 0)) is not None
+    assert 2026 in tz1._year_transitions
+    assert tz2._year_transitions == {}
+    assert tz1 == tz2
+    assert tz2 == tz1
