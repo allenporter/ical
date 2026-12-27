@@ -22,9 +22,10 @@ from __future__ import annotations
 
 import datetime
 from itertools import islice, pairwise
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from dateutil import rrule as du_rrule
 from hypothesis import given, settings, strategies as st
 import pytest
 
@@ -48,10 +49,54 @@ _WEEKDAYS = tuple(Weekday)
 _ORACLE_WEEKDAYS = tuple(OracleWeekday)
 
 
+_DU_FREQ: dict[Frequency, Literal[0, 1, 2, 3, 4, 5, 6]] = {
+    Frequency.SECONDLY: du_rrule.SECONDLY,
+    Frequency.MINUTELY: du_rrule.MINUTELY,
+    Frequency.HOURLY: du_rrule.HOURLY,
+    Frequency.DAILY: du_rrule.DAILY,
+    Frequency.WEEKLY: du_rrule.WEEKLY,
+    Frequency.MONTHLY: du_rrule.MONTHLY,
+    Frequency.YEARLY: du_rrule.YEARLY,
+}
+_DU_WEEKDAY = {
+    Weekday.MONDAY: du_rrule.MO,
+    Weekday.TUESDAY: du_rrule.TU,
+    Weekday.WEDNESDAY: du_rrule.WE,
+    Weekday.THURSDAY: du_rrule.TH,
+    Weekday.FRIDAY: du_rrule.FR,
+    Weekday.SATURDAY: du_rrule.SA,
+    Weekday.SUNDAY: du_rrule.SU,
+}
+
+
 def _dateutil_expand(
     rule: Recur, dtstart: datetime.date | datetime.datetime, limit: int = 100
 ) -> list[datetime.date | datetime.datetime]:
-    raw = list(islice(rule.as_rrule(dtstart), limit))
+    byweekday = [
+        _DU_WEEKDAY[wd.weekday]
+        if wd.occurrence is None
+        else _DU_WEEKDAY[wd.weekday](wd.occurrence)
+        for wd in rule.by_weekday
+    ] or None
+    bymonth = [m for m in rule.by_month if isinstance(m, int)] or None
+    du = du_rrule.rrule(
+        freq=_DU_FREQ[rule.freq],
+        dtstart=dtstart,
+        interval=rule.interval,
+        count=rule.count,
+        until=rule.until,
+        byweekday=byweekday,
+        bymonthday=rule.by_month_day or None,
+        bymonth=bymonth,
+        bysetpos=rule.by_setpos or None,
+        byhour=rule.by_hour or None,
+        byminute=rule.by_minute or None,
+        bysecond=rule.by_second or None,
+        byyearday=rule.by_year_day or None,
+        byweekno=rule.by_week_no or None,
+        wkst=_DU_WEEKDAY[rule.wkst] if rule.wkst else None,
+    )
+    raw = list(islice(du, limit))
     if type(dtstart) is datetime.date:
         return [d.date() for d in raw]
     return list(raw)

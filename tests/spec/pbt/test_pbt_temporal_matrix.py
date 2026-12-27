@@ -29,7 +29,7 @@ from collections.abc import Sequence
 from hypothesis import given, strategies as st
 import pytest
 
-from ical._iter_rrule import as_rrule
+from ical.recurrence import as_rrule
 from ical.calendar import Calendar
 from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.event import Event

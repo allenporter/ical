@@ -20,6 +20,7 @@ package exists to address two limitations that matter for calendar applications:
 """
 
 from .engine import NativeRuleIterable
+from .ruleset import RulesetIterable
 from .types import (
     Frequency,
     MonthValue,
@@ -33,6 +34,7 @@ __all__ = [
     "Frequency",
     "MonthValue",
     "NativeRuleIterable",
+    "RulesetIterable",
     "SeekableIterable",
     "Skip",
     "Weekday",

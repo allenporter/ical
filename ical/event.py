@@ -39,7 +39,7 @@ from .component import (
     validate_recurrence_dates,
 )
 from .location import Location
-from ._iter_rrule import as_rrule
+from .recurrence import as_rrule
 from .timespan import Timespan
 from .types import (
     Attachment,

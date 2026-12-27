@@ -13,8 +13,9 @@ from .calendar import Calendar
 from .component import adjust_recurrence_date
 from .event import Event
 from .exceptions import StoreError
-from ._iter_combinators import SeekableIterable
-from ._iter_rrule import as_rrule, has_occurrence, rule_is_expandable
+from .rrule import SeekableIterable
+from .recurrence import as_rrule, rule_is_expandable
+from .rrule.ruleset import has_occurrence
 from .journal import Journal
 from .timezone import Timezone, tzinfo_tz_id
 from .todo import Todo

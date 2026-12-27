@@ -60,7 +60,7 @@ from ._store_recur import (
 from .calendar import Calendar
 from .event import Event
 from .exceptions import EventStoreError, JournalStoreError, StoreError, TodoStoreError
-from ._iter_rrule import as_rrule, rule_is_expandable
+from .recurrence import as_rrule, rule_is_expandable
 from .journal import Journal
 from .list import todo_list_view
 from .timezone import Timezone

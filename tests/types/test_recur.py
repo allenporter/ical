@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import datetime
-from unittest.mock import patch
 import zoneinfo
 
-from dateutil import rrule as dateutil_rrule
 import pytest
 from pydantic import ValidationError
 from typing import Any
@@ -347,16 +345,12 @@ def test_recurrence_id_to_value_inline_range_ignores_default_tzinfo() -> None:
     assert naive.tzinfo is None
 
 
-def test_recur_as_rrule_empty_bysetpos_passes_none() -> None:
-    """Empty by_setpos is passed as None to dateutil.rrule like other by_* args."""
-    with patch(
-        "ical.types.recur.rrule.rrule", wraps=dateutil_rrule.rrule
-    ) as mock_rrule:
-        rule = Recur(freq=Frequency.DAILY, count=2).as_rrule(datetime.date(2025, 1, 1))
-    assert mock_rrule.call_args.kwargs["bysetpos"] is None
+def test_recur_as_rrule_empty_bysetpos() -> None:
+    """Empty by_setpos expands natively without restricting occurrences."""
+    rule = Recur(freq=Frequency.DAILY, count=2).as_rrule(datetime.date(2025, 1, 1))
     assert list(rule) == [
-        datetime.datetime(2025, 1, 1, 0, 0),
-        datetime.datetime(2025, 1, 2, 0, 0),
+        datetime.date(2025, 1, 1),
+        datetime.date(2025, 1, 2),
     ]
 
 

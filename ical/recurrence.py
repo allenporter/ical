@@ -18,7 +18,8 @@ from pydantic import ConfigDict, Field, model_validator
 from .parsing.property import parse_contentlines
 from .parsing.component import ParsedComponent
 
-from .types.recur import Frequency, Recur, RecurrenceId
+from .types.period import Period
+from .types.recur import Frequency, Recur, RecurrenceId, is_dateutil_expandable
 from .component import (
     ComponentModel,
     DateOrDateTime,
@@ -31,7 +32,10 @@ from .component import (
     validate_until_dtstart,
 )
 from .exceptions import CalendarParseError, RecurrenceError
-from ._iter_rrule import RulesetIterable, build_rrule, has_occurrence
+from .rrule import NativeRuleIterable, RulesetIterable
+from .rrule.rscale import get_calendar_system
+from .rrule.ruleset import has_occurrence
+from .rrule.types import CalendarSystem
 from .util import resolve_dst_gap
 
 if TYPE_CHECKING:
@@ -41,6 +45,91 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 __all__ = ["Recurrences"]
+
+_RSCALE_PERIOD_FREQS = frozenset({Frequency.YEARLY, Frequency.MONTHLY})
+_RSCALE_DAY_FREQS = frozenset({Frequency.WEEKLY, Frequency.DAILY})
+_RSCALE_FREQS = _RSCALE_PERIOD_FREQS | _RSCALE_DAY_FREQS
+
+
+def _rscale_supports(rule: Recur) -> bool:
+    """Return True if the rule parts can be expanded in a non-Gregorian system."""
+    if rule.freq not in _RSCALE_FREQS:
+        return False
+    if (
+        rule.by_year_day
+        or rule.by_week_no
+        or rule.by_hour
+        or rule.by_minute
+        or rule.by_second
+    ):
+        return False
+    return not (rule.by_setpos and rule.freq in _RSCALE_DAY_FREQS)
+
+
+def _calendar_system(rule: Recur, rscale: str) -> CalendarSystem | None:
+    """Return the built-in calendar system that expands an RSCALE rule, if any."""
+    if _rscale_supports(rule):
+        return get_calendar_system(rscale)
+    return None
+
+
+def rule_is_expandable(rule: Recur) -> bool:
+    """Return True if the rule produces more than its first occurrence."""
+    rscale = rule.rscale
+    if rscale is None or is_dateutil_expandable(rscale, rule.skip, rule.by_month):
+        return True
+    return _calendar_system(rule, rscale) is not None
+
+
+def build_rrule(
+    rule: Recur, dtstart: datetime.datetime | datetime.date
+) -> Iterable[datetime.datetime | datetime.date]:
+    """Build a seekable recurrence iterable for `rule` anchored at `dtstart`."""
+    rscale = rule.rscale
+    if rscale is not None and not is_dateutil_expandable(
+        rscale, rule.skip, rule.by_month
+    ):
+        if (system := _calendar_system(rule, rscale)) is None:
+            return (dtstart,)
+        return NativeRuleIterable(
+            rule.freq,
+            dtstart,
+            interval=rule.interval,
+            count=rule.count,
+            until=rule.until,
+            wkst=rule.wkst,
+            by_month=rule.by_month,
+            by_month_day=rule.by_month_day,
+            by_weekday=rule.by_weekday,
+            by_setpos=rule.by_setpos,
+            calendar_system=system,
+            skip=rule.skip,
+        )
+    try:
+        return rule.as_rrule(dtstart)
+    except (ValueError, OverflowError) as err:
+        raise RecurrenceError(
+            f"Error constructing recurrence rule ({rule.as_rrule_str()}): {err!s}"
+        ) from err
+
+
+def as_rrule(
+    rrule: Recur | None,
+    rdate: list[datetime.datetime | datetime.date | Period],
+    exdate: list[datetime.datetime | datetime.date],
+    start: datetime.datetime | datetime.date | None,
+) -> Iterable[datetime.datetime | datetime.date] | None:
+    """Return an iterable containing the occurrences of a recurring component."""
+    if not rrule and not rdate:
+        return None
+    if not start:
+        raise CalendarParseError("Event must have a start date to be recurring")
+    return RulesetIterable(
+        start,
+        [build_rrule(rrule, start)] if rrule else [],
+        rdate,
+        exdate,
+    )
 
 
 class Recurrences(ComponentModel):

@@ -1,9 +1,8 @@
 """Implementation of recurrence rules for calendar components.
 
 This library handles the parsing of the rules from a pydantic model and
-relies on the `dateutil.rrule` implementation for the actual implementation
-of the date and time repetition. Rules with an `RSCALE` part are expanded in
-the calendar systems of `ical.rrule`.
+delegates date and time expansion to `ical.rrule`. Rules with an `RSCALE`
+part are expanded in the calendar systems of `ical.rrule.rscale`.
 
 Many existing libraries, such as UI components, support directly creating or
 modifying recurrence rule strings. This is an example of creating a recurring
@@ -40,9 +39,8 @@ import enum
 import logging
 import re
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Self
 
-from dateutil import rrule
 from pydantic import (
     BaseModel,
     BeforeValidator,
@@ -59,9 +57,10 @@ from pydantic_core import CoreSchema, core_schema
 from ical.exceptions import CalendarParseError
 from ical.parse_context import get_parse_context
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
-from ical.rrule.types import (
+from ical.rrule import (
     Frequency,
     MonthValue,
+    NativeRuleIterable,
     Skip,
     Weekday,
     WeekdayValue,
@@ -364,24 +363,6 @@ class RecurrenceId(str):
         )
 
 
-RRULE_FREQ: dict[Frequency, Literal[0, 1, 2, 3, 4, 5, 6]] = {
-    Frequency.SECONDLY: rrule.SECONDLY,
-    Frequency.MINUTELY: rrule.MINUTELY,
-    Frequency.HOURLY: rrule.HOURLY,
-    Frequency.DAILY: rrule.DAILY,
-    Frequency.WEEKLY: rrule.WEEKLY,
-    Frequency.MONTHLY: rrule.MONTHLY,
-    Frequency.YEARLY: rrule.YEARLY,
-}
-RRULE_WEEKDAY = {
-    Weekday.MONDAY: rrule.MO,
-    Weekday.TUESDAY: rrule.TU,
-    Weekday.WEDNESDAY: rrule.WE,
-    Weekday.THURSDAY: rrule.TH,
-    Weekday.FRIDAY: rrule.FR,
-    Weekday.SATURDAY: rrule.SA,
-    Weekday.SUNDAY: rrule.SU,
-}
 WEEKDAY_REGEX = re.compile(r"([-+]?[0-9]*)([A-Za-z]+)")
 # A leading "+" and leading zeros are tolerated, as integer parsing did before
 # leap months were supported.
@@ -608,48 +589,30 @@ class Recur(BaseModel):
                     )
         return self
 
-    def as_rrule(self, dtstart: datetime.datetime | datetime.date) -> rrule.rrule:
-        """Create a dateutil rrule for the specified event."""
+    def as_rrule(
+        self, dtstart: datetime.datetime | datetime.date
+    ) -> NativeRuleIterable:
+        """Create a seekable recurrence rule iterable for the specified event."""
         if not is_dateutil_expandable(self.rscale, self.skip, self.by_month):
             raise ValueError(
-                f"RRULE with RSCALE={self.rscale} cannot be expanded by dateutil"
+                f"RRULE with RSCALE={self.rscale} cannot be expanded as Gregorian"
             )
-        if (freq := RRULE_FREQ.get(self.freq)) is None:
-            raise ValueError(f"Unsupported frequency in rrule: {self.freq}")
-
-        byweekday: list[rrule.weekday] | None = None
-        if self.by_weekday:
-            byweekday = [
-                RRULE_WEEKDAY[weekday.weekday]
-                if weekday.occurrence is None
-                else RRULE_WEEKDAY[weekday.weekday](weekday.occurrence)
-                for weekday in self.by_weekday
-            ]
-
-        # `is_dateutil_expandable` rejects leap months, so this drops nothing.
-        bymonth = [month for month in self.by_month if isinstance(month, int)]
-
-        wkst = None
-        if self.wkst:
-            wkst = RRULE_WEEKDAY[self.wkst]
-
-        return rrule.rrule(
-            freq=freq,
+        return NativeRuleIterable(
+            freq=self.freq,
             dtstart=dtstart,
             interval=self.interval,
             count=self.count,
             until=self.until,
-            byweekday=byweekday,
-            bymonthday=self.by_month_day if self.by_month_day else None,
-            bymonth=bymonth or None,
-            bysetpos=self.by_setpos or None,
-            byhour=self.by_hour if self.by_hour else None,
-            byminute=self.by_minute if self.by_minute else None,
-            bysecond=self.by_second if self.by_second else None,
-            byyearday=self.by_year_day if self.by_year_day else None,
-            byweekno=self.by_week_no if self.by_week_no else None,
-            wkst=wkst,
-            cache=True,
+            wkst=self.wkst,
+            by_month=self.by_month,
+            by_week_no=self.by_week_no,
+            by_year_day=self.by_year_day,
+            by_month_day=self.by_month_day,
+            by_weekday=self.by_weekday,
+            by_hour=self.by_hour,
+            by_minute=self.by_minute,
+            by_second=self.by_second,
+            by_setpos=self.by_setpos,
         )
 
     def as_rrule_str(self) -> str:

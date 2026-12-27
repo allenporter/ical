@@ -1432,18 +1432,18 @@ def test_timezone_model_copy_resets_cache(deep: bool) -> None:
     tz = Timezone.from_tzif("Asia/Tokyo")
     probe = datetime.datetime(2024, 1, 15, 12, 0)
     assert tz.get_observance(probe) is not None
-    orig_timeline = tz._observance_timeline
-    assert orig_timeline is not None
+    orig_cache = tz._year_transitions
+    assert 2024 in orig_cache
 
     copied = tz.model_copy(deep=deep)
-    assert copied._observance_timeline is None
-    assert tz._observance_timeline is orig_timeline
+    assert copied._year_transitions == {}
+    assert tz._year_transitions is orig_cache
 
     copied_obs = copied.get_observance(probe)
     assert copied_obs is not None
     assert copied_obs.observance.tz_offset_to.offset == datetime.timedelta(hours=9)
-    assert copied._observance_timeline is not None
-    assert copied._observance_timeline is not orig_timeline
+    assert 2024 in copied._year_transitions
+    assert copied._year_transitions is not orig_cache
 
 
 def test_timezone_copy_resets_cache() -> None:
@@ -1451,12 +1451,12 @@ def test_timezone_copy_resets_cache() -> None:
     tz = Timezone.from_tzif("Asia/Tokyo")
     probe = datetime.datetime(2024, 1, 15, 12, 0)
     assert tz.get_observance(probe) is not None
-    orig_timeline = tz._observance_timeline
-    assert orig_timeline is not None
+    orig_cache = tz._year_transitions
+    assert 2024 in orig_cache
 
     copied = copy.copy(tz)
-    assert copied._observance_timeline is None
-    assert tz._observance_timeline is orig_timeline
+    assert copied._year_transitions == {}
+    assert tz._year_transitions is orig_cache
 
     copied.standard = [
         Observance(
@@ -1479,8 +1479,8 @@ def test_timezone_model_copy_update_standard_rebuilds_observances(deep: bool) ->
     tz = Timezone.from_tzif("Asia/Tokyo")
     probe = datetime.datetime(2024, 1, 15, 12, 0)
     assert tz.get_observance(probe) is not None
-    orig_timeline = tz._observance_timeline
-    assert orig_timeline is not None
+    orig_cache = tz._year_transitions
+    assert 2024 in orig_cache
 
     new_standard = [
         Observance(
@@ -1490,8 +1490,8 @@ def test_timezone_model_copy_update_standard_rebuilds_observances(deep: bool) ->
         )
     ]
     copied = tz.model_copy(update={"standard": new_standard}, deep=deep)
-    assert copied._observance_timeline is None
-    assert tz._observance_timeline is orig_timeline
+    assert copied._year_transitions == {}
+    assert tz._year_transitions is orig_cache
 
     copied_tzinfo = IcsTimezoneInfo.from_timezone(copied)
     assert copied_tzinfo.utcoffset(probe) == datetime.timedelta(hours=5)
@@ -1509,8 +1509,8 @@ def test_timezone_model_copy_update_daylight_rebuilds_observances(deep: bool) ->
     tz = Timezone.from_tzif("America/New_York")
     summer_probe = datetime.datetime(2024, 7, 15, 12, 0)
     assert tz.get_observance(summer_probe) is not None
-    orig_timeline = tz._observance_timeline
-    assert orig_timeline is not None
+    orig_cache = tz._year_transitions
+    assert 2024 in orig_cache
 
     new_daylight = [
         tz.daylight[0].model_copy(
@@ -1518,8 +1518,8 @@ def test_timezone_model_copy_update_daylight_rebuilds_observances(deep: bool) ->
         )
     ]
     copied = tz.model_copy(update={"daylight": new_daylight}, deep=deep)
-    assert copied._observance_timeline is None
-    assert tz._observance_timeline is orig_timeline
+    assert copied._year_transitions == {}
+    assert tz._year_transitions is orig_cache
 
     assert IcsTimezoneInfo.from_timezone(copied).utcoffset(
         summer_probe

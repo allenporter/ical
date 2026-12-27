@@ -38,7 +38,7 @@ from .component import (
 )
 from .location import Location
 from .exceptions import ParameterValueError
-from ._iter_rrule import as_rrule
+from .recurrence import as_rrule
 from .timespan import Timespan
 from .types import (
     Attachment,
