@@ -97,7 +97,22 @@ class _SplitFuturePlan(Generic[_T]):
 
 @dataclass(frozen=True)
 class _SingleInstanceTarget(Generic[_T]):
-    """Resolved base item and active THISANDFUTURE context for a single-instance edit."""
+    """Resolved target context for a `Range.NONE` single-instance edit.
+
+    Packages the base item and any active `RANGE=THISANDFUTURE` override covering
+    the requested occurrence so update construction and boundary advancement
+    share one validated view:
+
+    - `base_item`: component whose properties the edit inherits from (either
+      `store_item` or an active `RANGE=THISANDFUTURE` override).
+    - `slot`: occurrence start aligned to the master's `dtstart` when forking
+      from a recurring master, or `None` when updating a standalone override.
+    - `taf_at_boundary`: set when `base_item` is a `RANGE=THISANDFUTURE` override
+      sitting directly on `slot` and must be advanced (or replaced) to keep
+      `(UID, RECURRENCE-ID)` unique.
+    - `taf_shift_fn`: start-time shift from the active `RANGE=THISANDFUTURE`
+      override, or `None` when no shift applies.
+    """
 
     base_item: _T
     slot: datetime.datetime | datetime.date | None
@@ -113,7 +128,20 @@ class _SingleInstanceTarget(Generic[_T]):
 
 @dataclass(frozen=True)
 class _StoreMutation(Generic[_T]):
-    """Validated mutation plan against a store's item list and calendar timezones."""
+    """Validated mutation plan against a store's item list and calendar timezones.
+
+    Edit planners compute and validate all updated or newly forked components up
+    front and return a `_StoreMutation` instead of mutating `self._items` or
+    `self._calendar` directly. `GenericStore._commit_mutation` then applies the
+    plan in one place, keeping failed edits atomic and centralizing `VTIMEZONE`
+    pruning:
+
+    - `replacements`: existing `self._items` indices mapped to validated replacements.
+    - `remove_indices`: indices to drop (e.g., invalidated or split future overrides).
+    - `insert`: optional `(orig_index, new_item)` inserted after removals, with
+      `orig_index` adjusted for any indices removed ahead of it.
+    - `new_timezones`: `VTIMEZONE` blocks required by the replacement/inserted items.
+    """
 
     replacements: dict[int, _T]
     remove_indices: set[int]
