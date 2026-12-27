@@ -263,8 +263,8 @@ END:VCALENDAR"""
 def test_same_timezone_distinct_ics_timezone_instances() -> None:
     """Distinct IcsTimezoneInfo instances with the same TZID compare equal."""
     tz = Timezone.from_tzif("America/Chicago")
-    first = IcsTimezoneInfo.from_timezone(tz)
-    second = IcsTimezoneInfo.from_timezone(tz)
+    first = IcsTimezoneInfo(tz)
+    second = IcsTimezoneInfo(tz)
     assert first is not second
     assert _same_timezone(first, second)
     assert not _same_timezone(first, None)

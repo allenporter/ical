@@ -480,10 +480,10 @@ def test_timezone_cached_transitions_match_uncached_across_dst(
 
     # Query shared cached instance in generated out-of-order sequence vs fresh instance.
     for spec in queries:
-        fresh_tzinfo = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(tz_name))
+        fresh_tzinfo = IcsTimezoneInfo(Timezone.from_tzif(tz_name))
         assert _probe(shared_tzinfo, spec) == _probe(fresh_tzinfo, spec)
 
     # Query shared cached instance again in reverse order to verify cache stability.
     for spec in reversed(queries):
-        fresh_tzinfo = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(tz_name))
+        fresh_tzinfo = IcsTimezoneInfo(Timezone.from_tzif(tz_name))
         assert _probe(shared_tzinfo, spec) == _probe(fresh_tzinfo, spec)

@@ -21,7 +21,8 @@ from ical.exceptions import CalendarParseError
 from ical.store import EventStore
 from ical.timezone import IcsTimezoneInfo, Observance, Timezone
 from ical.tzif import timezoneinfo, tz_rule
-from ical.types import Range, UtcOffset
+from ical.types import ExtraProperty, Range, UtcOffset
+from ical.types.extra import ExtraPropertyParameter
 from ical.types.recur import Frequency, Recur, Weekday, WeekdayValue
 from ical.tzif.timezoneinfo import TimezoneInfoError
 
@@ -1558,3 +1559,149 @@ def test_observance_dtstart_takes_precedence_over_start_alias() -> None:
         }
     )
     assert obs.dtstart == dtstart
+
+
+def test_timezone_equality_ignores_transition_cache() -> None:
+    """Timezone equality is unaffected by lazy _year_transitions cache population."""
+    tz1 = Timezone.from_tzif("America/New_York")
+    tz2 = Timezone.from_tzif("America/New_York")
+    assert tz1 == tz2
+
+    # Populate transition cache on tz1 only
+    assert tz1.get_observance(datetime.datetime(2026, 11, 1, 1, 30)) is not None
+    assert 2026 in tz1._year_transitions
+    assert tz2._year_transitions == {}
+    assert tz1 == tz2
+    assert tz1 != "America/New_York"
+    assert tz1 != Timezone.from_tzif("Asia/Tokyo")
+
+
+def test_ics_timezone_info_value_equality_and_inequality() -> None:
+    """IcsTimezoneInfo compares equal by Timezone value and unequal on differing definitions."""
+    tz1 = _customized_timezone()
+    tz2 = _customized_timezone()
+    info1 = IcsTimezoneInfo(tz1)
+    info2 = IcsTimezoneInfo(tz2)
+
+    assert info1 is not info2
+    assert info1 == info1
+    assert info1 == info2
+
+    # Populating the transition cache on one side does not break equality
+    assert info1.utcoffset(datetime.datetime(2026, 10, 25, 2, 30)) is not None
+    assert info1 == info2
+
+    diff_id = IcsTimezoneInfo(tz2.model_copy(update={"tz_id": "Other Custom Zone"}))
+    assert info1 != diff_id
+
+    shifted_standard = [
+        tz2.standard[0].model_copy(
+            update={"tz_offset_to": UtcOffset(datetime.timedelta(hours=3))}
+        )
+    ]
+    diff_def = IcsTimezoneInfo(tz2.model_copy(update={"standard": shifted_standard}))
+    assert info1 != diff_def
+
+    assert info1 != zoneinfo.ZoneInfo("America/New_York")
+    assert info1 != "Customized Time Zone"
+
+
+def test_ics_timezone_info_from_timezone_interns_and_isolates_input() -> None:
+    """from_timezone interns identical definitions and isolates caller mutations."""
+    tz1 = _customized_timezone()
+    tz2 = _customized_timezone()
+    interned1 = IcsTimezoneInfo.from_timezone(tz1)
+    interned2 = IcsTimezoneInfo.from_timezone(tz2)
+
+    assert interned1 is interned2
+    assert IcsTimezoneInfo(tz1) is not IcsTimezoneInfo(tz2)
+
+    # Mutating caller's Timezone after from_timezone does not mutate the interned instance
+    probe = datetime.datetime(2026, 1, 15, 12, 0)
+    tz1.standard = [
+        Observance(
+            dtstart=datetime.datetime(2010, 1, 1, 0, 0),
+            tzoffsetfrom=UtcOffset(datetime.timedelta(hours=5)),
+            tzoffsetto=UtcOffset(datetime.timedelta(hours=5)),
+        )
+    ]
+    assert interned1.utcoffset(probe) == datetime.timedelta(hours=1)
+    assert IcsTimezoneInfo.from_timezone(tz1) is not interned1
+
+
+def test_ics_timezone_info_hash_consistency() -> None:
+    """Equal IcsTimezoneInfo instances and their datetimes produce matching hashes."""
+    extra = ExtraProperty(
+        name="X-CUSTOM",
+        value="val",
+        params=[ExtraPropertyParameter(name="X-PARAM", values=["a", "b"])],
+    )
+    tz1 = _customized_timezone().model_copy(update={"extras": [extra]})
+    tz2 = _customized_timezone().model_copy(update={"extras": [copy.deepcopy(extra)]})
+    info1 = IcsTimezoneInfo(tz1)
+    info2 = IcsTimezoneInfo(tz2)
+
+    assert info1 == info2
+    assert hash(info1) == hash(info2)
+    assert len({info1, info2}) == 1
+
+    dt1 = datetime.datetime(2026, 6, 15, 9, 0, tzinfo=info1)
+    dt2 = datetime.datetime(2026, 6, 15, 9, 0, tzinfo=info2)
+    assert dt1 == dt2
+    assert hash(dt1) == hash(dt2)
+    assert {dt1: "event"}[dt2] == "event"
+
+
+@pytest.mark.parametrize("fold", [0, 1], ids=["fold0", "fold1"])
+def test_ics_timezone_info_fallback_fold_equality_across_parses(fold: int) -> None:
+    """Separate parses of the same VTIMEZONE preserve PEP 495 fold=0/fold=1 equality."""
+    ics = inspect.cleandoc(
+        """
+        BEGIN:VCALENDAR
+        PRODID:-//example//fold-eq//EN
+        VERSION:2.0
+        BEGIN:VTIMEZONE
+        TZID:Custom/FoldTest
+        BEGIN:STANDARD
+        DTSTART:20201101T020000
+        TZOFFSETFROM:-0400
+        TZOFFSETTO:-0500
+        RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU
+        TZNAME:CST
+        END:STANDARD
+        BEGIN:DAYLIGHT
+        DTSTART:20200308T020000
+        TZOFFSETFROM:-0500
+        TZOFFSETTO:-0400
+        RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU
+        TZNAME:CDT
+        END:DAYLIGHT
+        END:VTIMEZONE
+        BEGIN:VEVENT
+        UID:fold-eq@example.com
+        DTSTAMP:20260101T000000Z
+        DTSTART;TZID=Custom/FoldTest:20261031T013000
+        DURATION:P1D
+        SUMMARY:FoldEvent
+        END:VEVENT
+        END:VCALENDAR
+        """
+    )
+    cal1 = IcsCalendarStream.calendar_from_ics(ics)
+    cal2 = IcsCalendarStream.calendar_from_ics(ics)
+    ev1 = cal1.events[0]
+    ev2 = cal2.events[0]
+    assert isinstance(ev1.dtstart, datetime.datetime)
+    assert isinstance(ev2.dtstart, datetime.datetime)
+    tz1 = ev1.dtstart.tzinfo
+    tz2 = ev2.dtstart.tzinfo
+    assert isinstance(tz1, IcsTimezoneInfo)
+    assert tz1 is tz2
+    assert tz1 == tz2
+    assert hash(tz1) == hash(tz2)
+
+    dt1 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=tz1, fold=fold)
+    dt2 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=tz2, fold=fold)
+    assert dt1 == dt2
+    assert hash(dt1) == hash(dt2)
+    assert dt1.utcoffset() == dt2.utcoffset()

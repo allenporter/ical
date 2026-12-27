@@ -27,7 +27,6 @@ import itertools
 from collections.abc import Sequence
 
 from hypothesis import given, strategies as st
-import pytest
 
 from ical.recurrence import as_rrule
 from ical.calendar import Calendar
@@ -214,8 +213,6 @@ def _verify_calendar_invariants(
     ics: str,
     component: ComponentKind,
     caller_tzs: Sequence[datetime.tzinfo],
-    *,
-    check_raw_equality: bool = True,
 ) -> None:
     """Run parse -> round-trip -> timeline -> half-open laws -> alarms."""
     cal1: Calendar = IcsCalendarStream.calendar_from_ics(ics)
@@ -235,13 +232,12 @@ def _verify_calendar_invariants(
                     f"Inverted VEVENT span: {ev.start!r}..{ev.end!r}"
                 )
 
-            if check_raw_equality:
-                raw1 = [(e.start, e.end, e.summary) for e in items1]
-                raw2 = [(e.start, e.end, e.summary) for e in items2]
-                assert raw1 == raw2, (
-                    f"VEVENT raw round-trip drift:\n"
-                    f"before={raw1!r}\nafter={raw2!r}\nwire=\n{wire}"
-                )
+            raw1 = [(e.start, e.end, e.summary) for e in items1]
+            raw2 = [(e.start, e.end, e.summary) for e in items2]
+            assert raw1 == raw2, (
+                f"VEVENT raw round-trip drift:\n"
+                f"before={raw1!r}\nafter={raw2!r}\nwire=\n{wire}"
+            )
 
             assert _timeline_tuples(items1, caller_tz) == _timeline_tuples(
                 items2, caller_tz
@@ -267,13 +263,12 @@ def _verify_calendar_invariants(
             items1 = _check_todo_timeline_laws(tl1, caller_tz)
             items2 = list(tl2)
 
-            if check_raw_equality:
-                raw1 = [(t.start, t.end, t.summary) for t in items1]
-                raw2 = [(t.start, t.end, t.summary) for t in items2]
-                assert raw1 == raw2, (
-                    f"VTODO raw round-trip drift:\n"
-                    f"before={raw1!r}\nafter={raw2!r}\nwire=\n{wire}"
-                )
+            raw1 = [(t.start, t.end, t.summary) for t in items1]
+            raw2 = [(t.start, t.end, t.summary) for t in items2]
+            assert raw1 == raw2, (
+                f"VTODO raw round-trip drift:\n"
+                f"before={raw1!r}\nafter={raw2!r}\nwire=\n{wire}"
+            )
 
             assert _timeline_tuples(items1, caller_tz) == _timeline_tuples(
                 items2, caller_tz
@@ -425,14 +420,10 @@ def test_pbt_rdate_period_and_override_matrix(spec: CalendarSpec) -> None:
 def test_pbt_vtimezone_compositional_matrix(spec: CalendarSpec) -> None:
     """Embedded VTIMEZONE calendars preserve half-open laws and round-trip equivalence."""
     ics = render_ics(spec)
-    # Raw datetime.__eq__ fails on fall-back fold across separate IcsTimezoneInfo
-    # parses (pinned separately in test_xfail_vtimezone_fallback_fold_roundtrip_datetime_equality);
-    # _timeline_tuples still asserts exact type, UTC instant, ISO wall/offset, and fold.
     _verify_calendar_invariants(
         ics,
         spec.component,
         (CALLER_TIMEZONES[spec.caller_tz_index],),
-        check_raw_equality=False,
     )
 
 
@@ -559,16 +550,8 @@ def test_control_aware_dtstart_matching_exdate_expands_cleanly(
     assert len(occurrences) == 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "IcsTimezoneInfo lacks value __eq__; after .ics round-trip, two "
-        "separate IcsTimezoneInfo instances for the same VTIMEZONE trigger "
-        "PEP 495 inter-zone inequality (dt1 == dt2 is False) during fall-back fold."
-    ),
-)
-def test_xfail_vtimezone_fallback_fold_roundtrip_datetime_equality() -> None:
-    """VTIMEZONE calendar ending in fall-back fold should satisfy raw (start, end, summary) ==."""
+def test_vtimezone_fallback_fold_roundtrip_datetime_equality() -> None:
+    """VTIMEZONE calendar ending in fall-back fold satisfies raw (start, end, summary) ==."""
     ics = (
         "\r\n".join(
             [

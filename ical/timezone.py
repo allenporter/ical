@@ -16,6 +16,8 @@ import datetime
 import enum
 import logging
 import operator
+import threading
+import weakref
 from dataclasses import dataclass
 from typing import Annotated, Any, Self
 from collections.abc import Iterable, Mapping
@@ -466,6 +468,23 @@ class Timezone(ComponentModel):
         fold = 1 if delta < _ZERO and utc_naive + offset < transition.local_onset else 0
         return offset, fold
 
+    def __eq__(self, other: Any) -> bool:
+        """Compare timezones ignoring the lazy transition cache and raw properties."""
+        if not isinstance(other, Timezone):
+            return NotImplemented
+        if (
+            self.__class__ is not other.__class__
+            or (self.__pydantic_extra__ or {}) != (other.__pydantic_extra__ or {})
+            or self.__dict__ != other.__dict__
+        ):
+            return False
+        ignored = {"_raw_properties", "_year_transitions"}
+        self_private = self.__pydantic_private__ or {}
+        other_private = other.__pydantic_private__ or {}
+        return {k: v for k, v in self_private.items() if k not in ignored} == {
+            k: v for k, v in other_private.items() if k not in ignored
+        }
+
     def __copy__(self) -> Self:
         """Return a shallow copy of this timezone."""
         result = super().__copy__()
@@ -496,6 +515,50 @@ class Timezone(ComponentModel):
         return self
 
 
+def _extra_property_key(
+    prop: ExtraProperty,
+) -> tuple[str, str, tuple[tuple[str, tuple[str, ...]], ...] | None]:
+    """Return a hashable canonical key for an ExtraProperty."""
+    params = (
+        tuple((param.name, tuple(param.values)) for param in prop.params)
+        if prop.params is not None
+        else None
+    )
+    return (prop.name, prop.value, params)
+
+
+def _observance_key(obs: Observance) -> tuple[Any, ...]:
+    """Return a hashable canonical key for an Observance."""
+    return (
+        obs.dtstart,
+        obs.tz_offset_to.offset,
+        obs.tz_offset_from.offset,
+        obs.rrule.as_rrule_str() if obs.rrule is not None else None,
+        tuple((type(value), value) for value in obs.rdate),
+        tuple(obs.tz_name),
+        tuple(obs.comment),
+        tuple(_extra_property_key(prop) for prop in obs.extras),
+    )
+
+
+def _timezone_cache_key(timezone: Timezone) -> tuple[Any, ...]:
+    """Return a hashable canonical key for a Timezone definition."""
+    return (
+        timezone.tz_id,
+        tuple(_observance_key(obs) for obs in timezone.standard),
+        tuple(_observance_key(obs) for obs in timezone.daylight),
+        timezone.tz_url,
+        timezone.last_modified,
+        tuple(_extra_property_key(prop) for prop in timezone.extras),
+    )
+
+
+_ICS_TIMEZONE_CACHE_LOCK = threading.Lock()
+_ICS_TIMEZONE_CACHE: weakref.WeakValueDictionary[
+    tuple[type[IcsTimezoneInfo], tuple[Any, ...]], IcsTimezoneInfo
+] = weakref.WeakValueDictionary()
+
+
 class IcsTimezoneInfo(datetime.tzinfo):
     """An implementation of tzinfo based on an ICS Timezone.
 
@@ -522,8 +585,33 @@ class IcsTimezoneInfo(datetime.tzinfo):
 
     @classmethod
     def from_timezone(cls, timezone: Timezone) -> IcsTimezoneInfo:
-        """Create a new instance of an IcsTimezoneInfo."""
-        return cls(timezone)
+        """Return an interned IcsTimezoneInfo for the given Timezone definition.
+
+        Identical VTIMEZONE definitions share a single instance so CPython's
+        PEP 495 intra-zone datetime equality (`dt1.tzinfo is dt2.tzinfo`)
+        holds across separate parses. Construct `IcsTimezoneInfo(timezone)`
+        directly when a distinct, uncached instance is needed.
+        """
+        key = (cls, _timezone_cache_key(timezone))
+        with _ICS_TIMEZONE_CACHE_LOCK:
+            cached = _ICS_TIMEZONE_CACHE.get(key)
+            if cached is not None:
+                return cached
+            instance = cls(copy.deepcopy(timezone))
+            _ICS_TIMEZONE_CACHE[key] = instance
+            return instance
+
+    def __eq__(self, other: Any) -> bool:
+        """Return True when two IcsTimezoneInfo objects have equal Timezone definitions."""
+        if self is other:
+            return True
+        if not isinstance(other, IcsTimezoneInfo):
+            return NotImplemented
+        return self._timezone == other._timezone
+
+    def __hash__(self) -> int:
+        """Return a hash consistent with value equality."""
+        return hash(_timezone_cache_key(self._timezone))
 
     def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta | None:
         """Return offset of local time from UTC, as a timedelta object."""
