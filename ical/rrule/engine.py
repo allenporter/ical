@@ -325,7 +325,7 @@ def _rscale_in_weekdays(
     return False
 
 
-class NativeRuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
+class RuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
     """Seekable, PEP 495 fold-aware RFC 5545 recurrence rule iterable.
 
     Supports all 7 RFC 5545 frequencies, all `BY*` parts, `WKST`, `INTERVAL`,
@@ -494,7 +494,7 @@ class NativeRuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
         return True
 
     def __repr__(self) -> str:
-        return f"NativeRuleIterable(freq={self._freq.value!r}, dtstart={self._dtstart!r}, interval={self._interval})"
+        return f"RuleIterable(freq={self._freq.value!r}, dtstart={self._dtstart!r}, interval={self._interval})"
 
     def __iter__(self) -> Iterator[datetime.datetime | datetime.date]:
         """Yield all matching occurrences in chronological order."""

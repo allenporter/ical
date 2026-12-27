@@ -22,13 +22,14 @@ from __future__ import annotations
 
 import datetime
 from itertools import islice, pairwise
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from dateutil import rrule as du_rrule
 from hypothesis import given, settings, strategies as st
 import pytest
 
-from ical.rrule import NativeRuleIterable
+from ical.rrule import RuleIterable
 from ical.exceptions import RecurrenceError
 from ical.types.recur import Frequency, MonthValue, Recur, Weekday, WeekdayValue
 
@@ -48,10 +49,54 @@ _WEEKDAYS = tuple(Weekday)
 _ORACLE_WEEKDAYS = tuple(OracleWeekday)
 
 
+_DU_FREQ: dict[Frequency, Literal[0, 1, 2, 3, 4, 5, 6]] = {
+    Frequency.SECONDLY: du_rrule.SECONDLY,
+    Frequency.MINUTELY: du_rrule.MINUTELY,
+    Frequency.HOURLY: du_rrule.HOURLY,
+    Frequency.DAILY: du_rrule.DAILY,
+    Frequency.WEEKLY: du_rrule.WEEKLY,
+    Frequency.MONTHLY: du_rrule.MONTHLY,
+    Frequency.YEARLY: du_rrule.YEARLY,
+}
+_DU_WEEKDAY = {
+    Weekday.MONDAY: du_rrule.MO,
+    Weekday.TUESDAY: du_rrule.TU,
+    Weekday.WEDNESDAY: du_rrule.WE,
+    Weekday.THURSDAY: du_rrule.TH,
+    Weekday.FRIDAY: du_rrule.FR,
+    Weekday.SATURDAY: du_rrule.SA,
+    Weekday.SUNDAY: du_rrule.SU,
+}
+
+
 def _dateutil_expand(
     rule: Recur, dtstart: datetime.date | datetime.datetime, limit: int = 100
 ) -> list[datetime.date | datetime.datetime]:
-    raw = list(islice(rule.as_rrule(dtstart), limit))
+    byweekday = [
+        _DU_WEEKDAY[wd.weekday]
+        if wd.occurrence is None
+        else _DU_WEEKDAY[wd.weekday](wd.occurrence)
+        for wd in rule.by_weekday
+    ] or None
+    bymonth = [m for m in rule.by_month if isinstance(m, int)] or None
+    du = du_rrule.rrule(
+        freq=_DU_FREQ[rule.freq],
+        dtstart=dtstart,
+        interval=rule.interval,
+        count=rule.count,
+        until=rule.until,
+        byweekday=byweekday,
+        bymonthday=rule.by_month_day or None,
+        bymonth=bymonth,
+        bysetpos=rule.by_setpos or None,
+        byhour=rule.by_hour or None,
+        byminute=rule.by_minute or None,
+        bysecond=rule.by_second or None,
+        byyearday=rule.by_year_day or None,
+        byweekno=rule.by_week_no or None,
+        wkst=_DU_WEEKDAY[rule.wkst] if rule.wkst else None,
+    )
+    raw = list(islice(du, limit))
     if type(dtstart) is datetime.date:
         return [d.date() for d in raw]
     return list(raw)
@@ -59,8 +104,8 @@ def _dateutil_expand(
 
 def _make_native(
     rule: Recur, dtstart: datetime.date | datetime.datetime
-) -> NativeRuleIterable:
-    return NativeRuleIterable(
+) -> RuleIterable:
+    return RuleIterable(
         rule.freq,
         dtstart,
         interval=rule.interval,
@@ -752,14 +797,14 @@ def test_sparse_subdaily_rule_not_truncated_by_empty_period_limit() -> None:
 
 def test_subdaily_date_only_iter_from() -> None:
     """Seeking a sub-daily rule anchored on a DATE dtstart does not crash."""
-    engine = NativeRuleIterable(Frequency.HOURLY, datetime.date(2025, 1, 1), count=30)
+    engine = RuleIterable(Frequency.HOURLY, datetime.date(2025, 1, 1), count=30)
     sought = list(engine.iter_from(datetime.date(2025, 1, 2)))
     assert sought == [datetime.date(2025, 1, 2)] * 6
 
 
 def test_year_one_with_wkst_sunday_no_overflow() -> None:
     """Year 1 with WKST=SU does not overflow subtracting days before 0001-01-01."""
-    engine = NativeRuleIterable(
+    engine = RuleIterable(
         Frequency.YEARLY,
         datetime.date(1, 1, 1),
         wkst=Weekday.SUNDAY,
@@ -804,7 +849,7 @@ def test_year_one_with_wkst_sunday_no_overflow() -> None:
 def test_direct_constructor_validates_inputs(kwargs: dict[str, Any]) -> None:
     """Invalid interval or out-of-range BY* values raise RecurrenceError immediately."""
     with pytest.raises(RecurrenceError):
-        NativeRuleIterable(
+        RuleIterable(
             Frequency.DAILY,
             datetime.date(2025, 1, 1),
             **kwargs,
@@ -814,7 +859,7 @@ def test_direct_constructor_validates_inputs(kwargs: dict[str, Any]) -> None:
 def test_lord_howe_gap_dtstart_hourly_preserves_first_occurrence() -> None:
     """DTSTART inside Australia/Lord_Howe 30-min spring-forward gap starts at resolved 02:45."""
     dtstart = datetime.datetime(2025, 10, 5, 2, 15, tzinfo=LORD_HOWE)
-    occurrences = list(NativeRuleIterable(Frequency.HOURLY, dtstart, count=4))
+    occurrences = list(RuleIterable(Frequency.HOURLY, dtstart, count=4))
     assert occurrences == [
         datetime.datetime(2025, 10, 5, 2, 45, tzinfo=LORD_HOWE),
         datetime.datetime(2025, 10, 5, 3, 45, tzinfo=LORD_HOWE),
@@ -851,15 +896,13 @@ def test_yearly_interval_2_byweekno_1_december_spillover() -> None:
 
 def test_iter_from_rejects_tz_mismatch() -> None:
     """`iter_from` raises TypeError when cutoff and dtstart disagree on tz awareness."""
-    aware = NativeRuleIterable(
+    aware = RuleIterable(
         Frequency.DAILY, datetime.datetime(2025, 1, 1, 9, 0, tzinfo=UTC), count=5
     )
     with pytest.raises(TypeError, match="naive cutoff"):
         list(aware.iter_from(datetime.datetime(2025, 1, 3, 9, 0)))
 
-    naive = NativeRuleIterable(
-        Frequency.DAILY, datetime.datetime(2025, 1, 1, 9, 0), count=5
-    )
+    naive = RuleIterable(Frequency.DAILY, datetime.datetime(2025, 1, 1, 9, 0), count=5)
     with pytest.raises(TypeError, match="timezone-aware cutoff"):
         list(naive.iter_from(datetime.datetime(2025, 1, 3, 9, 0, tzinfo=UTC)))
 
@@ -867,9 +910,7 @@ def test_iter_from_rejects_tz_mismatch() -> None:
 def test_aware_dst_minutely_and_secondly() -> None:
     """Aware MINUTELY and SECONDLY rules step in UTC across DST fall-back."""
     dtstart = datetime.datetime(2025, 11, 2, 1, 58, 0, tzinfo=NY)
-    minutely = NativeRuleIterable(
-        Frequency.MINUTELY, dtstart, by_second=(0, 30), count=6
-    )
+    minutely = RuleIterable(Frequency.MINUTELY, dtstart, by_second=(0, 30), count=6)
     assert [dt.isoformat() for dt in minutely] == [
         "2025-11-02T01:58:00-04:00",
         "2025-11-02T01:58:30-04:00",
@@ -879,7 +920,7 @@ def test_aware_dst_minutely_and_secondly() -> None:
         "2025-11-02T01:00:30-05:00",
     ]
 
-    secondly = NativeRuleIterable(
+    secondly = RuleIterable(
         Frequency.SECONDLY,
         datetime.datetime(2025, 11, 2, 1, 59, 58, tzinfo=NY),
         by_second=(0, 58, 59),
@@ -895,7 +936,7 @@ def test_aware_dst_minutely_and_secondly() -> None:
 def test_lord_howe_hourly_byminute_across_30min_transition() -> None:
     """HOURLY;BYMINUTE aligns local minutes across Australia/Lord_Howe's 30-min DST."""
     dtstart = datetime.datetime(2025, 4, 6, 1, 15, tzinfo=LORD_HOWE)
-    engine = NativeRuleIterable(Frequency.HOURLY, dtstart, by_minute=(15, 45), count=6)
+    engine = RuleIterable(Frequency.HOURLY, dtstart, by_minute=(15, 45), count=6)
     assert [dt.isoformat() for dt in engine] == [
         "2025-04-06T01:15:00+11:00",
         "2025-04-06T01:45:00+11:00",
@@ -949,7 +990,7 @@ def test_iter_after_modes(
     expected: list[datetime.date | datetime.datetime],
 ) -> None:
     """`iter_after` fast-forwards across date, naive, aware, and boundary cutoffs."""
-    engine = NativeRuleIterable(Frequency.DAILY, dtstart, count=5)
+    engine = RuleIterable(Frequency.DAILY, dtstart, count=5)
     assert list(engine.iter_after(cutoff)) == expected
 
 
@@ -988,7 +1029,7 @@ def test_maxyear_overflow_terminates_cleanly(
     expected: list[datetime.date],
 ) -> None:
     """Rules reaching datetime.MAXYEAR terminate cleanly instead of raising OverflowError."""
-    engine = NativeRuleIterable(
+    engine = RuleIterable(
         freq, dtstart, count=5, by_week_no=by_week_no, by_weekday=by_weekday
     )
     assert list(engine) == expected
@@ -1043,16 +1084,16 @@ def test_combined_bypart_filters_match_dateutil(
 def test_bound_coercion_empty_rules_and_repr() -> None:
     """Empty bounds, date-on-datetime coercion, MonthValue, and repr behave cleanly."""
     dtstart = datetime.datetime(2025, 3, 1, 9, 0)
-    assert list(NativeRuleIterable(Frequency.DAILY, dtstart, count=0)) == []
+    assert list(RuleIterable(Frequency.DAILY, dtstart, count=0)) == []
     assert (
         list(
-            NativeRuleIterable(
+            RuleIterable(
                 Frequency.DAILY, dtstart, until=datetime.datetime(2025, 2, 1, 9, 0)
             )
         )
         == []
     )
-    engine = NativeRuleIterable(
+    engine = RuleIterable(
         Frequency.MONTHLY,
         dtstart,
         by_month=(MonthValue(3),),
@@ -1063,4 +1104,4 @@ def test_bound_coercion_empty_rules_and_repr() -> None:
         datetime.datetime(2026, 3, 1, 9, 0),
     ]
     assert list(engine.iter_from(datetime.datetime(2030, 1, 1, 0, 0))) == []
-    assert "NativeRuleIterable(freq='MONTHLY'" in repr(engine)
+    assert "RuleIterable(freq='MONTHLY'" in repr(engine)

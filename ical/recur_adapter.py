@@ -9,8 +9,7 @@ import datetime
 from collections.abc import Callable, Iterable, Iterator
 from typing import Generic, TypeVar
 
-from ._iter_combinators import SpanOrderedItem
-from ._iter_rrule import rule_is_expandable
+from .recurrence import rule_is_expandable
 from .iter import (
     MergedIterable,
     RecurIterable,
@@ -19,6 +18,7 @@ from .iter import (
     SortedItemIterable,
     LazySortableItem,
     SortableItem,
+    SpanOrderedItem,
 )
 from ._recur_range import (
     find_stray_rrule_override_ids,
@@ -41,26 +41,17 @@ _DateOrDatetime = datetime.datetime | datetime.date
 
 
 class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
-    """An iterable that filters out dates from a recurrence expansion.
-
-    This wraps a recurrence iterable and excludes dates that have been
-    overridden by edited instances (identified by RECURRENCE-ID).
-    """
+    """Wrap a recurrence iterable, excluding overridden RECURRENCE-ID dates."""
 
     def __init__(
         self,
         recur: Iterable[_DateOrDatetime],
         exclude_ids: Iterable[RecurrenceId],
     ) -> None:
-        """Initialize the filtered iterable."""
         self._recur = recur
-        # A RECURRENCE-ID may be written as a date, a floating time, a time
-        # with a TZID or a UTC time, independently of how DTSTART is written.
-        # Timed values with a zone name an instant, so they are compared as
-        # instants. A floating value is read in the zone of the series. A
-        # floating series has no instant to compare against, so it is matched
-        # by the wall time each value was written in, zoned values included,
-        # as a TZID RECURRENCE-ID was already matched by its string.
+        # A RECURRENCE-ID may be a date, floating time, or zoned/UTC time
+        # independent of DTSTART. Zoned values match by UTC instant; floating
+        # values match wall time (fold=0 only on ambiguous fall-back).
         self._dates: set[datetime.date] = set()
         self._wall_times: set[datetime.datetime] = set()
         self._floating: set[datetime.datetime] = set()
@@ -72,20 +63,18 @@ class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
                 continue
             if not isinstance(value, datetime.datetime):
                 self._dates.add(value)
-                continue
-            self._wall_times.add(value.replace(tzinfo=None))
-            if value.tzinfo is None:
-                self._floating.add(value)
-            elif (utc := try_to_utc(value)) is not None:
-                self._instants.add(utc)
+            else:
+                self._wall_times.add(value.replace(tzinfo=None))
+                if value.tzinfo is None:
+                    self._floating.add(value)
+                elif (utc := try_to_utc(value)) is not None:
+                    self._instants.add(utc)
         self._has_exclusions = bool(self._dates or self._wall_times)
 
     def __iter__(self) -> Iterator[_DateOrDatetime]:
-        """Iterate over recurrence dates, excluding overridden ones."""
         return self._filter(self._recur)
 
     def iter_after(self, cutoff: datetime.datetime) -> Iterator[_DateOrDatetime]:
-        """Iterate over recurrence dates fast-forwarded toward `cutoff`, excluding overridden ones."""
         source = (
             self._recur.iter_after(cutoff)
             if isinstance(self._recur, SeekableIterable)
@@ -94,30 +83,26 @@ class FilteredRecurrenceIterable(SeekableIterable[_DateOrDatetime]):
         return self._filter(source)
 
     def _is_excluded(self, dt: _DateOrDatetime) -> bool:
-        """Return True if an edited instance replaces this recurrence date."""
         if not isinstance(dt, datetime.datetime):
             return dt in self._dates
         if dt.tzinfo is None:
             return dt in self._wall_times
-        # RFC 5545 §3.3.5: a floating local time refers to the first
-        # occurrence (fold=0) on an ambiguous DST fall-back wall time.
         if (
             self._floating
             and not is_ambiguous_fold1(dt)
             and dt.replace(tzinfo=None) in self._floating
         ):
             return True
-        if self._instants and (utc := try_to_utc(dt)) is not None:
-            return utc in self._instants
-        return False
+        return bool(
+            self._instants
+            and (utc := try_to_utc(dt)) is not None
+            and utc in self._instants
+        )
 
     def _filter(self, source: Iterable[_DateOrDatetime]) -> Iterator[_DateOrDatetime]:
         if not self._has_exclusions:
-            yield from source
-            return
-        for dt in source:
-            if not self._is_excluded(dt):
-                yield dt
+            return iter(source)
+        return (dt for dt in source if not self._is_excluded(dt))
 
 
 def _period_key(dt: _DateOrDatetime) -> _DateOrDatetime | None:

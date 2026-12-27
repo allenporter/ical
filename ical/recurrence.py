@@ -18,6 +18,7 @@ from pydantic import ConfigDict, Field, model_validator
 from .parsing.property import parse_contentlines
 from .parsing.component import ParsedComponent
 
+from .types.period import Period
 from .types.recur import Frequency, Recur, RecurrenceId
 from .component import (
     ComponentModel,
@@ -31,7 +32,8 @@ from .component import (
     validate_until_dtstart,
 )
 from .exceptions import CalendarParseError, RecurrenceError
-from ._iter_rrule import RulesetIterable, build_rrule, has_occurrence
+from .rrule import RulesetIterable
+from .rrule.ruleset import has_occurrence
 from .util import resolve_dst_gap
 
 if TYPE_CHECKING:
@@ -41,6 +43,45 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 __all__ = ["Recurrences"]
+
+
+def rule_is_expandable(rule: Recur) -> bool:
+    """Return True if the rule produces more than its first occurrence."""
+    expandable, _ = rule.resolve_rscale()
+    return expandable
+
+
+def build_rrule(
+    rule: Recur, dtstart: datetime.datetime | datetime.date
+) -> Iterable[datetime.datetime | datetime.date]:
+    """Build a seekable recurrence iterable for `rule` anchored at `dtstart`."""
+    if not rule_is_expandable(rule):
+        return (dtstart,)
+    try:
+        return rule.as_rrule(dtstart)
+    except (ValueError, OverflowError) as err:
+        raise RecurrenceError(
+            f"Error constructing recurrence rule ({rule.as_rrule_str()}): {err!s}"
+        ) from err
+
+
+def as_rrule(
+    rrule: Recur | None,
+    rdate: list[datetime.datetime | datetime.date | Period],
+    exdate: list[datetime.datetime | datetime.date],
+    start: datetime.datetime | datetime.date | None,
+) -> Iterable[datetime.datetime | datetime.date] | None:
+    """Return an iterable containing the occurrences of a recurring component."""
+    if not rrule and not rdate:
+        return None
+    if not start:
+        raise CalendarParseError("Event must have a start date to be recurring")
+    return RulesetIterable(
+        start,
+        [build_rrule(rrule, start)] if rrule else [],
+        rdate,
+        exdate,
+    )
 
 
 class Recurrences(ComponentModel):

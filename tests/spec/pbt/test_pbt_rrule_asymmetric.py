@@ -25,7 +25,6 @@ import pathlib
 from zoneinfo import ZoneInfo
 
 from hypothesis import given, strategies as st
-import pytest
 
 from ical.calendar_stream import IcsCalendarStream
 
@@ -636,14 +635,6 @@ def test_daily_byhour_count_non_dst_control() -> None:
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "dateutil.rrule counts pre-shift 02:30 and 03:30 separately before "
-        "_DstGapConverter shifts 02:30->03:30 and rruleset deduplicates, "
-        "yielding only 5 occurrences for COUNT=6"
-    ),
-)
 def test_daily_byhour_spring_forward_gap_collision_count() -> None:
     """`FREQ=DAILY;BYHOUR=2,3;COUNT=6` across NY spring-forward must emit 6 distinct occurrences."""
     dtstart = resolve_local_time(datetime.datetime(2025, 3, 8, 2, 30), NY)

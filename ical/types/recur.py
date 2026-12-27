@@ -1,9 +1,8 @@
 """Implementation of recurrence rules for calendar components.
 
 This library handles the parsing of the rules from a pydantic model and
-relies on the `dateutil.rrule` implementation for the actual implementation
-of the date and time repetition. Rules with an `RSCALE` part are expanded in
-the calendar systems of `ical.rrule`.
+delegates date and time expansion to `ical.rrule`. Rules with an `RSCALE`
+part are expanded in the calendar systems of `ical.rrule.rscale`.
 
 Many existing libraries, such as UI components, support directly creating or
 modifying recurrence rule strings. This is an example of creating a recurring
@@ -39,10 +38,8 @@ import datetime
 import enum
 import logging
 import re
-from collections.abc import Sequence
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Self
 
-from dateutil import rrule
 from pydantic import (
     BaseModel,
     BeforeValidator,
@@ -59,13 +56,17 @@ from pydantic_core import CoreSchema, core_schema
 from ical.exceptions import CalendarParseError
 from ical.parse_context import get_parse_context
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
-from ical.rrule.types import (
+from ical.rrule import (
     Frequency,
     MonthValue,
+    RuleIterable,
+    SeekableIterable,
     Skip,
     Weekday,
     WeekdayValue,
 )
+from ical.rrule.rscale import is_gregorian_rscale, resolve_rscale
+from ical.rrule.types import CalendarSystem
 from ical.util import parse_date_and_datetime, to_utc
 from ical.tzif import timezoneinfo
 
@@ -86,29 +87,6 @@ __all__ = [
     "Weekday",
     "WeekdayValue",
 ]
-
-
-# RSCALE values that name the Gregorian calendar: the RFC 7529 name and its
-# CLDR alias. `ical.rrule.rscale` keeps the full alias map.
-_GREGORIAN_NAMES = frozenset({"GREGORIAN", "GREGORY"})
-
-
-def is_dateutil_expandable(
-    rscale: str | None, skip: str | None, by_month: Sequence[int | object]
-) -> bool:
-    """Return True if `dateutil` can expand a rule with these parts exactly.
-
-    Rules without RSCALE, and Gregorian rules (including the GREGORY alias)
-    that omit invalid dates and have no leap months, follow the RFC 5545
-    semantics `dateutil` implements.
-    """
-    if rscale is None:
-        return True
-    return (
-        rscale in _GREGORIAN_NAMES
-        and skip in (None, "OMIT")
-        and all(isinstance(val, int) for val in by_month)
-    )
 
 
 class Range(CaseInsensitiveEnum):
@@ -364,24 +342,6 @@ class RecurrenceId(str):
         )
 
 
-RRULE_FREQ: dict[Frequency, Literal[0, 1, 2, 3, 4, 5, 6]] = {
-    Frequency.SECONDLY: rrule.SECONDLY,
-    Frequency.MINUTELY: rrule.MINUTELY,
-    Frequency.HOURLY: rrule.HOURLY,
-    Frequency.DAILY: rrule.DAILY,
-    Frequency.WEEKLY: rrule.WEEKLY,
-    Frequency.MONTHLY: rrule.MONTHLY,
-    Frequency.YEARLY: rrule.YEARLY,
-}
-RRULE_WEEKDAY = {
-    Weekday.MONDAY: rrule.MO,
-    Weekday.TUESDAY: rrule.TU,
-    Weekday.WEDNESDAY: rrule.WE,
-    Weekday.THURSDAY: rrule.TH,
-    Weekday.FRIDAY: rrule.FR,
-    Weekday.SATURDAY: rrule.SA,
-    Weekday.SUNDAY: rrule.SU,
-}
 WEEKDAY_REGEX = re.compile(r"([-+]?[0-9]*)([A-Za-z]+)")
 # A leading "+" and leading zeros are tolerated, as integer parsing did before
 # leap months were supported.
@@ -538,8 +498,8 @@ class Recur(BaseModel):
     def validate_by_second(cls, values: list[int]) -> list[int]:
         """Validate bysecond is between 0 and 60, mapping the leap second.
 
-        rfc5545 permits 60 for a leap second, which `dateutil` rejects, so
-        it is folded onto 59 rather than failing the calendar over a value
+        RFC 5545 permits 60 for a leap second, which Python's datetime rejects,
+        so it is folded onto 59 rather than failing the calendar over a value
         the spec allows.
         """
         result = []
@@ -559,7 +519,7 @@ class Recur(BaseModel):
         and the zero rule are kept.
         The time-of-day parts keep their bounds.
         """
-        relaxed = self.rscale is not None and self.rscale not in _GREGORIAN_NAMES
+        relaxed = not is_gregorian_rscale(self.rscale)
         if self.rscale is None:
             if self.skip is not None:
                 raise ValueError("SKIP requires RSCALE")
@@ -594,8 +554,7 @@ class Recur(BaseModel):
         """Reject monthly BYDAY occurrences outside -5..5.
 
         Within a MONTHLY rule (or a YEARLY rule scoped by BYMONTH), no month
-        has more than 5 occurrences of a weekday, and larger ordinals can
-        trigger an IndexError in dateutil.rrule.
+        has more than 5 occurrences of a weekday.
         """
         if self.by_weekday and (
             self.freq == Frequency.MONTHLY
@@ -608,48 +567,48 @@ class Recur(BaseModel):
                     )
         return self
 
-    def as_rrule(self, dtstart: datetime.datetime | datetime.date) -> rrule.rrule:
-        """Create a dateutil rrule for the specified event."""
-        if not is_dateutil_expandable(self.rscale, self.skip, self.by_month):
-            raise ValueError(
-                f"RRULE with RSCALE={self.rscale} cannot be expanded by dateutil"
-            )
-        if (freq := RRULE_FREQ.get(self.freq)) is None:
-            raise ValueError(f"Unsupported frequency in rrule: {self.freq}")
+    def resolve_rscale(self) -> tuple[bool, CalendarSystem | None]:
+        """Return `(is_expandable, calendar_system)` for this rule's RSCALE parts."""
+        return resolve_rscale(
+            self.rscale,
+            self.freq,
+            self.skip,
+            self.by_month,
+            has_unsupported_parts=bool(
+                self.by_year_day
+                or self.by_week_no
+                or self.by_hour
+                or self.by_minute
+                or self.by_second
+            ),
+            has_by_setpos=bool(self.by_setpos),
+        )
 
-        byweekday: list[rrule.weekday] | None = None
-        if self.by_weekday:
-            byweekday = [
-                RRULE_WEEKDAY[weekday.weekday]
-                if weekday.occurrence is None
-                else RRULE_WEEKDAY[weekday.weekday](weekday.occurrence)
-                for weekday in self.by_weekday
-            ]
-
-        # `is_dateutil_expandable` rejects leap months, so this drops nothing.
-        bymonth = [month for month in self.by_month if isinstance(month, int)]
-
-        wkst = None
-        if self.wkst:
-            wkst = RRULE_WEEKDAY[self.wkst]
-
-        return rrule.rrule(
-            freq=freq,
+    def as_rrule(
+        self, dtstart: datetime.datetime | datetime.date
+    ) -> SeekableIterable[datetime.datetime | datetime.date]:
+        """Create a seekable recurrence rule iterable for the specified event."""
+        expandable, system = self.resolve_rscale()
+        if not expandable:
+            raise ValueError(f"RRULE with RSCALE={self.rscale} cannot be expanded")
+        return RuleIterable(
+            freq=self.freq,
             dtstart=dtstart,
             interval=self.interval,
             count=self.count,
             until=self.until,
-            byweekday=byweekday,
-            bymonthday=self.by_month_day if self.by_month_day else None,
-            bymonth=bymonth or None,
-            bysetpos=self.by_setpos or None,
-            byhour=self.by_hour if self.by_hour else None,
-            byminute=self.by_minute if self.by_minute else None,
-            bysecond=self.by_second if self.by_second else None,
-            byyearday=self.by_year_day if self.by_year_day else None,
-            byweekno=self.by_week_no if self.by_week_no else None,
-            wkst=wkst,
-            cache=True,
+            wkst=self.wkst,
+            by_month=self.by_month,
+            by_week_no=self.by_week_no,
+            by_year_day=self.by_year_day,
+            by_month_day=self.by_month_day,
+            by_weekday=self.by_weekday,
+            by_hour=self.by_hour,
+            by_minute=self.by_minute,
+            by_second=self.by_second,
+            by_setpos=self.by_setpos,
+            calendar_system=system,
+            skip=self.skip if system is not None else None,
         )
 
     def as_rrule_str(self) -> str:

@@ -85,11 +85,9 @@ class ParameterValueError(ValueError):
 class RecurrenceError(CalendarError):
     """Exception raised when evaluating a recurrence rule.
 
-    Recurrence rules have complex logic and it is common for there to be
-    invalid dates or bugs, so this special exception exists to help
-    provide additional debug data to find the source of the issue. Often
-    `dateutil.rrule` has limitations and ical has to work around them
-    by providing special wrapping libraries.
+    Recurrence rules have complex logic and invalid date or bound
+    combinations, so this exception provides additional debug context
+    about the rule that failed.
     """
 
 

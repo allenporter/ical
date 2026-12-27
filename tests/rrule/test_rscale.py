@@ -11,7 +11,7 @@ from convertdate import hebrew, islamic
 
 from ical.calendar import Calendar
 from ical.event import Event
-from ical.rrule import MonthValue, NativeRuleIterable
+from ical.rrule import MonthValue, RuleIterable
 from ical.rrule.rscale import (
     GregorianCalendar,
     HebrewCalendar,
@@ -332,9 +332,9 @@ def iter_occurrences(
     dtstart: datetime.date | datetime.datetime,
     system: CalendarSystem,
 ) -> list[datetime.date | datetime.datetime]:
-    """Expand an RSCALE rule directly through `NativeRuleIterable`."""
+    """Expand an RSCALE rule directly through `RuleIterable`."""
     return list(
-        NativeRuleIterable(
+        RuleIterable(
             rule.freq,
             dtstart,
             interval=rule.interval,

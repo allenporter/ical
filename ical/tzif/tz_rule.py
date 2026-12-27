@@ -32,7 +32,17 @@ import logging
 import re
 from typing import Any
 
-from dateutil import rrule
+from ..rrule import Frequency, RuleIterable, Weekday, WeekdayValue
+
+_WEEKDAYS = (
+    Weekday.MONDAY,
+    Weekday.TUESDAY,
+    Weekday.WEDNESDAY,
+    Weekday.THURSDAY,
+    Weekday.FRIDAY,
+    Weekday.SATURDAY,
+    Weekday.SUNDAY,
+)
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -109,11 +119,12 @@ class RuleDay:
 class _OffsetRRule(Iterable[datetime.datetime]):
     """Reusable iterable shifting midnight rrule occurrences by a timedelta."""
 
-    base_rule: rrule.rrule
+    base_rule: RuleIterable
     offset: datetime.timedelta
 
     def __iter__(self) -> Iterator[datetime.datetime]:
         for dt in self.base_rule:
+            assert isinstance(dt, datetime.datetime)
             yield _add_clamped(
                 dt.replace(hour=0, minute=0, second=0, microsecond=0), self.offset
             )
@@ -151,21 +162,20 @@ class RuleDate:
     def as_rrule(
         self, dtstart: datetime.datetime | None = None
     ) -> Iterable[datetime.datetime]:
-        """Return a recurrence iterable for this timezone occurrence.
-
-        POSIX TZ transition times may be negative (e.g. `-1:00`) or >= 24h
-        (e.g. `26:00` or `50:00`). Because `dateutil.rrule` only copies
-        wall time-of-day from `dtstart` and discards day offsets, we expand
-        midnight dates and add `self.time` to each occurrence.
-        """
-        dst_start_weekday = self._rrule_byday(self._rrule_week_of_month)
-        if dtstart:
-            dtstart = dtstart.replace(hour=0, minute=0, second=0, microsecond=0)
-        base_rule = rrule.rrule(
-            freq=rrule.YEARLY,
-            bymonth=self.month,
-            byweekday=dst_start_weekday,
-            dtstart=dtstart,
+        """Return a recurrence iterable for this timezone occurrence."""
+        dst_start_weekday = WeekdayValue(self._rrule_byday, self._rrule_week_of_month)
+        start = (
+            dtstart.replace(hour=0, minute=0, second=0, microsecond=0)
+            if dtstart is not None
+            else datetime.datetime.now().replace(
+                hour=0, minute=0, second=0, microsecond=0
+            )
+        )
+        base_rule = RuleIterable(
+            Frequency.YEARLY,
+            start,
+            by_month=[self.month],
+            by_weekday=[dst_start_weekday],
         )
         return _OffsetRRule(base_rule, self.time)
 
@@ -199,17 +209,20 @@ class RuleDate:
         if day_shift == 0:
             dtstart = next(
                 iter(
-                    rrule.rrule(
-                        freq=rrule.YEARLY,
-                        bymonth=self.month,
-                        byweekday=self._rrule_byday(self._rrule_week_of_month),
-                        dtstart=base_start,
+                    RuleIterable(
+                        Frequency.YEARLY,
+                        base_start,
+                        by_month=[self.month],
+                        by_weekday=[
+                            WeekdayValue(self._rrule_byday, self._rrule_week_of_month)
+                        ],
                     )
                 )
             )
+            assert isinstance(dtstart, datetime.datetime)
             return [(dtstart, self.rrule_str)]
 
-        shifted_weekday = rrule.weekdays[((self.day_of_week + day_shift) - 1) % 7]
+        shifted_weekday = _WEEKDAYS[((self.day_of_week + day_shift) - 1) % 7]
         prev_month = 12 if self.month == 1 else self.month - 1
         next_month = 1 if self.month == 12 else self.month + 1
         buckets: dict[int, list[int]] = {}
@@ -233,31 +246,35 @@ class RuleDate:
                 else:
                     buckets.setdefault(next_month, []).append(day - month_len)
 
-        return [
-            (
-                next(
-                    iter(
-                        rrule.rrule(
-                            freq=rrule.YEARLY,
-                            bymonth=bymonth,
-                            byweekday=shifted_weekday,
-                            bymonthday=bymonthday,
-                            dtstart=base_start,
-                        )
+        result: list[tuple[datetime.datetime, str]] = []
+        for bymonth, bymonthday in buckets.items():
+            first = next(
+                iter(
+                    RuleIterable(
+                        Frequency.YEARLY,
+                        base_start,
+                        by_month=[bymonth],
+                        by_weekday=[WeekdayValue(shifted_weekday)],
+                        by_month_day=bymonthday,
                     )
-                ),
-                (
-                    f"FREQ=YEARLY;BYMONTH={bymonth};BYDAY={shifted_weekday};"
-                    f"BYMONTHDAY={','.join(str(d) for d in bymonthday)}"
-                ),
+                )
             )
-            for bymonth, bymonthday in buckets.items()
-        ]
+            assert isinstance(first, datetime.datetime)
+            result.append(
+                (
+                    first,
+                    (
+                        f"FREQ=YEARLY;BYMONTH={bymonth};BYDAY={shifted_weekday};"
+                        f"BYMONTHDAY={','.join(str(d) for d in bymonthday)}"
+                    ),
+                )
+            )
+        return result
 
     @property
-    def _rrule_byday(self) -> rrule.weekday:
-        """Return the dateutil weekday for this rule based on day_of_week."""
-        return rrule.weekdays[(self.day_of_week - 1) % 7]
+    def _rrule_byday(self) -> Weekday:
+        """Return the Weekday for this rule based on day_of_week."""
+        return _WEEKDAYS[(self.day_of_week - 1) % 7]
 
     @property
     def _rrule_week_of_month(self) -> int:

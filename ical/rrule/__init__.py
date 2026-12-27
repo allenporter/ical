@@ -15,11 +15,12 @@ package exists to address two limitations that matter for calendar applications:
 2. Fast seeking without global caching: dateutil expands lazily from DTSTART
    on every query, forcing callers to either scan years of history or cache
    materialized occurrences in memory (which grows unbounded for dense rules
-   such as FREQ=MINUTELY). NativeRuleIterable computes the starting period in
+   such as FREQ=MINUTELY). RuleIterable computes the starting period in
    O(1) via iter_from() and iter_after().
 """
 
-from .engine import NativeRuleIterable
+from .engine import RuleIterable
+from .ruleset import RulesetIterable
 from .types import (
     Frequency,
     MonthValue,
@@ -32,7 +33,8 @@ from .types import (
 __all__ = [
     "Frequency",
     "MonthValue",
-    "NativeRuleIterable",
+    "RuleIterable",
+    "RulesetIterable",
     "SeekableIterable",
     "Skip",
     "Weekday",
