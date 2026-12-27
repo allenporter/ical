@@ -214,16 +214,24 @@ class RecurAdapter(Generic[ItemType]):
         return LazySortableItem(ts, build)
 
 
+def _filter_excluded(
+    dates: Iterable[_DateOrDatetime], exclude_ids: list[RecurrenceId]
+) -> Iterable[_DateOrDatetime]:
+    """Exclude single-instance override dates when any are present."""
+    return FilteredRecurrenceIterable(dates, exclude_ids) if exclude_ids else dates
+
+
 def items_by_uid(items: list[ItemType]) -> dict[str, list[ItemType]]:
-    items_by_uid: dict[str, list[ItemType]] = {}
+    """Group calendar components by their UID."""
+    grouped: dict[str, list[ItemType]] = {}
     for item in items:
         if item.uid is None:
-            raise ValueError("Todo must have a UID")
-        if (values := items_by_uid.get(item.uid)) is None:
+            raise ValueError("Component must have a UID")
+        if (values := grouped.get(item.uid)) is None:
             values = []
-            items_by_uid[item.uid] = values
+            grouped[item.uid] = values
         values.append(item)
-    return items_by_uid
+    return grouped
 
 
 def _has_unexpandable_master(uid_items: list[ItemType]) -> bool:
@@ -297,7 +305,7 @@ def merge_and_expand_items(
                 iters.append(
                     RecurIterable(
                         adapter.get,
-                        FilteredRecurrenceIterable(recur_slice.dates, exclude_ids),
+                        _filter_excluded(recur_slice.dates, exclude_ids),
                         adapter.duration,
                     )
                 )
@@ -318,11 +326,7 @@ def merge_and_expand_items(
                 )
             else:
                 # Recurring item - filter out overridden instances if any
-                dates = (
-                    FilteredRecurrenceIterable(recur, exclude_ids)
-                    if exclude_ids
-                    else recur
-                )
+                dates = _filter_excluded(recur, exclude_ids)
                 adapter = RecurAdapter(item, tzinfo=tzinfo)
                 iters.append(
                     RecurIterable(
