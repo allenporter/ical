@@ -56,6 +56,11 @@ _MAX_EMPTY_PERIODS_BY_FREQ: dict[Frequency, int] = {
     Frequency.SECONDLY: 100_000,
 }
 
+# Cap linear pre-cutoff scanning during iter_from()/iter_after() when O(1)
+# seeking cannot jump (e.g. non-uniform COUNT + sub-daily BY* rules from
+# untrusted calendars).
+_MAX_SEEK_SCAN_STEPS = 50_000
+
 _MIN_ORD = datetime.date.min.toordinal()
 _MAX_ORD = datetime.date.max.toordinal()
 
@@ -610,6 +615,7 @@ class RuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
 
         last_key: datetime.date | datetime.datetime | None = None
         past_bounds = False
+        seek_steps = 0
         need_key = self._until_key is not None or self._calendar_system is not None
         period_stream = (
             self._iter_rscale_periods(self._calendar_system, cutoff_key)
@@ -636,6 +642,12 @@ class RuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
                         if cutoff_key is None or cand_key >= cutoff_key:
                             past_bounds = True
                             yield cand
+                        else:
+                            seek_steps += 1
+                            if seek_steps > _MAX_SEEK_SCAN_STEPS:
+                                raise RecurrenceError(
+                                    f"Recurrence rule exceeded maximum seek scan steps ({_MAX_SEEK_SCAN_STEPS})"
+                                )
                     else:
                         emitted += 1
                         yield cand

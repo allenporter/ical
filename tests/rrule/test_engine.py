@@ -1105,3 +1105,15 @@ def test_bound_coercion_empty_rules_and_repr() -> None:
     ]
     assert list(engine.iter_from(datetime.datetime(2030, 1, 1, 0, 0))) == []
     assert "RuleIterable(freq='MONTHLY'" in repr(engine)
+
+
+def test_seek_scan_cap_aborts_non_uniform_dense_rule() -> None:
+    """Seeking a non-uniform dense COUNT rule raises RecurrenceError instead of spinning."""
+    engine = RuleIterable(
+        Frequency.SECONDLY,
+        datetime.datetime(2020, 1, 1, 0, 0, tzinfo=UTC),
+        by_second=(0, 30),
+        count=200_000,
+    )
+    with pytest.raises(RecurrenceError, match="maximum seek scan steps"):
+        list(engine.iter_from(datetime.datetime(2026, 6, 1, 12, 0, tzinfo=UTC)))
