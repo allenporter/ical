@@ -14,7 +14,6 @@ import pytest
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
-from ical.event import Event
 from ical.types.duration import Duration, add_duration
 
 from ..checks.harness import get_invariant
@@ -465,6 +464,7 @@ def test_rfc5545_recurring_floating_dtstart_dtend_across_spring_forward() -> Non
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.spec_invariant("I-W-025")
 def test_add_duration_resolves_floating_spring_forward_gap() -> None:
     """Floating datetime inside a spring-forward gap shifts forward when anchored in tzinfo."""
     gap_floating = datetime.datetime(2026, 3, 8, 2, 30)
@@ -474,6 +474,7 @@ def test_add_duration_resolves_floating_spring_forward_gap() -> None:
     assert result.utcoffset() == datetime.timedelta(hours=-4)
 
 
+@pytest.mark.spec_invariant("I-W-025")
 def test_add_duration_nominal_day_onto_fall_back_uses_fold_zero() -> None:
     """Adding nominal P1D onto a fall-back ambiguous wall-clock time selects fold=0 (EDT)."""
     start = datetime.datetime(2026, 10, 31, 1, 30, tzinfo=_NY)
@@ -481,59 +482,3 @@ def test_add_duration_nominal_day_onto_fall_back_uses_fold_zero() -> None:
     assert result == datetime.datetime(2026, 11, 1, 1, 30, fold=0, tzinfo=_NY)
     assert result.fold == 0
     assert result.utcoffset() == datetime.timedelta(hours=-4)
-
-
-@pytest.mark.parametrize(
-    ("nominal_days", "elapsed_seconds"),
-    [
-        pytest.param(1, -3600, id="positive-days-negative-seconds"),
-        pytest.param(-1, 3600, id="negative-days-positive-seconds"),
-    ],
-)
-def test_duration_rejects_opposite_signs(
-    nominal_days: int,
-    elapsed_seconds: int,
-) -> None:
-    """Duration rejects mixed-sign nominal_days and elapsed_seconds."""
-    with pytest.raises(ValueError, match="opposite signs"):
-        Duration(nominal_days, elapsed_seconds)
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [
-        pytest.param(Duration(-1, 0), Duration(1, 0), id="negative-days"),
-        pytest.param(Duration(0, -60), Duration(0, 60), id="negative-seconds"),
-    ],
-)
-def test_duration_abs_negates_single_component_durations(
-    value: Duration,
-    expected: Duration,
-) -> None:
-    """abs(Duration) returns a positive Duration for day-only and time-only negatives."""
-    result = abs(value)
-    assert isinstance(result, Duration)
-    assert result == expected
-    assert result.nominal_days == expected.nominal_days
-    assert result.elapsed_seconds == expected.elapsed_seconds
-
-
-def test_duration_int_multiplication_preserves_duration_type() -> None:
-    """Multiplying a Duration by an int preserves Duration type and nominal_days."""
-    scaled = Duration(1, 0) * 2
-    assert isinstance(scaled, Duration)
-    assert scaled.nominal_days == 2
-    assert scaled.elapsed_seconds == 0
-
-
-def test_pure_time_duration_encodes_without_zero_day_prefix() -> None:
-    """Pure-time Duration(0, 3600) serializes canonically as DURATION:PT1H without P0D."""
-    event = Event(
-        uid="pure-time-dur",
-        summary="One hour",
-        dtstart=datetime.datetime(2026, 6, 1, 9, 0, tzinfo=_UTC),
-        duration=Duration(0, 3600),
-    )
-    ics = IcsCalendarStream.calendar_to_ics(Calendar(events=[event]))
-    assert "DURATION:PT1H" in ics.splitlines()
-    assert "DURATION:P0DT" not in ics

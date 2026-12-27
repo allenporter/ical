@@ -18,8 +18,17 @@ from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.parsing.component import ParsedComponent
+from ical.parsing.property import ParsedProperty
 from ical.store import EventStore
-from ical.timezone import IcsTimezoneInfo, Observance, Timezone
+from ical.timezone import (
+    IcsTimezoneInfo,
+    Observance,
+    Timezone,
+    TimezoneModel,
+    build_tzinfos,
+    tzinfo_tz_id,
+)
 from ical.tzif import timezoneinfo, tz_rule
 from ical.types import Range, UtcOffset
 from ical.types.recur import Frequency, Recur, Weekday, WeekdayValue
@@ -1571,3 +1580,162 @@ def test_timezone_equality_ignores_observance_cache() -> None:
     assert tz2._year_transitions == {}
     assert tz1 == tz2
     assert tz2 == tz1
+
+
+def _custom_timezone(tz_id: str = "X-Test/Custom-Zone") -> Timezone:
+    """Build a synthetic VTIMEZONE with annual standard and daylight observances."""
+    return Timezone(
+        tzid=tz_id,
+        standard=[
+            Observance(
+                dtstart=datetime.datetime(2020, 11, 1, 2, 0),
+                tzoffsetfrom=UtcOffset(offset=datetime.timedelta(hours=-4)),
+                tzoffsetto=UtcOffset(offset=datetime.timedelta(hours=-5)),
+                rrule=Recur.from_rrule("FREQ=YEARLY;BYMONTH=11;BYDAY=1SU"),
+                tzname=["CSTX"],
+            )
+        ],
+        daylight=[
+            Observance(
+                dtstart=datetime.datetime(2020, 3, 8, 2, 0),
+                tzoffsetfrom=UtcOffset(offset=datetime.timedelta(hours=-5)),
+                tzoffsetto=UtcOffset(offset=datetime.timedelta(hours=-4)),
+                rrule=Recur.from_rrule("FREQ=YEARLY;BYMONTH=3;BYDAY=2SU"),
+                tzname=["CDTX"],
+            )
+        ],
+    )
+
+
+def test_get_observance_rejects_aware_datetime() -> None:
+    """`Timezone.get_observance` requires a naive local wall-clock datetime."""
+    tz = Timezone.from_tzinfo(zoneinfo.ZoneInfo("America/New_York"))
+    with pytest.raises(ValueError, match="local time"):
+        tz.get_observance(datetime.datetime(2026, 6, 1, 12, 0, tzinfo=datetime.UTC))
+
+
+def test_from_tzinfo_returns_independent_copy_for_ics_timezone_info() -> None:
+    """`Timezone.from_tzinfo` deep-copies an `IcsTimezoneInfo`'s backing `Timezone`."""
+    original = _custom_timezone()
+    ics_tz = IcsTimezoneInfo.from_timezone(original)
+
+    copied = Timezone.from_tzinfo(ics_tz)
+    assert copied == original
+    assert copied is not original
+
+    copied.standard[0].tz_name.append("MUTATED")
+    assert original.standard[0].tz_name == ["CSTX"]
+
+
+def test_from_tzinfo_rejects_fixed_offset() -> None:
+    """`Timezone.from_tzinfo` rejects fixed-offset `datetime.timezone`."""
+    with pytest.raises(TimezoneInfoError, match="Fixed-offset"):
+        Timezone.from_tzinfo(datetime.timezone(datetime.timedelta(hours=2)))
+
+
+def test_observance_start_datetime_and_as_ruleset_utc_until_conversion() -> None:
+    """`Observance.start_datetime` exposes `dtstart` and `as_ruleset` converts UTC UNTIL."""
+    obs = Observance(
+        dtstart=datetime.datetime(2024, 3, 10, 2, 0),
+        tzoffsetfrom=UtcOffset(offset=datetime.timedelta(hours=-5)),
+        tzoffsetto=UtcOffset(offset=datetime.timedelta(hours=-4)),
+        rrule=Recur.from_rrule(
+            "FREQ=YEARLY;BYMONTH=3;BYDAY=2SU;UNTIL=20260308T070000Z"
+        ),
+        rdate=[datetime.datetime(2025, 4, 1, 2, 0)],
+        tzname=["EDT"],
+    )
+
+    assert obs.start_datetime == datetime.datetime(2024, 3, 10, 2, 0)
+    onsets = list(obs.as_ruleset())
+    assert onsets == [
+        datetime.datetime(2024, 3, 10, 2, 0),
+        datetime.datetime(2025, 3, 9, 2, 0),
+        datetime.datetime(2025, 4, 1, 2, 0),
+        datetime.datetime(2026, 3, 8, 2, 0),
+    ]
+
+
+def test_observance_rejects_aware_dtstart_and_rdate() -> None:
+    """RFC 5545 §3.6.5 requires VTIMEZONE observance DTSTART and RDATE in local time."""
+    with pytest.raises(CalendarParseError, match="local time"):
+        Observance(
+            dtstart=datetime.datetime(2024, 3, 10, 2, 0, tzinfo=datetime.UTC),
+            tzoffsetfrom=UtcOffset(offset=datetime.timedelta(hours=-5)),
+            tzoffsetto=UtcOffset(offset=datetime.timedelta(hours=-4)),
+        )
+
+    with pytest.raises(CalendarParseError, match="local time"):
+        Observance(
+            dtstart=datetime.datetime(2024, 3, 10, 2, 0),
+            tzoffsetfrom=UtcOffset(offset=datetime.timedelta(hours=-5)),
+            tzoffsetto=UtcOffset(offset=datetime.timedelta(hours=-4)),
+            rdate=[datetime.datetime(2025, 3, 9, 2, 0, tzinfo=datetime.UTC)],
+        )
+
+
+def test_tzinfo_tz_id_and_build_tzinfos_resolution() -> None:
+    """`tzinfo_tz_id` and `build_tzinfos` skip native IANA zones and map custom VTIMEZONEs."""
+    custom_tz = _custom_timezone("X-Test/Custom-Zone")
+    ny_tz = Timezone.from_tzinfo(zoneinfo.ZoneInfo("America/New_York"))
+    utc_tz = Timezone(
+        tzid="UTC",
+        standard=[
+            Observance(
+                dtstart=datetime.datetime(1970, 1, 1, 0, 0),
+                tzoffsetfrom=UtcOffset(offset=datetime.timedelta(0)),
+                tzoffsetto=UtcOffset(offset=datetime.timedelta(0)),
+                tzname=["UTC"],
+            )
+        ],
+    )
+
+    assert tzinfo_tz_id(zoneinfo.ZoneInfo("America/New_York")) == "America/New_York"
+    assert (
+        tzinfo_tz_id(IcsTimezoneInfo.from_timezone(custom_tz)) == "X-Test/Custom-Zone"
+    )
+
+    tzinfos = build_tzinfos([utc_tz, ny_tz, custom_tz])
+    assert "UTC" not in tzinfos
+    assert "America/New_York" not in tzinfos
+    assert isinstance(tzinfos["X-Test/Custom-Zone"], IcsTimezoneInfo)
+
+    custom_info = tzinfos["X-Test/Custom-Zone"]
+    first_130 = datetime.datetime(2026, 11, 1, 5, 30, tzinfo=datetime.UTC).astimezone(
+        custom_info
+    )
+    second_130 = datetime.datetime(2026, 11, 1, 6, 30, tzinfo=datetime.UTC).astimezone(
+        custom_info
+    )
+    assert first_130.replace(tzinfo=None) == datetime.datetime(2026, 11, 1, 1, 30)
+    assert first_130.fold == 0
+    assert first_130.utcoffset() == datetime.timedelta(hours=-4)
+    assert second_130.replace(tzinfo=None) == datetime.datetime(2026, 11, 1, 1, 30)
+    assert second_130.fold == 1
+    assert second_130.utcoffset() == datetime.timedelta(hours=-5)
+
+
+def test_timezone_model_first_pass_parse() -> None:
+    """`TimezoneModel` extracts `VTIMEZONE` components from a parsed VCALENDAR."""
+    vtz_component = ParsedComponent(
+        name="vtimezone",
+        properties=[ParsedProperty(name="tzid", value="X-Test/First-Pass")],
+        components=[
+            ParsedComponent(
+                name="standard",
+                properties=[
+                    ParsedProperty(name="dtstart", value="20200101T000000"),
+                    ParsedProperty(name="tzoffsetfrom", value="+0200"),
+                    ParsedProperty(name="tzoffsetto", value="+0200"),
+                    ParsedProperty(name="tzname", value="FPST"),
+                ],
+            )
+        ],
+    )
+    parsed_cal = ParsedComponent(name="vcalendar", components=[vtz_component])
+    model = TimezoneModel.model_validate(parsed_cal.as_dict())
+    assert len(model.timezones) == 1
+    assert model.timezones[0].tz_id == "X-Test/First-Pass"
+    assert model.timezones[0].standard[0].tz_offset_to.offset == datetime.timedelta(
+        hours=2
+    )

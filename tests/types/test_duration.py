@@ -8,7 +8,10 @@ import zoneinfo
 
 import pytest
 
+from ical.calendar import Calendar
+from ical.calendar_stream import IcsCalendarStream
 from ical.component import ComponentModel
+from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.parsing.property import ParsedProperty
 from ical.types.duration import Duration, DurationEncoder, add_duration
@@ -360,3 +363,43 @@ def test_add_duration_on_date() -> None:
     assert add_duration(datetime.date(2026, 3, 8), Duration(1, 0)) == datetime.date(
         2026, 3, 9
     )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        pytest.param(Duration(-1, 0), Duration(1, 0), id="negative-days"),
+        pytest.param(Duration(0, -60), Duration(0, 60), id="negative-seconds"),
+    ],
+)
+def test_duration_abs_negates_single_component_durations(
+    value: Duration,
+    expected: Duration,
+) -> None:
+    """abs(Duration) returns a positive Duration for day-only and time-only negatives."""
+    result = abs(value)
+    assert isinstance(result, Duration)
+    assert result == expected
+    assert result.nominal_days == expected.nominal_days
+    assert result.elapsed_seconds == expected.elapsed_seconds
+
+
+def test_duration_int_multiplication_preserves_duration_type() -> None:
+    """Multiplying a Duration by an int preserves Duration type and nominal_days."""
+    scaled = Duration(1, 0) * 2
+    assert isinstance(scaled, Duration)
+    assert scaled.nominal_days == 2
+    assert scaled.elapsed_seconds == 0
+
+
+def test_pure_time_duration_encodes_without_zero_day_prefix() -> None:
+    """Pure-time Duration(0, 3600) serializes canonically as DURATION:PT1H without P0D."""
+    event = Event(
+        uid="pure-time-dur",
+        summary="One hour",
+        dtstart=datetime.datetime(2026, 6, 1, 9, 0, tzinfo=datetime.UTC),
+        duration=Duration(0, 3600),
+    )
+    ics = IcsCalendarStream.calendar_to_ics(Calendar(events=[event]))
+    assert "DURATION:PT1H" in ics.splitlines()
+    assert "DURATION:P0DT" not in ics

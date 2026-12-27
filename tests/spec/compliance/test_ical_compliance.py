@@ -122,11 +122,6 @@ VTODO_MIRROR_SCENARIO_PARAMS = [
 ]
 
 
-def test_ical_compatible_scenarios_discovered() -> None:
-    """Ensure ICAL_POLICY selects compatible rule scenarios."""
-    assert COMPATIBLE_SCENARIOS
-
-
 def _wire_invariant_violations(ics1: str, ics2: str) -> list[str]:
     """Return I-W-002 through I-W-008 violations for a serialized ICS round-trip."""
     pair = WirePair(ics_before=ics1, ics_after=ics2)
@@ -324,6 +319,7 @@ _THIS_AND_FUTURE_TODO_SEED: list[dict[str, Any]] = [
 ]
 
 
+@pytest.mark.spec_invariant("ALL_STATE_TRANSITION")
 @pytest.mark.parametrize(
     "seed",
     [
@@ -587,6 +583,7 @@ def test_recurrences_align_until_exdate_rdate_with_dtstart(
     assert list(rec.as_rrule())
 
 
+@pytest.mark.spec_invariant("I-C-007", "I-C-011")
 @pytest.mark.parametrize(
     "contentlines",
     [

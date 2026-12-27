@@ -43,6 +43,7 @@ SCENARIO_PARAMS = [
 ]
 
 
+@pytest.mark.spec_invariant("I-W-001")
 @pytest.mark.parametrize(
     "fixture_path",
     VALID_PARSING_FILES,
@@ -60,6 +61,7 @@ def test_differential_parsing_parity_against_ical(
     assert ical_props == abnf_props
 
 
+@pytest.mark.spec_invariant("I-W-001")
 @pytest.mark.parametrize(
     "line",
     [
@@ -229,6 +231,7 @@ def test_ical_rejects_malformed_component_structure(ics: str) -> None:
         IcsCalendarStream.calendar_from_ics(ics)
 
 
+@pytest.mark.spec_invariant("I-W-001")
 @pytest.mark.spec_invariant("I-W-001")
 @pytest.mark.parametrize(
     "line",

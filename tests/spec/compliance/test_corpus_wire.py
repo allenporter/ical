@@ -306,6 +306,7 @@ def test_wire_invariants_compat_fixtures(
     assert not param_errors, f"{fixture_path} I-W-002: {param_errors}"
 
 
+@pytest.mark.spec_invariant("I-A-003", "I-A-004")
 @pytest.mark.parametrize(("fixture_path", "use_compat"), _CORPUS_EVENT_CASES)
 def test_corpus_event_timeline_invariants_and_roundtrip(
     fixture_path: pathlib.Path,
