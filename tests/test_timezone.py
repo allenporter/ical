@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator
 import copy
 import datetime
+import functools
 import inspect
 from unittest.mock import patch
 import zoneinfo
@@ -914,6 +915,18 @@ _VTIMEZONE_FIDELITY_SAMPLE_DATES = (
 _ALL_IANA_ZONES = sorted(zoneinfo.available_timezones() - {"localtime"})
 
 
+@functools.cache
+def _cached_from_tzif(tz_id: str) -> Timezone:
+    """Build a VTIMEZONE from tzdata once per IANA zone across fidelity sweeps."""
+    return Timezone.from_tzif(tz_id)
+
+
+@functools.cache
+def _cached_ics_timezoneinfo(tz_id: str) -> IcsTimezoneInfo:
+    """Build an IcsTimezoneInfo once per IANA zone across fidelity sweeps."""
+    return IcsTimezoneInfo.from_timezone(_cached_from_tzif(tz_id))
+
+
 @pytest.fixture(name="tzdata_zoneinfo", scope="module")
 def tzdata_zoneinfo_fixture() -> Generator[None, None, None]:
     """Point stdlib ZoneInfo at the tzdata package (matching Timezone.from_tzif)."""
@@ -933,7 +946,7 @@ def test_from_tzif_vtimezone_offset_fidelity(
     tzdata_zoneinfo: None,
 ) -> None:
     """Invariant: Timezone.from_tzif matches ZoneInfo utcoffset across every IANA zone."""
-    ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(tz_id))
+    ics_tz = _cached_ics_timezoneinfo(tz_id)
     zi = zoneinfo.ZoneInfo(tz_id)
     mismatches = [
         (probe, ics_tz.utcoffset(probe), zi.utcoffset(probe))
@@ -952,7 +965,7 @@ def test_from_tzif_vtimezone_transition_parity_with_zoneinfo(
     """Verify Timezone.from_tzif matches ZoneInfo around every DST transition."""
     result = timezoneinfo.read(tz_id)
     assert result.rule is not None
-    ics_tz = IcsTimezoneInfo.from_timezone(Timezone.from_tzif(tz_id))
+    ics_tz = _cached_ics_timezoneinfo(tz_id)
     zi = zoneinfo.ZoneInfo(tz_id)
 
     mismatches: list[
@@ -984,7 +997,7 @@ def test_from_tzif_vtimezone_transition_parity_with_zoneinfo(
 @pytest.mark.parametrize("tz_id", _ALL_IANA_ZONES)
 def test_from_tzif_vtimezone_observance_offset_consistency(tz_id: str) -> None:
     """Invariant: STANDARD TZOFFSETFROM matches DAYLIGHT TZOFFSETTO across every IANA zone."""
-    vtz = Timezone.from_tzif(tz_id)
+    vtz = _cached_from_tzif(tz_id)
     if vtz.standard and vtz.daylight:
         assert (
             vtz.standard[0].tz_offset_from.offset == vtz.daylight[0].tz_offset_to.offset
