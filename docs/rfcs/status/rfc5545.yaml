@@ -175,6 +175,7 @@ sections:
         summary: Every referenced TZID parameter on local DATE-TIME properties MUST have a unique matching VTIMEZONE component.
         status: implemented
         maturity: production_grade
+        details: Enforced across store operations (including pruning unreferenced VTIMEZONEs after edit/delete and Journal timezone collection) and at parse time under CompatOptions(allow_missing_vtimezone=False) / CompatOptions.strict().
         invariants:
           - I-K-006
 
@@ -302,7 +303,7 @@ sections:
         summary: VCALENDAR MUST include required PRODID and VERSION properties, optional METHOD, and valid component nesting.
         status: partial
         maturity: basic
-        details: I-W-005 verifies PRODID, VERSION, and component nesting, but METHOD (3.7.2) is parsed and serialized without iTIP method-token validation or invariant verification.
+        details: I-W-005 verifies PRODID, VERSION, and component nesting, and CompatOptions.strict() enforces VERSION:2.0 while allowing top-level X-* extension components, but METHOD (3.7.2) is parsed and serialized without iTIP method-token validation or invariant verification.
         invariants:
           - I-W-005
       - id: REQ-5545-3.4-2
@@ -353,6 +354,7 @@ sections:
         summary: VJOURNAL satisfies RFC 5545 structural constraints and allowed STATUS values.
         status: implemented
         maturity: production_grade
+        details: Verified by I-W-010; JournalStore provides CRUD and recurrence editing alongside EventStore and TodoStore.
         invariants:
           - I-W-010
 
@@ -394,7 +396,7 @@ sections:
         summary: VALARM MUST appear only inside VEVENT/VTODO, enforce ACTION-specific required/forbidden properties, pair REPEAT with positive DURATION, and validate TRIGGER.
         status: partial
         maturity: basic
-        details: "Negative VALARM DURATION is intentionally preserved on round-trip for #477 compatibility (xfailed in golden fixture sweep)."
+        details: "Alarm.trigger_times and Event/Todo.alarm_trigger_times evaluate relative/absolute triggers with tzinfo anchoring; negative VALARM DURATION is intentionally preserved on round-trip for #477 compatibility (xfailed in golden fixture sweep)."
         invariants:
           - I-W-008
 
@@ -580,6 +582,7 @@ sections:
         summary: EXDATE and RDATE values MUST align with DTSTART value type and floating-vs-zoned form.
         status: implemented
         maturity: production_grade
+        details: Verified by I-C-011; includes floating EXDATE/RDATE tzinfo anchoring and Period RDATE end shifting across DST transitions.
         invariants:
           - I-C-011
 
@@ -590,6 +593,7 @@ sections:
         summary: RRULE property syntax MUST be well-formed on recurring components.
         status: implemented
         maturity: production_grade
+        details: Evaluated by the native fold-aware, seekable ical.rrule engine (zero python-dateutil dependency) with UTC-aligned sub-daily BYMINUTE/BYSECOND DST stepping.
         invariants:
           - I-C-012
 
