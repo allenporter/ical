@@ -11,6 +11,7 @@ from .types import (
     CalendarDate,
     CalendarRangeError,
     CalendarSystem,
+    Frequency,
     MonthValue,
 )
 
@@ -271,6 +272,39 @@ def is_gregorian_expandable(
         and skip in (None, "OMIT")
         and all(isinstance(val, int) for val in by_month)
     )
+
+
+_RSCALE_PERIOD_FREQS = frozenset({Frequency.YEARLY, Frequency.MONTHLY})
+_RSCALE_DAY_FREQS = frozenset({Frequency.WEEKLY, Frequency.DAILY})
+_RSCALE_FREQS = _RSCALE_PERIOD_FREQS | _RSCALE_DAY_FREQS
+
+
+def resolve_rscale(
+    rscale: str | None,
+    freq: Frequency,
+    skip: str | None,
+    by_month: Sequence[int | object],
+    *,
+    has_unsupported_parts: bool,
+    has_by_setpos: bool,
+) -> tuple[bool, CalendarSystem | None]:
+    """Return `(is_expandable, calendar_system)` for an RRULE's RSCALE parts.
+
+    Returns `(True, None)` for plain Gregorian rules, `(True, system)` for
+    supported non-Gregorian rules, and `(False, None)` when the rule cannot be
+    expanded.
+    """
+    if is_gregorian_expandable(rscale, skip, by_month):
+        return (True, None)
+    assert rscale is not None
+    if (
+        freq not in _RSCALE_FREQS
+        or has_unsupported_parts
+        or (has_by_setpos and freq in _RSCALE_DAY_FREQS)
+    ):
+        return (False, None)
+    system = get_calendar_system(rscale)
+    return (system is not None, system)
 
 
 def get_calendar_system(name: str) -> CalendarSystem | None:

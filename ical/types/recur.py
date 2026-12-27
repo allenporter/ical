@@ -65,7 +65,8 @@ from ical.rrule import (
     Weekday,
     WeekdayValue,
 )
-from ical.rrule.rscale import is_gregorian_expandable, is_gregorian_rscale
+from ical.rrule.rscale import is_gregorian_rscale, resolve_rscale
+from ical.rrule.types import CalendarSystem
 from ical.util import parse_date_and_datetime, to_utc
 from ical.tzif import timezoneinfo
 
@@ -566,14 +567,30 @@ class Recur(BaseModel):
                     )
         return self
 
+    def resolve_rscale(self) -> tuple[bool, CalendarSystem | None]:
+        """Return `(is_expandable, calendar_system)` for this rule's RSCALE parts."""
+        return resolve_rscale(
+            self.rscale,
+            self.freq,
+            self.skip,
+            self.by_month,
+            has_unsupported_parts=bool(
+                self.by_year_day
+                or self.by_week_no
+                or self.by_hour
+                or self.by_minute
+                or self.by_second
+            ),
+            has_by_setpos=bool(self.by_setpos),
+        )
+
     def as_rrule(
         self, dtstart: datetime.datetime | datetime.date
     ) -> SeekableIterable[datetime.datetime | datetime.date]:
         """Create a seekable recurrence rule iterable for the specified event."""
-        if not is_gregorian_expandable(self.rscale, self.skip, self.by_month):
-            raise ValueError(
-                f"RRULE with RSCALE={self.rscale} cannot be expanded as Gregorian"
-            )
+        expandable, system = self.resolve_rscale()
+        if not expandable:
+            raise ValueError(f"RRULE with RSCALE={self.rscale} cannot be expanded")
         return RuleIterable(
             freq=self.freq,
             dtstart=dtstart,
@@ -590,6 +607,8 @@ class Recur(BaseModel):
             by_minute=self.by_minute,
             by_second=self.by_second,
             by_setpos=self.by_setpos,
+            calendar_system=system,
+            skip=self.skip if system is not None else None,
         )
 
     def as_rrule_str(self) -> str:

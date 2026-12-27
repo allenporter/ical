@@ -1830,10 +1830,14 @@ def test_rscale_relaxes_calendar_dependent_bounds(
     assert Recur.from_rrule(rrule).model_dump()[field] == expected
 
 
-def test_as_rrule_rejects_rscale() -> None:
-    """A rule dateutil cannot expand raises instead of expanding as Gregorian."""
-    with pytest.raises(ValueError, match="RSCALE=HEBREW"):
-        Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY").as_rrule(
+def test_as_rrule_handles_rscale() -> None:
+    """Supported RSCALE rules expand directly; unsupported RSCALE raises ValueError."""
+    hebrew = Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY;COUNT=2").as_rrule(
+        datetime.date(2024, 1, 1)
+    )
+    assert len(list(hebrew)) == 2
+    with pytest.raises(ValueError, match="RSCALE=X-UNKNOWN"):
+        Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY").as_rrule(
             datetime.datetime(2024, 1, 1)
         )
 
