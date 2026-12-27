@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 from typing import Any
 
 import pytest
@@ -9,7 +10,7 @@ from pydantic import ValidationError
 
 from ..operation_schema import scenario_operations, validate_operation_dict
 from ..scenario_runner import ScenarioVector, execute_scenario
-from ..schema import RfcCitation, verify_citation
+from ..schema import SPEC_DIR, RfcCitation, verify_citation
 
 
 @pytest.mark.parametrize(
@@ -233,3 +234,46 @@ def test_scenario_vector_rejects_invalid_shapes(fields: dict[str, Any]) -> None:
     }
     with pytest.raises(ValidationError):
         ScenarioVector.model_validate(payload)
+
+
+def test_compliance_modules_declare_spec_invariant_markers() -> None:
+    """Every `compliance/test_*.py` module must carry at least one `spec_invariant` marker."""
+    missing = [
+        path.name
+        for path in sorted((SPEC_DIR / "compliance").glob("test_*.py"))
+        if "spec_invariant" not in path.read_text(encoding="utf-8")
+    ]
+    assert not missing, (
+        f"Compliance modules without @pytest.mark.spec_invariant "
+        f"(move plain API unit tests to tests/test_*.py): {missing}"
+    )
+
+
+def test_pbt_modules_use_hypothesis() -> None:
+    """Every `pbt/test_*.py` module must be named `test_pbt_*.py` and define a Hypothesis test."""
+    bad_names: list[str] = []
+    missing_hypothesis: list[str] = []
+
+    for path in sorted((SPEC_DIR / "pbt").glob("test_*.py")):
+        if not path.name.startswith("test_pbt_"):
+            bad_names.append(path.name)
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        has_hypothesis = False
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+                if any("given" in ast.unparse(dec) for dec in node.decorator_list):
+                    has_hypothesis = True
+                    break
+            elif isinstance(node, ast.ClassDef) and any(
+                "RuleBasedStateMachine" in ast.unparse(base) for base in node.bases
+            ):
+                has_hypothesis = True
+                break
+        if not has_hypothesis:
+            missing_hypothesis.append(path.name)
+
+    assert not bad_names, f"PBT modules must be named test_pbt_*.py: {bad_names}"
+    assert not missing_hypothesis, (
+        f"PBT modules must define at least one @given or RuleBasedStateMachine test: "
+        f"{missing_hypothesis}"
+    )
