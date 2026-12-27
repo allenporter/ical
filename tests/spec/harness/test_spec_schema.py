@@ -236,16 +236,35 @@ def test_scenario_vector_rejects_invalid_shapes(fields: dict[str, Any]) -> None:
         ScenarioVector.model_validate(payload)
 
 
+def _module_has_pytestmark_spec_invariant(tree: ast.Module) -> bool:
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "pytestmark":
+                    return "spec_invariant" in ast.unparse(node.value)
+    return False
+
+
 def test_compliance_modules_declare_spec_invariant_markers() -> None:
-    """Every `compliance/test_*.py` module must carry at least one `spec_invariant` marker."""
-    missing = [
-        path.name
-        for path in sorted((SPEC_DIR / "compliance").glob("test_*.py"))
-        if "spec_invariant" not in path.read_text(encoding="utf-8")
-    ]
-    assert not missing, (
-        f"Compliance modules without @pytest.mark.spec_invariant "
-        f"(move plain API unit tests to tests/test_*.py): {missing}"
+    """Every `test_*` function in `compliance/test_*.py` must carry a `spec_invariant` marker."""
+    untagged: list[str] = []
+    for path in sorted((SPEC_DIR / "compliance").glob("test_*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        if _module_has_pytestmark_spec_invariant(tree):
+            continue
+        untagged.extend(
+            f"{path.name}::{node.name}"
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name.startswith("test_")
+            and not any(
+                "spec_invariant" in ast.unparse(dec) for dec in node.decorator_list
+            )
+        )
+    assert not untagged, (
+        "Compliance tests without @pytest.mark.spec_invariant "
+        "(tag them or move plain API unit tests to tests/test_*.py): "
+        f"{untagged}"
     )
 
 

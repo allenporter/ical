@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import datetime
 
+import pytest
+
+from ical.calendar import Calendar
+from ical.event import Event
+
+from ..checked_timeline import CheckedTimeline
 from ..checks.timespan import (
     Interval,
     QueryKind,
@@ -92,3 +98,22 @@ def test_invariant_canary_catches_broken_timeline_query_and_laws() -> None:
     assert any("missing from right window" in v for v in law_violations)
     assert any("monotonicity violated" in v for v in law_violations)
     assert any("point-window consistency violated" in v for v in law_violations)
+
+
+def test_checked_timeline_canary_strict_mode_and_anonymous_events() -> None:
+    """CheckedTimeline handles uid=None events cleanly and enforces horizon bounds."""
+    cal = Calendar(
+        events=[
+            Event(summary="Anon A", start=_LATTICE_TIMES[0], end=_LATTICE_TIMES[1]),
+            Event(summary="Anon B", start=_LATTICE_TIMES[2], end=_LATTICE_TIMES[3]),
+        ]
+    )
+    checked = CheckedTimeline(
+        cal.timeline_tz(datetime.UTC),
+        datetime.UTC,
+        horizon_end=_LATTICE_TIMES[3],
+        strict=True,
+    )
+    assert len(checked.overlapping(_LATTICE_TIMES[1], _LATTICE_TIMES[3])) == 1
+    with pytest.raises(ValueError, match="exceeds CheckedTimeline horizon"):
+        checked.overlapping(_LATTICE_TIMES[0], _LATTICE_TIMES[4])

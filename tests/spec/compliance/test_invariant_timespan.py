@@ -38,27 +38,6 @@ def _all_lattice_spans() -> list[tuple[Interval, Timespan]]:
 
 
 # ---------------------------------------------------------------------------
-# CheckedTimeline harness guardrails
-# ---------------------------------------------------------------------------
-
-
-def test_checked_timeline_canary_strict_mode_and_anonymous_events() -> None:
-    """CheckedTimeline handles uid=None events cleanly and enforces horizon bounds."""
-    cal = Calendar(
-        events=[
-            Event(summary="Anon A", start=_LATTICE_TIMES[0], end=_LATTICE_TIMES[1]),
-            Event(summary="Anon B", start=_LATTICE_TIMES[2], end=_LATTICE_TIMES[3]),
-        ]
-    )
-    checked = CheckedTimeline(
-        cal.timeline_tz(UTC), UTC, horizon_end=_LATTICE_TIMES[3], strict=True
-    )
-    assert len(checked.overlapping(_LATTICE_TIMES[1], _LATTICE_TIMES[3])) == 1
-    with pytest.raises(ValueError, match="exceeds CheckedTimeline horizon"):
-        checked.overlapping(_LATTICE_TIMES[0], _LATTICE_TIMES[4])
-
-
-# ---------------------------------------------------------------------------
 # Exhaustive Timespan lattice verification (625 pairs + all 25^3 triples)
 # ---------------------------------------------------------------------------
 
@@ -345,6 +324,7 @@ def test_dst_fallback_parse_roundtrip_and_timeline_non_inversion(
     )
 
 
+@pytest.mark.spec_invariant("I-A-001")
 def test_dst_fallback_custom_vtimezone_disambiguates_end() -> None:
     """Custom VTIMEZONE (IcsTimezoneInfo) also disambiguates fall-back DTEND to fold=1."""
     ics = (
@@ -382,6 +362,7 @@ def test_dst_fallback_custom_vtimezone_disambiguates_end() -> None:
     assert ev.computed_duration == datetime.timedelta(minutes=30)
 
 
+@pytest.mark.spec_invariant("I-A-001")
 def test_dst_fallback_does_not_mask_genuinely_inverted_or_zero_duration() -> None:
     """Disambiguation only applies when fold=1 changes offset and resolves inversion."""
     # 1. Genuinely inverted outside a fold hour -> rejected (not masked)
