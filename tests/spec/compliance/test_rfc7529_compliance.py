@@ -16,14 +16,8 @@ from ical.calendar import Calendar
 from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.exceptions import CalendarParseError
 
-from ..checks.harness import ALL_INVARIANTS
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
-
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_RSCALE_SKIP = _INV_BY_ID["I-W-022"]
-_INV_BOUNDARY_EXPANSION = _INV_BY_ID["I-W-023"]
-_INV_CLDR_COMPAT_ITIP = _INV_BY_ID["I-W-024"]
 
 _CRLF = EncodeOptions(crlf=True)
 _XFAIL_REASON = "RFC 7529 not yet implemented (#988)"
@@ -100,7 +94,7 @@ def test_rfc7529_plain_gregorian_rrule_without_rscale_control() -> None:
         datetime.date(2020, 2, 29),
     ]
     errors = run_wire_check(
-        _INV_RSCALE_SKIP, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-022", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -129,7 +123,7 @@ def test_rfc7529_rejects_leap_and_extended_bymonth_without_rscale_control(
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
-    assert run_wire_check(_INV_RSCALE_SKIP, WirePair(ics_after=ics))
+    assert run_wire_check("I-W-022", WirePair(ics_after=ics))
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
@@ -149,7 +143,7 @@ def test_rfc7529_rejects_skip_without_rscale() -> None:
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
-    assert run_wire_check(_INV_RSCALE_SKIP, WirePair(ics_after=ics))
+    assert run_wire_check("I-W-022", WirePair(ics_after=ics))
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
@@ -169,7 +163,7 @@ def test_rfc7529_rejects_invalid_skip_value() -> None:
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
-    assert run_wire_check(_INV_RSCALE_SKIP, WirePair(ics_after=ics))
+    assert run_wire_check("I-W-022", WirePair(ics_after=ics))
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
@@ -192,7 +186,7 @@ def test_rfc7529_rscale_and_skip_roundtrip_control() -> None:
     )
     _, ics_after = _roundtrip(ics_before)
     errors = run_wire_check(
-        _INV_RSCALE_SKIP, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-022", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -234,7 +228,7 @@ def test_rfc7529_leap_month_and_extended_bymonth_with_rscale(
     )
     _, ics_after = _roundtrip(ics_before)
     errors = run_wire_check(
-        _INV_RSCALE_SKIP, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-022", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -278,7 +272,7 @@ def test_rfc7529_plain_gregorian_boundary_and_overrides_control() -> None:
         datetime.date(2025, 5, 6),
     ]
     errors = run_wire_check(
-        _INV_BOUNDARY_EXPANSION, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-023", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -371,7 +365,7 @@ def test_rfc7529_golden_recurrence_expansion_vectors(
         uid, [d if isinstance(d, datetime.date) else d.date() for d in actual]
     )
     errors = run_wire_check(
-        _INV_BOUNDARY_EXPANSION, WirePair(ics_before=ics_before, ics_after=materialized)
+        "I-W-023", WirePair(ics_before=ics_before, ics_after=materialized)
     )
     assert not errors, errors
 
@@ -400,7 +394,7 @@ def test_rfc7529_skip_backward_applied_before_byday() -> None:
         [d if isinstance(d, datetime.date) else d.date() for d in actual],
     )
     errors = run_wire_check(
-        _INV_BOUNDARY_EXPANSION, WirePair(ics_before=ics_before, ics_after=materialized)
+        "I-W-023", WirePair(ics_before=ics_before, ics_after=materialized)
     )
     assert not errors, errors
 
@@ -434,7 +428,7 @@ def test_rfc7529_datetime_gregorian_skip_backward() -> None:
         [d.date() if isinstance(d, datetime.datetime) else d for d in actual],
     )
     errors = run_wire_check(
-        _INV_BOUNDARY_EXPANSION, WirePair(ics_before=ics_before, ics_after=materialized)
+        "I-W-023", WirePair(ics_before=ics_before, ics_after=materialized)
     )
     assert not errors, errors
 
@@ -486,7 +480,7 @@ def test_rfc7529_itip_request_status_codes_roundtrip_control(status_line: str) -
     )
     _, reply_after = _roundtrip(reply_ics)
     errors = run_wire_check(
-        _INV_CLDR_COMPAT_ITIP, WirePair(ics_before=request_ics, ics_after=reply_after)
+        "I-W-024", WirePair(ics_before=request_ics, ics_after=reply_after)
     )
     assert not errors, errors
 
@@ -523,7 +517,7 @@ def test_rfc7529_itip_request_status_2_10_roundtrip() -> None:
     )
     _, reply_after = _roundtrip(reply_ics)
     errors = run_wire_check(
-        _INV_CLDR_COMPAT_ITIP, WirePair(ics_before=request_ics, ics_after=reply_after)
+        "I-W-024", WirePair(ics_before=request_ics, ics_after=reply_after)
     )
     assert not errors, errors
 
@@ -543,7 +537,7 @@ def test_rfc7529_rejects_cldr_underscore_rscale() -> None:
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
-    assert run_wire_check(_INV_CLDR_COMPAT_ITIP, WirePair(ics_after=ics))
+    assert run_wire_check("I-W-024", WirePair(ics_after=ics))
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
@@ -566,7 +560,7 @@ def test_rfc7529_cldr_deprecated_alias_islamicc() -> None:
     )
     cal, ics_after = _roundtrip(ics_before)
     errors = run_wire_check(
-        _INV_CLDR_COMPAT_ITIP, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-024", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
     # An Islamic lunar year is ~354 days, never a 365-day Gregorian year.
@@ -613,12 +607,12 @@ def test_rfc7529_unsupported_rscale_rejected_with_same_uid_overrides() -> None:
         [d.date() if isinstance(d, datetime.datetime) else d for d in starts],
     )
     errors = run_wire_check(
-        _INV_CLDR_COMPAT_ITIP, WirePair(ics_before=ics_before, ics_after=materialized)
+        "I-W-024", WirePair(ics_before=ics_before, ics_after=materialized)
     )
     assert not errors, errors
     ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
     wire_errors = run_wire_check(
-        _INV_CLDR_COMPAT_ITIP, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-024", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not wire_errors, wire_errors
     assert all(ev.uid != "unsup-series-1" for ev in cal.events)

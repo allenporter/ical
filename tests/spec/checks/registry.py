@@ -7,6 +7,7 @@ set of invariants to a calendar state or a transition.
 from __future__ import annotations
 
 from collections.abc import Iterable
+import functools
 
 from .calendar import CALENDAR_CHECKS
 from .common import CheckContext, Component, Transition, items
@@ -16,7 +17,7 @@ from .rfc5545_props import RFC5545_PROPS_CHECKS
 from .rfc7529 import RFC7529_CHECKS
 from .rfc7986 import RFC7986_CHECKS
 from .rfc9253 import RFC9253_CHECKS
-from .schema import InvariantExample, InvariantScope, SpecInvariant
+from .schema import InvariantExample, InvariantScope, SpecInvariant, load_invariants
 from .timespan import ALGEBRAIC_CHECKS, ALGEBRAIC_INVARIANTS
 from .transition import TRANSITION_CHECKS
 from .tzif import TZIF_CHECKS
@@ -40,12 +41,15 @@ REGISTRY_SCOPES: dict[str, InvariantScope] = {
     **dict.fromkeys(ALGEBRAIC_CHECKS, InvariantScope.ALGEBRAIC),
 }
 
+_STATE_SCOPES = (InvariantScope.COMPONENT, InvariantScope.CALENDAR)
+
 __all__ = [
     "ALGEBRAIC_CHECKS",
     "ALGEBRAIC_INVARIANTS",
     "REGISTRY_SCOPES",
     "check_state",
     "check_transition",
+    "get_invariant",
     "run_example",
     "run_state_check",
     "run_transition_check",
@@ -53,30 +57,56 @@ __all__ = [
 ]
 
 
+@functools.cache
+def _invariants_by_id() -> dict[str, SpecInvariant]:
+    return {inv.id: inv for inv in (*load_invariants(), *ALGEBRAIC_INVARIANTS)}
+
+
+def get_invariant(inv_id: str) -> SpecInvariant:
+    """Look up a loaded SpecInvariant by its ID (e.g. ``'I-W-002'``)."""
+    return _invariants_by_id()[inv_id]
+
+
+def _resolve_invariant(inv: SpecInvariant | str) -> SpecInvariant:
+    return get_invariant(inv) if isinstance(inv, str) else inv
+
+
 def run_state_check(
-    inv: SpecInvariant, components: list[Component], ctx: CheckContext
+    inv: SpecInvariant | str, components: list[Component], ctx: CheckContext
 ) -> list[str]:
     """Apply one COMPONENT or CALENDAR invariant to a calendar state."""
-    if inv.scope == InvariantScope.COMPONENT:
-        check = COMPONENT_CHECKS[inv.check]
+    resolved = _resolve_invariant(inv)
+    if resolved.scope == InvariantScope.COMPONENT:
+        check = COMPONENT_CHECKS[resolved.check]
         return [e for comp in items(components) for e in check(comp, ctx)]
-    if inv.scope == InvariantScope.CALENDAR:
-        return CALENDAR_CHECKS[inv.check](components, ctx)
-    return []
+    if resolved.scope == InvariantScope.CALENDAR:
+        return CALENDAR_CHECKS[resolved.check](components, ctx)
+    raise ValueError(
+        f"run_state_check requires COMPONENT or CALENDAR scope, "
+        f"got {resolved.id} ({resolved.scope.value})"
+    )
 
 
-def run_transition_check(inv: SpecInvariant, transition: Transition) -> list[str]:
+def run_transition_check(inv: SpecInvariant | str, transition: Transition) -> list[str]:
     """Apply one TRANSITION invariant to a transition."""
-    if inv.scope != InvariantScope.TRANSITION:
-        return []
-    return TRANSITION_CHECKS[inv.check](transition)
+    resolved = _resolve_invariant(inv)
+    if resolved.scope != InvariantScope.TRANSITION:
+        raise ValueError(
+            f"run_transition_check requires TRANSITION scope, "
+            f"got {resolved.id} ({resolved.scope.value})"
+        )
+    return TRANSITION_CHECKS[resolved.check](transition)
 
 
-def run_wire_check(inv: SpecInvariant, pair: WirePair) -> list[str]:
+def run_wire_check(inv: SpecInvariant | str, pair: WirePair) -> list[str]:
     """Apply one WIRE invariant to a raw ICS or TZif wire pair."""
-    if inv.scope != InvariantScope.WIRE:
-        return []
-    return ALL_WIRE_CHECKS[inv.check](pair)
+    resolved = _resolve_invariant(inv)
+    if resolved.scope != InvariantScope.WIRE:
+        raise ValueError(
+            f"run_wire_check requires WIRE scope, "
+            f"got {resolved.id} ({resolved.scope.value})"
+        )
+    return ALL_WIRE_CHECKS[resolved.check](pair)
 
 
 def check_state(
@@ -91,7 +121,8 @@ def check_state(
     return [
         f"[{inv.id}] {err}"
         for inv in invariants
-        if not vector or inv.applies_to_scenario_vectors
+        if inv.scope in _STATE_SCOPES
+        and (not vector or inv.applies_to_scenario_vectors)
         for err in run_state_check(inv, components, eff_ctx)
     ]
 
@@ -103,6 +134,7 @@ def check_transition(
     return [
         f"[{inv.id}] {err}"
         for inv in invariants
+        if inv.scope == InvariantScope.TRANSITION
         for err in run_transition_check(inv, transition)
     ]
 

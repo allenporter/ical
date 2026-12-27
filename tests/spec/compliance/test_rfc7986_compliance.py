@@ -22,14 +22,8 @@ from ical.todo import Todo
 from ical.types import Conference, Display, Feature, Image
 from ical.util import uid_factory
 
-from ..checks.harness import ALL_INVARIANTS
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
-
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_CAL_META_REFRESH = _INV_BY_ID["I-W-015"]
-_INV_IMAGE_DISPLAY = _INV_BY_ID["I-W-016"]
-_INV_CONFERENCE_LABEL = _INV_BY_ID["I-W-017"]
 
 _CRLF = EncodeOptions(crlf=True)
 
@@ -91,7 +85,7 @@ def test_rfc7986_calendar_and_component_metadata_roundtrip() -> None:
     assert cal.journal[0].color == "olive"
 
     errors = run_wire_check(
-        _INV_CAL_META_REFRESH,
+        "I-W-015",
         WirePair(ics_before=ics_before, ics_after=ics_after),
     )
     assert not errors, errors
@@ -122,7 +116,7 @@ def test_rfc7986_uid_factory_generates_opaque_uuid4() -> None:
         journal=[Journal(uid=generated[3], summary="Log")],
     )
     ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    errors = run_wire_check(_INV_CAL_META_REFRESH, WirePair(ics_after=ics_after))
+    errors = run_wire_check("I-W-015", WirePair(ics_after=ics_after))
     assert not errors, errors
 
 
@@ -145,7 +139,7 @@ def test_rfc7986_refresh_interval_serializes_value_duration() -> None:
     """RFC 7986 §5.7: Serialized REFRESH-INTERVAL MUST include VALUE=DURATION."""
     cal = Calendar(refresh_interval=datetime.timedelta(weeks=1))
     ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    errors = run_wire_check(_INV_CAL_META_REFRESH, WirePair(ics_after=ics_after))
+    errors = run_wire_check("I-W-015", WirePair(ics_after=ics_after))
     assert not errors, errors
 
 
@@ -160,7 +154,7 @@ def test_rfc7986_multiple_name_requires_distinct_language() -> None:
         "NAME;LANGUAGE=en:Vacances\r\n"
         "END:VCALENDAR\r\n"
     )
-    assert run_wire_check(_INV_CAL_META_REFRESH, WirePair(ics_after=ics))
+    assert run_wire_check("I-W-015", WirePair(ics_after=ics))
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
@@ -176,7 +170,7 @@ def test_rfc7986_multiple_description_requires_distinct_language() -> None:
         "DESCRIPTION;LANGUAGE=en:Jours feries\r\n"
         "END:VCALENDAR\r\n"
     )
-    assert run_wire_check(_INV_CAL_META_REFRESH, WirePair(ics_after=ics))
+    assert run_wire_check("I-W-015", WirePair(ics_after=ics))
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
@@ -212,7 +206,7 @@ def test_rfc7986_image_uri_and_display_tokens_roundtrip(display_val: str) -> Non
     assert len(cal.image) == 1
     assert str(cal.image[0].display) == display_val
     errors = run_wire_check(
-        _INV_IMAGE_DISPLAY, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-016", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -251,7 +245,7 @@ def test_rfc7986_image_binary_and_components_roundtrip() -> None:
     assert len(cal.journal[0].image) == 1
 
     errors = run_wire_check(
-        _INV_IMAGE_DISPLAY, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-016", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -261,7 +255,7 @@ def test_rfc7986_python_binary_image_emits_encoding_and_value() -> None:
     """Passing control: Python-constructed binary Image emits ENCODING=BASE64 and VALUE=BINARY."""
     cal = Calendar(image=[Image(content=b"\x89PNG\r\n\x1a\n", format_type="image/png")])
     ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    errors = run_wire_check(_INV_IMAGE_DISPLAY, WirePair(ics_after=ics_after))
+    errors = run_wire_check("I-W-016", WirePair(ics_after=ics_after))
     assert not errors, errors
 
 
@@ -278,7 +272,7 @@ def test_rfc7986_python_uri_image_emits_value_uri() -> None:
         ]
     )
     ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    errors = run_wire_check(_INV_IMAGE_DISPLAY, WirePair(ics_after=ics_after))
+    errors = run_wire_check("I-W-016", WirePair(ics_after=ics_after))
     assert not errors, errors
 
 
@@ -292,7 +286,7 @@ def test_rfc7986_image_rejects_non_image_fmttype() -> None:
         "IMAGE;VALUE=URI;FMTTYPE=text/plain:https://example.com/doc.txt\r\n"
         "END:VCALENDAR\r\n"
     )
-    assert run_wire_check(_INV_IMAGE_DISPLAY, WirePair(ics_after=ics))
+    assert run_wire_check("I-W-016", WirePair(ics_after=ics))
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
@@ -324,7 +318,7 @@ def test_rfc7986_image_multi_value_display_roundtrip() -> None:
     )
     _, ics_after = _roundtrip(ics_before)
     errors = run_wire_check(
-        _INV_IMAGE_DISPLAY, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-016", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -366,7 +360,7 @@ def test_rfc7986_conference_vevent_and_vtodo_roundtrip() -> None:
     assert len(cal.todos[0].conference) == 1
 
     errors = run_wire_check(
-        _INV_CONFERENCE_LABEL, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-017", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -393,7 +387,7 @@ def test_rfc7986_python_conference_emits_value_uri() -> None:
         ]
     )
     ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    errors = run_wire_check(_INV_CONFERENCE_LABEL, WirePair(ics_after=ics_after))
+    errors = run_wire_check("I-W-017", WirePair(ics_after=ics_after))
     assert not errors, errors
 
 
@@ -415,7 +409,7 @@ def test_rfc7986_label_preserved_on_extra_property_control() -> None:
     )
     _, ics_after = _roundtrip(ics_before)
     errors = run_wire_check(
-        _INV_CONFERENCE_LABEL, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-017", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -438,6 +432,6 @@ def test_rfc7986_label_preserved_on_non_conference_typed_property() -> None:
     )
     _, ics_after = _roundtrip(ics_before)
     errors = run_wire_check(
-        _INV_CONFERENCE_LABEL, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-017", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors

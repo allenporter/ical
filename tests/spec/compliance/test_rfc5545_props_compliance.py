@@ -20,14 +20,8 @@ from ical.calendar import Calendar
 from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.exceptions import CalendarParseError
 
-from ..checks.harness import ALL_INVARIANTS
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
-
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_VALUE_TYPES = _INV_BY_ID["I-W-018"]
-_INV_DESC_REL_PROPS = _INV_BY_ID["I-W-019"]
-_INV_REQUEST_STATUS = _INV_BY_ID["I-W-020"]
 
 _CRLF = EncodeOptions(crlf=True)
 
@@ -92,7 +86,7 @@ def test_rfc5545_value_types_and_separators_roundtrip() -> None:
     assert len(cal.freebusy[0].freebusy) == 2
 
     errors = run_wire_check(
-        _INV_VALUE_TYPES,
+        "I-W-018",
         WirePair(ics_before=ics_before, ics_after=ics_after),
     )
     assert not errors, errors
@@ -241,7 +235,7 @@ def test_rfc5545_descriptive_and_relationship_properties_roundtrip() -> None:
     assert str(cal.freebusy[0].url) == "https://example.com/fb/alice"
 
     errors = run_wire_check(
-        _INV_DESC_REL_PROPS,
+        "I-W-019",
         WirePair(ics_before=ics_before, ics_after=ics_after),
     )
     assert not errors, errors
@@ -265,7 +259,7 @@ def test_rfc5545_vjournal_multiple_description_roundtrip() -> None:
     )
     _, ics_after = _roundtrip(ics_before)
     errors = run_wire_check(
-        _INV_DESC_REL_PROPS,
+        "I-W-019",
         WirePair(ics_before=ics_before, ics_after=ics_after),
     )
     assert not errors, errors
@@ -398,7 +392,7 @@ def test_rfc5545_request_status_two_level_roundtrip_across_components() -> None:
     assert cal.freebusy[0].request_status[0].exdata == "ATTENDEE:mailto:bad@example.com"
 
     errors = run_wire_check(
-        _INV_REQUEST_STATUS,
+        "I-W-020",
         WirePair(ics_before=ics_before, ics_after=ics_after),
     )
     assert not errors, errors
@@ -447,7 +441,7 @@ def test_rfc5545_request_status_three_level_statcode_roundtrip() -> None:
     )
     _, ics_after = _roundtrip(ics_before)
     errors = run_wire_check(
-        _INV_REQUEST_STATUS,
+        "I-W-020",
         WirePair(ics_before=ics_before, ics_after=ics_after),
     )
     assert not errors, errors
@@ -470,7 +464,7 @@ def test_rfc5545_request_status_preserves_language_param() -> None:
     )
     _, ics_after = _roundtrip(ics_before)
     errors = run_wire_check(
-        _INV_REQUEST_STATUS,
+        "I-W-020",
         WirePair(ics_before=ics_before, ics_after=ics_after),
     )
     assert not errors, errors

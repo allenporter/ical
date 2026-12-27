@@ -22,24 +22,9 @@ from ical.compat import enable_compat_mode
 from ical.event import Event
 
 from ..checked_timeline import CheckedTimeline
-from ..checks.harness import ALL_INVARIANTS
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
 from ..ical_bridge import format_ical_rid
-
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_WIRE_ABNF = _INV_BY_ID["I-W-001"]
-_INV_PARAMS_PRESERVED = _INV_BY_ID["I-W-002"]
-_INV_ROUNDTRIP_IDEMPOTENT = _INV_BY_ID["I-W-003"]
-_INV_TEXT_ESCAPING = _INV_BY_ID["I-W-004"]
-_INV_CALENDAR_NESTING = _INV_BY_ID["I-W-005"]
-_INV_NO_DST_GAP = _INV_BY_ID["I-W-006"]
-_INV_VTIMEZONE_VALID = _INV_BY_ID["I-W-007"]
-_INV_VALARM_VALID = _INV_BY_ID["I-W-008"]
-_INV_VFREEBUSY_VALID = _INV_BY_ID["I-W-009"]
-_INV_VJOURNAL_VALID = _INV_BY_ID["I-W-010"]
-_INV_RFC6868_CARET = _INV_BY_ID["I-W-011"]
-_INV_VLOCATION_VALID = _INV_BY_ID["I-W-012"]
 
 
 def _xfail_params(
@@ -146,19 +131,19 @@ def _load_golden_fixture(
 
 def _common_wire_checks(
     ics_in: str, ics1: str, ics_crlf: str, ics2: str
-) -> list[tuple[Any, WirePair]]:
+) -> list[tuple[str, WirePair]]:
     """Build the shared wire-invariant check list for golden and compat fixtures."""
     return [
-        (_INV_WIRE_ABNF, WirePair(ics_after=ics_crlf)),
-        (_INV_ROUNDTRIP_IDEMPOTENT, WirePair(ics_before=ics1, ics_after=ics2)),
-        (_INV_TEXT_ESCAPING, WirePair(ics_before=ics_in, ics_after=ics1)),
-        (_INV_CALENDAR_NESTING, WirePair(ics_after=ics1)),
-        (_INV_NO_DST_GAP, WirePair(ics_after=ics1)),
-        (_INV_VTIMEZONE_VALID, WirePair(ics_after=ics1)),
-        (_INV_VFREEBUSY_VALID, WirePair(ics_after=ics1)),
-        (_INV_VJOURNAL_VALID, WirePair(ics_after=ics1)),
-        (_INV_RFC6868_CARET, WirePair(ics_after=ics1)),
-        (_INV_VLOCATION_VALID, WirePair(ics_after=ics1)),
+        ("I-W-001", WirePair(ics_after=ics_crlf)),
+        ("I-W-003", WirePair(ics_before=ics1, ics_after=ics2)),
+        ("I-W-004", WirePair(ics_before=ics_in, ics_after=ics1)),
+        ("I-W-005", WirePair(ics_after=ics1)),
+        ("I-W-006", WirePair(ics_after=ics1)),
+        ("I-W-007", WirePair(ics_after=ics1)),
+        ("I-W-009", WirePair(ics_after=ics1)),
+        ("I-W-010", WirePair(ics_after=ics1)),
+        ("I-W-011", WirePair(ics_after=ics1)),
+        ("I-W-012", WirePair(ics_after=ics1)),
     ]
 
 
@@ -222,7 +207,7 @@ def test_wire_invariant_golden_fixtures_preserve_parameters(
     """I-W-002: Golden ICS fixtures preserve all valid property parameters on round-trip."""
     ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
     errors = run_wire_check(
-        _INV_PARAMS_PRESERVED,
+        "I-W-002",
         WirePair(ics_before=ics_in, ics_after=ics_out),
     )
     assert not errors, errors
@@ -252,9 +237,9 @@ def test_wire_invariants_golden_fixtures(fixture_path: pathlib.Path) -> None:
     cal2 = IcsCalendarStream.calendar_from_ics(ics1)
     ics2 = IcsCalendarStream.calendar_to_ics(cal2)
 
-    for inv, pair in _common_wire_checks(ics_in, ics1, ics_crlf, ics2):
-        errors = run_wire_check(inv, pair)
-        assert not errors, f"{fixture_path} {inv.id}: {errors}"
+    for inv_id, pair in _common_wire_checks(ics_in, ics1, ics_crlf, ics2):
+        errors = run_wire_check(inv_id, pair)
+        assert not errors, f"{fixture_path} {inv_id}: {errors}"
 
 
 @pytest.mark.spec_invariant("I-W-008")
@@ -264,7 +249,7 @@ def test_wire_invariant_golden_fixtures_valarm_valid(
 ) -> None:
     """I-W-008: Serialized VALARM blocks in golden fixtures satisfy RFC 5545 §3.6.6."""
     _ics_in, _cal, ics_out = _load_golden_fixture(fixture_path)
-    errors = run_wire_check(_INV_VALARM_VALID, WirePair(ics_after=ics_out))
+    errors = run_wire_check("I-W-008", WirePair(ics_after=ics_out))
     assert not errors, errors
 
 
@@ -302,11 +287,11 @@ def test_wire_invariants_compat_fixtures(fixture_path: pathlib.Path) -> None:
 
     checks = [
         *_common_wire_checks(ics_in, ics1, ics_crlf, ics2),
-        (_INV_VALARM_VALID, WirePair(ics_after=ics1)),
+        ("I-W-008", WirePair(ics_after=ics1)),
     ]
-    for inv, pair in checks:
-        errors = run_wire_check(inv, pair)
-        assert not errors, f"{fixture_path} {inv.id}: {errors}"
+    for inv_id, pair in checks:
+        errors = run_wire_check(inv_id, pair)
+        assert not errors, f"{fixture_path} {inv_id}: {errors}"
 
     expected_tzid_diffs = _COMPAT_REWRITTEN_TZID_ERRORS.get(
         str(fixture_path), frozenset()
@@ -314,7 +299,7 @@ def test_wire_invariants_compat_fixtures(fixture_path: pathlib.Path) -> None:
     param_errors = [
         err
         for err in run_wire_check(
-            _INV_PARAMS_PRESERVED, WirePair(ics_before=ics_in, ics_after=ics1)
+            "I-W-002", WirePair(ics_before=ics_in, ics_after=ics1)
         )
         if err not in expected_tzid_diffs
     ]

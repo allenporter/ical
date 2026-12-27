@@ -35,15 +35,8 @@ from ical.types import (
     RelatedTo,
 )
 
-from ..checks.harness import ALL_INVARIANTS
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
-
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_WIRE_ABNF = _INV_BY_ID["I-W-001"]
-_INV_VALARM_VALID = _INV_BY_ID["I-W-008"]
-_INV_RFC6868_CARET = _INV_BY_ID["I-W-011"]
-_INV_VLOCATION_VALID = _INV_BY_ID["I-W-012"]
 
 
 def _base_event(**kwargs: Any) -> Event:
@@ -180,7 +173,7 @@ def test_wire_invariant_model_encoding_edge_cases(
     """I-W-001: Serializing Python models with EncodeOptions(crlf=True) yields valid ABNF."""
     cal = Calendar(events=[event_factory()])
     ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    errors = run_wire_check(_INV_WIRE_ABNF, WirePair(ics_after=ics_out))
+    errors = run_wire_check("I-W-001", WirePair(ics_after=ics_out))
     assert not errors, errors
 
 
@@ -209,7 +202,7 @@ def test_wire_invariant_valarm_model_encoding_edge_cases(
     """I-W-008: Serializing Alarm models produces RFC 5545 §3.6.6 / §3.8.6.3 compliant VALARM."""
     cal = Calendar(events=[event_factory()])
     ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    errors = run_wire_check(_INV_VALARM_VALID, WirePair(ics_after=ics_out))
+    errors = run_wire_check("I-W-008", WirePair(ics_after=ics_out))
     assert not errors, errors
 
 
@@ -238,7 +231,7 @@ def test_wire_invariant_rfc6868_model_encoding() -> None:
     )
     cal = Calendar(events=[event])
     ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    assert not run_wire_check(_INV_RFC6868_CARET, WirePair(ics_after=ics_out))
+    assert not run_wire_check("I-W-011", WirePair(ics_after=ics_out))
 
     cal2 = IcsCalendarStream.calendar_from_ics(ics_out)
     assert cal2.events[0].attendees[0].common_name == 'George "Babe"\nRuth ^x ^'
@@ -276,5 +269,5 @@ def test_wire_invariant_vlocation_model_encoding() -> None:
         freebusy=[FreeBusy(locations=[minimal])],
     )
     ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    errors = run_wire_check(_INV_VLOCATION_VALID, WirePair(ics_after=ics_out))
+    errors = run_wire_check("I-W-012", WirePair(ics_after=ics_out))
     assert not errors, errors

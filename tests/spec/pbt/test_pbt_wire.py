@@ -45,11 +45,8 @@ from ..checks.abnf import (
     AbnfProperty,
     parse_contentline_abnf,
 )
-from ..checks.harness import ALL_INVARIANTS
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
-
-_INV_RFC6868_CARET = next(inv for inv in ALL_INVARIANTS if inv.id == "I-W-011")
 
 # ---------------------------------------------------------------------------
 # Shared strategies
@@ -503,7 +500,7 @@ def test_rfc6868_parameter_escaping_roundtrip(values: list[str]) -> None:
         f"{encoded}\r\nEND:VCALENDAR\r\n"
     )
     assert not run_wire_check(
-        _INV_RFC6868_CARET, WirePair(ics_before=ics_doc, ics_after=ics_doc)
+        "I-W-011", WirePair(ics_before=ics_doc, ics_after=ics_doc)
     )
 
 

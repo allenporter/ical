@@ -45,20 +45,8 @@ from ..oracle.temporal import parse_temporal
 from ..scenario_runner import _project_components, _project_timeline
 from ..state_explorer import BFS_SEEDS, ExploredState, bfs_explore
 
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_UNTIL_MATCHES_DTSTART = _INV_BY_ID["I-C-007"]
-_INV_EXDATE_RDATE_ALIGN = _INV_BY_ID["I-C-011"]
-_WIRE_PAIR_INVARIANTS = (
-    _INV_BY_ID["I-W-002"],
-    _INV_BY_ID["I-W-003"],
-    _INV_BY_ID["I-W-004"],
-)
-_WIRE_SINGLE_INVARIANTS = (
-    _INV_BY_ID["I-W-005"],
-    _INV_BY_ID["I-W-006"],
-    _INV_BY_ID["I-W-007"],
-    _INV_BY_ID["I-W-008"],
-)
+_WIRE_PAIR_INVARIANT_IDS = ("I-W-002", "I-W-003", "I-W-004")
+_WIRE_SINGLE_INVARIANT_IDS = ("I-W-005", "I-W-006", "I-W-007", "I-W-008")
 
 COMPATIBLE_SCENARIOS = ical_compatible_scenarios()
 SCENARIO_PARAMS = [
@@ -147,14 +135,14 @@ def _wire_invariant_violations(ics1: str, ics2: str) -> list[str]:
     pair = WirePair(ics_before=ics1, ics_after=ics2)
     single = WirePair(ics_after=ics1)
     violations: list[str] = []
-    for inv in _WIRE_PAIR_INVARIANTS:
-        errors = run_wire_check(inv, pair)
+    for inv_id in _WIRE_PAIR_INVARIANT_IDS:
+        errors = run_wire_check(inv_id, pair)
         if errors:
-            violations.append(f"{inv.id}: {errors}")
-    for inv in _WIRE_SINGLE_INVARIANTS:
-        errors = run_wire_check(inv, single)
+            violations.append(f"{inv_id}: {errors}")
+    for inv_id in _WIRE_SINGLE_INVARIANT_IDS:
+        errors = run_wire_check(inv_id, single)
         if errors:
-            violations.append(f"{inv.id}: {errors}")
+            violations.append(f"{inv_id}: {errors}")
     return violations
 
 
@@ -667,8 +655,8 @@ def test_recurrences_align_until_exdate_rdate_with_dtstart(
     comps = _recurrences_to_spec_components(rec)
     ctx = CheckContext()
     errors = [
-        *run_state_check(_INV_UNTIL_MATCHES_DTSTART, comps, ctx),
-        *run_state_check(_INV_EXDATE_RDATE_ALIGN, comps, ctx),
+        *run_state_check("I-C-007", comps, ctx),
+        *run_state_check("I-C-011", comps, ctx),
     ]
     assert not errors, errors
     assert list(rec.as_rrule())

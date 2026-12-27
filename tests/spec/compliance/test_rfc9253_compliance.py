@@ -20,12 +20,8 @@ from ical.journal import Journal
 from ical.todo import Todo
 from ical.types.relation import RelatedTo, RelationshipType
 
-from ..checks.harness import ALL_INVARIANTS
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
-
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_RELATED_TO_RELTYPE = _INV_BY_ID["I-W-021"]
 
 _CRLF = EncodeOptions(crlf=True)
 
@@ -104,7 +100,7 @@ def test_rfc9253_temporal_reltypes_roundtrip(component_kind: str, reltype: str) 
     assert str(rels[0].reltype) == reltype
 
     errors = run_wire_check(
-        _INV_RELATED_TO_RELTYPE, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-021", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -136,7 +132,7 @@ def test_rfc9253_additional_reltypes_roundtrip(
     assert str(rels[0].reltype) == reltype
 
     errors = run_wire_check(
-        _INV_RELATED_TO_RELTYPE, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-021", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -177,7 +173,7 @@ def test_rfc9253_hierarchical_reltypes_default_uid_roundtrip(
     assert rels[0].reltype == expected_reltype
 
     errors = run_wire_check(
-        _INV_RELATED_TO_RELTYPE, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-021", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -218,7 +214,7 @@ def test_rfc9253_python_constructed_related_to_serializes_valid_wire() -> None:
         ],
     )
     ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    errors = run_wire_check(_INV_RELATED_TO_RELTYPE, WirePair(ics_after=ics_after))
+    errors = run_wire_check("I-W-021", WirePair(ics_after=ics_after))
     assert not errors, errors
 
 
@@ -257,7 +253,7 @@ def test_rfc9253_hierarchical_reltype_rejects_non_uid_value_type(
 ) -> None:
     """RFC 9253 §9.1: Non-UID value types on PARENT/CHILD/SIBLING violate I-W-021 and are rejected."""
     ics = _component_ics("VTODO", related_line)
-    assert run_wire_check(_INV_RELATED_TO_RELTYPE, WirePair(ics_after=ics))
+    assert run_wire_check("I-W-021", WirePair(ics_after=ics))
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
@@ -294,13 +290,13 @@ def test_rfc9253_hierarchical_reltype_accepts_explicit_value_uid(
 ) -> None:
     """RFC 9253 §9.1: Explicit VALUE=UID with PARENT/CHILD/SIBLING MUST parse and round-trip."""
     ics_before = _component_ics("VTODO", related_line)
-    assert not run_wire_check(_INV_RELATED_TO_RELTYPE, WirePair(ics_after=ics_before))
+    assert not run_wire_check("I-W-021", WirePair(ics_after=ics_before))
 
     cal, ics_after = _roundtrip(ics_before)
     assert len(cal.todos[0].related_to) == 1
     assert cal.todos[0].related_to[0].reltype == expected_reltype
 
     errors = run_wire_check(
-        _INV_RELATED_TO_RELTYPE, WirePair(ics_before=ics_before, ics_after=ics_after)
+        "I-W-021", WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
