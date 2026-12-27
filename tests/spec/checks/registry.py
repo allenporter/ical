@@ -63,7 +63,7 @@ def _invariants_by_id() -> dict[str, SpecInvariant]:
 
 
 def get_invariant(inv_id: str) -> SpecInvariant:
-    """Look up a loaded SpecInvariant by its ID (e.g. ``'I-W-002'``)."""
+    """Look up a loaded SpecInvariant by its ID (e.g. `'I-W-002'`)."""
     return _invariants_by_id()[inv_id]
 
 
