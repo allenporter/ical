@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, Generic, Self, TypeVar
 
 from ._iter_cache import _SupportsLt
+from .rrule import SeekableIterable
 from .timespan import Timespan
 from .types.duration import Duration
 from .util import normalize_datetime, to_utc
@@ -69,22 +70,6 @@ class SortableItem(Generic[K, T]):
 
 SpanOrderedItem = SortableItem[Timespan, T]
 """A sortable item with a timespan as the key."""
-
-
-class SeekableIterable(Iterable[T]):
-    """An iterable that supports fast-forwarding past a lower bound.
-
-    `iter_after` is a conservative optimization hint: implementations may
-    skip historical items known to end on or before `cutoff`, while still
-    yielding some earlier items when exact bounds cannot be determined ahead
-    of time. `cutoff` may carry any `tzinfo` (including `datetime.UTC`)
-    or be naive for floating streams. Callers must still apply their own range
-    predicates.
-    """
-
-    def iter_after(self, cutoff: datetime.datetime) -> Iterator[T]:
-        """Return an iterator guaranteed to include all items ending after `cutoff`."""
-        raise NotImplementedError
 
 
 class SortableItemValue(SortableItem[K, T]):
