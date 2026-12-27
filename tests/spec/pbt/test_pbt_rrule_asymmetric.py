@@ -25,8 +25,12 @@ import pathlib
 from zoneinfo import ZoneInfo
 
 from hypothesis import given, strategies as st
+import pytest
 
+from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.event import Event
+from ical.types.recur import Frequency, Recur
 
 from ..checks.rrule_oracle import (
     OracleByDay,
@@ -643,4 +647,156 @@ def test_daily_byhour_spring_forward_gap_collision_count() -> None:
     actual = _expand_ical_timeline(dtstart, rule, caller_tz=NY)
     assert [_normalize_occurrence(v) for v in actual] == [
         _normalize_occurrence(v) for v in expected
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 7. Boundary and DST edge cases: UNTIL == DTSTART, fractional DST, fold=1
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("dtstart", "until", "caller_tz"),
+    [
+        pytest.param(
+            datetime.date(2025, 6, 15),
+            datetime.date(2025, 6, 15),
+            None,
+            id="date",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 6, 15, 9, 0, 0),
+            datetime.datetime(2025, 6, 15, 9, 0, 0),
+            None,
+            id="floating",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 6, 15, 9, 0, 0, tzinfo=UTC),
+            datetime.datetime(2025, 6, 15, 9, 0, 0, tzinfo=UTC),
+            None,
+            id="utc",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 6, 15, 9, 0, 0, tzinfo=NY),
+            datetime.datetime(2025, 6, 15, 13, 0, 0, tzinfo=UTC),
+            NY,
+            id="tzid_ny",
+        ),
+    ],
+)
+def test_until_equals_dtstart_emits_single_inclusive_occurrence(
+    dtstart: datetime.date | datetime.datetime,
+    until: datetime.date | datetime.datetime,
+    caller_tz: ZoneInfo | None,
+) -> None:
+    """RFC 5545 UNTIL is inclusive: UNTIL == DTSTART emits exactly 1 occurrence."""
+    rule = OracleRule(freq=OracleFreq.DAILY, until=until)
+    expected = expand_rrule(dtstart, rule)
+    actual = _expand_ical_timeline(dtstart, rule, caller_tz=caller_tz)
+    assert len(actual) == 1
+    assert [_normalize_occurrence(v) for v in actual] == [
+        _normalize_occurrence(v) for v in expected
+    ]
+
+
+def test_hourly_byminute_lord_howe_fractional_dst() -> None:
+    """`FREQ=HOURLY;BYMINUTE=30` across Australia/Lord_Howe 30-min spring-forward."""
+    lord_howe = ZoneInfo("Australia/Lord_Howe")
+    ics = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Spec//LordHoweHourly//EN",
+            "BEGIN:VEVENT",
+            "UID:lord-howe-hourly-1",
+            "DTSTAMP:20250101T000000Z",
+            "SUMMARY:Lord Howe Fractional DST",
+            "DTSTART;TZID=Australia/Lord_Howe:20251005T003000",
+            "DURATION:PT15M",
+            "RRULE:FREQ=HOURLY;BYMINUTE=30;COUNT=4",
+            "END:VEVENT",
+            "END:VCALENDAR",
+            "",
+        ]
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    actual = [
+        (ev.start.isoformat(), ev.start.fold)
+        for ev in cal.timeline_tz(lord_howe)
+        if isinstance(ev.start, datetime.datetime)
+    ]
+    assert actual == [
+        ("2025-10-05T00:30:00+10:30", 0),
+        ("2025-10-05T01:30:00+10:30", 0),
+        ("2025-10-05T02:30:00+11:00", 0),
+        ("2025-10-05T03:30:00+11:00", 0),
+    ]
+
+
+def test_hourly_byminute_mid_hour_fractional_dst_vtimezone() -> None:
+    """`FREQ=HOURLY;BYMINUTE=45` re-aligns local minute across a mid-hour 30-min DST shift."""
+    ics = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Spec//MidHourFractionalDST//EN",
+            "BEGIN:VTIMEZONE",
+            "TZID:X-HalfHour-DST",
+            "BEGIN:STANDARD",
+            "DTSTART:20250101T000000",
+            "TZOFFSETFROM:+0100",
+            "TZOFFSETTO:+0030",
+            "TZNAME:XST",
+            "END:STANDARD",
+            "BEGIN:DAYLIGHT",
+            "DTSTART:20250330T021500",
+            "TZOFFSETFROM:+0030",
+            "TZOFFSETTO:+0100",
+            "TZNAME:XDT",
+            "END:DAYLIGHT",
+            "END:VTIMEZONE",
+            "BEGIN:VEVENT",
+            "UID:mid-hour-frac-dst-1",
+            "DTSTAMP:20250101T000000Z",
+            "SUMMARY:Mid-Hour Fractional DST",
+            "DTSTART;TZID=X-HalfHour-DST:20250330T010000",
+            "DURATION:PT15M",
+            "RRULE:FREQ=HOURLY;BYMINUTE=45;COUNT=3",
+            "END:VEVENT",
+            "END:VCALENDAR",
+            "",
+        ]
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    actual = [
+        (ev.start.isoformat(), ev.start.fold)
+        for ev in cal.timeline_tz(UTC)
+        if isinstance(ev.start, datetime.datetime)
+    ]
+    assert actual == [
+        ("2025-03-30T01:45:00+00:30", 0),
+        ("2025-03-30T02:45:00+01:00", 0),
+        ("2025-03-30T03:45:00+01:00", 0),
+    ]
+
+
+def test_recurring_dtstart_in_fallback_fold1_preserves_fold1() -> None:
+    """An aware recurring DTSTART in fall-back fold=1 preserves fold=1 on its first occurrence."""
+    dtstart = datetime.datetime(2025, 11, 2, 1, 30, fold=1, tzinfo=NY)
+    event = Event(
+        uid="fold1-dtstart-1",
+        summary="Fold1 DTSTART",
+        start=dtstart,
+        duration=datetime.timedelta(minutes=30),
+        rrule=Recur(freq=Frequency.DAILY, count=2),
+    )
+    cal = Calendar(events=[event])
+    actual = [
+        (ev.start.isoformat(), ev.start.fold)
+        for ev in cal.timeline_tz(NY)
+        if isinstance(ev.start, datetime.datetime)
+    ]
+    assert actual == [
+        ("2025-11-02T01:30:00-05:00", 1),
+        ("2025-11-03T01:30:00-05:00", 0),
     ]

@@ -540,6 +540,49 @@ def test_aware_dtstart_floating_exdate_fallback_preserves_fold1() -> None:
     ]
 
 
+def test_floating_recurrence_id_on_aware_fallback_hourly_excludes_fold0_preserves_fold1() -> (
+    None
+):
+    """Floating RECURRENCE-ID at an ambiguous fall-back hour excludes fold=0 and preserves fold=1."""
+    ics = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Spec//FloatingRidFallback//EN",
+            "BEGIN:VEVENT",
+            "UID:floating-rid-fallback@example.com",
+            "DTSTAMP:20260101T000000Z",
+            "SUMMARY:Master",
+            "DTSTART;TZID=America/New_York:20261101T003000",
+            "DURATION:PT30M",
+            "RRULE:FREQ=HOURLY;COUNT=4",
+            "END:VEVENT",
+            "BEGIN:VEVENT",
+            "UID:floating-rid-fallback@example.com",
+            "DTSTAMP:20260101T000000Z",
+            "RECURRENCE-ID:20261101T013000",
+            "SUMMARY:Override",
+            "DTSTART;TZID=America/New_York:20261101T040000",
+            "DURATION:PT30M",
+            "END:VEVENT",
+            "END:VCALENDAR",
+            "",
+        ]
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    actual = [
+        (ev.start.isoformat(), ev.start.fold, ev.summary)
+        for ev in cal.timeline_tz(NY)
+        if isinstance(ev.start, datetime.datetime)
+    ]
+    assert actual == [
+        ("2026-11-01T00:30:00-04:00", 0, "Master"),
+        ("2026-11-01T01:30:00-05:00", 1, "Master"),
+        ("2026-11-01T02:30:00-05:00", 0, "Master"),
+        ("2026-11-01T04:00:00-05:00", 0, "Override"),
+    ]
+
+
 @given(tz=st.sampled_from(CALLER_TIMEZONES))
 def test_control_aware_dtstart_matching_exdate_expands_cleanly(
     tz: datetime.tzinfo,
