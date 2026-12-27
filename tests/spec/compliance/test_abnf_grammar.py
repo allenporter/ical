@@ -290,7 +290,7 @@ def test_ical_serialized_edge_case_calendar_matches_abnf() -> None:
 @pytest.mark.spec_invariant("I-W-001")
 @pytest.mark.xfail(
     strict=True,
-    reason="RFC 5545 §3.1 gap: default ical encoder emits LF; opt-in via EncodeOptions(crlf=True)",
+    reason="RFC 5545 §3.1 gap: default ical encoder emits LF; opt-in via EncodeOptions(crlf=True) (#921)",
 )
 def test_ical_encoder_emits_crlf_line_endings() -> None:
     """Default ical serialized ICS output does not yet emit RFC 5545 §3.1 CRLF."""

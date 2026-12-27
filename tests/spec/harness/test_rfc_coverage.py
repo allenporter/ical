@@ -11,6 +11,8 @@ maturity links stay within granularity bounds.
 
 from __future__ import annotations
 
+import ast
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,7 +24,11 @@ import yaml
 from ..checks.harness import ALL_INVARIANTS
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+SPEC_DIR = Path(__file__).resolve().parent.parent
 RFC_STATUS_INDEX = REPO_ROOT / "docs" / "rfcs" / "status" / "index.yaml"
+XFAIL_ISSUE_RE = re.compile(r"#\d+")
+MAX_SPEC_XFAIL_SITES = 5
+MAX_SPEC_XFAIL_ITEMS = 5
 ALL_STATE_TRANSITION_SHORTHAND = "ALL_STATE_TRANSITION"
 STATE_TRANSITION_PREFIXES = ("I-C-", "I-K-", "I-T-")
 ALL_INVARIANT_IDS: frozenset[str] = frozenset(inv.id for inv in ALL_INVARIANTS)
@@ -291,6 +297,195 @@ def find_granularity_violations(
             "remove it to tighten the ratchet."
         )
     return violations
+
+
+def _is_pytest_mark_xfail(node: ast.expr) -> bool:
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "xfail"
+        and isinstance(node.value, ast.Attribute)
+        and node.value.attr == "mark"
+        and isinstance(node.value.value, ast.Name)
+        and node.value.value.id == "pytest"
+    )
+
+
+def _is_pytest_xfail(node: ast.expr) -> bool:
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "xfail"
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "pytest"
+    )
+
+
+def _collect_module_string_constants(tree: ast.Module) -> dict[str, str]:
+    constants: dict[str, str] = {}
+    for stmt in tree.body:
+        if (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Name)
+            and isinstance(stmt.value, ast.Constant)
+            and isinstance(stmt.value.value, str)
+        ):
+            constants[stmt.targets[0].id] = stmt.value.value
+        elif (
+            isinstance(stmt, ast.AnnAssign)
+            and isinstance(stmt.target, ast.Name)
+            and isinstance(stmt.value, ast.Constant)
+            and isinstance(stmt.value.value, str)
+        ):
+            constants[stmt.target.id] = stmt.value.value
+    return constants
+
+
+def _check_xfail_call(
+    call: ast.Call, location: str, constants: Mapping[str, str]
+) -> list[str]:
+    violations: list[str] = []
+    kwargs = {kw.arg: kw.value for kw in call.keywords if kw.arg is not None}
+
+    strict_node = kwargs.get("strict")
+    if not (isinstance(strict_node, ast.Constant) and strict_node.value is True):
+        violations.append(f"{location}: pytest.mark.xfail must set strict=True")
+
+    reason_node = kwargs.get("reason")
+    if reason_node is None:
+        violations.append(
+            f"{location}: pytest.mark.xfail must set reason citing a GitHub issue (#<number>)"
+        )
+        return violations
+
+    resolved: str | None = None
+    if isinstance(reason_node, ast.Constant) and isinstance(reason_node.value, str):
+        resolved = reason_node.value
+    elif isinstance(reason_node, ast.Name) and reason_node.id in constants:
+        resolved = constants[reason_node.id]
+
+    if resolved is not None and not XFAIL_ISSUE_RE.search(resolved):
+        violations.append(
+            f"{location}: pytest.mark.xfail reason {resolved!r} must cite a GitHub issue (#<number>)"
+        )
+    return violations
+
+
+def find_xfail_ast_violations(
+    spec_dir: Path,
+    *,
+    max_xfail_sites: int = MAX_SPEC_XFAIL_SITES,
+) -> list[str]:
+    """Return AST hygiene and count-ratchet violations for `xfail` across `spec_dir`."""
+    violations: list[str] = []
+    site_count = 0
+
+    for path in sorted(spec_dir.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        constants = _collect_module_string_constants(tree)
+        rel = path.relative_to(spec_dir).as_posix()
+        called_funcs = {
+            id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)
+        }
+
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and _is_pytest_mark_xfail(node.func):
+                site_count += 1
+                violations.extend(
+                    _check_xfail_call(node, f"{rel}:{node.lineno}", constants)
+                )
+            elif isinstance(node, ast.Call) and _is_pytest_xfail(node.func):
+                violations.append(
+                    f"{rel}:{node.lineno}: use @pytest.mark.xfail(strict=True, "
+                    "reason='... (#N)') instead of imperative pytest.xfail()"
+                )
+            elif (
+                isinstance(node, ast.Attribute)
+                and _is_pytest_mark_xfail(node)
+                and id(node) not in called_funcs
+            ):
+                site_count += 1
+                violations.append(
+                    f"{rel}:{node.lineno}: bare pytest.mark.xfail must be called "
+                    "with strict=True and reason citing a GitHub issue (#<number>)"
+                )
+
+    if site_count > max_xfail_sites:
+        violations.append(
+            f"Spec xfail site count grew from {max_xfail_sites} to {site_count}: "
+            "burn down existing xfails before adding new ones or update MAX_SPEC_XFAIL_SITES."
+        )
+    elif site_count < max_xfail_sites:
+        violations.append(
+            f"Loose MAX_SPEC_XFAIL_SITES cap ({max_xfail_sites} > observed {site_count}): "
+            f"lower MAX_SPEC_XFAIL_SITES to {site_count} to tighten the ratchet."
+        )
+    return violations
+
+
+def find_live_xfail_violations(
+    items: Iterable[_MarkedItem],
+    *,
+    max_xfail_items: int = MAX_SPEC_XFAIL_ITEMS,
+) -> list[str]:
+    """Return runtime hygiene and count-ratchet violations for collected spec xfails."""
+    violations: list[str] = []
+    xfail_item_count = 0
+
+    for item in items:
+        if not item.nodeid.startswith("tests/spec/"):
+            continue
+        xfail_markers = list(item.iter_markers(name="xfail"))
+        if not xfail_markers:
+            continue
+        xfail_item_count += 1
+        for marker in xfail_markers:
+            if marker.kwargs.get("strict") is not True:
+                violations.append(f"{item.nodeid}: xfail marker must set strict=True")
+            reason = marker.kwargs.get("reason")
+            if not isinstance(reason, str) or not XFAIL_ISSUE_RE.search(reason):
+                violations.append(
+                    f"{item.nodeid}: xfail marker reason {reason!r} must cite "
+                    "a GitHub issue (#<number>)"
+                )
+
+    if xfail_item_count > max_xfail_items:
+        violations.append(
+            f"Live spec xfail count grew from {max_xfail_items} to {xfail_item_count}: "
+            "burn down existing xfails or update MAX_SPEC_XFAIL_ITEMS."
+        )
+    elif xfail_item_count < max_xfail_items:
+        violations.append(
+            f"Loose MAX_SPEC_XFAIL_ITEMS cap ({max_xfail_items} > observed {xfail_item_count}): "
+            f"lower MAX_SPEC_XFAIL_ITEMS to {xfail_item_count} to tighten the ratchet."
+        )
+    return violations
+
+
+def test_spec_xfail_ast_hygiene_and_ratchet() -> None:
+    """Every pytest.mark.xfail in tests/spec/ is strict, cites an issue, and stays within cap."""
+    violations = find_xfail_ast_violations(SPEC_DIR)
+    assert not violations, "\n".join(violations)
+
+
+def test_spec_live_xfail_hygiene_and_ratchet(
+    request: pytest.FixtureRequest,
+) -> None:
+    """Every collected xfail in tests/spec/ is strict, cites an issue, and stays within cap."""
+    collected_files = {item.path.name for item in request.session.items}
+    required_files = [
+        "test_abnf_grammar.py",
+        "test_corpus_wire.py",
+        "test_rfc7529_compliance.py",
+    ]
+    missing_files = [name for name in required_files if name not in collected_files]
+    if missing_files:
+        pytest.skip(
+            f"Partial test run missing {', '.join(missing_files)}: "
+            "run tests/spec/ or ./script/test to verify live xfail collection."
+        )
+
+    violations = find_live_xfail_violations(request.session.items)
+    assert not violations, "\n".join(violations)
 
 
 def test_rfc_rule_and_invariant_granularity_ratchet() -> None:
@@ -606,3 +801,112 @@ def test_find_granularity_violations_flags_new_and_stale_mixed_maturity(
     assert len(violations) == 2
     assert any("Invariant I-W-001 is shared across mixed" in v for v in violations)
     assert any("Stale LEGACY_MIXED_MATURITY_INVARIANTS" in v for v in violations)
+
+
+def test_find_xfail_ast_violations_accepts_valid_strict_issue_markers(
+    tmp_path: Path,
+) -> None:
+    """Strict xfail markers citing `#<number>` (literal or constant) pass at exact cap."""
+    (tmp_path / "test_ok.py").write_text(
+        "\n".join(
+            [
+                "import pytest",
+                '_REASON = "Known gap (#1076)"',
+                '_TYPED_REASON: str = "Typed gap (#921)"',
+                "@pytest.mark.xfail(strict=True, reason='Inline gap (#477)')",
+                "def test_inline(): pass",
+                "@pytest.mark.xfail(strict=True, reason=_REASON)",
+                "def test_const(): pass",
+                "@pytest.mark.xfail(strict=True, reason=_TYPED_REASON)",
+                "def test_typed(): pass",
+                "def _wrap(reasons):",
+                "    return pytest.mark.xfail(strict=True, reason=reasons['k'])",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    assert find_xfail_ast_violations(tmp_path, max_xfail_sites=4) == []
+
+
+def test_find_xfail_ast_violations_flags_hygiene_errors(tmp_path: Path) -> None:
+    """Non-strict, missing-reason, unlinked-reason, bare, and imperative xfails fail."""
+    (tmp_path / "test_bad.py").write_text(
+        "\n".join(
+            [
+                "import pytest",
+                "@pytest.mark.xfail(reason='Missing strict (#123)')",
+                "def test_no_strict(): pass",
+                "@pytest.mark.xfail(strict=True)",
+                "def test_no_reason(): pass",
+                "@pytest.mark.xfail(strict=True, reason='No issue link here')",
+                "def test_no_issue(): pass",
+                "@pytest.mark.xfail",
+                "def test_bare(): pass",
+                "def test_imperative():",
+                "    pytest.xfail('nope')",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    violations = find_xfail_ast_violations(tmp_path, max_xfail_sites=4)
+    assert len(violations) == 5
+    assert any("must set strict=True" in v for v in violations)
+    assert any("must set reason citing a GitHub issue" in v for v in violations)
+    assert any("must cite a GitHub issue" in v for v in violations)
+    assert any("bare pytest.mark.xfail" in v for v in violations)
+    assert any("imperative pytest.xfail()" in v for v in violations)
+
+
+def test_find_xfail_ast_violations_enforces_count_ratchet(tmp_path: Path) -> None:
+    """AST xfail count ratchet flags both growth above cap and loose caps."""
+    (tmp_path / "test_one.py").write_text(
+        "\n".join(
+            [
+                "import pytest",
+                "@pytest.mark.xfail(strict=True, reason='Tracked (#1076)')",
+                "def test_one(): pass",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    growth = find_xfail_ast_violations(tmp_path, max_xfail_sites=0)
+    assert len(growth) == 1
+    assert "grew from 0 to 1" in growth[0]
+
+    loose = find_xfail_ast_violations(tmp_path, max_xfail_sites=2)
+    assert len(loose) == 1
+    assert "Loose MAX_SPEC_XFAIL_SITES cap" in loose[0]
+
+
+def test_find_live_xfail_violations_ignores_non_spec_and_accepts_valid() -> None:
+    """Valid spec xfail passes at exact cap and non-spec items are ignored."""
+    items = [
+        _FakeItem(
+            nodeid="tests/spec/compliance/test_demo.py::test_valid",
+            markers=(
+                _FakeMarker("xfail", (), {"strict": True, "reason": "Tracked (#1076)"}),
+            ),
+        ),
+        _FakeItem(
+            nodeid="tests/test_other.py::test_non_spec",
+            markers=(_FakeMarker("xfail"),),
+        ),
+    ]
+    assert find_live_xfail_violations(items, max_xfail_items=1) == []
+
+
+def test_find_live_xfail_violations_flags_bad_markers_and_ratchet() -> None:
+    """Live xfail gate flags missing strict/issue and enforces exact count ratchet."""
+    bad_item = _FakeItem(
+        nodeid="tests/spec/compliance/test_demo.py::test_bad",
+        markers=(_FakeMarker("xfail", (), {"strict": False, "reason": "No link"}),),
+    )
+    violations = find_live_xfail_violations([bad_item], max_xfail_items=0)
+    assert len(violations) == 3
+    assert any("must set strict=True" in v for v in violations)
+    assert any("must cite a GitHub issue" in v for v in violations)
+    assert any("grew from 0 to 1" in v for v in violations)
+
+    loose = find_live_xfail_violations([], max_xfail_items=1)
+    assert len(loose) == 1
+    assert "Loose MAX_SPEC_XFAIL_ITEMS cap" in loose[0]

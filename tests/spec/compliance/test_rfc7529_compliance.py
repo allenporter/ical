@@ -3,7 +3,7 @@
 Pairs passing controls (plain Gregorian `RRULE` parsing/expansion, rejection of
 `"L"`/`BYMONTH=13` without `RSCALE`, Gregorian boundary properties, and iTIP
 `REQUEST-STATUS` round-trip) with burnable `@pytest.mark.xfail(strict=True)`
-tests targeting `#988` against `IcsCalendarStream` and `calendar.timeline`.
+tests targeting `#1076` against `IcsCalendarStream` and `calendar.timeline`.
 """
 
 from __future__ import annotations
@@ -26,7 +26,12 @@ _INV_BOUNDARY_EXPANSION = _INV_BY_ID["I-W-023"]
 _INV_CLDR_COMPAT_ITIP = _INV_BY_ID["I-W-024"]
 
 _CRLF = EncodeOptions(crlf=True)
-_XFAIL_REASON = "RFC 7529 not yet implemented (#988)"
+_CUSTOM_RSCALE_XFAIL_REASON = (
+    "Custom non-Gregorian RSCALE calendar systems not yet supported (#1076)"
+)
+_UNSUPPORTED_RSCALE_OVERRIDE_XFAIL_REASON = (
+    "Same-UID override rejection for unsupported RSCALE not yet implemented (#1076)"
+)
 
 
 def _roundtrip(ics: str) -> tuple[Calendar, str]:
@@ -299,7 +304,7 @@ def test_rfc7529_plain_gregorian_boundary_and_overrides_control() -> None:
                 datetime.date(2017, 1, 28),
             ],
             id="rfc7529-4.3.1-chinese-new-year",
-            marks=pytest.mark.xfail(strict=True, reason=_XFAIL_REASON),
+            marks=pytest.mark.xfail(strict=True, reason=_CUSTOM_RSCALE_XFAIL_REASON),
         ),
         pytest.param(
             "golden-ethiopic",
@@ -313,7 +318,7 @@ def test_rfc7529_plain_gregorian_boundary_and_overrides_control() -> None:
                 datetime.date(2017, 9, 6),
             ],
             id="rfc7529-4.3.2-ethiopic-month-13",
-            marks=pytest.mark.xfail(strict=True, reason=_XFAIL_REASON),
+            marks=pytest.mark.xfail(strict=True, reason=_CUSTOM_RSCALE_XFAIL_REASON),
         ),
         pytest.param(
             "golden-hebrew",
@@ -576,7 +581,7 @@ def test_rfc7529_cldr_deprecated_alias_islamicc() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-024")
-@pytest.mark.xfail(strict=True, reason=_XFAIL_REASON)
+@pytest.mark.xfail(strict=True, reason=_UNSUPPORTED_RSCALE_OVERRIDE_XFAIL_REASON)
 def test_rfc7529_unsupported_rscale_rejected_with_same_uid_overrides() -> None:
     """RFC 7529 §6: Unsupported RSCALE must not silently expand as Gregorian and must reject same-UID overrides."""
     ics_before = (
