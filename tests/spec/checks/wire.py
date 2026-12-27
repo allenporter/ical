@@ -246,7 +246,7 @@ def wire_calendar_structure_and_nesting(pair: WirePair) -> list[str]:
                 errors.append(f"top-level component must be VCALENDAR, got {node.kind}")
             else:
                 saw_vcalendar = True
-                props = _props_by_name(node)
+                props = props_by_name(node)
                 prodids = [p.value for p in props.get("prodid", [])]
                 versions = [p.value for p in props.get("version", [])]
                 if len(prodids) != 1 or not prodids[0].strip():
@@ -360,7 +360,8 @@ def _is_valid_ical_datetime(raw: str, *, require_utc: bool) -> bool:
     return _parse_ical_datetime_parts(raw, require_utc=require_utc) is not None
 
 
-def _props_by_name(node: ComponentNode) -> dict[str, list[AbnfProperty]]:
+def props_by_name(node: ComponentNode) -> dict[str, list[AbnfProperty]]:
+    """Group a component node's properties by lowercased property name."""
     grouped: dict[str, list[AbnfProperty]] = {}
     for prop in node.props:
         grouped.setdefault(prop.name, []).append(prop)
@@ -372,7 +373,7 @@ def _has_param(prop: AbnfProperty, name: str) -> bool:
     return any(param.name.upper() == target for param in prop.params)
 
 
-def _single_param_value(
+def single_param_value(
     prop: AbnfProperty, name: str, prop_path: str
 ) -> tuple[str | None, list[str]]:
     """Return the single value of a non-repeatable parameter, reporting duplicate occurrences."""
@@ -406,7 +407,7 @@ def _check_vtimezone_observance(obs: ComponentNode) -> list[str]:
         f"{obs.path}: illegal sub-component {child.kind} inside {obs.kind}"
         for child in obs.children
     ]
-    props = _props_by_name(obs)
+    props = props_by_name(obs)
 
     dtstarts = props.get("dtstart", [])
     if len(dtstarts) != 1:
@@ -415,7 +416,7 @@ def _check_vtimezone_observance(obs: ComponentNode) -> list[str]:
         ds = dtstarts[0]
         if _has_param(ds, "TZID"):
             errors.append(f"{obs.path}/dtstart: must be floating local time (no TZID)")
-        raw_val_type, val_errs = _single_param_value(ds, "VALUE", f"{obs.path}/dtstart")
+        raw_val_type, val_errs = single_param_value(ds, "VALUE", f"{obs.path}/dtstart")
         errors.extend(val_errs)
         if not val_errs:
             val_type = (raw_val_type or "DATE-TIME").upper()
@@ -447,9 +448,7 @@ def _check_vtimezone_observance(obs: ComponentNode) -> list[str]:
     for rdate in props.get("rdate", []):
         if _has_param(rdate, "TZID"):
             errors.append(f"{obs.path}/rdate: must be floating local time (no TZID)")
-        raw_val_type, val_errs = _single_param_value(
-            rdate, "VALUE", f"{obs.path}/rdate"
-        )
+        raw_val_type, val_errs = single_param_value(rdate, "VALUE", f"{obs.path}/rdate")
         errors.extend(val_errs)
         if val_errs:
             continue
@@ -480,7 +479,7 @@ def wire_vtimezone_internal_validity(pair: WirePair) -> list[str]:
             errors.append(
                 f"{node.path}: VTIMEZONE must be nested inside VCALENDAR, got {parent_kind}"
             )
-        props = _props_by_name(node)
+        props = props_by_name(node)
         tzids = props.get("tzid", [])
         if len(tzids) != 1:
             errors.append(f"{node.path}: must have exactly one TZID, got {len(tzids)}")
@@ -527,9 +526,9 @@ def _check_valarm_trigger(
     if _has_param(trigger, "TZID"):
         errors.append(f"{trig_path}: TZID is forbidden on TRIGGER")
 
-    raw_val_type, val_errs = _single_param_value(trigger, "VALUE", trig_path)
+    raw_val_type, val_errs = single_param_value(trigger, "VALUE", trig_path)
     errors.extend(val_errs)
-    related, rel_errs = _single_param_value(trigger, "RELATED", trig_path)
+    related, rel_errs = single_param_value(trigger, "RELATED", trig_path)
     errors.extend(rel_errs)
     if val_errs:
         return errors
@@ -566,7 +565,7 @@ def _check_valarm_trigger(
     if rel_up not in ("START", "END"):
         errors.append(f"{trig_path}: invalid RELATED={related!r}")
     elif parent is not None:
-        pprops = _props_by_name(parent)
+        pprops = props_by_name(parent)
         if rel_up == "START":
             if parent.kind in ("VEVENT", "VTODO") and "dtstart" not in pprops:
                 errors.append(
@@ -634,7 +633,7 @@ def wire_valarm_structural_validity(pair: WirePair) -> list[str]:
             f"{node.path}: illegal sub-component {child.kind} inside VALARM"
             for child in node.children
         )
-        props = _props_by_name(node)
+        props = props_by_name(node)
         actions = props.get("action", [])
         triggers = props.get("trigger", [])
         if len(actions) != 1:
@@ -756,7 +755,7 @@ def wire_vfreebusy_structural_validity(pair: WirePair) -> list[str]:
     for node, _ in iter_component_nodes(tree.roots):
         if node.kind != "VFREEBUSY":
             continue
-        props = _props_by_name(node)
+        props = props_by_name(node)
         errors.extend(_check_uid_and_dtstamp(node, props))
 
         bounds: dict[str, datetime.datetime] = {}
@@ -773,7 +772,7 @@ def wire_vfreebusy_structural_validity(pair: WirePair) -> list[str]:
                     errors.append(
                         f"{prop_path}: TZID is forbidden on VFREEBUSY {key.upper()}"
                     )
-                raw_val_type, p_errs = _single_param_value(prop, "VALUE", prop_path)
+                raw_val_type, p_errs = single_param_value(prop, "VALUE", prop_path)
                 errors.extend(p_errs)
                 val_type = (raw_val_type or "DATE-TIME").upper()
                 parsed = (
@@ -809,7 +808,7 @@ def wire_vjournal_structural_validity(pair: WirePair) -> list[str]:
     for node, _ in iter_component_nodes(tree.roots):
         if node.kind != "VJOURNAL":
             continue
-        props = _props_by_name(node)
+        props = props_by_name(node)
         errors.extend(_check_uid_and_dtstamp(node, props))
 
         statuses = props.get("status", [])
@@ -945,7 +944,7 @@ def wire_vlocation_structural_validity(pair: WirePair) -> list[str]:
             for child in node.children
         )
 
-        props = _props_by_name(node)
+        props = props_by_name(node)
         uids = props.get("uid", [])
         if len(uids) != 1 or not uids[0].value.strip():
             errors.append(

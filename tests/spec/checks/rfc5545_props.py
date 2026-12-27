@@ -24,7 +24,11 @@ from .abnf import (
     parse_component_tree,
     unfold_ics_lines,
 )
-from .wire import WirePair
+from .wire import (
+    WirePair,
+    props_by_name as _props_by_name,
+    single_param_value as _single_param_value,
+)
 
 _URI_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s\x00-\x1f\x7f]+$")
 _IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
@@ -100,31 +104,6 @@ def _split_unescaped(value: str, sep: str) -> list[str]:
             buf.append(ch)
     parts.append("".join(buf))
     return parts
-
-
-def _props_by_name(node: ComponentNode) -> dict[str, list[AbnfProperty]]:
-    grouped: dict[str, list[AbnfProperty]] = {}
-    for prop in node.props:
-        grouped.setdefault(prop.name, []).append(prop)
-    return grouped
-
-
-def _single_param_value(
-    prop: AbnfProperty, name: str, prop_path: str
-) -> tuple[str | None, list[str]]:
-    """Return the single value of a non-repeatable parameter, reporting duplicates."""
-    target = name.upper()
-    matches = [param for param in prop.params if param.name.upper() == target]
-    if not matches:
-        return None, []
-    if len(matches) > 1:
-        return None, [f"{prop_path}: parameter {target} must not occur more than once"]
-    if len(matches[0].values) != 1:
-        return None, [
-            f"{prop_path}: parameter {target} must have a single value, "
-            f"got {matches[0].values!r}"
-        ]
-    return matches[0].values[0], []
 
 
 def _single_occurrence_param(

@@ -12,34 +12,16 @@ from collections.abc import Callable
 import re
 
 from .abnf import (
-    AbnfProperty,
     iter_component_nodes,
     parse_component_tree,
     walk_component_properties,
 )
-from .wire import WirePair
+from .wire import WirePair, single_param_value as _single_param_value
 
 _IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
 _URI_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:\S+$")
 _ALLOWED_VALUE_TYPES = frozenset({"UID", "URI", "TEXT"})
 _HIERARCHICAL_RELTYPES = frozenset({"PARENT", "CHILD", "SIBLING"})
-
-
-def _single_param_value(
-    prop: AbnfProperty, name: str, prop_path: str
-) -> tuple[str | None, list[str]]:
-    """Return the single value of a non-repeatable parameter, reporting duplicates."""
-    target = name.upper()
-    matches = [param for param in prop.params if param.name.upper() == target]
-    if not matches:
-        return None, []
-    if len(matches) > 1:
-        return None, [f"{prop_path}: parameter {target} must not occur more than once"]
-    if len(matches[0].values) != 1:
-        return None, [
-            f"{prop_path}: parameter {target} must have a single value, got {matches[0].values!r}"
-        ]
-    return matches[0].values[0], []
 
 
 def _collect_related_to_entries(
