@@ -59,33 +59,6 @@ def _to_utc_key(dt: datetime.datetime | datetime.date) -> datetime.datetime:
         raise TypeError(str(err)) from err
 
 
-def _normalize_legacy(
-    val: datetime.datetime | datetime.date,
-    date_only: bool,
-    dtstart_fold1: datetime.datetime | None,
-) -> datetime.datetime | datetime.date:
-    if date_only:
-        return (
-            datetime.date.fromordinal(val.toordinal())
-            if isinstance(val, datetime.datetime)
-            else val
-        )
-    if (
-        isinstance(val, datetime.datetime)
-        and val.tzinfo is not None
-        and not isinstance(val.tzinfo, datetime.timezone)
-    ):
-        resolved = resolve_dst_gap(val)
-        return (
-            dtstart_fold1
-            if dtstart_fold1 is not None
-            and resolved.fold == 0
-            and resolved == dtstart_fold1
-            else resolved
-        )
-    return val
-
-
 class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
     """Seekable recurrence set combining rules, explicit `RDATE`s, and `EXDATE`s."""
 
@@ -146,7 +119,6 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
             exdates: Sequence[datetime.datetime | datetime.date] = self._exdate
             date_only = not isinstance(self._dtstart, datetime.datetime)
             aware = is_aware(self._dtstart) and self._dtstart.tzinfo is not None
-            dtstart_fold1: datetime.datetime | None = None
 
             if aware:
                 assert (
@@ -158,8 +130,6 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
                 exdates = [_anchor_floating(d, tz) for d in exdates]
                 if not all(is_aware(d) for d in (*dates, *exdates)):
                     raise TypeError("Cannot mix date and timezone-aware datetime")
-                if self._dtstart.fold == 1 and not isinstance(tz, datetime.timezone):
-                    dtstart_fold1 = self._dtstart
                 key_fn: Callable[[datetime.datetime | datetime.date], Any] = _to_utc_key
                 cutoff_key: Any = (
                     to_utc(cutoff)
@@ -194,15 +164,22 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
                     src = rule.iter_after(cutoff)
                 else:
                     src = rule
-                if isinstance(rule, RuleIterable):
-                    streams.append((key_fn(dt), dt) for dt in src)
-                else:
+                if date_only and not isinstance(rule, RuleIterable):
                     streams.append(
-                        (key_fn(n), n)
+                        (
+                            key_fn(n),
+                            n,
+                        )
                         for dt in src
-                        if (n := _normalize_legacy(dt, date_only, dtstart_fold1))
+                        if (
+                            n := datetime.date.fromordinal(dt.toordinal())
+                            if isinstance(dt, datetime.datetime)
+                            else dt
+                        )
                         is not None
                     )
+                else:
+                    streams.append((key_fn(dt), dt) for dt in src)
 
             if dates:
                 paired = sorted(((key_fn(dt), dt) for dt in dates), key=_INSTANT_KEY)
@@ -229,36 +206,79 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
         return f"RulesetIterable(dtstart={self._dtstart}, rrule={[str(r) for r in self._rrule]}, rdate={self._rdate}, exdate={self._exdate})"
 
 
+def _seek_source(
+    recur: Iterable[datetime.datetime | datetime.date],
+    bound: datetime.datetime | datetime.date,
+) -> Iterable[datetime.datetime | datetime.date]:
+    if isinstance(recur, RuleIterable):
+        return recur.iter_from(bound)
+    if isinstance(recur, SeekableIterable):
+        cutoff = (
+            bound
+            if isinstance(bound, datetime.datetime)
+            else datetime.datetime.combine(bound, datetime.time())
+        )
+        return recur.iter_after(cutoff)
+    return recur
+
+
+def first_at_or_after(
+    recur: Iterable[datetime.datetime | datetime.date],
+    bound: datetime.datetime | datetime.date,
+) -> datetime.datetime | datetime.date | None:
+    """Return the first occurrence in `recur` at or after `bound`, or None."""
+    bound_is_dt = isinstance(bound, datetime.datetime)
+    bound_aware = is_aware(bound)
+    bound_tz = bound.tzinfo if bound_aware else None
+    bound_key = comparable_in_series(bound, bound_tz)
+    bound_date = bound.date() if bound_is_dt else bound
+
+    for occ in _seek_source(recur, bound):
+        occ_is_dt = isinstance(occ, datetime.datetime)
+        if occ_is_dt == bound_is_dt and is_aware(occ) == bound_aware:
+            if comparable_in_series(occ, bound_tz) >= bound_key:
+                return occ
+        elif (occ.date() if occ_is_dt else occ) - bound_date > datetime.timedelta(
+            days=1
+        ):
+            return None
+    return None
+
+
+def between(
+    recur: Iterable[datetime.datetime | datetime.date],
+    start: datetime.datetime | datetime.date,
+    end: datetime.datetime | datetime.date,
+    *,
+    inc_end: bool = True,
+) -> Iterator[datetime.datetime | datetime.date]:
+    """Yield occurrences in `recur` within `[start, end]` (or `[start, end)`)."""
+    start_is_dt = isinstance(start, datetime.datetime)
+    start_aware = is_aware(start)
+    tz = start.tzinfo if start_aware else None
+    start_key = comparable_in_series(start, tz)
+    end_key = comparable_in_series(end, tz)
+    end_date = end.date() if isinstance(end, datetime.datetime) else end
+
+    for occ in _seek_source(recur, start):
+        occ_is_dt = isinstance(occ, datetime.datetime)
+        if occ_is_dt == start_is_dt and is_aware(occ) == start_aware:
+            occ_key = comparable_in_series(occ, tz)
+            if occ_key > end_key or (not inc_end and occ_key == end_key):
+                return
+            if occ_key >= start_key:
+                yield occ
+        elif (occ.date() if occ_is_dt else occ) - end_date > datetime.timedelta(days=1):
+            return
+
+
 def has_occurrence(
     recur: Iterable[datetime.datetime | datetime.date],
     target: datetime.datetime | datetime.date,
 ) -> bool:
     """Return True if `target` matches an occurrence in `recur`."""
-    target_is_dt = isinstance(target, datetime.datetime)
-    target_aware = is_aware(target)
-    target_tz = target.tzinfo if target_aware else None
-    target_key = comparable_in_series(target, target_tz)
-    target_date = target.date() if target_is_dt else target
-
-    source: Iterable[datetime.datetime | datetime.date] = (
-        recur.iter_after(
-            target
-            if target_is_dt
-            else datetime.datetime.combine(target, datetime.time())
-        )
-        if isinstance(recur, SeekableIterable)
-        else recur
-    )
-    for occ in source:
-        occ_is_dt = isinstance(occ, datetime.datetime)
-        if occ_is_dt == target_is_dt and is_aware(occ) == target_aware:
-            occ_key = comparable_in_series(occ, target_tz)
-            if occ_key == target_key:
-                return True
-            if occ_key > target_key:
-                return False
-        elif (occ.date() if occ_is_dt else occ) - target_date > datetime.timedelta(
-            days=1
-        ):
-            return False
-    return False
+    occ = first_at_or_after(recur, target)
+    if occ is None:
+        return False
+    tz = target.tzinfo if is_aware(target) else None
+    return comparable_in_series(occ, tz) == comparable_in_series(target, tz)

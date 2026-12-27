@@ -13,9 +13,8 @@ from .calendar import Calendar
 from .component import adjust_recurrence_date
 from .event import Event
 from .exceptions import StoreError
-from .rrule import SeekableIterable
 from .recurrence import as_rrule, rule_is_expandable
-from .rrule.ruleset import has_occurrence
+from .rrule.ruleset import between, first_at_or_after, has_occurrence
 from .journal import Journal
 from .timezone import Timezone, tzinfo_tz_id
 from .todo import Todo
@@ -416,19 +415,12 @@ def prune_invalid_exdates(
 
     tzinfo = tzinfo_of(dtstart)
     exdate_instants = [comparable_in_series(ex, tzinfo) for ex in exdate]
-    min_exdate_instant = min(exdate_instants)
-    max_exdate_instant = max(exdate_instants)
-    source = (
-        occurrences_iter.iter_after(min_exdate_instant)
-        if isinstance(occurrences_iter, SeekableIterable)
-        else occurrences_iter
-    )
-    allowed_occurrences = set()
-    for occ in source:
-        occ_instant = comparable_in_series(occ, tzinfo)
-        if occ_instant > max_exdate_instant:
-            break
-        allowed_occurrences.add(occ_instant)
+    min_ex = exdate[min(range(len(exdate)), key=exdate_instants.__getitem__)]
+    max_ex = exdate[max(range(len(exdate)), key=exdate_instants.__getitem__)]
+    allowed_occurrences = {
+        comparable_in_series(occ, tzinfo)
+        for occ in between(occurrences_iter, min_ex, max_ex)
+    }
 
     return [
         ex
@@ -508,19 +500,12 @@ def _truncate_rrule_before(
     - If RRULE crosses split_dt, replace COUNT with UNTIL just before split_dt.
     - If RRULE already ends strictly before split_dt, return it unchanged.
     """
-    if rrule is None:
+    if rrule is None or (rrule_iter := as_rrule(rrule, [], [], dtstart)) is None:
         return None
-    has_prior = False
-    has_future = False
-    for dt in as_rrule(rrule, [], [], dtstart) or ():
-        if comparable_in_series(dt, tzinfo) < split_norm:
-            has_prior = True
-        else:
-            has_future = True
-            break
-    if not has_prior:
+    first = next(iter(rrule_iter), None)
+    if first is None or comparable_in_series(first, tzinfo) >= split_norm:
         return None
-    if has_future:
+    if first_at_or_after(rrule_iter, split_dt) is not None:
         return rrule.model_copy(
             update={
                 "count": None,

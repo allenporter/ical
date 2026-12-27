@@ -25,6 +25,7 @@ from typing import Generic, TypeVar
 from .event import Event
 from .iter import SeekableIterable
 from .journal import Journal
+from .rrule.ruleset import first_at_or_after
 from .todo import Todo
 from .types.recur import Range, RecurrenceId
 from .util import is_aware, shift_wall_clock, try_to_utc
@@ -216,22 +217,6 @@ def _parse_rid(item: Event | Todo | Journal) -> _DateOrDatetime | None:
         return None
 
 
-def _has_occurrence_at_or_after(
-    recur: Iterable[_DateOrDatetime],
-    bound: _DateOrDatetime,
-) -> bool:
-    """Return True if `recur` yields any occurrence at or after `bound`."""
-    source: Iterable[_DateOrDatetime] = recur
-    if isinstance(recur, SeekableIterable):
-        cutoff = (
-            bound
-            if isinstance(bound, datetime.datetime)
-            else datetime.datetime.combine(bound, datetime.time())
-        )
-        source = recur.iter_after(cutoff)
-    return any(_is_at_or_after(dt, bound) for dt in source)
-
-
 def find_stray_rrule_override_ids(uid_items: list[ItemType]) -> set[int]:
     """Identify single-instance overrides carrying a stray `RRULE`.
 
@@ -271,7 +256,7 @@ def find_stray_rrule_override_ids(uid_items: list[ItemType]) -> set[int]:
         if (rid_val := _parse_rid(item)) is not None
         and any(
             (bound := _resolve_bound(rid_val, master_dtstart)) is not None
-            and _has_occurrence_at_or_after(master_recur, bound)
+            and first_at_or_after(master_recur, bound) is not None
             for master_dtstart, master_recur in masters
         )
     }

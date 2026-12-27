@@ -30,6 +30,8 @@ from ical.iter import (
     SortableItemValue,
     SortedItemIterable,
 )
+from ical.rrule import RuleIterable
+from ical.rrule.ruleset import between, first_at_or_after
 from ical.timespan import Timespan
 from ical.types.period import Period
 from ical.types.recur import Frequency, Recur
@@ -634,7 +636,7 @@ def test_ruleset_iterable_resolves_spring_forward_dst_gap() -> None:
     """RulesetIterable shifts spring-forward RRULE and RDATE gap times forward."""
     ny = zoneinfo.ZoneInfo("America/New_York")
     dtstart = datetime.datetime(2026, 3, 7, 2, 30, tzinfo=ny)
-    rule = rrule.rrule(freq=rrule.DAILY, dtstart=dtstart, count=3)
+    rule = RuleIterable(Frequency.DAILY, dtstart, count=3)
 
     occurrences = list(RulesetIterable(dtstart, [rule], [], []))
     assert [
@@ -1138,3 +1140,37 @@ def test_unexpandable_rule_yields_dtstart(
     """An unexpandable RSCALE rule falls back to yielding DTSTART only."""
     rule = build_rrule(Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"), dtstart)
     assert list(rule) == [dtstart]
+
+
+def test_first_at_or_after_and_between() -> None:
+    """`first_at_or_after` and `between` seek and bound date and aware series."""
+    daily = RuleIterable(Frequency.DAILY, datetime.date(2025, 1, 1), count=10)
+    assert first_at_or_after(daily, datetime.date(2025, 1, 5)) == datetime.date(
+        2025, 1, 5
+    )
+    assert first_at_or_after(daily, datetime.date(2025, 1, 20)) is None
+    assert list(
+        between(daily, datetime.date(2025, 1, 3), datetime.date(2025, 1, 5))
+    ) == [
+        datetime.date(2025, 1, 3),
+        datetime.date(2025, 1, 4),
+        datetime.date(2025, 1, 5),
+    ]
+    assert list(
+        between(
+            daily, datetime.date(2025, 1, 3), datetime.date(2025, 1, 5), inc_end=False
+        )
+    ) == [
+        datetime.date(2025, 1, 3),
+        datetime.date(2025, 1, 4),
+    ]
+    # Non-seekable plain iterables work and mismatched date/datetime bounds terminate.
+    plain = [datetime.date(2025, 1, 2), datetime.date(2025, 1, 4)]
+    assert first_at_or_after(plain, datetime.date(2025, 1, 3)) == datetime.date(
+        2025, 1, 4
+    )
+    infinite_dt = RuleIterable(Frequency.DAILY, datetime.datetime(2025, 1, 1, 9, 0))
+    assert (
+        list(between(infinite_dt, datetime.date(2025, 1, 1), datetime.date(2025, 1, 3)))
+        == []
+    )
