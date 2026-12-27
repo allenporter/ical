@@ -270,3 +270,76 @@ def test_retain_raw_properties_captures_parameters_and_round_trips() -> None:
     assert "Quarterly Review" in round_tripped
     assert "X-SPEC-TAG" in round_tripped
     assert "audit" in round_tripped
+
+
+# ---------------------------------------------------------------------------
+# CompatOptions.duration parsing matrix
+# ---------------------------------------------------------------------------
+
+
+def _alarm_with_trigger_ics(raw_duration: str) -> str:
+    return (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Spec//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:dur-compat-1\r\n"
+        "DTSTAMP:20260101T000000Z\r\n"
+        "DTSTART:20260601T090000Z\r\n"
+        "DTEND:20260601T100000Z\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:DISPLAY\r\n"
+        "DESCRIPTION:Reminder\r\n"
+        f"TRIGGER:{raw_duration}\r\n"
+        "END:VALARM\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("compat_duration", "raw_duration", "expected"),
+    [
+        pytest.param(False, "P", datetime.timedelta(0), id="strict-bare-P"),
+        pytest.param(True, "P", datetime.timedelta(0), id="compat-bare-P"),
+        pytest.param(True, "P1DT", datetime.timedelta(days=1), id="compat-trailing-T"),
+        pytest.param(
+            True,
+            "-P0DT-8H-30M",
+            -datetime.timedelta(hours=8, minutes=30),
+            id="compat-repeated-minus-negative",
+        ),
+    ],
+)
+def test_compat_duration_accepted_values(
+    compat_duration: bool,
+    raw_duration: str,
+    expected: datetime.timedelta,
+) -> None:
+    """`CompatOptions.duration` accepts legacy bare `P` always and compat forms when enabled."""
+    ics = _alarm_with_trigger_ics(raw_duration)
+    with with_compat_options(CompatOptions(duration=compat_duration)):
+        cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert cal.events[0].alarm[0].trigger == expected
+
+
+@pytest.mark.parametrize(
+    ("compat_duration", "raw_duration"),
+    [
+        pytest.param(False, "P1DT", id="strict-rejects-trailing-T"),
+        pytest.param(False, "-P0DT-8H-30M", id="strict-rejects-repeated-minus"),
+        pytest.param(False, "P1DT-2H", id="strict-rejects-positive-inner-minus"),
+        pytest.param(True, "P1DT-2H", id="compat-rejects-positive-inner-minus"),
+    ],
+)
+def test_compat_duration_rejected_values(
+    compat_duration: bool,
+    raw_duration: str,
+) -> None:
+    """Malformed DURATION values are rejected under strict mode and inner-minus always."""
+    ics = _alarm_with_trigger_ics(raw_duration)
+    with (
+        with_compat_options(CompatOptions(duration=compat_duration)),
+        pytest.raises(CalendarParseError),
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
