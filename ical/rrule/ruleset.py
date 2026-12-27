@@ -12,7 +12,7 @@ from typing import Any, Protocol
 from ..exceptions import RecurrenceError
 from ..util import comparable_in_series, is_aware, resolve_dst_gap, to_utc
 from .engine import RuleIterable
-from .types import SeekableIterable
+from .types import SeekableIterable, current_recurrence_budget
 
 _INSTANT_KEY = operator.itemgetter(0)
 
@@ -191,7 +191,13 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
                     streams.append(paired)
 
             previous: Any = None
+            budget = current_recurrence_budget()
+            count_here = budget is not None and not any(
+                isinstance(r, RuleIterable) for r in self._rrule
+            )
             for key, dt in heapq.merge(*streams, key=_INSTANT_KEY):
+                if count_here and budget is not None:
+                    budget.consume()
                 if cutoff_key is not None and key < cutoff_key:
                     continue
                 if key != previous and key not in excluded:

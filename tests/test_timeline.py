@@ -17,10 +17,18 @@ from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.compat import enable_compat_mode
 from ical.event import Event
+from ical.exceptions import CalendarError, RecurrenceLimitExceededError
 from ical.journal import Journal
-from ical.types.recur import Recur
+from ical.timezone import IcsTimezoneInfo, Observance, Timezone
+from ical.types.recur import Frequency, Recur
+from ical.types.utc_offset import UtcOffset
 from ical.tzif import timezoneinfo
-from ical.timeline import generic_timeline, materialize_timeline, calendar_timeline
+from ical.timeline import (
+    calendar_timeline,
+    generic_timeline,
+    materialize_timeline,
+    max_recurrence_steps,
+)
 from ical.timespan import Timespan
 
 TZ = zoneinfo.ZoneInfo("America/Regina")
@@ -1391,6 +1399,7 @@ def test_timeline_public_exports() -> None:
         "calendar_timeline",
         "generic_timeline",
         "materialize_timeline",
+        "max_recurrence_steps",
     }
 
 
@@ -1523,3 +1532,108 @@ def test_materialize_timeline_preserves_none_tzinfo() -> None:
         assert list(mat.overlapping(start, stop)) == []
         assert list(mat.active_after(start)) == []
         assert list(mat) == []
+
+
+def test_max_recurrence_steps_stops_non_uniform_secondly_dos() -> None:
+    """`max_recurrence_steps` aborts non-uniform dense rules quickly (#1053)."""
+    cal = Calendar(
+        events=[
+            Event(
+                summary="Dense",
+                dtstart=datetime.datetime(2020, 1, 1, 0, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2020, 1, 1, 0, 0, 1, tzinfo=datetime.UTC),
+                rrule=Recur(freq=Frequency.SECONDLY, by_second=[0, 30], count=200_000),
+            )
+        ]
+    )
+    with (
+        pytest.raises(RecurrenceLimitExceededError) as exc_info,
+        max_recurrence_steps(500),
+    ):
+        list(
+            cal.timeline.overlapping(
+                datetime.datetime(2026, 6, 1, 12, 0, tzinfo=datetime.UTC),
+                datetime.datetime(2026, 6, 1, 12, 1, tzinfo=datetime.UTC),
+            )
+        )
+    assert isinstance(exc_info.value, CalendarError)
+    assert exc_info.value.max_steps == 500
+    assert "max_recurrence_steps" in timeline_mod.__all__
+
+
+def test_max_recurrence_steps_shared_nested_and_rdate() -> None:
+    """Budgets are shared across events, enforce tighter nested caps, and cover RDATEs."""
+    with pytest.raises(ValueError, match="non-negative"), max_recurrence_steps(-1):
+        pass
+
+    cal = Calendar(
+        events=[
+            Event(
+                summary=f"Daily {i}",
+                dtstart=datetime.datetime(2025, 1, 1, 9 + i, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 1, 1, 10 + i, 0, tzinfo=datetime.UTC),
+                rrule=Recur(freq=Frequency.DAILY, count=10),
+            )
+            for i in range(2)
+        ]
+    )
+    with max_recurrence_steps(20):
+        assert len(list(cal.timeline)) == 20
+
+    with max_recurrence_steps(100):
+        with (
+            pytest.raises(RecurrenceLimitExceededError) as exc_info,
+            max_recurrence_steps(5),
+        ):
+            list(cal.timeline)
+        assert exc_info.value.max_steps == 5
+
+    # RDATE-only RulesetIterable also honors the budget.
+    rdate_ev = Event(
+        summary="RDates",
+        dtstart=datetime.datetime(2025, 1, 1, 9, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 1, 1, 10, 0, tzinfo=datetime.UTC),
+        rdate=[
+            datetime.datetime(2025, 1, d, 9, 0, tzinfo=datetime.UTC)
+            for d in range(2, 10)
+        ],
+    )
+    with pytest.raises(RecurrenceLimitExceededError), max_recurrence_steps(3):
+        list(Calendar(events=[rdate_ev]).timeline)
+
+
+def test_max_recurrence_steps_vtimezone_does_not_burn_event_budget() -> None:
+    """Outlook 1601 VTIMEZONE observances do not consume the caller's event budget."""
+    vtz = Timezone(
+        tz_id="America/New_York",
+        standard=[
+            Observance(
+                start=datetime.datetime(1601, 11, 4, 2, 0),
+                tz_offset_from=UtcOffset(datetime.timedelta(hours=-4)),
+                tz_offset_to=UtcOffset(datetime.timedelta(hours=-5)),
+                rrule=Recur.from_rrule("FREQ=YEARLY;BYMONTH=11;BYDAY=1SU"),
+            )
+        ],
+        daylight=[
+            Observance(
+                start=datetime.datetime(1601, 3, 11, 2, 0),
+                tz_offset_from=UtcOffset(datetime.timedelta(hours=-5)),
+                tz_offset_to=UtcOffset(datetime.timedelta(hours=-4)),
+                rrule=Recur.from_rrule("FREQ=YEARLY;BYMONTH=3;BYDAY=2SU"),
+            )
+        ],
+    )
+    tz = IcsTimezoneInfo.from_timezone(vtz)
+    cal = Calendar(
+        timezones=[vtz],
+        events=[
+            Event(
+                summary="Weekly",
+                dtstart=datetime.datetime(2026, 6, 1, 9, 0, tzinfo=tz),
+                dtend=datetime.datetime(2026, 6, 1, 10, 0, tzinfo=tz),
+                rrule=Recur(freq=Frequency.WEEKLY, count=3),
+            )
+        ],
+    )
+    with max_recurrence_steps(3):
+        assert len(list(cal.timeline_tz(tz))) == 3

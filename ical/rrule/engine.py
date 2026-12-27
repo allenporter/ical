@@ -37,6 +37,7 @@ from .types import (
     Skip,
     Weekday,
     WeekdayValue,
+    current_recurrence_budget,
 )
 
 _T = TypeVar("_T")
@@ -611,6 +612,7 @@ class RuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
         last_key: datetime.date | datetime.datetime | None = None
         past_bounds = False
         need_key = self._until_key is not None or self._calendar_system is not None
+        budget = current_recurrence_budget()
         period_stream = (
             self._iter_rscale_periods(self._calendar_system, cutoff_key)
             if self._calendar_system is not None
@@ -619,6 +621,8 @@ class RuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
         try:
             for candidates in period_stream:
                 for cand in candidates:
+                    if budget is not None:
+                        budget.consume()
                     if not past_bounds or need_key:
                         cand_key = _comparison_key(cand)
                         if cand_key < self._start_key:

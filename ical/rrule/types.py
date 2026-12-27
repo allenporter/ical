@@ -7,13 +7,15 @@ circular dependencies.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Generator, Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 import datetime
 import enum
 from typing import Protocol, Self, TypeVar
 
-from ..exceptions import CalendarError
+from ..exceptions import CalendarError, RecurrenceLimitExceededError
 
 _T = TypeVar("_T")
 
@@ -215,3 +217,64 @@ class CalendarSystem(Protocol):
 
     def days_in_month(self, year: int, month: MonthValue) -> int:
         """Return the number of days in a month of a year."""
+
+
+class RecurrenceBudget:
+    """Mutable step budget shared across recurrence expansion in a context."""
+
+    __slots__ = ("max_steps", "remaining")
+
+    def __init__(self, max_steps: int) -> None:
+        self.max_steps = max_steps
+        self.remaining = max_steps
+
+    def consume(self) -> None:
+        """Consume one recurrence step or raise RecurrenceLimitExceededError."""
+        if self.remaining <= 0:
+            raise RecurrenceLimitExceededError(
+                f"Recurrence expansion exceeded max_steps={self.max_steps}",
+                max_steps=self.max_steps,
+            )
+        self.remaining -= 1
+
+
+_RECURRENCE_BUDGET: ContextVar[RecurrenceBudget | None] = ContextVar(
+    "ical_recurrence_budget", default=None
+)
+
+
+def current_recurrence_budget() -> RecurrenceBudget | None:
+    """Return the active recurrence step budget, if any."""
+    return _RECURRENCE_BUDGET.get()
+
+
+@contextmanager
+def max_recurrence_steps(max_steps: int) -> Generator[None]:
+    """Bound the total number of recurrence steps evaluated within this block.
+
+    Raises `RecurrenceLimitExceededError` once more than `max_steps`
+    recurrence steps are evaluated inside the `with` block. Nested blocks
+    enforce the tighter limit and charge consumed steps to the outer budget.
+    """
+    if max_steps < 0:
+        raise ValueError(f"max_steps must be non-negative (got {max_steps})")
+    parent = _RECURRENCE_BUDGET.get()
+    effective = min(max_steps, parent.remaining) if parent is not None else max_steps
+    budget = RecurrenceBudget(effective)
+    token = _RECURRENCE_BUDGET.set(budget)
+    try:
+        yield
+    finally:
+        _RECURRENCE_BUDGET.reset(token)
+        if parent is not None:
+            parent.remaining -= effective - budget.remaining
+
+
+@contextmanager
+def suspend_recurrence_budget() -> Generator[None]:
+    """Temporarily suspend the active recurrence budget (e.g. for VTIMEZONE rules)."""
+    token = _RECURRENCE_BUDGET.set(None)
+    try:
+        yield
+    finally:
+        _RECURRENCE_BUDGET.reset(token)

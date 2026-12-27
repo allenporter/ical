@@ -12,12 +12,14 @@ import datetime
 from .event import Event
 from .iter import SortableItemTimeline
 from .recur_adapter import merge_and_expand_items, ItemType
+from .rrule.types import max_recurrence_steps
 
 __all__ = [
     "Timeline",
     "calendar_timeline",
     "generic_timeline",
     "materialize_timeline",
+    "max_recurrence_steps",
 ]
 
 Timeline = SortableItemTimeline[Event]

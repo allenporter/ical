@@ -6,6 +6,7 @@ __all__ = [
     "CalendarParseError",
     "ParameterValueError",
     "RecurrenceError",
+    "RecurrenceLimitExceededError",
     "StoreError",
     "EventStoreError",
     "JournalStoreError",
@@ -89,6 +90,15 @@ class RecurrenceError(CalendarError):
     combinations, so this exception provides additional debug context
     about the rule that failed.
     """
+
+
+class RecurrenceLimitExceededError(CalendarError):
+    """Exception raised when recurrence expansion exceeds `max_steps`."""
+
+    def __init__(self, message: str, *, max_steps: int) -> None:
+        """Initialize the error with the configured step limit."""
+        super().__init__(message)
+        self.max_steps = max_steps
 
 
 class StoreError(CalendarError):

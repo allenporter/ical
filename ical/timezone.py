@@ -39,6 +39,7 @@ from .iter import (
     SeekableIterable,
 )
 from .parse_context import get_parse_context
+from .rrule.types import suspend_recurrence_budget
 from .types import ExtraProperty, Recur, Uri, UtcOffset
 from .tzif import timezoneinfo, tz_rule
 from .util import parse_date_and_datetime_list
@@ -337,7 +338,8 @@ class Timezone(ComponentModel):
         )
 
     def _get_first_transition(self) -> _Transition | None:
-        first_pair = next(iter(self._observances()), None)
+        with suspend_recurrence_budget():
+            first_pair = next(iter(self._observances()), None)
         return first_pair[1] if first_pair is not None else None
 
     def _transitions_for_year(
@@ -363,22 +365,25 @@ class Timezone(ComponentModel):
         seek_start = datetime.datetime(max(1, year - 1), 1, 1)
 
         window: list[tuple[datetime.datetime | datetime.date, _Transition]] = []
-        for onset, transition in self._observances().iter_after(seek_start):
-            if onset >= hi_bound:
-                break
-            window.append((onset, transition))
-
-        # If the seek window doesn't already cover `lo_needed` (e.g. a fixed-offset
-        # zone from 1970 or an observance rule that stopped years earlier), find
-        # the latest transition <= lo_needed from the beginning.
-        if not window or window[0][0] > lo_needed:
-            prior: tuple[datetime.datetime | datetime.date, _Transition] | None = None
-            for onset, transition in self._observances():
-                if onset > lo_needed:
+        with suspend_recurrence_budget():
+            for onset, transition in self._observances().iter_after(seek_start):
+                if onset >= hi_bound:
                     break
-                prior = (onset, transition)
-            if prior is not None and (not window or prior[0] < window[0][0]):
-                window.insert(0, prior)
+                window.append((onset, transition))
+
+            # If the seek window doesn't already cover `lo_needed` (e.g. a fixed-offset
+            # zone from 1970 or an observance rule that stopped years earlier), find
+            # the latest transition <= lo_needed from the beginning.
+            if not window or window[0][0] > lo_needed:
+                prior: tuple[datetime.datetime | datetime.date, _Transition] | None = (
+                    None
+                )
+                for onset, transition in self._observances():
+                    if onset > lo_needed:
+                        break
+                    prior = (onset, transition)
+                if prior is not None and (not window or prior[0] < window[0][0]):
+                    window.insert(0, prior)
 
         self._year_transitions[year] = window
         return window
