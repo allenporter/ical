@@ -30,11 +30,14 @@ from ical.iter import (
     SortableItemValue,
     SortedItemIterable,
 )
+from ical.calendar_stream import IcsCalendarStream
 from ical.rrule import RuleIterable
 from ical.rrule.ruleset import between, first_at_or_after
+from ical.timeline import calendar_timeline
 from ical.timespan import Timespan
+from ical.types.duration import Duration
 from ical.types.period import Period
-from ical.types.recur import Frequency, Recur
+from ical.types.recur import Frequency, Recur, Weekday, WeekdayValue
 from ical.util import resolve_dst_gap
 
 EMPTY_LIST: list[bool] = []
@@ -1174,3 +1177,191 @@ def test_first_at_or_after_and_between() -> None:
         list(between(infinite_dt, datetime.date(2025, 1, 1), datetime.date(2025, 1, 3)))
         == []
     )
+
+
+@pytest.mark.parametrize(
+    ("dtstart", "rrule_obj", "cutoff"),
+    [
+        pytest.param(
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=datetime.UTC),
+            Recur(
+                freq=Frequency.DAILY,
+                count=10,
+                by_weekday=[
+                    WeekdayValue(Weekday.MONDAY),
+                    WeekdayValue(Weekday.WEDNESDAY),
+                    WeekdayValue(Weekday.FRIDAY),
+                ],
+            ),
+            datetime.datetime(2025, 1, 15, 0, 0, tzinfo=datetime.UTC),
+            id="daily_byday_count",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=datetime.UTC),
+            Recur(
+                freq=Frequency.WEEKLY,
+                count=15,
+                by_weekday=[
+                    WeekdayValue(Weekday.MONDAY),
+                    WeekdayValue(Weekday.WEDNESDAY),
+                    WeekdayValue(Weekday.FRIDAY),
+                ],
+            ),
+            datetime.datetime(2025, 1, 25, 0, 0, tzinfo=datetime.UTC),
+            id="weekly_byday_count",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=datetime.UTC),
+            Recur(freq=Frequency.MONTHLY, count=10, by_monthday=[1, 15]),
+            datetime.datetime(2025, 4, 10, 0, 0, tzinfo=datetime.UTC),
+            id="monthly_bymonthday_count",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 29, 9, 0, tzinfo=datetime.UTC),
+            Recur(freq=Frequency.MONTHLY, count=6),
+            datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC),
+            id="monthly_day29_past_feb",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 30, 9, 0, tzinfo=datetime.UTC),
+            Recur(freq=Frequency.MONTHLY, count=6),
+            datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC),
+            id="monthly_day30_past_feb",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 1, 31, 9, 0, tzinfo=datetime.UTC),
+            Recur(freq=Frequency.MONTHLY, count=6),
+            datetime.datetime(2025, 6, 1, 0, 0, tzinfo=datetime.UTC),
+            id="monthly_day31_past_feb_apr",
+        ),
+        pytest.param(
+            datetime.datetime(2024, 2, 29, 9, 0, tzinfo=datetime.UTC),
+            Recur(freq=Frequency.YEARLY, count=4),
+            datetime.datetime(2030, 1, 1, 0, 0, tzinfo=datetime.UTC),
+            id="yearly_feb29_leap_seek",
+        ),
+    ],
+)
+def test_count_start_after_matches_full_scan(
+    dtstart: datetime.datetime,
+    rrule_obj: Recur,
+    cutoff: datetime.datetime,
+) -> None:
+    """COUNT rules with BY* or end-of-month anchors match full-scan parity when seeking."""
+    event = Event(
+        uid="seek-count",
+        summary="Seek COUNT",
+        start=dtstart,
+        duration=datetime.timedelta(hours=1),
+        rrule=rrule_obj,
+    )
+    timeline = calendar_timeline([event], datetime.UTC)
+    full_starts = [ev.start for ev in timeline]
+    expected = [
+        s for s in full_starts if isinstance(s, datetime.datetime) and s > cutoff
+    ]
+    actual = [ev.start for ev in timeline.start_after(cutoff)]
+    assert expected
+    assert actual == expected
+
+
+def test_dst_fallback_nominal_p1d_seek_matches_full_scan() -> None:
+    """Fast-path seek during the 25th hour of a fall-back P1D occurrence matches full scan."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    start = datetime.datetime(2026, 11, 1, 0, 0, tzinfo=ny)
+    event = Event(
+        uid="dst-fallback-p1d",
+        summary="Fall-back P1D",
+        start=start,
+        duration=Duration(nominal_days=1),
+        rrule=Recur(freq=Frequency.DAILY, count=3),
+    )
+    timeline = calendar_timeline([event], ny)
+    instant = datetime.datetime(2026, 11, 2, 4, 30, tzinfo=datetime.UTC)
+    window_end = instant + datetime.timedelta(minutes=15)
+
+    full = list(timeline)
+    expected_at = [
+        ev.start
+        for ev in full
+        if ev.timespan_of(ny).includes(Timespan.of(instant, instant, ny))
+    ]
+    expected_ov = [
+        ev.start
+        for ev in full
+        if ev.timespan_of(ny).intersects(Timespan.of(instant, window_end, ny))
+    ]
+    assert expected_at == [start]
+    assert [ev.start for ev in timeline.at_instant(instant)] == expected_at
+    assert [ev.start for ev in timeline.overlapping(instant, window_end)] == expected_ov
+
+
+def test_sorted_item_iterable_iter_after_excludes_item_ending_at_cutoff() -> None:
+    """SortedItemIterable.iter_after(cutoff) excludes a positive-duration item ending at cutoff."""
+    cutoff = datetime.datetime(2026, 6, 1, 10, 0, tzinfo=datetime.UTC)
+    ending_at_cutoff = SortableItemValue(
+        Timespan(datetime.datetime(2026, 6, 1, 9, 0, tzinfo=datetime.UTC), cutoff),
+        "ending-at-cutoff",
+    )
+    starting_at_cutoff = SortableItemValue(
+        Timespan(cutoff, datetime.datetime(2026, 6, 1, 11, 0, tzinfo=datetime.UTC)),
+        "starting-at-cutoff",
+    )
+    items = [ending_at_cutoff, starting_at_cutoff]
+
+    from_sorted = SortedItemIterable.from_sorted(items, datetime.UTC)
+    from_factory = SortedItemIterable(lambda: list(items), datetime.UTC)
+
+    assert [item.item for item in from_sorted.iter_after(cutoff)] == [
+        "starting-at-cutoff"
+    ]
+    assert [item.item for item in from_factory.iter_after(cutoff)] == [
+        "starting-at-cutoff"
+    ]
+
+
+def test_hourly_byminute_mid_hour_fractional_dst_vtimezone() -> None:
+    """`FREQ=HOURLY;BYMINUTE=45` re-aligns local minute across a mid-hour 30-min DST shift."""
+    ics = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Test//MidHourFractionalDST//EN",
+            "BEGIN:VTIMEZONE",
+            "TZID:X-HalfHour-DST",
+            "BEGIN:STANDARD",
+            "DTSTART:20250101T000000",
+            "TZOFFSETFROM:+0100",
+            "TZOFFSETTO:+0030",
+            "TZNAME:XST",
+            "END:STANDARD",
+            "BEGIN:DAYLIGHT",
+            "DTSTART:20250330T021500",
+            "TZOFFSETFROM:+0030",
+            "TZOFFSETTO:+0100",
+            "TZNAME:XDT",
+            "END:DAYLIGHT",
+            "END:VTIMEZONE",
+            "BEGIN:VEVENT",
+            "UID:mid-hour-frac-dst-1",
+            "DTSTAMP:20250101T000000Z",
+            "SUMMARY:Mid-Hour Fractional DST",
+            "DTSTART;TZID=X-HalfHour-DST:20250330T010000",
+            "DURATION:PT15M",
+            "RRULE:FREQ=HOURLY;BYMINUTE=45;COUNT=3",
+            "END:VEVENT",
+            "END:VCALENDAR",
+            "",
+        ]
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    actual = [
+        (ev.start.isoformat(), ev.start.fold)
+        for ev in cal.timeline_tz(datetime.UTC)
+        if isinstance(ev.start, datetime.datetime)
+    ]
+    assert actual == [
+        ("2025-03-30T01:45:00+00:30", 0),
+        ("2025-03-30T02:45:00+01:00", 0),
+        ("2025-03-30T03:45:00+01:00", 0),
+    ]

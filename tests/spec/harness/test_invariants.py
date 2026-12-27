@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import ast
 from typing import Any
 
 import pytest
@@ -501,3 +502,21 @@ def test_this_and_future_dst_gap_chained_legacy_and_range_validation() -> None:
                 "recurrence_id_range": "THISANDPRIOR",
             }
         )
+
+
+def test_rrule_oracle_has_zero_dateutil_imports() -> None:
+    """`checks/rrule_oracle.py` must depend solely on Python stdlib (no `dateutil`)."""
+    oracle_path = SPEC_DIR / "checks" / "rrule_oracle.py"
+    source = oracle_path.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(oracle_path))
+    imported_roots: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported_roots.add(alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            imported_roots.add(node.module.split(".")[0])
+
+    assert "dateutil" not in imported_roots
+    code_after_docstring = source.split('"""', 2)[-1]
+    assert "dateutil" not in code_after_docstring

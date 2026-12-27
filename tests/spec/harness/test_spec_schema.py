@@ -269,30 +269,59 @@ def test_compliance_modules_declare_spec_invariant_markers() -> None:
 
 
 def test_pbt_modules_use_hypothesis() -> None:
-    """Every `pbt/test_*.py` module must be named `test_pbt_*.py` and define a Hypothesis test."""
+    """Every `pbt/test_*.py` module must be named `test_pbt_*.py`, use Hypothesis on every test, and declare `spec_invariant`."""
     bad_names: list[str] = []
     missing_hypothesis: list[str] = []
+    plain_tests: list[str] = []
+    missing_invariant: list[str] = []
 
     for path in sorted((SPEC_DIR / "pbt").glob("test_*.py")):
         if not path.name.startswith("test_pbt_"):
             bad_names.append(path.name)
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        has_hypothesis = False
+        source = path.read_text(encoding="utf-8")
+        if "spec_invariant" not in source:
+            missing_invariant.append(path.name)
+        tree = ast.parse(source, filename=str(path))
+        has_state_machine = any(
+            isinstance(node, ast.ClassDef)
+            and any("RuleBasedStateMachine" in ast.unparse(base) for base in node.bases)
+            for node in tree.body
+        )
+        has_given = False
         for node in tree.body:
             if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
                 if any("given" in ast.unparse(dec) for dec in node.decorator_list):
-                    has_hypothesis = True
-                    break
-            elif isinstance(node, ast.ClassDef) and any(
-                "RuleBasedStateMachine" in ast.unparse(base) for base in node.bases
-            ):
-                has_hypothesis = True
-                break
-        if not has_hypothesis:
+                    has_given = True
+                else:
+                    plain_tests.append(f"{path.name}::{node.name}")
+        if not (has_given or has_state_machine):
             missing_hypothesis.append(path.name)
 
     assert not bad_names, f"PBT modules must be named test_pbt_*.py: {bad_names}"
     assert not missing_hypothesis, (
         f"PBT modules must define at least one @given or RuleBasedStateMachine test: "
         f"{missing_hypothesis}"
+    )
+    assert not plain_tests, (
+        "Non-Hypothesis test functions inside tests/spec/pbt/ "
+        "(move compliance controls to compliance/ or unit tests to tests/): "
+        f"{plain_tests}"
+    )
+    assert not missing_invariant, (
+        f"PBT modules must declare at least one @pytest.mark.spec_invariant marker: "
+        f"{missing_invariant}"
+    )
+
+
+def test_harness_modules_are_meta_tests_only() -> None:
+    """`harness/` must not contain standalone `ReferenceStore` behavioral unit test suites."""
+    disallowed = [
+        path.name
+        for path in sorted((SPEC_DIR / "harness").glob("test_oracle_*.py"))
+        if path.name != "test_oracle_scenarios.py"
+    ]
+    assert not disallowed, (
+        "Do not add standalone ReferenceStore unit test suites in harness/ "
+        "(add shared scenarios in scenarios/ or unit tests in tests/test_store.py): "
+        f"{disallowed}"
     )
