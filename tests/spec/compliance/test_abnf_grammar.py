@@ -340,3 +340,72 @@ def test_ical_encoder_folds_utf8_within_75_octets() -> None:
     ics = IcsCalendarStream.calendar_to_ics(cal)
     violations = validate_ics_wire_format(ics, require_crlf=False, max_octets=75)
     assert violations == []
+
+
+@pytest.mark.spec_invariant("I-W-001")
+def test_ical_htab_line_unfolding_matches_space_unfolding() -> None:
+    """RFC 5545 §3.1 HTAB continuation lines unfold identically to SPACE continuations."""
+    space_ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:htab-fold\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "DTEND:20250501T100000Z\r\n"
+        "SUMMARY:Line folded\r\n"
+        "  with continuation\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    htab_ics = space_ics.replace("\r\n ", "\r\n\t")
+    cal_space = IcsCalendarStream.calendar_from_ics(space_ics)
+    cal_htab = IcsCalendarStream.calendar_from_ics(htab_ics)
+    assert cal_htab.events[0].summary == "Line folded with continuation"
+    assert cal_htab.events[0].summary == cal_space.events[0].summary
+
+
+@pytest.mark.spec_invariant("I-W-001")
+@pytest.mark.parametrize(
+    "ics",
+    [
+        pytest.param("END:VEVENT\r\n", id="unmatched-end-vevent"),
+        pytest.param("END:STREAM\r\n", id="unmatched-end-stream"),
+        pytest.param(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+            id="mismatched-begin-end",
+        ),
+        pytest.param(
+            "SUMMARY:Orphan\r\nBEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nEND:VCALENDAR\r\n",
+            id="property-outside-component",
+        ),
+        pytest.param(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nBEGIN:VEVENT\r\nUID:1\r\n",
+            id="unclosed-begin-at-eof",
+        ),
+    ],
+)
+def test_ical_rejects_malformed_component_structure(ics: str) -> None:
+    """RFC 5545 §3.6 unbalanced or stray component structure raises CalendarParseError."""
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.spec_invariant("I-W-001")
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("SUMMARY:bad\x7fdel", id="del-in-value"),
+        pytest.param("SUMMARY:bad\ud800surrogate", id="lone-surrogate-in-value"),
+        pytest.param(
+            'SUMMARY;FOO="bar"BAZ=1:val',
+            id="missing-delimiter-after-quoted-param",
+        ),
+        pytest.param("SUMMARY;BAD NAME=1:val", id="invalid-param-name"),
+        pytest.param('SUMMARY;FOO=a"b:val', id="raw-dquote-in-unquoted-param"),
+    ],
+)
+def test_ical_rejects_invalid_property_syntax_and_chars(line: str) -> None:
+    """RFC 5545 §3.1 invalid property characters and parameter syntax raise CalendarParseError."""
+    with pytest.raises(CalendarParseError):
+        list(parse_contentlines([line]))
