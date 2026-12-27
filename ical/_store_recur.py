@@ -1,4 +1,4 @@
-"""Internal recurrence, temporal, and schedule helpers for EventStore and TodoStore."""
+"""Internal recurrence, temporal, and schedule helpers for EventStore, TodoStore, and JournalStore."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from .event import Event
 from .exceptions import StoreError
 from ._iter_combinators import SeekableIterable
 from ._iter_rrule import as_rrule, has_occurrence, rule_is_expandable
+from .journal import Journal
 from .timezone import IcsTimezoneInfo, Timezone
 from .todo import Todo
 from .types import Period, Recur, RecurrenceId, RelatedTo, RelationshipType
@@ -26,7 +27,7 @@ from .util import (
 
 _LOGGER = logging.getLogger(__name__)
 
-_T = TypeVar("_T", bound="Event | Todo")
+_T = TypeVar("_T", bound="Event | Todo | Journal")
 
 
 class TemporalClass(Enum):
@@ -59,7 +60,7 @@ def rdate_start(
 
 
 def collect_missing_timezones(
-    item: Event | Todo,
+    item: Event | Todo | Journal,
     timezones: list[Timezone],
     exc: type[StoreError],
 ) -> list[Timezone]:
@@ -74,7 +75,7 @@ def collect_missing_timezones(
     candidates: list[datetime.datetime | datetime.date | None] = [item.dtstart]
     if isinstance(item, Event):
         candidates.append(item.dtend)
-    else:
+    elif isinstance(item, Todo):
         candidates.append(item.due)
     if item.recurrence_id is not None:
         candidates.append(RecurrenceId.to_value(item.recurrence_id))
@@ -216,7 +217,7 @@ def _align_until_for_dtstart(
 
 
 def shift_end_or_due(
-    store_item: Event | Todo,
+    store_item: Event | Todo | Journal,
     dtstart: datetime.datetime | datetime.date,
     partial_update: dict[str, Any],
 ) -> dict[str, Any]:
@@ -226,6 +227,8 @@ def shift_end_or_due(
     duration is present in partial_update so inheriting from a different
     timing source never retains a stale end or duration value.
     """
+    if isinstance(store_item, Journal):
+        return {}
     if isinstance(store_item, Todo):
         end_field, end_value = "due", store_item.due
     else:
@@ -346,8 +349,8 @@ def prune_invalid_exdates(
 
 
 def is_override_valid_for_master(
-    override: Event | Todo,
-    master: Event | Todo,
+    override: Event | Todo | Journal,
+    master: Event | Todo | Journal,
 ) -> bool:
     """Return True if a standalone override still matches an occurrence of master.
 
@@ -371,7 +374,7 @@ def is_override_valid_for_master(
 
 
 def is_first_instance(
-    item: Event | Todo,
+    item: Event | Todo | Journal,
     dtstart: datetime.date | datetime.datetime,
     recurrence_id: str,
 ) -> bool:
@@ -439,7 +442,7 @@ def _truncate_rrule_before(
 
 
 def _promote_earliest_rdate(
-    store_item: Event | Todo,
+    store_item: Event | Todo | Journal,
     surviving_rdates: list[datetime.date | datetime.datetime | Period],
     tzinfo: datetime.tzinfo | None,
 ) -> tuple[
@@ -469,7 +472,7 @@ def _promote_earliest_rdate(
 
 
 def truncate_item_before(
-    store_item: Event | Todo,
+    store_item: Event | Todo | Journal,
     dtstart: datetime.date | datetime.datetime,
     split_dt: datetime.date | datetime.datetime,
 ) -> dict[str, Any]:
@@ -522,7 +525,7 @@ def truncate_item_before(
 
 
 def link_split_segments(
-    original: Event | Todo,
+    original: Event | Todo | Journal,
     new_related_to: Sequence[RelatedTo],
     new_uid: str,
 ) -> tuple[list[RelatedTo], list[RelatedTo]]:
@@ -635,7 +638,7 @@ def reanchor_first_instance_dtstart(
 def realign_schedule_for_dtstart(
     old_slot: datetime.date | datetime.datetime,
     new_dtstart: datetime.date | datetime.datetime,
-    store_item: Event | Todo,
+    store_item: Event | Todo | Journal,
     partial_update: dict[str, Any],
     pending_update: dict[str, Any],
     *,

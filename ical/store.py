@@ -57,8 +57,9 @@ from ._store_recur import (
 )
 from .calendar import Calendar
 from .event import Event
-from .exceptions import EventStoreError, StoreError, TodoStoreError
+from .exceptions import EventStoreError, JournalStoreError, StoreError, TodoStoreError
 from ._iter_rrule import as_rrule, rule_is_expandable
+from .journal import Journal
 from .list import todo_list_view
 from .timezone import Timezone
 from .todo import Todo, TodoStatus
@@ -71,12 +72,14 @@ _LOGGER = logging.getLogger(__name__)
 __all__ = [
     "EventStore",
     "EventStoreError",
+    "JournalStore",
+    "JournalStoreError",
     "TodoStore",
     "TodoStoreError",
     "StoreError",
 ]
 
-_T = TypeVar("_T", bound="Event | Todo")
+_T = TypeVar("_T", bound="Event | Todo | Journal")
 
 
 @dataclass(frozen=True)
@@ -156,8 +159,8 @@ def _inherit_this_and_future_override(
 
 
 def _base_update(
-    store_item: Event | Todo,
-    item: Event | Todo,
+    store_item: Event | Todo | Journal,
+    item: Event | Todo | Journal,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build (partial_update, update) with common revision metadata and field fixes."""
     # Extract live field values via model_fields_set rather than model_dump()
@@ -190,11 +193,18 @@ def _base_update(
             update["completed"] = None
     # RFC 5545 §3.6.1 / §3.6.2: DTEND/DUE and DURATION are mutually exclusive.
     # Switching from one to the other via a partial edit clears the old field.
-    end_field = "due" if isinstance(store_item, Todo) else "dtend"
-    if partial_update.get("duration") is not None and end_field not in partial_update:
-        update[end_field] = None
-    elif partial_update.get(end_field) is not None and "duration" not in partial_update:
-        update["duration"] = None
+    if not isinstance(store_item, Journal):
+        end_field = "due" if isinstance(store_item, Todo) else "dtend"
+        if (
+            partial_update.get("duration") is not None
+            and end_field not in partial_update
+        ):
+            update[end_field] = None
+        elif (
+            partial_update.get(end_field) is not None
+            and "duration" not in partial_update
+        ):
+            update["duration"] = None
     return partial_update, update
 
 
@@ -1103,6 +1113,24 @@ class EventStore(GenericStore[Event]):
             calendar.events,
             calendar.timezones,
             EventStoreError,
+            dtstamp_fn,
+            tzinfo=None,
+        )
+
+
+class JournalStore(GenericStore[Journal]):
+    """A journal store manages the lifecycle of journal entries on a Calendar."""
+
+    def __init__(
+        self,
+        calendar: Calendar,
+        dtstamp_fn: Callable[[], datetime.datetime] | None = None,
+    ):
+        """Initialize the JournalStore."""
+        super().__init__(
+            calendar.journal,
+            calendar.timezones,
+            JournalStoreError,
             dtstamp_fn,
             tzinfo=None,
         )
