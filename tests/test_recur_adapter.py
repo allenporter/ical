@@ -406,6 +406,57 @@ def test_dst_fallback_fold_exclusion(excluded_fold: int, kept_fold: int) -> None
     assert kept[0].fold == kept_fold
 
 
+def test_floating_recurrence_id_excludes_only_fold0() -> None:
+    """A floating RECURRENCE-ID matches fold=0 only per RFC 5545 §3.3.5."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    fold0 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=0)
+    fold1 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
+
+    kept = list(
+        FilteredRecurrenceIterable([fold0, fold1], [RecurrenceId("20261101T013000")])
+    )
+    assert kept == [fold1]
+    assert isinstance(kept[0], datetime.datetime)
+    assert kept[0].fold == 1
+
+
+def test_floating_and_utc_recurrence_ids_target_distinct_folds() -> None:
+    """Skipping floating match on fold=1 still checks UTC instant overrides."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    fold0 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=0)
+    fold1 = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
+
+    kept = list(
+        FilteredRecurrenceIterable(
+            [fold0, fold1],
+            [RecurrenceId("20261101T013000"), RecurrenceId("20261101T063000Z")],
+        )
+    )
+    assert kept == []
+
+
+def test_floating_recurrence_id_timeline_across_dst_fallback() -> None:
+    """Floating RECURRENCE-ID on timeline_tz replaces fold=0 and keeps fold=1."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    calendar = _ics_cal(
+        "fallback-floating-rid",
+        "SUMMARY:Hourly\n"
+        "DTSTART;TZID=America/New_York:20261101T003000\n"
+        "DTEND;TZID=America/New_York:20261101T010000\n"
+        "RRULE:FREQ=HOURLY;COUNT=4",
+        "SUMMARY:Edited\n"
+        "RECURRENCE-ID:20261101T013000\n"
+        "DTSTART;TZID=America/New_York:20261101T013000\n"
+        "DTEND;TZID=America/New_York:20261101T020000",
+    )
+    assert [(ev.start.isoformat(), ev.summary) for ev in calendar.timeline_tz(ny)] == [
+        ("2026-11-01T00:30:00-04:00", "Hourly"),
+        ("2026-11-01T01:30:00-04:00", "Edited"),
+        ("2026-11-01T01:30:00-05:00", "Hourly"),
+        ("2026-11-01T02:30:00-05:00", "Hourly"),
+    ]
+
+
 def test_boundary_overflow_recurrence_id_does_not_crash() -> None:
     """Boundary RECURRENCE-IDs that overflow UTC conversion do not crash."""
     timeline = _timeline(

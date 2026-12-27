@@ -321,6 +321,16 @@ def _get_cached_ruleset(
         return cached
 
 
+def _anchor_floating(
+    dt: datetime.datetime | datetime.date,
+    tzinfo: datetime.tzinfo,
+) -> datetime.datetime | datetime.date:
+    """Anchor a floating datetime to `tzinfo` with fold=0 per RFC 5545 §3.3.5."""
+    if isinstance(dt, datetime.datetime) and dt.tzinfo is None:
+        return dt.replace(tzinfo=tzinfo, fold=0)
+    return dt
+
+
 def _all_aware(
     dates: Sequence[datetime.datetime | datetime.date],
 ) -> TypeGuard[Sequence[datetime.datetime]]:
@@ -437,6 +447,11 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
             # DTSTART is the first instance of the recurrence set (RFC 5545
             # 3.8.5.2). Put it first so it keeps its zone on an RDATE tie.
             dates.insert(0, self._dtstart)
+        exdates = self._exdate
+        if is_aware(self._dtstart) and self._dtstart.tzinfo is not None:
+            tzinfo = self._dtstart.tzinfo
+            dates = [_anchor_floating(d, tzinfo) for d in dates]
+            exdates = [_anchor_floating(d, tzinfo) for d in exdates]
         if isinstance(self._dtstart, datetime.datetime):
             dates = [resolve_dst_gap(d) for d in dates]
 
@@ -448,12 +463,12 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
                 or any(isinstance(r, _UtcToZoneIterable) for r in self._rrule)
             )
             and _all_aware(dates)
-            and _all_aware(self._exdate)
+            and _all_aware(exdates)
         ):
             return _InstantMergedRuleset(
                 [self._converter(rule) for rule in self._rrule],
                 dates,
-                self._exdate,
+                exdates,
             )
 
         ruleset = rrule.rruleset()
@@ -461,7 +476,7 @@ class RulesetIterable(SeekableIterable[datetime.datetime | datetime.date]):
             ruleset.rrule(self._converter(rule))  # ty: ignore[invalid-argument-type]
         for rdate in dates:
             ruleset.rdate(self._defloat(rdate))  # ty: ignore[invalid-argument-type]
-        for exdate in self._exdate:
+        for exdate in exdates:
             ruleset.exdate(self._defloat(exdate))  # ty: ignore[invalid-argument-type]
         return ruleset
 
