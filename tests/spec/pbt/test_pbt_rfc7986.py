@@ -22,14 +22,9 @@ from ical.journal import Journal
 from ical.todo import Todo
 from ical.types import Conference, Display, Feature, Image
 
-from ..checks.harness import ALL_INVARIANTS
+from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
-
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_CAL_META_REFRESH = _INV_BY_ID["I-W-015"]
-_INV_IMAGE_DISPLAY = _INV_BY_ID["I-W-016"]
-_INV_CONFERENCE_LABEL = _INV_BY_ID["I-W-017"]
 
 _CRLF = EncodeOptions(crlf=True)
 
@@ -361,9 +356,9 @@ def test_pbt_rfc7986_ics_roundtrip_and_wire_invariants(ics_before: str) -> None:
     ics_after = IcsCalendarStream.calendar_to_ics(cal1, options=_CRLF)
 
     pair = WirePair(ics_before=ics_before, ics_after=ics_after)
-    assert not run_wire_check(_INV_CAL_META_REFRESH, pair)
-    assert not run_wire_check(_INV_IMAGE_DISPLAY, pair)
-    assert not run_wire_check(_INV_CONFERENCE_LABEL, pair)
+    assert not run_wire_check(get_invariant("I-W-015"), pair)
+    assert not run_wire_check(get_invariant("I-W-016"), pair)
+    assert not run_wire_check(get_invariant("I-W-017"), pair)
 
     # Re-parsing the serialized output preserves all RFC 7986 properties.
     cal2 = IcsCalendarStream.calendar_from_ics(ics_after)
@@ -488,9 +483,9 @@ def test_pbt_rfc7986_python_model_serialization_wire_invariants(
 
     ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
     pair = WirePair(ics_after=ics_after)
-    assert not run_wire_check(_INV_CAL_META_REFRESH, pair)
-    assert not run_wire_check(_INV_IMAGE_DISPLAY, pair)
-    assert not run_wire_check(_INV_CONFERENCE_LABEL, pair)
+    assert not run_wire_check(get_invariant("I-W-015"), pair)
+    assert not run_wire_check(get_invariant("I-W-016"), pair)
+    assert not run_wire_check(get_invariant("I-W-017"), pair)
 
     reparsed = IcsCalendarStream.calendar_from_ics(ics_after)
     assert reparsed.uid == cal_uid

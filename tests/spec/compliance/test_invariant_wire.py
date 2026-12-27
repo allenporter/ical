@@ -14,63 +14,24 @@ Applies the first-class `WIRE` invariants across:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 import zoneinfo
 
 import pytest
 
 from ical.calendar import Calendar
-from ical.calendar_stream import EncodeOptions, IcsCalendarStream
-from ical.compat import CompatOptions, with_compat_options
+from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 from ical.timezone import Timezone
 
-from ..checks.harness import ALL_INVARIANTS
-from ..checks.registry import run_wire_check
-from ..checks.wire import WirePair
-
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_WIRE_ABNF = _INV_BY_ID["I-W-001"]
-_INV_PARAMS_PRESERVED = _INV_BY_ID["I-W-002"]
-_INV_ROUNDTRIP_IDEMPOTENT = _INV_BY_ID["I-W-003"]
-_INV_TEXT_ESCAPING = _INV_BY_ID["I-W-004"]
-_INV_CALENDAR_NESTING = _INV_BY_ID["I-W-005"]
-_INV_VTIMEZONE_VALID = _INV_BY_ID["I-W-007"]
-_INV_VALARM_VALID = _INV_BY_ID["I-W-008"]
-_INV_VFREEBUSY_VALID = _INV_BY_ID["I-W-009"]
-_INV_RFC6868_CARET = _INV_BY_ID["I-W-011"]
-_INV_VLOCATION_VALID = _INV_BY_ID["I-W-012"]
-
-
-def _wrap_component(component: str, body_lines: list[str], extra: str = "") -> str:
-    body = "\r\n".join(body_lines)
-    return (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        f"BEGIN:{component}\r\n"
-        "UID:wire-matrix-1\r\n"
-        "DTSTAMP:20250501T090000Z\r\n"
-        f"{body}\r\n"
-        f"{extra}"
-        f"END:{component}\r\n"
-        "END:VCALENDAR\r\n"
-    )
-
-
-def _wrap_vevent(lines: list[str], extra: str = "") -> str:
-    return _wrap_component(
-        "VEVENT",
-        ["DTSTART:20250501T090000Z", "DTEND:20250501T100000Z", *lines],
-        extra=extra,
-    )
-
-
-def _wrap_vevent_date(lines: list[str]) -> str:
-    return _wrap_component(
-        "VEVENT",
-        ["DTSTART;VALUE=DATE:20250501", "DTEND;VALUE=DATE:20250502", *lines],
-    )
+from .builders import (
+    wrap_component as _wrap_component,
+    wrap_vevent as _wrap_vevent,
+    wrap_vevent_date as _wrap_vevent_date,
+)
+from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
+from ..checks.harness import get_invariant
 
 
 # Spec-derived RFC 5545 / RFC 7986 component x property x parameter matrix.
@@ -270,14 +231,14 @@ _MATRIX_PARAMS = [pytest.param(ics, id=case_id) for case_id, ics in _PARAM_MATRI
 
 @pytest.mark.spec_invariant("I-W-002")
 @pytest.mark.parametrize("ics_in", _MATRIX_PARAMS)
-def test_wire_invariant_param_matrix_conservation(ics_in: str) -> None:
+def test_wire_invariant_param_matrix_conservation(
+    ics_in: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """I-W-002: RFC 5545 / 7986 property parameters survive ICS round-trip."""
-    cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
-    errors = run_wire_check(
-        _INV_PARAMS_PRESERVED,
-        WirePair(ics_before=ics_in, ics_after=ics_out),
-    )
+    _cal, ics_out = ics_roundtrip(ics_in)
+    errors = wire_check("I-W-002", ics_before=ics_in, ics_after=ics_out)
     assert not errors, errors
 
 
@@ -286,16 +247,15 @@ def test_wire_invariant_param_matrix_conservation(ics_in: str) -> None:
     "ics_in",
     [pytest.param(ics, id=case_id) for case_id, ics in _PARAM_MATRIX_CASES],
 )
-def test_wire_invariant_param_matrix_idempotent(ics_in: str) -> None:
+def test_wire_invariant_param_matrix_idempotent(
+    ics_in: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """I-W-003: Second ICS round-trip is idempotent across the entire parameter matrix."""
-    cal1 = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics1 = IcsCalendarStream.calendar_to_ics(cal1)
-    cal2 = IcsCalendarStream.calendar_from_ics(ics1)
-    ics2 = IcsCalendarStream.calendar_to_ics(cal2)
-    errors = run_wire_check(
-        _INV_ROUNDTRIP_IDEMPOTENT,
-        WirePair(ics_before=ics1, ics_after=ics2),
-    )
+    _cal1, ics1 = ics_roundtrip(ics_in)
+    _cal2, ics2 = ics_roundtrip(ics1)
+    errors = wire_check("I-W-003", ics_before=ics1, ics_after=ics2)
     assert not errors, errors
 
 
@@ -371,19 +331,21 @@ _TEXT_ESCAPE_CASES: list[tuple[str, str]] = [
     "ics_in",
     [pytest.param(ics, id=case_id) for case_id, ics in _TEXT_ESCAPE_CASES],
 )
-def test_wire_invariant_text_escaping_matrix(ics_in: str) -> None:
+def test_wire_invariant_text_escaping_matrix(
+    ics_in: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """I-W-004: TEXT escaping and logical unescaped values survive ICS round-trip."""
-    cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
-    errors = run_wire_check(
-        _INV_TEXT_ESCAPING,
-        WirePair(ics_before=ics_in, ics_after=ics_out),
-    )
+    _cal, ics_out = ics_roundtrip(ics_in)
+    errors = wire_check("I-W-004", ics_before=ics_in, ics_after=ics_out)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-007")
-def test_wire_invariant_from_tzif_all_iana_zones_vtimezone_valid() -> None:
+def test_wire_invariant_from_tzif_all_iana_zones_vtimezone_valid(
+    wire_check: WireCheckFn,
+) -> None:
     """I-W-007: Every loadable IANA zone generated via Timezone.from_tzif satisfies RFC 5545 §3.6.5."""
     failures: list[tuple[str, list[str]]] = []
     tested = 0
@@ -392,8 +354,8 @@ def test_wire_invariant_from_tzif_all_iana_zones_vtimezone_valid() -> None:
             continue
         cal = Calendar()
         cal.timezones.append(Timezone.from_tzif(tz_key))
-        ics_out = IcsCalendarStream.calendar_to_ics(cal)
-        errors = run_wire_check(_INV_VTIMEZONE_VALID, WirePair(ics_after=ics_out))
+        ics_out = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+        errors = wire_check("I-W-007", ics_after=ics_out)
         tested += 1
         if errors:
             failures.append((tz_key, errors))
@@ -517,18 +479,21 @@ _VALARM_MATRIX_CASES: list[tuple[str, str]] = [
     "ics_in",
     [pytest.param(ics, id=case_id) for case_id, ics in _VALARM_MATRIX_CASES],
 )
-def test_wire_invariant_valarm_matrix_valid(ics_in: str) -> None:
+def test_wire_invariant_valarm_matrix_valid(
+    ics_in: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """I-W-008: Round-tripped VALARM matrix satisfies RFC 5545 §3.6.6 / §3.8.6.3."""
-    cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal)
-    errors = run_wire_check(_INV_VALARM_VALID, WirePair(ics_after=ics_out))
+    _cal, ics_out = ics_roundtrip(ics_in)
+    errors = wire_check("I-W-008", ics_after=ics_out)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-009")
 @pytest.mark.parametrize(
     "example",
-    [pytest.param(ex, id=ex.name) for ex in _INV_VFREEBUSY_VALID.negative_examples],
+    [pytest.param(ex, id=ex.name) for ex in get_invariant("I-W-009").negative_examples],
 )
 def test_wire_invariant_vfreebusy_rejects_negative_examples(example: Any) -> None:
     """I-W-009: Production ICS parser rejects every VFREEBUSY negative example."""
@@ -606,13 +571,14 @@ _RFC6868_MATRIX_CASES: list[tuple[str, str]] = [
     "ics_in",
     [pytest.param(ics, id=case_id) for case_id, ics in _RFC6868_MATRIX_CASES],
 )
-def test_wire_invariant_rfc6868_caret_roundtrip(ics_in: str) -> None:
+def test_wire_invariant_rfc6868_caret_roundtrip(
+    ics_in: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """I-W-011: RFC 6868 ^n/^'/^^ escapes and unknown ^X pass-through survive round-trip."""
-    cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    errors = run_wire_check(
-        _INV_RFC6868_CARET, WirePair(ics_before=ics_in, ics_after=ics_out)
-    )
+    _cal, ics_out = ics_roundtrip(ics_in)
+    errors = wire_check("I-W-011", ics_before=ics_in, ics_after=ics_out)
     assert not errors, errors
 
 
@@ -644,7 +610,11 @@ def test_wire_invariant_rfc6868_rejects_unescaped_wire_inputs(bad_ics: str) -> N
     "I-W-001", "I-W-002", "I-W-003", "I-W-004", "I-W-005", "I-W-011", "I-W-012"
 )
 @pytest.mark.parametrize("parent", ["VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"])
-def test_wire_invariants_vlocation_roundtrip(parent: str) -> None:
+def test_wire_invariants_vlocation_roundtrip(
+    parent: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """I-W-001..005, I-W-011, and I-W-012 hold for VLOCATION inside every supported parent."""
     ics_in = _wrap_component(
         parent,
@@ -665,20 +635,13 @@ def test_wire_invariants_vlocation_roundtrip(parent: str) -> None:
             "END:VLOCATION\r\n"
         ),
     )
-    cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    pair = WirePair(ics_before=ics_in, ics_after=ics_out)
-    for inv in (
-        _INV_WIRE_ABNF,
-        _INV_PARAMS_PRESERVED,
-        _INV_ROUNDTRIP_IDEMPOTENT,
-        _INV_TEXT_ESCAPING,
-        _INV_CALENDAR_NESTING,
-        _INV_RFC6868_CARET,
-        _INV_VLOCATION_VALID,
-    ):
-        errors = run_wire_check(inv, pair)
-        assert not errors, f"{parent} {inv.id}: {errors}"
+    _cal, ics_out = ics_roundtrip(ics_in)
+    errors = wire_check(
+        ("I-W-001", "I-W-002", "I-W-003", "I-W-004", "I-W-005", "I-W-011", "I-W-012"),
+        ics_before=ics_in,
+        ics_after=ics_out,
+    )
+    assert not errors, f"{parent}: {errors}"
 
 
 @pytest.mark.spec_invariant("I-W-012")
@@ -761,7 +724,10 @@ def test_wire_invariant_vlocation_rejects_invalid_inputs(bad_ics: str) -> None:
 
 
 @pytest.mark.spec_invariant("I-W-001", "I-W-002", "I-W-003", "I-W-004", "I-W-005")
-def test_wire_invariants_strict_top_level_x_comp_roundtrip() -> None:
+def test_wire_invariants_strict_top_level_x_comp_roundtrip(
+    strict_parse: Callable[[str], Calendar],
+    wire_check: WireCheckFn,
+) -> None:
     """I-W-001..005: CompatOptions.strict() accepts top-level RFC 5545 §3.6 x-comp and round-trips."""
     ics_in = (
         "BEGIN:VCALENDAR\r\n"
@@ -777,19 +743,14 @@ def test_wire_invariants_strict_top_level_x_comp_roundtrip() -> None:
         "END:X-CUSTOM\r\n"
         "END:VCALENDAR\r\n"
     )
-    with with_compat_options(CompatOptions.strict()):
-        cal = IcsCalendarStream.calendar_from_ics(ics_in)
-    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    pair = WirePair(ics_before=ics_in, ics_after=ics_out)
-    for inv in (
-        _INV_WIRE_ABNF,
-        _INV_PARAMS_PRESERVED,
-        _INV_ROUNDTRIP_IDEMPOTENT,
-        _INV_TEXT_ESCAPING,
-        _INV_CALENDAR_NESTING,
-    ):
-        errors = run_wire_check(inv, pair)
-        assert not errors, f"{inv.id}: {errors}"
+    cal = strict_parse(ics_in)
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check(
+        ("I-W-001", "I-W-002", "I-W-003", "I-W-004", "I-W-005"),
+        ics_before=ics_in,
+        ics_after=ics_out,
+    )
+    assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-005")
@@ -818,14 +779,15 @@ def test_wire_invariants_strict_top_level_x_comp_roundtrip() -> None:
         ),
     ],
 )
-def test_wire_invariant_i_w_005_strict_rejects_invalid_inputs(bad_ics: str) -> None:
+def test_wire_invariant_i_w_005_strict_rejects_invalid_inputs(
+    bad_ics: str,
+    strict_parse: Callable[[str], Calendar],
+    wire_check: WireCheckFn,
+) -> None:
     """I-W-005: CompatOptions.strict() rejects VERSION violations and core components in x-comp."""
-    assert run_wire_check(_INV_CALENDAR_NESTING, WirePair(ics_after=bad_ics))
-    with (
-        pytest.raises(CalendarParseError),
-        with_compat_options(CompatOptions.strict()),
-    ):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
+    assert wire_check("I-W-005", ics_after=bad_ics)
+    with pytest.raises(CalendarParseError):
+        strict_parse(bad_ics)
 
 
 @pytest.mark.spec_invariant("I-K-006")
@@ -882,10 +844,8 @@ def test_wire_invariant_i_w_005_strict_rejects_invalid_inputs(bad_ics: str) -> N
 )
 def test_calendar_invariant_i_k_006_strict_rejects_invalid_wire_inputs(
     bad_ics: str,
+    strict_parse: Callable[[str], Calendar],
 ) -> None:
     """I-K-006: CompatOptions.strict() rejects VTIMEZONE/TZID violations on wire parse."""
-    with (
-        pytest.raises(CalendarParseError),
-        with_compat_options(CompatOptions.strict()),
-    ):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
+    with pytest.raises(CalendarParseError):
+        strict_parse(bad_ics)

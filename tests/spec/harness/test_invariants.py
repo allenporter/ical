@@ -15,9 +15,22 @@ from typing import Any
 
 import pytest
 
-from ..checks.common import Transition
-from ..checks.harness import ALL_INVARIANTS, CheckedStore, check_scenario_vectors
-from ..checks.registry import REGISTRY_SCOPES, check_transition, run_example
+from ..checks.common import CheckContext, Transition
+from ..checks.harness import (
+    ALL_INVARIANTS,
+    CheckedStore,
+    check_scenario_vectors,
+    get_invariant,
+)
+from ..checks.registry import (
+    REGISTRY_SCOPES,
+    check_transition,
+    run_example,
+    run_state_check,
+    run_transition_check,
+    run_wire_check,
+)
+from ..checks.wire import WirePair
 from ..checks.schema import InvariantExample, SpecInvariant, verify_invariants
 from ..checks.timeline import expand_occurrences
 from ..ical_bridge import ICAL_POLICY
@@ -71,6 +84,20 @@ def test_invariant_definitions_verify() -> None:
     assert ALL_INVARIANTS
     assert {inv.check for inv in ALL_INVARIANTS} == set(REGISTRY_SCOPES)
     assert not verify_invariants(ALL_INVARIANTS, REGISTRY_SCOPES)
+
+
+def test_registry_runners_reject_scope_mismatch_and_support_id_lookup() -> None:
+    """Single-invariant runners raise ValueError on scope mismatch and get_invariant resolves IDs."""
+    assert get_invariant("I-W-001").id == "I-W-001"
+    with pytest.raises(KeyError):
+        get_invariant("I-DOES-NOT-EXIST")
+
+    with pytest.raises(ValueError, match="WIRE scope"):
+        run_wire_check(get_invariant("I-C-001"), WirePair(ics_after=""))
+    with pytest.raises(ValueError, match="COMPONENT or CALENDAR scope"):
+        run_state_check(get_invariant("I-W-001"), [], CheckContext())
+    with pytest.raises(ValueError, match="TRANSITION scope"):
+        run_transition_check(get_invariant("I-W-001"), Transition([], {}, [], False))
 
 
 @pytest.mark.parametrize(("inv", "example"), _examples(positive=True))

@@ -18,14 +18,13 @@ import pytest
 from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.util import to_utc
 
-from ..checks.harness import ALL_INVARIANTS
+from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
-
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_RSCALE_SKIP = _INV_BY_ID["I-W-022"]
-_INV_BOUNDARY_EXPANSION = _INV_BY_ID["I-W-023"]
-_INV_CLDR_COMPAT_ITIP = _INV_BY_ID["I-W-024"]
+from ..compliance.builders import (
+    materialize_event_dates_ics as _materialize_event_dates_ics,
+    wrap_component,
+)
 
 _CRLF = EncodeOptions(crlf=True)
 
@@ -68,43 +67,13 @@ def _format_dtstart_line(case: _RscaleCase) -> str:
 
 
 def _build_ics(case: _RscaleCase, *, uid: str = "rscale-pbt-1") -> str:
-    dtstart_line = _format_dtstart_line(case)
-    return (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//SpecPBT//EN\r\n"
-        "CALSCALE:GREGORIAN\r\n"
-        "BEGIN:VEVENT\r\n"
-        f"UID:{uid}\r\n"
-        "DTSTAMP:20250101T000000Z\r\n"
-        f"{dtstart_line}\r\n"
-        f"RRULE:{case.rrule_str}\r\n"
-        "SUMMARY:RSCALE PBT\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    return wrap_component(
+        "VEVENT",
+        [_format_dtstart_line(case), f"RRULE:{case.rrule_str}", "SUMMARY:RSCALE PBT"],
+        uid=uid,
+        dtstamp="20250101T000000Z",
+        cal_lines=["CALSCALE:GREGORIAN"],
     )
-
-
-def _materialize_event_dates_ics(uid: str, dates: list[datetime.date]) -> str:
-    """Serialize expanded dates as materialized VEVENTs for I-W-023 verification."""
-    lines = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//SpecPBT//EN",
-        "CALSCALE:GREGORIAN",
-    ]
-    for dt in dates:
-        lines.extend(
-            [
-                "BEGIN:VEVENT",
-                f"UID:{uid}",
-                "DTSTAMP:20250101T000000Z",
-                f"DTSTART;VALUE=DATE:{dt.strftime('%Y%m%d')}",
-                "END:VEVENT",
-            ]
-        )
-    lines.append("END:VCALENDAR")
-    return "\r\n".join(lines) + "\r\n"
 
 
 def _occurrence_sort_key(
@@ -252,9 +221,9 @@ def test_pbt_rscale_wire_roundtrip_and_invariants(case: _RscaleCase) -> None:
     ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
 
     pair = WirePair(ics_before=ics_before, ics_after=ics_after)
-    assert not run_wire_check(_INV_RSCALE_SKIP, pair)
-    assert not run_wire_check(_INV_BOUNDARY_EXPANSION, pair)
-    assert not run_wire_check(_INV_CLDR_COMPAT_ITIP, pair)
+    assert not run_wire_check(get_invariant("I-W-022"), pair)
+    assert not run_wire_check(get_invariant("I-W-023"), pair)
+    assert not run_wire_check(get_invariant("I-W-024"), pair)
 
     # Second round-trip is stable on the parsed Recur model.
     cal2 = IcsCalendarStream.calendar_from_ics(ics_after)
@@ -313,7 +282,7 @@ def test_pbt_rscale_expansion_monotonicity_bounds_and_gregorian_oracle(
             [s for s in starts if isinstance(s, datetime.date)],
         )
         errors = run_wire_check(
-            _INV_BOUNDARY_EXPANSION,
+            get_invariant("I-W-023"),
             WirePair(ics_before=ics_before, ics_after=materialized),
         )
         assert not errors, errors
@@ -436,7 +405,7 @@ def test_pbt_rscale_cldr_alias_equivalence(
 
     alias_after = IcsCalendarStream.calendar_to_ics(cal_alias, options=_CRLF)
     errors = run_wire_check(
-        _INV_CLDR_COMPAT_ITIP,
+        get_invariant("I-W-024"),
         WirePair(ics_before=alias_ics, ics_after=alias_after),
     )
     assert not errors, errors

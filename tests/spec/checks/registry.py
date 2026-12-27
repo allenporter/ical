@@ -40,6 +40,8 @@ REGISTRY_SCOPES: dict[str, InvariantScope] = {
     **dict.fromkeys(ALGEBRAIC_CHECKS, InvariantScope.ALGEBRAIC),
 }
 
+_STATE_SCOPES = (InvariantScope.COMPONENT, InvariantScope.CALENDAR)
+
 __all__ = [
     "ALGEBRAIC_CHECKS",
     "ALGEBRAIC_INVARIANTS",
@@ -62,20 +64,28 @@ def run_state_check(
         return [e for comp in items(components) for e in check(comp, ctx)]
     if inv.scope == InvariantScope.CALENDAR:
         return CALENDAR_CHECKS[inv.check](components, ctx)
-    return []
+    raise ValueError(
+        f"run_state_check requires COMPONENT or CALENDAR scope, "
+        f"got {inv.id} ({inv.scope.value})"
+    )
 
 
 def run_transition_check(inv: SpecInvariant, transition: Transition) -> list[str]:
     """Apply one TRANSITION invariant to a transition."""
     if inv.scope != InvariantScope.TRANSITION:
-        return []
+        raise ValueError(
+            f"run_transition_check requires TRANSITION scope, "
+            f"got {inv.id} ({inv.scope.value})"
+        )
     return TRANSITION_CHECKS[inv.check](transition)
 
 
 def run_wire_check(inv: SpecInvariant, pair: WirePair) -> list[str]:
     """Apply one WIRE invariant to a raw ICS or TZif wire pair."""
     if inv.scope != InvariantScope.WIRE:
-        return []
+        raise ValueError(
+            f"run_wire_check requires WIRE scope, got {inv.id} ({inv.scope.value})"
+        )
     return ALL_WIRE_CHECKS[inv.check](pair)
 
 
@@ -91,7 +101,8 @@ def check_state(
     return [
         f"[{inv.id}] {err}"
         for inv in invariants
-        if not vector or inv.applies_to_scenario_vectors
+        if inv.scope in _STATE_SCOPES
+        and (not vector or inv.applies_to_scenario_vectors)
         for err in run_state_check(inv, components, eff_ctx)
     ]
 
@@ -103,6 +114,7 @@ def check_transition(
     return [
         f"[{inv.id}] {err}"
         for inv in invariants
+        if inv.scope == InvariantScope.TRANSITION
         for err in run_transition_check(inv, transition)
     ]
 

@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from ical.calendar import Calendar
-from ical.calendar_stream import IcsCalendarStream
+from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.exceptions import CalendarParseError
 from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty
@@ -30,7 +30,9 @@ from ical.timezone import (
 from ical.types import Recur, UtcOffset
 from ical.tzif.timezoneinfo import TimezoneInfoError
 
-from ..checks.wire import WirePair, wire_vtimezone_internal_validity
+from ..checks.harness import get_invariant
+from ..checks.registry import run_wire_check
+from ..checks.wire import WirePair
 
 # Four diverse DST zones:
 # - America/New_York: Northern Hemisphere, 1h shift (EST -05 / EDT -04)
@@ -111,6 +113,7 @@ def _custom_timezone(tz_id: str = "X-Spec/Custom-Zone") -> Timezone:
     )
 
 
+@pytest.mark.spec_invariant("I-W-007")
 @pytest.mark.parametrize(
     ("zone_name", "winter", "summer", "spring_gap", "fall_fold"),
     _DST_ZONE_CASES,
@@ -130,10 +133,8 @@ def test_from_tzinfo_produces_valid_vtimezone_and_matches_zoneinfo_wall_times(
 
     assert tz.tz_id == zone_name
     cal = Calendar(timezones=[tz])
-    ics = IcsCalendarStream.calendar_to_ics(cal)
-    assert (
-        wire_vtimezone_internal_validity(WirePair(ics_before=ics, ics_after=ics)) == []
-    )
+    ics = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    assert run_wire_check(get_invariant("I-W-007"), WirePair(ics_after=ics)) == []
 
     sample_wall_times = (
         winter,

@@ -13,57 +13,26 @@ import datetime
 import pytest
 
 from ical.calendar import Calendar
-from ical.calendar_stream import EncodeOptions, IcsCalendarStream
+from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.journal import Journal
 from ical.todo import Todo
 from ical.types.relation import RelatedTo, RelationshipType
 
-from ..checks.harness import ALL_INVARIANTS
-from ..checks.registry import run_wire_check
-from ..checks.wire import WirePair
-
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_RELATED_TO_RELTYPE = _INV_BY_ID["I-W-021"]
-
-_CRLF = EncodeOptions(crlf=True)
+from .builders import wrap_component, wrap_vevent
+from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
 
 
 def _component_ics(component_kind: str, related_to_line: str) -> str:
     """Build a minimal valid VCALENDAR wrapping a single component with RELATED-TO."""
     if component_kind == "VEVENT":
-        body = (
-            "BEGIN:VEVENT\r\n"
-            "UID:evt-9253-1\r\n"
-            "DTSTAMP:20250501T080000Z\r\n"
-            "DTSTART:20250501T090000Z\r\n"
-            "DTEND:20250501T100000Z\r\n"
-            f"{related_to_line}\r\n"
-            "END:VEVENT\r\n"
+        return wrap_vevent(
+            [related_to_line], uid="evt-9253-1", dtstamp="20250501T080000Z"
         )
-    elif component_kind == "VTODO":
-        body = (
-            "BEGIN:VTODO\r\n"
-            "UID:todo-9253-1\r\n"
-            "DTSTAMP:20250501T080000Z\r\n"
-            f"{related_to_line}\r\n"
-            "END:VTODO\r\n"
-        )
-    else:
-        body = (
-            "BEGIN:VJOURNAL\r\n"
-            "UID:jour-9253-1\r\n"
-            "DTSTAMP:20250501T080000Z\r\n"
-            f"{related_to_line}\r\n"
-            "END:VJOURNAL\r\n"
-        )
-    return (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        f"{body}"
-        "END:VCALENDAR\r\n"
+    uid = "todo-9253-1" if component_kind == "VTODO" else "jour-9253-1"
+    return wrap_component(
+        component_kind, [related_to_line], uid=uid, dtstamp="20250501T080000Z"
     )
 
 
@@ -76,44 +45,17 @@ def _component_related_to(cal: Calendar, component_kind: str) -> list[RelatedTo]
     return cal.journal[0].related_to
 
 
-def _roundtrip(ics: str) -> tuple[Calendar, str]:
-    cal = IcsCalendarStream.calendar_from_ics(ics)
-    return cal, IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-
-
 @pytest.mark.spec_invariant("I-W-021")
 @pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
 @pytest.mark.parametrize(
     "reltype",
     [
+        # RFC 9253 §4 temporal RELTYPEs
         pytest.param("FINISHTOSTART", id="finishtostart"),
         pytest.param("FINISHTOFINISH", id="finishtofinish"),
         pytest.param("STARTTOFINISH", id="starttofinish"),
         pytest.param("STARTTOSTART", id="starttostart"),
-    ],
-)
-def test_rfc9253_temporal_reltypes_roundtrip(component_kind: str, reltype: str) -> None:
-    """RFC 9253 §4: Temporal RELTYPE values round-trip cleanly across VEVENT, VTODO, and VJOURNAL."""
-    ics_before = _component_ics(
-        component_kind, f"RELATED-TO;RELTYPE={reltype}:successor-uid-1"
-    )
-    cal, ics_after = _roundtrip(ics_before)
-    rels = _component_related_to(cal, component_kind)
-    assert len(rels) == 1
-    assert rels[0].uid == "successor-uid-1"
-    assert str(rels[0].reltype) == reltype
-
-    errors = run_wire_check(
-        _INV_RELATED_TO_RELTYPE, WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
-    assert not errors, errors
-
-
-@pytest.mark.spec_invariant("I-W-021")
-@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
-@pytest.mark.parametrize(
-    "reltype",
-    [
+        # RFC 9253 §5 additional RELTYPEs
         pytest.param("DEPENDS-ON", id="depends-on"),
         pytest.param("REFID", id="refid"),
         pytest.param("CONCEPT", id="concept"),
@@ -122,22 +64,23 @@ def test_rfc9253_temporal_reltypes_roundtrip(component_kind: str, reltype: str) 
         pytest.param("X-CUSTOM-REL", id="x-name"),
     ],
 )
-def test_rfc9253_additional_reltypes_roundtrip(
-    component_kind: str, reltype: str
+def test_rfc9253_reltypes_roundtrip(
+    component_kind: str,
+    reltype: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
 ) -> None:
-    """RFC 9253 §5: Additional RELTYPE values round-trip cleanly across VEVENT, VTODO, and VJOURNAL."""
+    """RFC 9253 §4/§5: Temporal and additional RELTYPE values round-trip cleanly across components."""
     ics_before = _component_ics(
         component_kind, f"RELATED-TO;RELTYPE={reltype}:target-uid-1"
     )
-    cal, ics_after = _roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     rels = _component_related_to(cal, component_kind)
     assert len(rels) == 1
     assert rels[0].uid == "target-uid-1"
     assert str(rels[0].reltype) == reltype
 
-    errors = run_wire_check(
-        _INV_RELATED_TO_RELTYPE, WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    errors = wire_check("I-W-021", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
@@ -168,22 +111,24 @@ def test_rfc9253_hierarchical_reltypes_default_uid_roundtrip(
     component_kind: str,
     related_line: str,
     expected_reltype: RelationshipType,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
 ) -> None:
     """RFC 9253 §9.1: Hierarchical RELTYPEs with default UID value type round-trip cleanly."""
     ics_before = _component_ics(component_kind, related_line)
-    cal, ics_after = _roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     rels = _component_related_to(cal, component_kind)
     assert len(rels) == 1
     assert rels[0].reltype == expected_reltype
 
-    errors = run_wire_check(
-        _INV_RELATED_TO_RELTYPE, WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    errors = wire_check("I-W-021", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-021")
-def test_rfc9253_python_constructed_related_to_serializes_valid_wire() -> None:
+def test_rfc9253_python_constructed_related_to_serializes_valid_wire(
+    wire_check: WireCheckFn,
+) -> None:
     """Passing control: Python-constructed RelatedTo across VEVENT, VTODO, and VJOURNAL satisfies I-W-021."""
     cal = Calendar(
         events=[
@@ -217,8 +162,8 @@ def test_rfc9253_python_constructed_related_to_serializes_valid_wire() -> None:
             )
         ],
     )
-    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    errors = run_wire_check(_INV_RELATED_TO_RELTYPE, WirePair(ics_after=ics_after))
+    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check("I-W-021", ics_after=ics_after)
     assert not errors, errors
 
 
@@ -254,10 +199,11 @@ def test_rfc9253_python_constructed_related_to_serializes_valid_wire() -> None:
 )
 def test_rfc9253_hierarchical_reltype_rejects_non_uid_value_type(
     related_line: str,
+    wire_check: WireCheckFn,
 ) -> None:
     """RFC 9253 §9.1: Non-UID value types on PARENT/CHILD/SIBLING violate I-W-021 and are rejected."""
     ics = _component_ics("VTODO", related_line)
-    assert run_wire_check(_INV_RELATED_TO_RELTYPE, WirePair(ics_after=ics))
+    assert wire_check("I-W-021", ics_after=ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
@@ -291,16 +237,16 @@ def test_rfc9253_hierarchical_reltype_rejects_non_uid_value_type(
 def test_rfc9253_hierarchical_reltype_accepts_explicit_value_uid(
     related_line: str,
     expected_reltype: RelationshipType,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
 ) -> None:
     """RFC 9253 §9.1: Explicit VALUE=UID with PARENT/CHILD/SIBLING MUST parse and round-trip."""
     ics_before = _component_ics("VTODO", related_line)
-    assert not run_wire_check(_INV_RELATED_TO_RELTYPE, WirePair(ics_after=ics_before))
+    assert not wire_check("I-W-021", ics_after=ics_before)
 
-    cal, ics_after = _roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     assert len(cal.todos[0].related_to) == 1
     assert cal.todos[0].related_to[0].reltype == expected_reltype
 
-    errors = run_wire_check(
-        _INV_RELATED_TO_RELTYPE, WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    errors = wire_check("I-W-021", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors

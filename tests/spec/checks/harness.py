@@ -29,7 +29,13 @@ from ..oracle.policy import PolicyConfig, StoreError
 from ..oracle.store import ReferenceStore
 
 ALL_INVARIANTS: list[SpecInvariant] = [*load_invariants(), *ALGEBRAIC_INVARIANTS]
+_INVARIANTS_BY_ID: dict[str, SpecInvariant] = {inv.id: inv for inv in ALL_INVARIANTS}
 _SIMPLE_OPS = {"add": "add", "add_todo": "add", "edit": "edit", "delete": "delete"}
+
+
+def get_invariant(inv_id: str) -> SpecInvariant:
+    """Look up a loaded SpecInvariant by its ID (e.g. `'I-W-002'`)."""
+    return _INVARIANTS_BY_ID[inv_id]
 
 
 class StoreBackend(Protocol):

@@ -12,48 +12,16 @@ import datetime
 
 import pytest
 
-from ical.calendar import Calendar
-from ical.calendar_stream import EncodeOptions, IcsCalendarStream
+from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 
-from ..checks.harness import ALL_INVARIANTS
-from ..checks.registry import run_wire_check
-from ..checks.wire import WirePair
+from .builders import (
+    materialize_event_dates_ics as _materialize_event_dates_ics,
+    wrap_component,
+)
+from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
 
-_INV_BY_ID = {inv.id: inv for inv in ALL_INVARIANTS}
-_INV_RSCALE_SKIP = _INV_BY_ID["I-W-022"]
-_INV_BOUNDARY_EXPANSION = _INV_BY_ID["I-W-023"]
-_INV_CLDR_COMPAT_ITIP = _INV_BY_ID["I-W-024"]
-
-_CRLF = EncodeOptions(crlf=True)
 _XFAIL_REASON = "RFC 7529 not yet implemented (#988)"
-
-
-def _roundtrip(ics: str) -> tuple[Calendar, str]:
-    cal = IcsCalendarStream.calendar_from_ics(ics)
-    return cal, IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-
-
-def _materialize_event_dates_ics(uid: str, dates: list[datetime.date]) -> str:
-    """Serialize expanded timeline dates as materialized VEVENTs for I-W-023/I-W-024."""
-    lines = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//Spec//EN",
-        "CALSCALE:GREGORIAN",
-    ]
-    for dt in dates:
-        lines.extend(
-            [
-                "BEGIN:VEVENT",
-                f"UID:{uid}",
-                "DTSTAMP:20250101T000000Z",
-                f"DTSTART;VALUE=DATE:{dt.strftime('%Y%m%d')}",
-                "END:VEVENT",
-            ]
-        )
-    lines.append("END:VCALENDAR")
-    return "\r\n".join(lines) + "\r\n"
 
 
 # ---------------------------------------------------------------------------
@@ -62,7 +30,10 @@ def _materialize_event_dates_ics(uid: str, dates: list[datetime.date]) -> str:
 
 
 @pytest.mark.spec_invariant("I-W-022")
-def test_rfc7529_plain_gregorian_rrule_without_rscale_control() -> None:
+def test_rfc7529_plain_gregorian_rrule_without_rscale_control(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """Passing control: plain Gregorian RRULE on VEVENT, VTODO, and VTIMEZONE expands cleanly."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
@@ -93,15 +64,13 @@ def test_rfc7529_plain_gregorian_rrule_without_rscale_control() -> None:
         "END:VTODO\r\n"
         "END:VCALENDAR\r\n"
     )
-    cal, ics_after = _roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     assert [ev.start for ev in cal.timeline] == [
         datetime.date(2012, 2, 29),
         datetime.date(2016, 2, 29),
         datetime.date(2020, 2, 29),
     ]
-    errors = run_wire_check(
-        _INV_RSCALE_SKIP, WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    errors = wire_check("I-W-022", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
@@ -115,85 +84,69 @@ def test_rfc7529_plain_gregorian_rrule_without_rscale_control() -> None:
 )
 def test_rfc7529_rejects_leap_and_extended_bymonth_without_rscale_control(
     rrule: str,
+    wire_check: WireCheckFn,
 ) -> None:
     """Passing control: BYMONTH=5L and BYMONTH=13 without RSCALE are rejected."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:bad-no-rscale\r\n"
-        "DTSTAMP:20250101T000000Z\r\n"
-        "DTSTART;VALUE=DATE:20140208\r\n"
-        f"RRULE:{rrule}\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_component(
+        "VEVENT",
+        ["DTSTART;VALUE=DATE:20140208", f"RRULE:{rrule}"],
+        uid="bad-no-rscale",
+        dtstamp="20250101T000000Z",
     )
-    assert run_wire_check(_INV_RSCALE_SKIP, WirePair(ics_after=ics))
+    assert wire_check("I-W-022", ics_after=ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
 
 @pytest.mark.spec_invariant("I-W-022")
-def test_rfc7529_rejects_skip_without_rscale() -> None:
+def test_rfc7529_rejects_skip_without_rscale(wire_check: WireCheckFn) -> None:
     """RFC 7529 §4: SKIP MUST NOT be present unless RSCALE is present."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:skip-no-rscale\r\n"
-        "DTSTAMP:20250101T000000Z\r\n"
-        "DTSTART;VALUE=DATE:20120229\r\n"
-        "RRULE:FREQ=YEARLY;SKIP=FORWARD\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_component(
+        "VEVENT",
+        ["DTSTART;VALUE=DATE:20120229", "RRULE:FREQ=YEARLY;SKIP=FORWARD"],
+        uid="skip-no-rscale",
+        dtstamp="20250101T000000Z",
     )
-    assert run_wire_check(_INV_RSCALE_SKIP, WirePair(ics_after=ics))
+    assert wire_check("I-W-022", ics_after=ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
 
 @pytest.mark.spec_invariant("I-W-022")
-def test_rfc7529_rejects_invalid_skip_value() -> None:
+def test_rfc7529_rejects_invalid_skip_value(wire_check: WireCheckFn) -> None:
     """RFC 7529 §4: SKIP only permits OMIT, BACKWARD, or FORWARD."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:skip-invalid\r\n"
-        "DTSTAMP:20250101T000000Z\r\n"
-        "DTSTART;VALUE=DATE:20120229\r\n"
-        "RRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=NEAREST\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_component(
+        "VEVENT",
+        [
+            "DTSTART;VALUE=DATE:20120229",
+            "RRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=NEAREST",
+        ],
+        uid="skip-invalid",
+        dtstamp="20250101T000000Z",
     )
-    assert run_wire_check(_INV_RSCALE_SKIP, WirePair(ics_after=ics))
+    assert wire_check("I-W-022", ics_after=ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
 
 @pytest.mark.spec_invariant("I-W-022")
-def test_rfc7529_rscale_and_skip_roundtrip_control() -> None:
+def test_rfc7529_rscale_and_skip_roundtrip_control(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """Passing control: RSCALE=GREGORIAN and SKIP=FORWARD round-trip without loss."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:rscale-rt-1\r\n"
-        "DTSTAMP:20250101T000000Z\r\n"
-        "DTSTART;VALUE=DATE:20120229\r\n"
-        "RRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD;COUNT=4\r\n"
-        "SUMMARY:Leap Day Forward\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_component(
+        "VEVENT",
+        [
+            "DTSTART;VALUE=DATE:20120229",
+            "RRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=FORWARD;COUNT=4",
+            "SUMMARY:Leap Day Forward",
+        ],
+        uid="rscale-rt-1",
+        dtstamp="20250101T000000Z",
     )
-    _, ics_after = _roundtrip(ics_before)
-    errors = run_wire_check(
-        _INV_RSCALE_SKIP, WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-022", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
@@ -216,26 +169,21 @@ def test_rfc7529_rscale_and_skip_roundtrip_control() -> None:
     ],
 )
 def test_rfc7529_leap_month_and_extended_bymonth_with_rscale(
-    uid: str, dtstart: str, rrule: str
+    uid: str,
+    dtstart: str,
+    rrule: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
 ) -> None:
     """RFC 7529 §4/§4.2: BYMONTH=5L and BYMONTH=13 parse and round-trip when RSCALE is present."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        f"UID:{uid}\r\n"
-        "DTSTAMP:20250101T000000Z\r\n"
-        f"DTSTART;VALUE=DATE:{dtstart}\r\n"
-        f"RRULE:{rrule}\r\n"
-        "SUMMARY:Extended RSCALE\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_component(
+        "VEVENT",
+        [f"DTSTART;VALUE=DATE:{dtstart}", f"RRULE:{rrule}", "SUMMARY:Extended RSCALE"],
+        uid=uid,
+        dtstamp="20250101T000000Z",
     )
-    _, ics_after = _roundtrip(ics_before)
-    errors = run_wire_check(
-        _INV_RSCALE_SKIP, WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-022", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
@@ -245,7 +193,10 @@ def test_rfc7529_leap_month_and_extended_bymonth_with_rscale(
 
 
 @pytest.mark.spec_invariant("I-W-023")
-def test_rfc7529_plain_gregorian_boundary_and_overrides_control() -> None:
+def test_rfc7529_plain_gregorian_boundary_and_overrides_control(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """Passing control: Gregorian DTSTART/UNTIL/RDATE/EXDATE/RECURRENCE-ID satisfy I-W-023."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
@@ -270,16 +221,14 @@ def test_rfc7529_plain_gregorian_boundary_and_overrides_control() -> None:
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
-    cal, ics_after = _roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     assert [ev.start for ev in cal.timeline] == [
         datetime.date(2025, 5, 1),
         datetime.date(2025, 5, 3),
         datetime.date(2025, 5, 4),
         datetime.date(2025, 5, 6),
     ]
-    errors = run_wire_check(
-        _INV_BOUNDARY_EXPANSION, WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    errors = wire_check("I-W-023", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
@@ -349,20 +298,14 @@ def test_rfc7529_golden_recurrence_expansion_vectors(
     dtstart: str,
     rrule: str,
     expected: list[datetime.date],
+    wire_check: WireCheckFn,
 ) -> None:
     """RFC 7529 §4.3.1-§4.3.4 golden recurrence expansion vectors."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        f"UID:{uid}\r\n"
-        "DTSTAMP:20250101T000000Z\r\n"
-        f"DTSTART;VALUE=DATE:{dtstart}\r\n"
-        f"RRULE:{rrule}\r\n"
-        "SUMMARY:Golden Vector\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_component(
+        "VEVENT",
+        [f"DTSTART;VALUE=DATE:{dtstart}", f"RRULE:{rrule}", "SUMMARY:Golden Vector"],
+        uid=uid,
+        dtstamp="20250101T000000Z",
     )
     cal = IcsCalendarStream.calendar_from_ics(ics_before)
     actual = [ev.start for ev in cal.timeline]
@@ -370,27 +313,22 @@ def test_rfc7529_golden_recurrence_expansion_vectors(
     materialized = _materialize_event_dates_ics(
         uid, [d if isinstance(d, datetime.date) else d.date() for d in actual]
     )
-    errors = run_wire_check(
-        _INV_BOUNDARY_EXPANSION, WirePair(ics_before=ics_before, ics_after=materialized)
-    )
+    errors = wire_check("I-W-023", ics_before=ics_before, ics_after=materialized)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-023")
-def test_rfc7529_skip_backward_applied_before_byday() -> None:
+def test_rfc7529_skip_backward_applied_before_byday(wire_check: WireCheckFn) -> None:
     """RFC 7529 §4.1: SKIP=BACKWARD resolves Feb 31 -> Feb 28 before BYDAY=FR filters."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:skip-order-live\r\n"
-        "DTSTAMP:20250101T000000Z\r\n"
-        "DTSTART;VALUE=DATE:20250131\r\n"
-        "RRULE:RSCALE=GREGORIAN;FREQ=MONTHLY;BYMONTHDAY=31;SKIP=BACKWARD;BYDAY=FR;COUNT=2\r\n"
-        "SUMMARY:Skip Order\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_component(
+        "VEVENT",
+        [
+            "DTSTART;VALUE=DATE:20250131",
+            "RRULE:RSCALE=GREGORIAN;FREQ=MONTHLY;BYMONTHDAY=31;SKIP=BACKWARD;BYDAY=FR;COUNT=2",
+            "SUMMARY:Skip Order",
+        ],
+        uid="skip-order-live",
+        dtstamp="20250101T000000Z",
     )
     cal = IcsCalendarStream.calendar_from_ics(ics_before)
     actual = [ev.start for ev in cal.timeline]
@@ -399,28 +337,23 @@ def test_rfc7529_skip_backward_applied_before_byday() -> None:
         "skip-order-live",
         [d if isinstance(d, datetime.date) else d.date() for d in actual],
     )
-    errors = run_wire_check(
-        _INV_BOUNDARY_EXPANSION, WirePair(ics_before=ics_before, ics_after=materialized)
-    )
+    errors = wire_check("I-W-023", ics_before=ics_before, ics_after=materialized)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-023")
-def test_rfc7529_datetime_gregorian_skip_backward() -> None:
+def test_rfc7529_datetime_gregorian_skip_backward(wire_check: WireCheckFn) -> None:
     """RFC 7529 §4/§4.1: UTC DATE-TIME VEVENT with RSCALE=GREGORIAN;SKIP=BACKWARD preserves time."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:dt-skip-back\r\n"
-        "DTSTAMP:20250101T000000Z\r\n"
-        "DTSTART:20120229T090000Z\r\n"
-        "DTEND:20120229T100000Z\r\n"
-        "RRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=BACKWARD;COUNT=3\r\n"
-        "SUMMARY:Leap UTC\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_component(
+        "VEVENT",
+        [
+            "DTSTART:20120229T090000Z",
+            "DTEND:20120229T100000Z",
+            "RRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=BACKWARD;COUNT=3",
+            "SUMMARY:Leap UTC",
+        ],
+        uid="dt-skip-back",
+        dtstamp="20250101T000000Z",
     )
     cal = IcsCalendarStream.calendar_from_ics(ics_before)
     actual = [ev.start for ev in cal.timeline]
@@ -433,9 +366,7 @@ def test_rfc7529_datetime_gregorian_skip_backward() -> None:
         "dt-skip-back",
         [d.date() if isinstance(d, datetime.datetime) else d for d in actual],
     )
-    errors = run_wire_check(
-        _INV_BOUNDARY_EXPANSION, WirePair(ics_before=ics_before, ics_after=materialized)
-    )
+    errors = wire_check("I-W-023", ics_before=ics_before, ics_after=materialized)
     assert not errors, errors
 
 
@@ -455,7 +386,11 @@ def test_rfc7529_datetime_gregorian_skip_backward() -> None:
         ),
     ],
 )
-def test_rfc7529_itip_request_status_codes_roundtrip_control(status_line: str) -> None:
+def test_rfc7529_itip_request_status_codes_roundtrip_control(
+    status_line: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """Passing control: iTIP REPLY carrying REQUEST-STATUS 3.1/2.8 round-trips and satisfies I-W-024."""
     request_ics = (
         "BEGIN:VCALENDAR\r\n"
@@ -484,15 +419,16 @@ def test_rfc7529_itip_request_status_codes_roundtrip_control(status_line: str) -
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
-    _, reply_after = _roundtrip(reply_ics)
-    errors = run_wire_check(
-        _INV_CLDR_COMPAT_ITIP, WirePair(ics_before=request_ics, ics_after=reply_after)
-    )
+    _, reply_after = ics_roundtrip(reply_ics)
+    errors = wire_check("I-W-024", ics_before=request_ics, ics_after=reply_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-024")
-def test_rfc7529_itip_request_status_2_10_roundtrip() -> None:
+def test_rfc7529_itip_request_status_2_10_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7529 §7: iTIP REPLY carrying REQUEST-STATUS 2.10 MUST preserve '2.10' (not '2.1')."""
     request_ics = (
         "BEGIN:VCALENDAR\r\n"
@@ -521,53 +457,43 @@ def test_rfc7529_itip_request_status_2_10_roundtrip() -> None:
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
-    _, reply_after = _roundtrip(reply_ics)
-    errors = run_wire_check(
-        _INV_CLDR_COMPAT_ITIP, WirePair(ics_before=request_ics, ics_after=reply_after)
-    )
+    _, reply_after = ics_roundtrip(reply_ics)
+    errors = wire_check("I-W-024", ics_before=request_ics, ics_after=reply_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-024")
-def test_rfc7529_rejects_cldr_underscore_rscale() -> None:
+def test_rfc7529_rejects_cldr_underscore_rscale(wire_check: WireCheckFn) -> None:
     """RFC 7529 §5: CLDR calendar system names never contain '_'."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:cldr-underscore\r\n"
-        "DTSTAMP:20250101T000000Z\r\n"
-        "DTSTART;VALUE=DATE:20250101\r\n"
-        "RRULE:RSCALE=ISLAMIC_CIVIL;FREQ=YEARLY\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_component(
+        "VEVENT",
+        ["DTSTART;VALUE=DATE:20250101", "RRULE:RSCALE=ISLAMIC_CIVIL;FREQ=YEARLY"],
+        uid="cldr-underscore",
+        dtstamp="20250101T000000Z",
     )
-    assert run_wire_check(_INV_CLDR_COMPAT_ITIP, WirePair(ics_after=ics))
+    assert wire_check("I-W-024", ics_after=ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 
 
 @pytest.mark.spec_invariant("I-W-024")
-def test_rfc7529_cldr_deprecated_alias_islamicc() -> None:
+def test_rfc7529_cldr_deprecated_alias_islamicc(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7529 §5: Deprecated CLDR alias ISLAMICC resolves equivalently to ISLAMIC-CIVIL."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:islamicc-alias\r\n"
-        "DTSTAMP:20250101T000000Z\r\n"
-        "DTSTART;VALUE=DATE:20250301\r\n"
-        "RRULE:RSCALE=ISLAMICC;FREQ=YEARLY;COUNT=2\r\n"
-        "SUMMARY:Ramadan Start\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_component(
+        "VEVENT",
+        [
+            "DTSTART;VALUE=DATE:20250301",
+            "RRULE:RSCALE=ISLAMICC;FREQ=YEARLY;COUNT=2",
+            "SUMMARY:Ramadan Start",
+        ],
+        uid="islamicc-alias",
+        dtstamp="20250101T000000Z",
     )
-    cal, ics_after = _roundtrip(ics_before)
-    errors = run_wire_check(
-        _INV_CLDR_COMPAT_ITIP, WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-024", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
     # An Islamic lunar year is ~354 days, never a 365-day Gregorian year.
     starts = [ev.start for ev in cal.timeline]
@@ -577,7 +503,9 @@ def test_rfc7529_cldr_deprecated_alias_islamicc() -> None:
 
 @pytest.mark.spec_invariant("I-W-024")
 @pytest.mark.xfail(strict=True, reason=_XFAIL_REASON)
-def test_rfc7529_unsupported_rscale_rejected_with_same_uid_overrides() -> None:
+def test_rfc7529_unsupported_rscale_rejected_with_same_uid_overrides(
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7529 §6: Unsupported RSCALE must not silently expand as Gregorian and must reject same-UID overrides."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
@@ -612,13 +540,9 @@ def test_rfc7529_unsupported_rscale_rejected_with_same_uid_overrides() -> None:
         "unsup-series-1",
         [d.date() if isinstance(d, datetime.datetime) else d for d in starts],
     )
-    errors = run_wire_check(
-        _INV_CLDR_COMPAT_ITIP, WirePair(ics_before=ics_before, ics_after=materialized)
-    )
+    errors = wire_check("I-W-024", ics_before=ics_before, ics_after=materialized)
     assert not errors, errors
-    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
-    wire_errors = run_wire_check(
-        _INV_CLDR_COMPAT_ITIP, WirePair(ics_before=ics_before, ics_after=ics_after)
-    )
+    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    wire_errors = wire_check("I-W-024", ics_before=ics_before, ics_after=ics_after)
     assert not wire_errors, wire_errors
     assert all(ev.uid != "unsup-series-1" for ev in cal.events)
