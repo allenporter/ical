@@ -684,3 +684,18 @@ def test_engine_week_start(week_start: str, expected: list[str]) -> None:
         HebrewCalendar(),
     )
     assert [value.isoformat() for value in dates] == expected
+
+
+def test_rscale_yearly_seek_matches_full_scan() -> None:
+    """Unbounded YEARLY RSCALE iter_from jumps directly to the target year."""
+    rule = RuleIterable(
+        Recur.from_rrule("RSCALE=HEBREW;FREQ=YEARLY;INTERVAL=2").freq,
+        datetime.date(1920, 1, 1),
+        interval=2,
+        until=datetime.date(2030, 1, 1),
+        calendar_system=HebrewCalendar(),
+    )
+    cutoff = datetime.date(2020, 1, 1)
+    expected = [d for d in rule if isinstance(d, datetime.date) and d >= cutoff]
+    assert list(rule.iter_from(cutoff)) == expected
+    assert len(expected) == 6

@@ -612,7 +612,7 @@ class RuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
         past_bounds = False
         need_key = self._until_key is not None or self._calendar_system is not None
         period_stream = (
-            self._iter_rscale_periods(self._calendar_system)
+            self._iter_rscale_periods(self._calendar_system, cutoff_key)
             if self._calendar_system is not None
             else self._iter_gregorian_periods(step)
         )
@@ -1010,7 +1010,9 @@ class RuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
     # ------------------------------------------------------------------
 
     def _iter_rscale_periods(
-        self, system: CalendarSystem
+        self,
+        system: CalendarSystem,
+        cutoff_key: datetime.date | datetime.datetime | None = None,
     ) -> Iterator[Sequence[datetime.date | datetime.datetime]]:
         """Yield candidate lists for YEARLY, MONTHLY, WEEKLY, or DAILY RSCALE rules."""
         if self._freq in (Frequency.WEEKLY, Frequency.DAILY):
@@ -1027,6 +1029,19 @@ class RuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
         )
         empty, max_empty = 0, _MAX_EMPTY_PERIODS_BY_FREQ[self._freq]
         year = seed.year
+        if (
+            self._freq is Frequency.YEARLY
+            and self._count is None
+            and cutoff_key is not None
+        ):
+            target_date = (
+                cutoff_key.date()
+                if isinstance(cutoff_key, datetime.datetime)
+                else cutoff_key
+            )
+            target_year = system.to_calendar(target_date).year - 1
+            if target_year > year:
+                year += ((target_year - year) // self._interval) * self._interval
         available = system.months(year)
         month_idx = (
             available.index(seed.month) if self._freq is Frequency.MONTHLY else 0
