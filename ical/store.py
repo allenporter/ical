@@ -95,6 +95,22 @@ class _SplitFuturePlan(Generic[_T]):
     split_norm: datetime.datetime
 
 
+@dataclass(frozen=True)
+class _SingleInstanceTarget(Generic[_T]):
+    """Resolved base item and active THISANDFUTURE context for a single-instance edit."""
+
+    base_item: _T
+    slot: datetime.datetime | datetime.date | None
+    taf_at_boundary: _T | None
+    taf_shift_fn: (
+        Callable[
+            [datetime.datetime | datetime.date],
+            datetime.datetime | datetime.date,
+        ]
+        | None
+    )
+
+
 class _DeleteAction(Enum):
     """Non-update actions when planning a store deletion."""
 
@@ -208,6 +224,47 @@ def _base_update(
         ):
             update["duration"] = None
     return partial_update, update
+
+
+def _build_single_instance_update(
+    store_item: _T,
+    item: _T,
+    recurrence_id: str,
+    target: _SingleInstanceTarget[_T],
+) -> dict[str, Any]:
+    """Build the update dictionary for a Range.NONE single-instance edit."""
+    base_item = target.base_item
+    partial_update, update = _base_update(base_item, item)
+    if base_item is not store_item:
+        # Keep master's created fallback when the override omits CREATED, and
+        # never let SEQUENCE regress below either the master or the override.
+        update["created"] = (
+            base_item.created or store_item.created or store_item.dtstamp
+        )
+        update["sequence"] = max(store_item.sequence or 0, base_item.sequence or 0) + 1
+    if target.slot is not None or store_item.recurrence_id is not None:
+        # Single-instance overrides never carry recurrence properties.
+        update["rrule"] = None
+        update["rdate"] = []
+        update["exdate"] = []
+    if target.slot is not None:
+        effective_slot = (
+            target.taf_shift_fn(target.slot)
+            if target.taf_shift_fn is not None
+            else target.slot
+        )
+        update["uid"] = store_item.uid
+        update["recurrence_id"] = aligned_recurrence_id(
+            recurrence_id, store_item.dtstart
+        )
+        dtstart = partial_update.get("dtstart") or effective_slot
+        update["dtstart"] = dtstart
+        update.update(shift_end_or_due(base_item, dtstart, partial_update))
+    elif partial_update.get("dtstart") is not None:
+        update.update(
+            shift_end_or_due(store_item, partial_update["dtstart"], partial_update)
+        )
+    return update
 
 
 class GenericStore(Generic[_T]):
@@ -381,31 +438,9 @@ class GenericStore(Generic[_T]):
                 pending_updates.append((idx, store_item, plan))
 
         if is_taf_delete and recurrence_id is not None:
-            # Collect all purged future overrides before checking survivors so
-            # every truncated master sees the full post-delete override set.
-            master_indices: set[int] = set()
-            for idx, store_item, _ in pending_updates:
-                if store_item.recurrence_id is None and store_item.dtstart is not None:
-                    master_indices.add(idx)
-                    split_norm = _split_norm(store_item.dtstart, recurrence_id)
-                    remove_indices.update(
-                        ov_idx
-                        for ov_idx, _ in self._future_overrides(
-                            uid, store_item.dtstart, split_norm
-                        )
-                    )
-            pending_updates = [
-                (
-                    idx,
-                    store_item,
-                    self._keep_recurring_for_surviving_overrides(
-                        store_item, update, remove_indices
-                    )
-                    if idx in master_indices
-                    else update,
-                )
-                for idx, store_item, update in pending_updates
-            ]
+            remove_indices, pending_updates = self._apply_taf_delete_overrides(
+                uid, recurrence_id, remove_indices, pending_updates
+            )
 
         replacements = {
             idx: store_item.copy_and_validate(update=update)
@@ -428,6 +463,42 @@ class GenericStore(Generic[_T]):
         if not any(item.uid == uid for item in self._items):
             dropped_tzids.update(self._cascade_delete_children(uid))
         self._prune_timezones(dropped_tzids)
+
+    def _apply_taf_delete_overrides(
+        self,
+        uid: str,
+        recurrence_id: str,
+        remove_indices: set[int],
+        pending_updates: list[tuple[int, _T, dict[str, Any]]],
+    ) -> tuple[set[int], list[tuple[int, _T, dict[str, Any]]]]:
+        """Purge future overrides on a THIS_AND_FUTURE delete and keep surviving masters."""
+        # Collect all purged future overrides before checking survivors so
+        # every truncated master sees the full post-delete override set.
+        updated_removes = set(remove_indices)
+        master_indices: set[int] = set()
+        for idx, store_item, _ in pending_updates:
+            if store_item.recurrence_id is None and store_item.dtstart is not None:
+                master_indices.add(idx)
+                split_norm = _split_norm(store_item.dtstart, recurrence_id)
+                updated_removes.update(
+                    ov_idx
+                    for ov_idx, _ in self._future_overrides(
+                        uid, store_item.dtstart, split_norm
+                    )
+                )
+        updated_pending = [
+            (
+                idx,
+                store_item,
+                self._keep_recurring_for_surviving_overrides(
+                    store_item, update, updated_removes
+                )
+                if idx in master_indices
+                else update,
+            )
+            for idx, store_item, update in pending_updates
+        ]
+        return updated_removes, updated_pending
 
     def _check_instances_editable(self, uid: str, recurrence_id: str | None) -> None:
         """Reject instance-level changes to a series that can't be expanded."""
@@ -760,24 +831,89 @@ class GenericStore(Generic[_T]):
         self._items[store_index] = new_item
         dropped_tzids = item_tzids(store_item)
         if store_item.recurrence_id is None:
-            # First-instance THIS_AND_FUTURE discards all standalone overrides
-            # (matching split DISCARD mode); plain whole-series edits prune only
-            # overrides invalidated by the new master schedule.
-            overrides_to_remove = [
-                other
-                for other in self._items
-                if other is not new_item
+            dropped_tzids.update(
+                self._prune_invalidated_overrides(
+                    new_item, discard_standalone=first_instance_rid is not None
+                )
+            )
+        return dropped_tzids - item_tzids(new_item)
+
+    def _prune_invalidated_overrides(
+        self, new_item: _T, *, discard_standalone: bool
+    ) -> set[str]:
+        """Remove overrides invalidated by a whole-series edit and return their TZIDs."""
+        # First-instance THIS_AND_FUTURE discards all standalone overrides
+        # (matching split DISCARD mode); plain whole-series edits prune only
+        # overrides invalidated by the new master schedule.
+        dropped_tzids: set[str] = set()
+        kept: list[_T] = []
+        for other in self._items:
+            should_drop = (
+                other is not new_item
                 and other.uid == new_item.uid
                 and other.recurrence_id is not None
                 and (
-                    (first_instance_rid is not None and not other.recurring)
+                    (discard_standalone and not other.recurring)
                     or not is_override_valid_for_master(other, new_item)
                 )
-            ]
-            for ov in overrides_to_remove:
-                dropped_tzids.update(item_tzids(ov))
-                self._items.remove(ov)
-        return dropped_tzids - item_tzids(new_item)
+            )
+            if should_drop:
+                dropped_tzids.update(item_tzids(other))
+            else:
+                kept.append(other)
+        self._items[:] = kept
+        return dropped_tzids
+
+    def _validate_single_instance_rrule(self, store_item: _T, item: _T) -> None:
+        """Reject RRULE changes on a single-instance edit."""
+        if not item.rrule:
+            return
+        rrule_changed = (
+            store_item.rrule is None
+            or item.rrule.as_rrule_str() != store_item.rrule.as_rrule_str()
+        )
+        if (store_item.recurring and rrule_changed) or is_non_recurring_override(
+            store_item
+        ):
+            raise self._exc(
+                f"Can't update single instance with rrule (rrule={item.rrule})"
+            )
+
+    def _resolve_single_instance_target(
+        self, store_item: _T, recurrence_id: str
+    ) -> _SingleInstanceTarget[_T]:
+        """Resolve the base item and any active THISANDFUTURE override for an instance."""
+        if not store_item.recurring:
+            return _SingleInstanceTarget(
+                base_item=store_item,
+                slot=None,
+                taf_at_boundary=None,
+                taf_shift_fn=None,
+            )
+        slot = align_recurrence_id_value(recurrence_id, store_item.dtstart)
+        taf = active_this_and_future_override(self._items, store_item, slot)
+        if taf is None:
+            return _SingleInstanceTarget(
+                base_item=store_item,
+                slot=slot,
+                taf_at_boundary=None,
+                taf_shift_fn=None,
+            )
+        base_item, taf_shift_fn = taf
+        taf_at_boundary = (
+            base_item
+            if base_item.recurrence_id is not None
+            and recurrence_id_matches(
+                base_item.recurrence_id, recurrence_id, store_item.dtstart
+            )
+            else None
+        )
+        return _SingleInstanceTarget(
+            base_item=base_item,
+            slot=slot,
+            taf_at_boundary=taf_at_boundary,
+            taf_shift_fn=taf_shift_fn,
+        )
 
     def _edit_single_instance(
         self,
@@ -787,80 +923,22 @@ class GenericStore(Generic[_T]):
         recurrence_id: str,
     ) -> set[str]:
         """Apply a Range.NONE edit: update an override in place or fork a new one."""
-        # Changing the recurrence rule of a single instance in a recurring series
-        # (or on a single-instance override) is not allowed.
-        if item.rrule:
-            rrule_changed = (
-                store_item.rrule is None
-                or item.rrule.as_rrule_str() != store_item.rrule.as_rrule_str()
-            )
-            if (store_item.recurring and rrule_changed) or is_non_recurring_override(
-                store_item
-            ):
-                raise self._exc(
-                    f"Can't update single instance with rrule (rrule={item.rrule})"
-                )
+        self._validate_single_instance_rrule(store_item, item)
+        target = self._resolve_single_instance_target(store_item, recurrence_id)
+        update = _build_single_instance_update(store_item, item, recurrence_id, target)
 
-        base_item = store_item
-        taf_at_boundary: _T | None = None
-        taf_shift_fn: (
-            Callable[
-                [datetime.datetime | datetime.date], datetime.datetime | datetime.date
-            ]
-            | None
-        ) = None
-        slot: datetime.datetime | datetime.date | None = None
-        if store_item.recurring:
-            slot = align_recurrence_id_value(recurrence_id, store_item.dtstart)
-            taf = active_this_and_future_override(self._items, store_item, slot)
-            if taf is not None:
-                base_item, taf_shift_fn = taf
-                if base_item.recurrence_id is not None and recurrence_id_matches(
-                    base_item.recurrence_id, recurrence_id, store_item.dtstart
-                ):
-                    taf_at_boundary = base_item
-
-        partial_update, update = _base_update(base_item, item)
-        if base_item is not store_item:
-            # Keep master's created fallback when the override omits CREATED, and
-            # never let SEQUENCE regress below either the master or the override.
-            update["created"] = (
-                base_item.created or store_item.created or store_item.dtstamp
-            )
-            update["sequence"] = (
-                max(store_item.sequence or 0, base_item.sequence or 0) + 1
-            )
-        if slot is not None or store_item.recurrence_id is not None:
-            # Single-instance overrides never carry recurrence properties.
-            update["rrule"] = None
-            update["rdate"] = []
-            update["exdate"] = []
-        if slot is not None:
-            effective_slot = taf_shift_fn(slot) if taf_shift_fn is not None else slot
-            update["uid"] = store_item.uid
-            update["recurrence_id"] = aligned_recurrence_id(
-                recurrence_id, store_item.dtstart
-            )
-            dtstart = partial_update.get("dtstart") or effective_slot
-            update["dtstart"] = dtstart
-            update.update(shift_end_or_due(base_item, dtstart, partial_update))
-        elif partial_update.get("dtstart") is not None:
-            update.update(
-                shift_end_or_due(store_item, partial_update["dtstart"], partial_update)
-            )
-
-        new_item, new_timezones = self._validate_and_finalize(base_item, update)
+        new_item, new_timezones = self._validate_and_finalize(target.base_item, update)
         # If a RANGE=THISANDFUTURE override sits at this exact boundary, advance
         # its RECURRENCE-ID to the next occurrence (or replace it if none
         # remain) so the calendar never has two components with the same
         # (UID, RECURRENCE-ID) (RFC 5545 / I-K-001).
-        if taf_at_boundary is not None and slot is not None:
+        if target.taf_at_boundary is not None and target.slot is not None:
             return self._advance_this_and_future_override(
                 store_index,
                 store_item,
-                taf_at_boundary,
-                taf_shift_fn,
-                slot,
+                target.taf_at_boundary,
+                target.taf_shift_fn,
+                target.slot,
                 new_item,
                 new_timezones,
             )
