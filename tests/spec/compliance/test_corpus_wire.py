@@ -22,6 +22,7 @@ from ical.event import Event
 
 from .conftest import CRLF_OPTIONS, WireCheckFn
 from ..checked_timeline import CheckedTimeline
+from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
 from ..ical_bridge import format_ical_rid
@@ -231,7 +232,7 @@ def test_wire_invariants_golden_fixtures(
     ics2 = IcsCalendarStream.calendar_to_ics(cal2)
 
     for inv_id, pair in _common_wire_checks(ics_in, ics1, ics_crlf, ics2):
-        errors = run_wire_check(inv_id, pair)
+        errors = run_wire_check(get_invariant(inv_id), pair)
         assert not errors, f"{fixture_path} {inv_id}: {errors}"
 
 
@@ -291,7 +292,7 @@ def test_wire_invariants_compat_fixtures(
         ("I-W-008", WirePair(ics_after=ics1)),
     ]
     for inv_id, pair in checks:
-        errors = run_wire_check(inv_id, pair)
+        errors = run_wire_check(get_invariant(inv_id), pair)
         assert not errors, f"{fixture_path} {inv_id}: {errors}"
 
     expected_tzid_diffs = _COMPAT_REWRITTEN_TZID_ERRORS.get(

@@ -30,6 +30,7 @@ from ical.timezone import (
 from ical.types import Recur, UtcOffset
 from ical.tzif.timezoneinfo import TimezoneInfoError
 
+from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
 
@@ -133,7 +134,7 @@ def test_from_tzinfo_produces_valid_vtimezone_and_matches_zoneinfo_wall_times(
     assert tz.tz_id == zone_name
     cal = Calendar(timezones=[tz])
     ics = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
-    assert run_wire_check("I-W-007", WirePair(ics_after=ics)) == []
+    assert run_wire_check(get_invariant("I-W-007"), WirePair(ics_after=ics)) == []
 
     sample_wall_times = (
         winter,

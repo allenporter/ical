@@ -18,6 +18,7 @@ import pytest
 from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.util import to_utc
 
+from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
 from ..compliance._builders import (
@@ -220,9 +221,9 @@ def test_pbt_rscale_wire_roundtrip_and_invariants(case: _RscaleCase) -> None:
     ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
 
     pair = WirePair(ics_before=ics_before, ics_after=ics_after)
-    assert not run_wire_check("I-W-022", pair)
-    assert not run_wire_check("I-W-023", pair)
-    assert not run_wire_check("I-W-024", pair)
+    assert not run_wire_check(get_invariant("I-W-022"), pair)
+    assert not run_wire_check(get_invariant("I-W-023"), pair)
+    assert not run_wire_check(get_invariant("I-W-024"), pair)
 
     # Second round-trip is stable on the parsed Recur model.
     cal2 = IcsCalendarStream.calendar_from_ics(ics_after)
@@ -281,7 +282,7 @@ def test_pbt_rscale_expansion_monotonicity_bounds_and_gregorian_oracle(
             [s for s in starts if isinstance(s, datetime.date)],
         )
         errors = run_wire_check(
-            "I-W-023",
+            get_invariant("I-W-023"),
             WirePair(ics_before=ics_before, ics_after=materialized),
         )
         assert not errors, errors
@@ -404,7 +405,7 @@ def test_pbt_rscale_cldr_alias_equivalence(
 
     alias_after = IcsCalendarStream.calendar_to_ics(cal_alias, options=_CRLF)
     errors = run_wire_check(
-        "I-W-024",
+        get_invariant("I-W-024"),
         WirePair(ics_before=alias_ics, ics_after=alias_after),
     )
     assert not errors, errors

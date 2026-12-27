@@ -43,6 +43,7 @@ from ..checks.abnf import (
     RFC5545_MAX_LINE_OCTETS,
     parse_contentline_abnf,
 )
+from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
 from ..compliance._builders import normalize_ical_property
@@ -487,7 +488,7 @@ def test_rfc6868_parameter_escaping_roundtrip(values: list[str]) -> None:
         f"{encoded}\r\nEND:VCALENDAR\r\n"
     )
     assert not run_wire_check(
-        "I-W-011", WirePair(ics_before=ics_doc, ics_after=ics_doc)
+        get_invariant("I-W-011"), WirePair(ics_before=ics_doc, ics_after=ics_doc)
     )
 
 

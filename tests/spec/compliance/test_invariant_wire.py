@@ -31,7 +31,7 @@ from ._builders import (
     wrap_vevent_date as _wrap_vevent_date,
 )
 from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
-from ..checks.registry import get_invariant
+from ..checks.harness import get_invariant
 
 
 # Spec-derived RFC 5545 / RFC 7986 component x property x parameter matrix.

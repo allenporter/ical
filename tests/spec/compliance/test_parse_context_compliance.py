@@ -27,6 +27,7 @@ from ical.parse_context import (
 from ical.timezone import IcsTimezoneInfo, Observance, Timezone
 from ical.types import UtcOffset
 
+from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
 
@@ -216,7 +217,7 @@ def test_allow_partial_parse_isolates_invalid_components_and_preserves_invariant
     )
     pair = WirePair(ics_after=serialized)
     for inv_id in ("I-W-005", "I-W-007", "I-W-008"):
-        assert run_wire_check(inv_id, pair) == []
+        assert run_wire_check(get_invariant(inv_id), pair) == []
 
 
 # ---------------------------------------------------------------------------

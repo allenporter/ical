@@ -17,6 +17,7 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.types.duration import Duration, add_duration
 
+from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
 
@@ -176,7 +177,7 @@ def test_rfc5545_duration_passing_controls(
 
     ics_after = _materialize_event_timeline_ics(cal, _NY)
     errors = run_wire_check(
-        "I-W-025", WirePair(ics_before=ics_before, ics_after=ics_after)
+        get_invariant("I-W-025"), WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -215,7 +216,7 @@ def test_rfc5545_all_day_date_duration_control() -> None:
 
     ics_after = _materialize_event_timeline_ics(cal, _NY)
     errors = run_wire_check(
-        "I-W-025", WirePair(ics_before=ics_before, ics_after=ics_after)
+        get_invariant("I-W-025"), WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -238,7 +239,7 @@ def test_rfc5545_vtodo_non_dst_duration_control() -> None:
     cal = IcsCalendarStream.calendar_from_ics(ics_before)
     ics_after = _materialize_todo_timeline_ics(cal, _NY)
     errors = run_wire_check(
-        "I-W-025", WirePair(ics_before=ics_before, ics_after=ics_after)
+        get_invariant("I-W-025"), WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -307,7 +308,7 @@ def test_rfc5545_tzid_nominal_duration_across_dst(
 
     ics_after = _materialize_event_timeline_ics(cal, _NY)
     errors = run_wire_check(
-        "I-W-025", WirePair(ics_before=ics_before, ics_after=ics_after)
+        get_invariant("I-W-025"), WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -330,7 +331,7 @@ def test_rfc5545_vtodo_nominal_p1d_across_spring_forward() -> None:
     cal = IcsCalendarStream.calendar_from_ics(ics_before)
     ics_after = _materialize_todo_timeline_ics(cal, _NY)
     errors = run_wire_check(
-        "I-W-025", WirePair(ics_before=ics_before, ics_after=ics_after)
+        get_invariant("I-W-025"), WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -378,7 +379,7 @@ def test_rfc5545_floating_exact_duration_across_fall_back(
 
     ics_after = _materialize_event_timeline_ics(cal, _NY)
     errors = run_wire_check(
-        "I-W-025", WirePair(ics_before=ics_before, ics_after=ics_after)
+        get_invariant("I-W-025"), WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -423,7 +424,7 @@ def test_rfc5545_rdate_period_duration_across_dst(
     cal = IcsCalendarStream.calendar_from_ics(ics_before)
     ics_after = _materialize_event_timeline_ics(cal, _NY)
     errors = run_wire_check(
-        "I-W-025", WirePair(ics_before=ics_before, ics_after=ics_after)
+        get_invariant("I-W-025"), WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 
@@ -454,7 +455,7 @@ def test_rfc5545_recurring_floating_dtstart_dtend_across_spring_forward() -> Non
 
     ics_after = _materialize_event_timeline_ics(cal, _NY)
     errors = run_wire_check(
-        "I-W-025", WirePair(ics_before=ics_before, ics_after=ics_after)
+        get_invariant("I-W-025"), WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
 

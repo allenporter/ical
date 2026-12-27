@@ -37,7 +37,7 @@ from ..ical_bridge import (
     serialize_ical_calendar,
 )
 from ..checks.common import CheckContext
-from ..checks.harness import ALL_INVARIANTS
+from ..checks.harness import ALL_INVARIANTS, get_invariant
 from ..checks.registry import check_state, run_state_check, run_wire_check
 from ..checks.wire import WirePair
 from ..operation_schema import scenario_operations
@@ -136,11 +136,11 @@ def _wire_invariant_violations(ics1: str, ics2: str) -> list[str]:
     single = WirePair(ics_after=ics1)
     violations: list[str] = []
     for inv_id in _WIRE_PAIR_INVARIANT_IDS:
-        errors = run_wire_check(inv_id, pair)
+        errors = run_wire_check(get_invariant(inv_id), pair)
         if errors:
             violations.append(f"{inv_id}: {errors}")
     for inv_id in _WIRE_SINGLE_INVARIANT_IDS:
-        errors = run_wire_check(inv_id, single)
+        errors = run_wire_check(get_invariant(inv_id), single)
         if errors:
             violations.append(f"{inv_id}: {errors}")
     return violations
@@ -657,8 +657,8 @@ def test_recurrences_align_until_exdate_rdate_with_dtstart(
     comps = _recurrences_to_spec_components(rec)
     ctx = CheckContext()
     errors = [
-        *run_state_check("I-C-007", comps, ctx),
-        *run_state_check("I-C-011", comps, ctx),
+        *run_state_check(get_invariant("I-C-007"), comps, ctx),
+        *run_state_check(get_invariant("I-C-011"), comps, ctx),
     ]
     assert not errors, errors
     assert list(rec.as_rrule())

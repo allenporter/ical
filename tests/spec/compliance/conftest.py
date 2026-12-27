@@ -14,6 +14,7 @@ from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.compat import CompatOptions, enable_compat_mode, with_compat_options
 from ical.store import EventStore, JournalStore, TodoStore
 
+from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
 
@@ -64,11 +65,11 @@ def wire_check() -> WireCheckFn:
     ) -> list[str]:
         pair = WirePair(ics_before=ics_before, ics_after=ics_after)
         if isinstance(inv_ids, str):
-            return run_wire_check(inv_ids, pair)
+            return run_wire_check(get_invariant(inv_ids), pair)
         return [
             f"{inv_id}: {err}"
             for inv_id in inv_ids
-            for err in run_wire_check(inv_id, pair)
+            for err in run_wire_check(get_invariant(inv_id), pair)
         ]
 
     return _check
