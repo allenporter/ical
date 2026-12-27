@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Callable, Iterable, Sequence
+from typing import Generic, TypeVar
 
 from ical.event import Event
 from ical.iter import SortableItemTimeline
@@ -97,28 +98,28 @@ def item_interval(item: Event | Todo, tzinfo: datetime.tzinfo) -> Interval:
     return Interval(_to_utc(item.start, tzinfo), _to_utc(end, tzinfo))
 
 
-def _event_interval(event: Event, tzinfo: datetime.tzinfo) -> Interval:
-    """Convert an event's start/end into a UTC `Interval` independently."""
-    return item_interval(event, tzinfo)
+_ItemT = TypeVar("_ItemT", Event, Todo)
+
+_event_interval = item_interval
 
 
-def _event_id(event: Event, tzinfo: datetime.tzinfo) -> str:
+def _event_id(item: Event | Todo, tzinfo: datetime.tzinfo) -> str:
     """Stable content-based identifier (never depends on list position)."""
-    interval = _event_interval(event, tzinfo)
-    uid = event.uid or ""
-    rid = str(event.recurrence_id) if event.recurrence_id else ""
+    interval = item_interval(item, tzinfo)
+    uid = item.uid or ""
+    rid = str(item.recurrence_id) if item.recurrence_id else ""
     return (
         f"{uid}@{rid}|{interval.start_utc.isoformat()}|"
-        f"{interval.end_utc.isoformat()}|{event.summary or ''}"
+        f"{interval.end_utc.isoformat()}|{item.summary or ''}"
     )
 
 
-class CheckedTimeline:
-    """Wrap a `SortableItemTimeline[Event]` and check half-open invariants on every query."""
+class CheckedTimeline(Generic[_ItemT]):
+    """Wrap a `SortableItemTimeline` and check half-open invariants on every query."""
 
     def __init__(
         self,
-        timeline: SortableItemTimeline[Event],
+        timeline: SortableItemTimeline[_ItemT],
         tzinfo: datetime.tzinfo,
         *,
         horizon_end: datetime.datetime | None = None,
@@ -136,8 +137,8 @@ class CheckedTimeline:
         # Snapshot the raw sorted universe without invoking overlapping/included.
         universe: list[tuple[Interval, str]] = []
         truncated_at: datetime.datetime | None = None
-        for event in timeline:
-            interval = _event_interval(event, tzinfo)
+        for item in timeline:
+            interval = item_interval(item, tzinfo)
             if (
                 self._horizon_end_utc is not None
                 and interval.start_utc > self._horizon_end_utc
@@ -146,7 +147,7 @@ class CheckedTimeline:
             if len(universe) >= max_items:
                 truncated_at = interval.start_utc
                 break
-            universe.append((interval, _event_id(event, tzinfo)))
+            universe.append((interval, _event_id(item, tzinfo)))
 
         # If max_items was hit before horizon_end, shrink horizon strictly before
         # the truncated item's start_utc and drop tied items so universe is exact.
@@ -177,8 +178,8 @@ class CheckedTimeline:
         if self._strict:
             raise AssertionError("\n".join(violations))
 
-    def _ids_for(self, events: Sequence[Event]) -> list[str]:
-        return [_event_id(ev, self._tzinfo) for ev in events]
+    def _ids_for(self, items: Sequence[_ItemT]) -> list[str]:
+        return [_event_id(item, self._tzinfo) for item in items]
 
     def _check_within_horizon(self, bound_utc: datetime.datetime, label: str) -> None:
         if self._horizon_end_utc is not None and bound_utc > self._horizon_end_utc:
@@ -192,11 +193,11 @@ class CheckedTimeline:
         kind: QueryKind,
         query_fn: Callable[
             [datetime.date | datetime.datetime, datetime.date | datetime.datetime],
-            Iterable[Event],
+            Iterable[_ItemT],
         ],
         start: datetime.date | datetime.datetime,
         end: datetime.date | datetime.datetime,
-    ) -> list[Event]:
+    ) -> list[_ItemT]:
         w_start = _to_utc(start, self._tzinfo)
         w_end = _to_utc(end, self._tzinfo)
         self._check_within_horizon(max(w_start, w_end), f"{kind.value} bound")
@@ -212,7 +213,7 @@ class CheckedTimeline:
         self,
         start: datetime.date | datetime.datetime,
         end: datetime.date | datetime.datetime,
-    ) -> list[Event]:
+    ) -> list[_ItemT]:
         """Run `timeline.overlapping` and verify against the clean-room oracle."""
         return self._check_range_query(
             QueryKind.OVERLAPPING, self._timeline.overlapping, start, end
@@ -222,13 +223,13 @@ class CheckedTimeline:
         self,
         start: datetime.date | datetime.datetime,
         end: datetime.date | datetime.datetime,
-    ) -> list[Event]:
+    ) -> list[_ItemT]:
         """Run `timeline.included` and verify against the clean-room oracle."""
         return self._check_range_query(
             QueryKind.INCLUDED, self._timeline.included, start, end
         )
 
-    def on_date(self, day: datetime.date) -> list[Event]:
+    def on_date(self, day: datetime.date) -> list[_ItemT]:
         """Run `timeline.on_date` and verify against `[day, day + 1d)`."""
         w_start = _to_utc(day, self._tzinfo)
         w_end = _to_utc(day + datetime.timedelta(days=1), self._tzinfo)
@@ -245,7 +246,7 @@ class CheckedTimeline:
         )
         return result
 
-    def at_instant(self, instant: datetime.date | datetime.datetime) -> list[Event]:
+    def at_instant(self, instant: datetime.date | datetime.datetime) -> list[_ItemT]:
         """Run `timeline.at_instant` and verify against singleton membership."""
         t_utc = _to_utc(instant, self._tzinfo)
         self._check_within_horizon(t_utc, "at_instant")
@@ -264,18 +265,18 @@ class CheckedTimeline:
     def _check_after_query(
         self,
         kind: QueryKind,
-        query_fn: Callable[[datetime.date | datetime.datetime], Iterable[Event]],
+        query_fn: Callable[[datetime.date | datetime.datetime], Iterable[_ItemT]],
         instant: datetime.date | datetime.datetime,
-    ) -> list[Event]:
+    ) -> list[_ItemT]:
         t_utc = _to_utc(instant, self._tzinfo)
-        result: list[Event] = []
-        for ev in query_fn(instant):
+        result: list[_ItemT] = []
+        for item in query_fn(instant):
             if (
                 self._horizon_end_utc is not None
-                and _event_interval(ev, self._tzinfo).start_utc > self._horizon_end_utc
+                and item_interval(item, self._tzinfo).start_utc > self._horizon_end_utc
             ):
                 break
-            result.append(ev)
+            result.append(item)
         self._record(
             check_timeline_query(
                 self.universe, kind, t_utc, None, self._ids_for(result)
@@ -283,13 +284,13 @@ class CheckedTimeline:
         )
         return result
 
-    def start_after(self, instant: datetime.date | datetime.datetime) -> list[Event]:
+    def start_after(self, instant: datetime.date | datetime.datetime) -> list[_ItemT]:
         """Run `timeline.start_after` (bounded to horizon if set) and verify."""
         return self._check_after_query(
             QueryKind.START_AFTER, self._timeline.start_after, instant
         )
 
-    def active_after(self, instant: datetime.date | datetime.datetime) -> list[Event]:
+    def active_after(self, instant: datetime.date | datetime.datetime) -> list[_ItemT]:
         """Run `timeline.active_after` (bounded to horizon if set) and verify."""
         return self._check_after_query(
             QueryKind.ACTIVE_AFTER, self._timeline.active_after, instant
@@ -299,7 +300,7 @@ class CheckedTimeline:
         self,
         start: datetime.date | datetime.datetime,
         stop: datetime.date | datetime.datetime | None = None,
-    ) -> list[Event]:
+    ) -> list[_ItemT]:
         """Run `materialize_timeline` and verify against the clean-room oracle."""
         w_start = _to_utc(start, self._tzinfo)
         w_end = _to_utc(stop, self._tzinfo) if stop is not None else None
@@ -316,9 +317,9 @@ class CheckedTimeline:
             result = list(mat)
             if self._horizon_end_utc is not None:
                 result = [
-                    ev
-                    for ev in result
-                    if _event_interval(ev, self._tzinfo).start_utc
+                    item
+                    for item in result
+                    if item_interval(item, self._tzinfo).start_utc
                     <= self._horizon_end_utc
                 ]
         self._record(
