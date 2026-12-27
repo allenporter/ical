@@ -25,39 +25,13 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 from ical.timezone import Timezone
 
+from ._builders import (
+    wrap_component as _wrap_component,
+    wrap_vevent as _wrap_vevent,
+    wrap_vevent_date as _wrap_vevent_date,
+)
 from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
 from ..checks.registry import get_invariant
-
-
-def _wrap_component(component: str, body_lines: list[str], extra: str = "") -> str:
-    body = "\r\n".join(body_lines)
-    return (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        f"BEGIN:{component}\r\n"
-        "UID:wire-matrix-1\r\n"
-        "DTSTAMP:20250501T090000Z\r\n"
-        f"{body}\r\n"
-        f"{extra}"
-        f"END:{component}\r\n"
-        "END:VCALENDAR\r\n"
-    )
-
-
-def _wrap_vevent(lines: list[str], extra: str = "") -> str:
-    return _wrap_component(
-        "VEVENT",
-        ["DTSTART:20250501T090000Z", "DTEND:20250501T100000Z", *lines],
-        extra=extra,
-    )
-
-
-def _wrap_vevent_date(lines: list[str]) -> str:
-    return _wrap_component(
-        "VEVENT",
-        ["DTSTART;VALUE=DATE:20250501", "DTEND;VALUE=DATE:20250502", *lines],
-    )
 
 
 # Spec-derived RFC 5545 / RFC 7986 component x property x parameter matrix.

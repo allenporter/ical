@@ -19,6 +19,7 @@ import pytest
 from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 
+from ._builders import wrap_component
 from .conftest import IcsRoundtripFn, WireCheckFn
 
 
@@ -93,16 +94,11 @@ def test_rfc5545_value_types_and_separators_roundtrip(
 )
 def test_rfc5545_freebusy_rejects_invalid_period(period_value: str) -> None:
     """RFC 5545 §3.3.9: FREEBUSY rejects reversed start/end and negative duration periods."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VFREEBUSY\r\n"
-        "UID:fb-invalid-period\r\n"
-        "DTSTAMP:20250501T080000Z\r\n"
-        f"FREEBUSY:{period_value}\r\n"
-        "END:VFREEBUSY\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_component(
+        "VFREEBUSY",
+        [f"FREEBUSY:{period_value}"],
+        uid="fb-invalid-period",
+        dtstamp="20250501T080000Z",
     )
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
@@ -238,18 +234,15 @@ def test_rfc5545_vjournal_multiple_description_roundtrip(
     wire_check: WireCheckFn,
 ) -> None:
     """RFC 5545 §3.8.1.5: VJOURNAL allows multiple DESCRIPTION properties."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VJOURNAL\r\n"
-        "UID:jour-multi-desc\r\n"
-        "DTSTAMP:20250501T080000Z\r\n"
-        "SUMMARY:Multi-part journal\r\n"
-        "DESCRIPTION:First paragraph\r\n"
-        "DESCRIPTION:Second paragraph\r\n"
-        "END:VJOURNAL\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_component(
+        "VJOURNAL",
+        [
+            "SUMMARY:Multi-part journal",
+            "DESCRIPTION:First paragraph",
+            "DESCRIPTION:Second paragraph",
+        ],
+        uid="jour-multi-desc",
+        dtstamp="20250501T080000Z",
     )
     _, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-019", ics_before=ics_before, ics_after=ics_after)
@@ -259,17 +252,11 @@ def test_rfc5545_vjournal_multiple_description_roundtrip(
 @pytest.mark.spec_invariant("I-W-019")
 def test_rfc5545_geo_rejects_out_of_range_coordinates() -> None:
     """RFC 5545 §3.8.1.6: GEO rejects out-of-range latitude/longitude coordinates."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:geo-oob\r\n"
-        "DTSTAMP:20250501T080000Z\r\n"
-        "DTSTART:20250501T090000Z\r\n"
-        "GEO:95.5;-122.0\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_component(
+        "VEVENT",
+        ["DTSTART:20250501T090000Z", "GEO:95.5;-122.0"],
+        uid="geo-oob",
+        dtstamp="20250501T080000Z",
     )
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
@@ -278,16 +265,11 @@ def test_rfc5545_geo_rejects_out_of_range_coordinates() -> None:
 @pytest.mark.spec_invariant("I-W-019")
 def test_rfc5545_vfreebusy_attendee_rejects_forbidden_params() -> None:
     """RFC 5545 §3.8.4.1: ATTENDEE in VFREEBUSY MUST NOT carry ROLE/CN/PARTSTAT/RSVP parameters."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VFREEBUSY\r\n"
-        "UID:fb-bad-att-params\r\n"
-        "DTSTAMP:20250501T080000Z\r\n"
-        'ATTENDEE;ROLE=REQ-PARTICIPANT;CN="Bob":mailto:bob@example.com\r\n'
-        "END:VFREEBUSY\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_component(
+        "VFREEBUSY",
+        ['ATTENDEE;ROLE=REQ-PARTICIPANT;CN="Bob":mailto:bob@example.com'],
+        uid="fb-bad-att-params",
+        dtstamp="20250501T080000Z",
     )
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
@@ -296,23 +278,20 @@ def test_rfc5545_vfreebusy_attendee_rejects_forbidden_params() -> None:
 @pytest.mark.spec_invariant("I-W-019")
 def test_rfc5545_valarm_attendee_rejects_forbidden_params() -> None:
     """RFC 5545 §3.8.4.1: ATTENDEE in VALARM MUST NOT carry PARTSTAT/RSVP/ROLE/CN parameters."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:evt-bad-alarm-att\r\n"
-        "DTSTAMP:20250501T080000Z\r\n"
-        "DTSTART:20250501T090000Z\r\n"
-        "BEGIN:VALARM\r\n"
-        "ACTION:EMAIL\r\n"
-        "TRIGGER:-PT10M\r\n"
-        "SUMMARY:Alert\r\n"
-        "DESCRIPTION:Body\r\n"
-        "ATTENDEE;PARTSTAT=ACCEPTED;RSVP=TRUE:mailto:bob@example.com\r\n"
-        "END:VALARM\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_component(
+        "VEVENT",
+        ["DTSTART:20250501T090000Z"],
+        uid="evt-bad-alarm-att",
+        dtstamp="20250501T080000Z",
+        extra=(
+            "BEGIN:VALARM\r\n"
+            "ACTION:EMAIL\r\n"
+            "TRIGGER:-PT10M\r\n"
+            "SUMMARY:Alert\r\n"
+            "DESCRIPTION:Body\r\n"
+            "ATTENDEE;PARTSTAT=ACCEPTED;RSVP=TRUE:mailto:bob@example.com\r\n"
+            "END:VALARM\r\n"
+        ),
     )
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
@@ -321,18 +300,12 @@ def test_rfc5545_valarm_attendee_rejects_forbidden_params() -> None:
 @pytest.mark.spec_invariant("I-W-019")
 def test_rfc5545_method_publish_rejects_attendee() -> None:
     """RFC 5545 §3.8.4.1: ATTENDEE MUST NOT be specified when publishing (METHOD:PUBLISH)."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "METHOD:PUBLISH\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:pub-bad-att\r\n"
-        "DTSTAMP:20250501T080000Z\r\n"
-        "DTSTART:20250501T090000Z\r\n"
-        "ATTENDEE:mailto:bob@example.com\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_component(
+        "VEVENT",
+        ["DTSTART:20250501T090000Z", "ATTENDEE:mailto:bob@example.com"],
+        uid="pub-bad-att",
+        dtstamp="20250501T080000Z",
+        cal_lines=["METHOD:PUBLISH"],
     )
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
@@ -399,17 +372,11 @@ def test_rfc5545_request_status_two_level_roundtrip_across_components(
 )
 def test_rfc5545_request_status_rejects_malformed_parts(bad_value: str) -> None:
     """RFC 5545 §3.8.8.3: REQUEST-STATUS rejects values with fewer than 2 or more than 3 parts."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:rs-malformed\r\n"
-        "DTSTAMP:20250501T080000Z\r\n"
-        "DTSTART:20250501T090000Z\r\n"
-        f"REQUEST-STATUS:{bad_value}\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_component(
+        "VEVENT",
+        ["DTSTART:20250501T090000Z", f"REQUEST-STATUS:{bad_value}"],
+        uid="rs-malformed",
+        dtstamp="20250501T080000Z",
     )
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
@@ -421,17 +388,14 @@ def test_rfc5545_request_status_three_level_statcode_roundtrip(
     wire_check: WireCheckFn,
 ) -> None:
     """RFC 5545 §3.8.8.3 / RFC 5546 §3.6: 3-level statcode (2.0.1) parses and round-trips."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:rs-3level\r\n"
-        "DTSTAMP:20250501T080000Z\r\n"
-        "DTSTART:20250501T090000Z\r\n"
-        "REQUEST-STATUS:2.0.1;Success\\, fallback taken on one or more property values.;DTSTART:20250501T090000Z\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_component(
+        "VEVENT",
+        [
+            "DTSTART:20250501T090000Z",
+            "REQUEST-STATUS:2.0.1;Success\\, fallback taken on one or more property values.;DTSTART:20250501T090000Z",
+        ],
+        uid="rs-3level",
+        dtstamp="20250501T080000Z",
     )
     _, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-020", ics_before=ics_before, ics_after=ics_after)
@@ -444,17 +408,11 @@ def test_rfc5545_request_status_preserves_language_param(
     wire_check: WireCheckFn,
 ) -> None:
     """RFC 5545 §3.8.8.3: REQUEST-STATUS preserves LANGUAGE parameter on round-trip."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:rs-lang\r\n"
-        "DTSTAMP:20250501T080000Z\r\n"
-        "DTSTART:20250501T090000Z\r\n"
-        "REQUEST-STATUS;LANGUAGE=en:2.0;Success\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_component(
+        "VEVENT",
+        ["DTSTART:20250501T090000Z", "REQUEST-STATUS;LANGUAGE=en:2.0;Success"],
+        uid="rs-lang",
+        dtstamp="20250501T080000Z",
     )
     _, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-020", ics_before=ics_before, ics_after=ics_after)

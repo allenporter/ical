@@ -20,43 +20,19 @@ from ical.journal import Journal
 from ical.todo import Todo
 from ical.types.relation import RelatedTo, RelationshipType
 
+from ._builders import wrap_component, wrap_vevent
 from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
 
 
 def _component_ics(component_kind: str, related_to_line: str) -> str:
     """Build a minimal valid VCALENDAR wrapping a single component with RELATED-TO."""
     if component_kind == "VEVENT":
-        body = (
-            "BEGIN:VEVENT\r\n"
-            "UID:evt-9253-1\r\n"
-            "DTSTAMP:20250501T080000Z\r\n"
-            "DTSTART:20250501T090000Z\r\n"
-            "DTEND:20250501T100000Z\r\n"
-            f"{related_to_line}\r\n"
-            "END:VEVENT\r\n"
+        return wrap_vevent(
+            [related_to_line], uid="evt-9253-1", dtstamp="20250501T080000Z"
         )
-    elif component_kind == "VTODO":
-        body = (
-            "BEGIN:VTODO\r\n"
-            "UID:todo-9253-1\r\n"
-            "DTSTAMP:20250501T080000Z\r\n"
-            f"{related_to_line}\r\n"
-            "END:VTODO\r\n"
-        )
-    else:
-        body = (
-            "BEGIN:VJOURNAL\r\n"
-            "UID:jour-9253-1\r\n"
-            "DTSTAMP:20250501T080000Z\r\n"
-            f"{related_to_line}\r\n"
-            "END:VJOURNAL\r\n"
-        )
-    return (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        f"{body}"
-        "END:VCALENDAR\r\n"
+    uid = "todo-9253-1" if component_kind == "VTODO" else "jour-9253-1"
+    return wrap_component(
+        component_kind, [related_to_line], uid=uid, dtstamp="20250501T080000Z"
     )
 
 

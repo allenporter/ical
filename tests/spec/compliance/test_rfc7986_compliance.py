@@ -22,6 +22,7 @@ from ical.todo import Todo
 from ical.types import Conference, Display, Feature, Image
 from ical.util import uid_factory
 
+from ._builders import wrap_vcalendar, wrap_vevent
 from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
 
 
@@ -115,13 +116,7 @@ def test_rfc7986_uid_factory_generates_opaque_uuid4(wire_check: WireCheckFn) -> 
 @pytest.mark.spec_invariant("I-W-015")
 def test_rfc7986_refresh_interval_parses_duration_control() -> None:
     """Passing control: REFRESH-INTERVAL;VALUE=DURATION:P1W parses into timedelta(weeks=1)."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "REFRESH-INTERVAL;VALUE=DURATION:P1W\r\n"
-        "END:VCALENDAR\r\n"
-    )
+    ics = wrap_vcalendar(["REFRESH-INTERVAL;VALUE=DURATION:P1W"])
     cal = IcsCalendarStream.calendar_from_ics(ics)
     assert cal.refresh_interval == datetime.timedelta(weeks=1)
 
@@ -142,14 +137,7 @@ def test_rfc7986_multiple_name_requires_distinct_language(
     wire_check: WireCheckFn,
 ) -> None:
     """RFC 7986 §5.1: Multiple NAME properties with the same LANGUAGE MUST be rejected."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "NAME;LANGUAGE=en:Holidays\r\n"
-        "NAME;LANGUAGE=en:Vacances\r\n"
-        "END:VCALENDAR\r\n"
-    )
+    ics = wrap_vcalendar(["NAME;LANGUAGE=en:Holidays", "NAME;LANGUAGE=en:Vacances"])
     assert wire_check("I-W-015", ics_after=ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
@@ -160,13 +148,11 @@ def test_rfc7986_multiple_description_requires_distinct_language(
     wire_check: WireCheckFn,
 ) -> None:
     """RFC 7986 §5.2: Multiple DESCRIPTION properties with the same LANGUAGE MUST be rejected."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "DESCRIPTION;LANGUAGE=en:Company holidays\r\n"
-        "DESCRIPTION;LANGUAGE=en:Jours feries\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_vcalendar(
+        [
+            "DESCRIPTION;LANGUAGE=en:Company holidays",
+            "DESCRIPTION;LANGUAGE=en:Jours feries",
+        ]
     )
     assert wire_check("I-W-015", ics_after=ics)
     with pytest.raises(CalendarParseError):
@@ -196,13 +182,11 @@ def test_rfc7986_image_uri_and_display_tokens_roundtrip(
     wire_check: WireCheckFn,
 ) -> None:
     """RFC 7986 §5.10/§6.1: URI IMAGE with standard and unrecognized DISPLAY tokens round-trips."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        f'IMAGE;VALUE=URI;DISPLAY={display_val};FMTTYPE=image/png;ALTREP="https://example.com/info":'
-        "https://example.com/logo.png\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_vcalendar(
+        [
+            f'IMAGE;VALUE=URI;DISPLAY={display_val};FMTTYPE=image/png;ALTREP="https://example.com/info":'
+            "https://example.com/logo.png"
+        ]
     )
     cal, ics_after = ics_roundtrip(ics_before)
     assert len(cal.image) == 1
@@ -282,12 +266,8 @@ def test_rfc7986_python_uri_image_emits_value_uri(wire_check: WireCheckFn) -> No
 @pytest.mark.spec_invariant("I-W-016")
 def test_rfc7986_image_rejects_non_image_fmttype(wire_check: WireCheckFn) -> None:
     """RFC 7986 §5.10: IMAGE with a non-image/* FMTTYPE MUST be rejected."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "IMAGE;VALUE=URI;FMTTYPE=text/plain:https://example.com/doc.txt\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_vcalendar(
+        ["IMAGE;VALUE=URI;FMTTYPE=text/plain:https://example.com/doc.txt"]
     )
     assert wire_check("I-W-016", ics_after=ics)
     with pytest.raises(CalendarParseError):
@@ -297,12 +277,8 @@ def test_rfc7986_image_rejects_non_image_fmttype(wire_check: WireCheckFn) -> Non
 @pytest.mark.spec_invariant("I-W-016")
 def test_rfc7986_image_display_defaults_to_badge() -> None:
     """RFC 7986 §6.1: Omitted DISPLAY parameter MUST default to BADGE."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "IMAGE;VALUE=URI;FMTTYPE=image/png:https://example.com/logo.png\r\n"
-        "END:VCALENDAR\r\n"
+    ics = wrap_vcalendar(
+        ["IMAGE;VALUE=URI;FMTTYPE=image/png:https://example.com/logo.png"]
     )
     cal = IcsCalendarStream.calendar_from_ics(ics)
     assert cal.image[0].display == Display.BADGE
@@ -314,13 +290,11 @@ def test_rfc7986_image_multi_value_display_roundtrip(
     wire_check: WireCheckFn,
 ) -> None:
     """RFC 7986 §6.1: DISPLAY accepts comma-separated displayval lists (e.g. BADGE,THUMBNAIL)."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "IMAGE;VALUE=URI;DISPLAY=BADGE,THUMBNAIL;FMTTYPE=image/png:"
-        "https://example.com/weather.png\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_vcalendar(
+        [
+            "IMAGE;VALUE=URI;DISPLAY=BADGE,THUMBNAIL;FMTTYPE=image/png:"
+            "https://example.com/weather.png"
+        ]
     )
     _, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-016", ics_before=ics_before, ics_after=ics_after)
@@ -402,18 +376,10 @@ def test_rfc7986_label_preserved_on_extra_property_control(
     wire_check: WireCheckFn,
 ) -> None:
     """Passing control: LABEL on non-standard ExtraProperty survives round-trip."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:11111111-2222-4333-8444-555555555555\r\n"
-        "DTSTAMP:20250501T080000Z\r\n"
-        "DTSTART:20250501T090000Z\r\n"
-        "DTEND:20250501T100000Z\r\n"
-        "X-LINK;LABEL=Meeting Notes:https://example.com/notes\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_vevent(
+        ["X-LINK;LABEL=Meeting Notes:https://example.com/notes"],
+        uid="11111111-2222-4333-8444-555555555555",
+        dtstamp="20250501T080000Z",
     )
     _, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-017", ics_before=ics_before, ics_after=ics_after)
@@ -426,18 +392,10 @@ def test_rfc7986_label_preserved_on_non_conference_typed_property(
     wire_check: WireCheckFn,
 ) -> None:
     """RFC 7986 §6.4: Clients MUST expect and preserve LABEL on properties beyond CONFERENCE."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:11111111-2222-4333-8444-555555555555\r\n"
-        "DTSTAMP:20250501T080000Z\r\n"
-        "DTSTART:20250501T090000Z\r\n"
-        "DTEND:20250501T100000Z\r\n"
-        "URL;LABEL=Agenda:https://example.com/agenda\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+    ics_before = wrap_vevent(
+        ["URL;LABEL=Agenda:https://example.com/agenda"],
+        uid="11111111-2222-4333-8444-555555555555",
+        dtstamp="20250501T080000Z",
     )
     _, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-017", ics_before=ics_before, ics_after=ics_after)

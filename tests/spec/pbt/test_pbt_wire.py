@@ -41,12 +41,11 @@ from ical.types.utc_offset import UtcOffset
 
 from ..checks.abnf import (
     RFC5545_MAX_LINE_OCTETS,
-    AbnfParameter,
-    AbnfProperty,
     parse_contentline_abnf,
 )
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
+from ..compliance._builders import normalize_ical_property
 
 # ---------------------------------------------------------------------------
 # Shared strategies
@@ -402,18 +401,6 @@ def _recur_strategy(draw: st.DrawFn) -> Recur:
     )
 
 
-def _normalize_ical_property(prop: ParsedProperty) -> AbnfProperty:
-    """Project an ical ParsedProperty into the clean-room AbnfProperty shape."""
-    params = tuple(
-        AbnfParameter(
-            name=p.name.upper(),
-            values=tuple(str(v) for v in p.values),
-        )
-        for p in (prop.params or ())
-    )
-    return AbnfProperty(name=prop.name.lower(), value=prop.value, params=params)
-
-
 # ---------------------------------------------------------------------------
 # 1. Crash-freedom
 # ---------------------------------------------------------------------------
@@ -516,7 +503,7 @@ def test_rfc6868_encoded_parameter_matches_abnf(values: list[str]) -> None:
     encoded = prop.ics()
     abnf = parse_contentline_abnf(encoded, decode_caret_escapes=True)
     decoded = ParsedProperty.from_ics(encoded)
-    assert _normalize_ical_property(decoded) == abnf
+    assert normalize_ical_property(decoded) == abnf
 
 
 # ---------------------------------------------------------------------------
@@ -530,7 +517,7 @@ def test_differential_abnf_parity_valid_contentlines(line: str) -> None:
     abnf_prop = parse_contentline_abnf(line, decode_caret_escapes=True)
     ical_props = list(parse_contentlines([line]))
     assert len(ical_props) == 1
-    assert _normalize_ical_property(ical_props[0]) == abnf_prop
+    assert normalize_ical_property(ical_props[0]) == abnf_prop
 
 
 @given(line=_MALFORMED_CONTENTLINE)

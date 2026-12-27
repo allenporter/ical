@@ -20,6 +20,9 @@ from ical.util import to_utc
 
 from ..checks.registry import run_wire_check
 from ..checks.wire import WirePair
+from ..compliance._builders import (
+    materialize_event_dates_ics as _materialize_event_dates_ics,
+)
 
 _CRLF = EncodeOptions(crlf=True)
 
@@ -77,28 +80,6 @@ def _build_ics(case: _RscaleCase, *, uid: str = "rscale-pbt-1") -> str:
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
-
-
-def _materialize_event_dates_ics(uid: str, dates: list[datetime.date]) -> str:
-    """Serialize expanded dates as materialized VEVENTs for I-W-023 verification."""
-    lines = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//SpecPBT//EN",
-        "CALSCALE:GREGORIAN",
-    ]
-    for dt in dates:
-        lines.extend(
-            [
-                "BEGIN:VEVENT",
-                f"UID:{uid}",
-                "DTSTAMP:20250101T000000Z",
-                f"DTSTART;VALUE=DATE:{dt.strftime('%Y%m%d')}",
-                "END:VEVENT",
-            ]
-        )
-    lines.append("END:VCALENDAR")
-    return "\r\n".join(lines) + "\r\n"
 
 
 def _occurrence_sort_key(

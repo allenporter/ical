@@ -23,9 +23,10 @@ from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.parsing.component import unfolded_lines
-from ical.parsing.property import ParsedProperty, parse_contentlines
+from ical.parsing.property import parse_contentlines
 from ical.types import CalAddress, Recur
 
+from ._builders import normalize_ical_property
 from ..checks.abnf import (
     AbnfParameter,
     AbnfProperty,
@@ -45,18 +46,6 @@ SCENARIO_PARAMS = [
     pytest.param(rule_id, idx, name, scen, id=f"{rule_id}[{idx}]-{name}")
     for rule_id, idx, name, scen in COMPATIBLE_SCENARIOS
 ]
-
-
-def _normalize_ical_property(prop: ParsedProperty) -> AbnfProperty:
-    """Project an ical ParsedProperty into the clean-room AbnfProperty shape."""
-    params = tuple(
-        AbnfParameter(
-            name=p.name.upper(),
-            values=tuple(str(v) for v in p.values),
-        )
-        for p in (prop.params or ())
-    )
-    return AbnfProperty(name=prop.name.lower(), value=prop.value, params=params)
 
 
 @pytest.mark.parametrize(
@@ -217,7 +206,7 @@ def test_differential_parsing_parity_against_ical(
     raw = fixture_path.read_text("utf-8")
     abnf_props = parse_ics_abnf(raw, decode_caret_escapes=True)
     ical_props = [
-        _normalize_ical_property(p) for p in parse_contentlines(unfolded_lines(raw))
+        normalize_ical_property(p) for p in parse_contentlines(unfolded_lines(raw))
     ]
     assert ical_props == abnf_props
 
