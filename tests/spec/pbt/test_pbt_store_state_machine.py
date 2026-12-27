@@ -19,7 +19,13 @@ import os
 from typing import Any
 
 from hypothesis import HealthCheck, settings, strategies as st
-from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, rule
+from hypothesis.stateful import (
+    RuleBasedStateMachine,
+    initialize,
+    invariant,
+    rule,
+    run_state_machine_as_test,
+)
 import pytest
 
 from ..checks.harness import ALL_INVARIANTS, CheckedStore, StoreBackend
@@ -36,8 +42,6 @@ from ..ical_bridge import (
 from ..oracle.policy import StoreError
 from ..oracle.store import ReferenceStore
 from ..oracle.temporal import format_temporal_like, parse_temporal, shift_wall_clock
-
-pytestmark = pytest.mark.spec_invariant("ALL_STATE_TRANSITION")
 
 _NY = "America/New_York"
 
@@ -489,12 +493,16 @@ class StoreComplianceStateMachine(RuleBasedStateMachine):
         )
 
 
-StoreComplianceStateMachine.TestCase.settings = settings(
-    max_examples=40 if os.environ.get("ICAL_EXHAUSTIVE_SPEC") == "1" else 15,
-    stateful_step_count=8,
-    deadline=None,
-    derandomize=True,
-    suppress_health_check=[HealthCheck.too_slow],
-)
-
-TestStoreComplianceStateMachine = StoreComplianceStateMachine.TestCase
+@pytest.mark.spec_invariant("ALL_STATE_TRANSITION")
+def test_pbt_store_compliance_state_machine() -> None:
+    """Run stateful differential compliance checks against `ical`."""
+    run_state_machine_as_test(
+        StoreComplianceStateMachine,
+        settings=settings(
+            max_examples=40 if os.environ.get("ICAL_EXHAUSTIVE_SPEC") == "1" else 15,
+            stateful_step_count=8,
+            deadline=None,
+            derandomize=True,
+            suppress_health_check=[HealthCheck.too_slow],
+        ),
+    )

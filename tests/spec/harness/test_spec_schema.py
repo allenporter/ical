@@ -236,22 +236,23 @@ def test_scenario_vector_rejects_invalid_shapes(fields: dict[str, Any]) -> None:
         ScenarioVector.model_validate(payload)
 
 
-def _module_has_pytestmark_spec_invariant(tree: ast.Module) -> bool:
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id == "pytestmark":
-                    return "spec_invariant" in ast.unparse(node.value)
-    return False
+def _module_assigns_pytestmark(tree: ast.Module) -> bool:
+    return any(
+        isinstance(target, ast.Name) and target.id == "pytestmark"
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        for target in node.targets
+    )
 
 
 def test_compliance_modules_declare_spec_invariant_markers() -> None:
-    """Every `test_*` function in `compliance/test_*.py` must carry a `spec_invariant` marker."""
+    """Every `test_*` function in `compliance/test_*.py` must carry a per-test `spec_invariant` marker."""
+    module_marks: list[str] = []
     untagged: list[str] = []
     for path in sorted((SPEC_DIR / "compliance").glob("test_*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        if _module_has_pytestmark_spec_invariant(tree):
-            continue
+        if _module_assigns_pytestmark(tree):
+            module_marks.append(path.name)
         untagged.extend(
             f"{path.name}::{node.name}"
             for node in tree.body
@@ -261,6 +262,11 @@ def test_compliance_modules_declare_spec_invariant_markers() -> None:
                 "spec_invariant" in ast.unparse(dec) for dec in node.decorator_list
             )
         )
+    assert not module_marks, (
+        "Do not use module-level `pytestmark` in tests/spec/compliance/ "
+        "(decorate each test function directly with @pytest.mark.spec_invariant): "
+        f"{module_marks}"
+    )
     assert not untagged, (
         "Compliance tests without @pytest.mark.spec_invariant "
         "(tag them or move plain API unit tests to tests/test_*.py): "
@@ -268,31 +274,79 @@ def test_compliance_modules_declare_spec_invariant_markers() -> None:
     )
 
 
+def _is_hypothesis_test(node: ast.FunctionDef) -> bool:
+    if any("given" in ast.unparse(dec) for dec in node.decorator_list):
+        return True
+    return any(
+        isinstance(child, ast.Call)
+        and isinstance(child.func, ast.Name)
+        and child.func.id == "run_state_machine_as_test"
+        for child in ast.walk(node)
+    )
+
+
 def test_pbt_modules_use_hypothesis() -> None:
-    """Every `pbt/test_*.py` module must be named `test_pbt_*.py` and define a Hypothesis test."""
+    """Every `pbt/test_*.py` module must be named `test_pbt_*.py`, use Hypothesis on every test, and use per-test `spec_invariant` markers."""
     bad_names: list[str] = []
+    module_marks: list[str] = []
     missing_hypothesis: list[str] = []
+    plain_tests: list[str] = []
+    missing_invariant: list[str] = []
 
     for path in sorted((SPEC_DIR / "pbt").glob("test_*.py")):
         if not path.name.startswith("test_pbt_"):
             bad_names.append(path.name)
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(path))
+        if _module_assigns_pytestmark(tree):
+            module_marks.append(path.name)
         has_hypothesis = False
+        has_per_test_invariant = False
         for node in tree.body:
             if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
-                if any("given" in ast.unparse(dec) for dec in node.decorator_list):
+                if _is_hypothesis_test(node):
                     has_hypothesis = True
-                    break
-            elif isinstance(node, ast.ClassDef) and any(
-                "RuleBasedStateMachine" in ast.unparse(base) for base in node.bases
-            ):
-                has_hypothesis = True
-                break
+                else:
+                    plain_tests.append(f"{path.name}::{node.name}")
+                if any(
+                    "spec_invariant" in ast.unparse(dec) for dec in node.decorator_list
+                ):
+                    has_per_test_invariant = True
         if not has_hypothesis:
             missing_hypothesis.append(path.name)
+        if not has_per_test_invariant:
+            missing_invariant.append(path.name)
 
     assert not bad_names, f"PBT modules must be named test_pbt_*.py: {bad_names}"
+    assert not module_marks, (
+        "Do not use module-level `pytestmark` in tests/spec/pbt/ "
+        "(decorate each test function directly with @pytest.mark.spec_invariant): "
+        f"{module_marks}"
+    )
     assert not missing_hypothesis, (
-        f"PBT modules must define at least one @given or RuleBasedStateMachine test: "
+        f"PBT modules must define at least one @given or run_state_machine_as_test test: "
         f"{missing_hypothesis}"
+    )
+    assert not plain_tests, (
+        "Non-Hypothesis test functions inside tests/spec/pbt/ "
+        "(move compliance controls to compliance/ or unit tests to tests/): "
+        f"{plain_tests}"
+    )
+    assert not missing_invariant, (
+        f"PBT modules must declare at least one per-test @pytest.mark.spec_invariant marker: "
+        f"{missing_invariant}"
+    )
+
+
+def test_harness_modules_are_meta_tests_only() -> None:
+    """`harness/` must not contain standalone `ReferenceStore` behavioral unit test suites."""
+    disallowed = [
+        path.name
+        for path in sorted((SPEC_DIR / "harness").glob("test_oracle_*.py"))
+        if path.name != "test_oracle_scenarios.py"
+    ]
+    assert not disallowed, (
+        "Do not add standalone ReferenceStore unit test suites in harness/ "
+        "(add shared scenarios in scenarios/ or unit tests in tests/test_store.py): "
+        f"{disallowed}"
     )

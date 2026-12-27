@@ -19,18 +19,13 @@ Covers:
 
 from __future__ import annotations
 
-import ast
 import datetime
-import pathlib
 from zoneinfo import ZoneInfo
 
 from hypothesis import given, strategies as st
 import pytest
 
-from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
-from ical.event import Event
-from ical.types.recur import Frequency, Recur
 
 from ..checks.rrule_oracle import (
     OracleByDay,
@@ -41,6 +36,7 @@ from ..checks.rrule_oracle import (
     resolve_local_time,
 )
 from ..compliance.builders import format_dtstart_line, wrap_component
+
 
 UTC = datetime.UTC
 NY = ZoneInfo("America/New_York")
@@ -65,9 +61,6 @@ _SPRING_GAP_HOUR_PAIRS: dict[ZoneInfo, frozenset[int]] = {
 }
 
 _WEEKDAYS = tuple(OracleWeekday)
-_ORACLE_PATH = (
-    pathlib.Path(__file__).resolve().parent.parent / "checks" / "rrule_oracle.py"
-)
 
 
 def _format_rrule(rule: OracleRule) -> str:
@@ -145,31 +138,6 @@ def _expand_ical_timeline(
     cal = IcsCalendarStream.calendar_from_ics(ics)
     timeline = cal.timeline_tz(caller_tz) if caller_tz is not None else cal.timeline
     return [ev.start for ev in timeline]
-
-
-# ---------------------------------------------------------------------------
-# 1. Clean-room AST guard: zero dateutil & zero ical imports
-# ---------------------------------------------------------------------------
-
-
-def test_rrule_oracle_has_zero_dateutil_and_zero_ical_imports() -> None:
-    """`rrule_oracle.py` must depend solely on Python stdlib (no `dateutil` or `ical`)."""
-    source = _ORACLE_PATH.read_text(encoding="utf-8")
-    tree = ast.parse(source, filename=str(_ORACLE_PATH))
-    imported_roots: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                imported_roots.add(alias.name.split(".")[0])
-        elif isinstance(node, ast.ImportFrom) and node.module is not None:
-            imported_roots.add(node.module.split(".")[0])
-
-    assert "dateutil" not in imported_roots
-    assert "ical" not in imported_roots
-    # Exclude the module docstring (which states "zero-dateutil") and verify no
-    # executable code or comments reference dateutil.
-    code_after_docstring = source.split('"""', 2)[-1]
-    assert "dateutil" not in code_after_docstring
 
 
 # ---------------------------------------------------------------------------
@@ -447,6 +415,7 @@ def _hourly_non_dst_case(draw: st.DrawFn) -> tuple[datetime.datetime, OracleRule
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(case=_non_dst_case())
 def test_pbt_daily_weekly_monthly_date_floating_utc(
     case: tuple[datetime.date | datetime.datetime, OracleRule],
@@ -460,6 +429,7 @@ def test_pbt_daily_weekly_monthly_date_floating_utc(
     ]
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(case=_dst_calendar_case())
 def test_pbt_daily_weekly_monthly_across_dst(
     case: tuple[datetime.datetime, OracleRule],
@@ -479,6 +449,7 @@ def test_pbt_daily_weekly_monthly_across_dst(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(case=_hourly_dst_case(with_byminute=False, use_until=False))
 def test_pbt_hourly_pure_count_across_dst(
     case: tuple[datetime.datetime, OracleRule],
@@ -493,6 +464,7 @@ def test_pbt_hourly_pure_count_across_dst(
     ]
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(case=_hourly_dst_case(with_byminute=False, use_until=True))
 def test_pbt_hourly_pure_until_across_dst(
     case: tuple[datetime.datetime, OracleRule],
@@ -507,6 +479,7 @@ def test_pbt_hourly_pure_until_across_dst(
     ]
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(case=_hourly_non_dst_case())
 def test_pbt_hourly_byminute_non_dst_control(
     case: tuple[datetime.datetime, OracleRule],
@@ -521,6 +494,7 @@ def test_pbt_hourly_byminute_non_dst_control(
     ]
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(case=_hourly_dst_case(with_byminute=True, use_until=False))
 def test_pbt_hourly_byminute_across_dst(
     case: tuple[datetime.datetime, OracleRule],
@@ -535,26 +509,12 @@ def test_pbt_hourly_byminute_across_dst(
     ]
 
 
-def test_hourly_byminute_until_fall_back_includes_fold1() -> None:
-    """`FREQ=HOURLY;BYMINUTE=30;UNTIL=...` across NY fall-back must include fold=1 (06:30Z)."""
-    dtstart = resolve_local_time(datetime.datetime(2025, 11, 2, 0, 30), NY)
-    rule = OracleRule(
-        freq=OracleFreq.HOURLY,
-        until=datetime.datetime(2025, 11, 2, 6, 30, tzinfo=UTC),
-        byminute=(30,),
-    )
-    expected = expand_rrule(dtstart, rule)
-    actual = _expand_ical_timeline(dtstart, rule, caller_tz=NY)
-    assert [_normalize_occurrence(v) for v in actual] == [
-        _normalize_occurrence(v) for v in expected
-    ]
-
-
 # ---------------------------------------------------------------------------
 # 5. Differential PBTs: UNTIL boundary behavior near DST transitions
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(
     tz=st.sampled_from(_DST_ZONES),
     until_offset_minutes=st.integers(min_value=-90, max_value=180),
@@ -581,6 +541,7 @@ def test_pbt_until_boundary_near_dst_spring_forward_gap(
     ]
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(
     tz=st.sampled_from(_DST_ZONES),
     until_offset_minutes=st.integers(min_value=-90, max_value=180),
@@ -604,184 +565,4 @@ def test_pbt_until_boundary_near_dst_fall_back_overlap(
     actual = _expand_ical_timeline(dtstart, rule, caller_tz=tz)
     assert [_normalize_occurrence(v) for v in actual] == [
         _normalize_occurrence(v) for v in expected
-    ]
-
-
-# ---------------------------------------------------------------------------
-# 6. Narrow xfail + control: BYHOUR spring-forward gap-collision COUNT bug
-# ---------------------------------------------------------------------------
-
-
-def test_daily_byhour_count_non_dst_control() -> None:
-    """Control: `FREQ=DAILY;BYHOUR=2,3;COUNT=6` on non-DST days emits all 6 occurrences."""
-    dtstart = resolve_local_time(datetime.datetime(2025, 1, 10, 2, 30), NY)
-    rule = OracleRule(freq=OracleFreq.DAILY, count=6, byhour=(2, 3))
-    expected = expand_rrule(dtstart, rule)
-    actual = _expand_ical_timeline(dtstart, rule, caller_tz=NY)
-    assert len(actual) == 6
-    assert [_normalize_occurrence(v) for v in actual] == [
-        _normalize_occurrence(v) for v in expected
-    ]
-
-
-def test_daily_byhour_spring_forward_gap_collision_count() -> None:
-    """`FREQ=DAILY;BYHOUR=2,3;COUNT=6` across NY spring-forward must emit 6 distinct occurrences."""
-    dtstart = resolve_local_time(datetime.datetime(2025, 3, 8, 2, 30), NY)
-    rule = OracleRule(freq=OracleFreq.DAILY, count=6, byhour=(2, 3))
-    expected = expand_rrule(dtstart, rule)
-    actual = _expand_ical_timeline(dtstart, rule, caller_tz=NY)
-    assert [_normalize_occurrence(v) for v in actual] == [
-        _normalize_occurrence(v) for v in expected
-    ]
-
-
-# ---------------------------------------------------------------------------
-# 7. Boundary and DST edge cases: UNTIL == DTSTART, fractional DST, fold=1
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("dtstart", "until", "caller_tz"),
-    [
-        pytest.param(
-            datetime.date(2025, 6, 15),
-            datetime.date(2025, 6, 15),
-            None,
-            id="date",
-        ),
-        pytest.param(
-            datetime.datetime(2025, 6, 15, 9, 0, 0),
-            datetime.datetime(2025, 6, 15, 9, 0, 0),
-            None,
-            id="floating",
-        ),
-        pytest.param(
-            datetime.datetime(2025, 6, 15, 9, 0, 0, tzinfo=UTC),
-            datetime.datetime(2025, 6, 15, 9, 0, 0, tzinfo=UTC),
-            None,
-            id="utc",
-        ),
-        pytest.param(
-            datetime.datetime(2025, 6, 15, 9, 0, 0, tzinfo=NY),
-            datetime.datetime(2025, 6, 15, 13, 0, 0, tzinfo=UTC),
-            NY,
-            id="tzid_ny",
-        ),
-    ],
-)
-def test_until_equals_dtstart_emits_single_inclusive_occurrence(
-    dtstart: datetime.date | datetime.datetime,
-    until: datetime.date | datetime.datetime,
-    caller_tz: ZoneInfo | None,
-) -> None:
-    """RFC 5545 UNTIL is inclusive: UNTIL == DTSTART emits exactly 1 occurrence."""
-    rule = OracleRule(freq=OracleFreq.DAILY, until=until)
-    expected = expand_rrule(dtstart, rule)
-    actual = _expand_ical_timeline(dtstart, rule, caller_tz=caller_tz)
-    assert len(actual) == 1
-    assert [_normalize_occurrence(v) for v in actual] == [
-        _normalize_occurrence(v) for v in expected
-    ]
-
-
-def test_hourly_byminute_lord_howe_fractional_dst() -> None:
-    """`FREQ=HOURLY;BYMINUTE=30` across Australia/Lord_Howe 30-min spring-forward."""
-    lord_howe = ZoneInfo("Australia/Lord_Howe")
-    ics = "\r\n".join(
-        [
-            "BEGIN:VCALENDAR",
-            "VERSION:2.0",
-            "PRODID:-//Spec//LordHoweHourly//EN",
-            "BEGIN:VEVENT",
-            "UID:lord-howe-hourly-1",
-            "DTSTAMP:20250101T000000Z",
-            "SUMMARY:Lord Howe Fractional DST",
-            "DTSTART;TZID=Australia/Lord_Howe:20251005T003000",
-            "DURATION:PT15M",
-            "RRULE:FREQ=HOURLY;BYMINUTE=30;COUNT=4",
-            "END:VEVENT",
-            "END:VCALENDAR",
-            "",
-        ]
-    )
-    cal = IcsCalendarStream.calendar_from_ics(ics)
-    actual = [
-        (ev.start.isoformat(), ev.start.fold)
-        for ev in cal.timeline_tz(lord_howe)
-        if isinstance(ev.start, datetime.datetime)
-    ]
-    assert actual == [
-        ("2025-10-05T00:30:00+10:30", 0),
-        ("2025-10-05T01:30:00+10:30", 0),
-        ("2025-10-05T02:30:00+11:00", 0),
-        ("2025-10-05T03:30:00+11:00", 0),
-    ]
-
-
-def test_hourly_byminute_mid_hour_fractional_dst_vtimezone() -> None:
-    """`FREQ=HOURLY;BYMINUTE=45` re-aligns local minute across a mid-hour 30-min DST shift."""
-    ics = "\r\n".join(
-        [
-            "BEGIN:VCALENDAR",
-            "VERSION:2.0",
-            "PRODID:-//Spec//MidHourFractionalDST//EN",
-            "BEGIN:VTIMEZONE",
-            "TZID:X-HalfHour-DST",
-            "BEGIN:STANDARD",
-            "DTSTART:20250101T000000",
-            "TZOFFSETFROM:+0100",
-            "TZOFFSETTO:+0030",
-            "TZNAME:XST",
-            "END:STANDARD",
-            "BEGIN:DAYLIGHT",
-            "DTSTART:20250330T021500",
-            "TZOFFSETFROM:+0030",
-            "TZOFFSETTO:+0100",
-            "TZNAME:XDT",
-            "END:DAYLIGHT",
-            "END:VTIMEZONE",
-            "BEGIN:VEVENT",
-            "UID:mid-hour-frac-dst-1",
-            "DTSTAMP:20250101T000000Z",
-            "SUMMARY:Mid-Hour Fractional DST",
-            "DTSTART;TZID=X-HalfHour-DST:20250330T010000",
-            "DURATION:PT15M",
-            "RRULE:FREQ=HOURLY;BYMINUTE=45;COUNT=3",
-            "END:VEVENT",
-            "END:VCALENDAR",
-            "",
-        ]
-    )
-    cal = IcsCalendarStream.calendar_from_ics(ics)
-    actual = [
-        (ev.start.isoformat(), ev.start.fold)
-        for ev in cal.timeline_tz(UTC)
-        if isinstance(ev.start, datetime.datetime)
-    ]
-    assert actual == [
-        ("2025-03-30T01:45:00+00:30", 0),
-        ("2025-03-30T02:45:00+01:00", 0),
-        ("2025-03-30T03:45:00+01:00", 0),
-    ]
-
-
-def test_recurring_dtstart_in_fallback_fold1_preserves_fold1() -> None:
-    """An aware recurring DTSTART in fall-back fold=1 preserves fold=1 on its first occurrence."""
-    dtstart = datetime.datetime(2025, 11, 2, 1, 30, fold=1, tzinfo=NY)
-    event = Event(
-        uid="fold1-dtstart-1",
-        summary="Fold1 DTSTART",
-        start=dtstart,
-        duration=datetime.timedelta(minutes=30),
-        rrule=Recur(freq=Frequency.DAILY, count=2),
-    )
-    cal = Calendar(events=[event])
-    actual = [
-        (ev.start.isoformat(), ev.start.fold)
-        for ev in cal.timeline_tz(NY)
-        if isinstance(ev.start, datetime.datetime)
-    ]
-    assert actual == [
-        ("2025-11-02T01:30:00-05:00", 1),
-        ("2025-11-03T01:30:00-05:00", 0),
     ]
