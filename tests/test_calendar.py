@@ -13,17 +13,23 @@ from unittest.mock import patch
 import pytest
 from freezegun import freeze_time
 
+from ical.alarm import Alarm
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.compat import enable_compat_mode
 from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.freebusy import FreeBusy
+from ical.journal import Journal
+from ical.location import Location
 from ical.parse_context import retain_raw_properties, with_timezones
 from ical.parsing.property import ParsedProperty
 from ical.timezone import IcsTimezoneInfo, Observance, Timezone
+from ical.todo import Todo
 from ical.types.date_time import DateTimeEncoder
-from ical.types.recur import Recur
-from ical.types import Uri
+from ical.types.extra import ExtraComponent, ExtraProperty, ExtraPropertyParameter
+from ical.types.recur import Recur, RecurrenceId
+from ical.types import Period, Uri, UtcOffset
 from pathlib import Path
 
 
@@ -1011,3 +1017,223 @@ def test_calendar_allows_programmatic_name_and_description_lists() -> None:
     cal = Calendar(name=["First", "Second"], description=["A", "B"])
     assert cal.name == ["First", "Second"]
     assert cal.description == ["A", "B"]
+
+
+def test_prune_unused_timezones_keeps_referenced_component_tzids() -> None:
+    """prune_unused_timezones keeps TZIDs referenced across Event, Todo, and Journal fields."""
+    ny, la, chi, den, phx, london, paris = (
+        zoneinfo.ZoneInfo(z)
+        for z in (
+            "America/New_York",
+            "America/Los_Angeles",
+            "America/Chicago",
+            "America/Denver",
+            "America/Phoenix",
+            "Europe/London",
+            "Europe/Paris",
+        )
+    )
+    custom_tz = Timezone(
+        tzid="Custom/Zone",
+        standard=[
+            Observance(
+                dtstart=datetime.datetime(2020, 1, 1, 0, 0),
+                tz_offset_from=UtcOffset(offset=datetime.timedelta(hours=2)),
+                tz_offset_to=UtcOffset(offset=datetime.timedelta(hours=2)),
+                tz_name=["CUS"],
+            )
+        ],
+    )
+    tz_names = (
+        "America/New_York",
+        "America/Los_Angeles",
+        "America/Chicago",
+        "America/Denver",
+        "America/Phoenix",
+        "Europe/London",
+        "Europe/Paris",
+        "Asia/Tokyo",
+    )
+    cal = Calendar(
+        timezones=[*(Timezone.from_tzif(z) for z in tz_names), custom_tz],
+        events=[
+            Event(
+                uid="ev-1",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=ny),
+                dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=la),
+                rdate=[
+                    Period(
+                        start=datetime.datetime(2026, 5, 2, 9, 0, tzinfo=chi),
+                        end=datetime.datetime(2026, 5, 2, 10, 0, tzinfo=chi),
+                    )
+                ],
+                exdate=[datetime.datetime(2026, 5, 3, 9, 0, tzinfo=phx)],
+            )
+        ],
+        todos=[
+            Todo(
+                uid="td-1",
+                dtstart=datetime.datetime(2026, 5, 4, 8, 0, tzinfo=den),
+                due=datetime.datetime(2026, 5, 5, 9, 0, tzinfo=london),
+            )
+        ],
+        journal=[
+            Journal(
+                uid="jr-1",
+                dtstart=datetime.datetime(
+                    2026, 5, 5, 9, 0, tzinfo=IcsTimezoneInfo.from_timezone(custom_tz)
+                ),
+                recurrence_id=RecurrenceId.from_value(
+                    datetime.datetime(2026, 5, 5, 9, 0, tzinfo=paris)
+                ),
+            )
+        ],
+    )
+    original_list = cal.timezones
+    cal.prune_unused_timezones()
+    assert cal.timezones is original_list
+    assert [tz.tz_id for tz in cal.timezones] == [*tz_names[:-1], "Custom/Zone"]
+
+
+def test_prune_unused_timezones_keeps_x_wr_timezone_and_extra_tzids() -> None:
+    """prune_unused_timezones keeps TZIDs referenced by X-WR-TIMEZONE and extras."""
+
+    def _tz_extra(name: str, tzid: str) -> ExtraProperty:
+        return ExtraProperty(
+            name=name,
+            value="20260501T090000",
+            params=[ExtraPropertyParameter(name="TZID", values=[tzid])],
+        )
+
+    tz_names = (
+        "America/New_York",
+        "America/Chicago",
+        "America/Denver",
+        "America/Phoenix",
+        "Europe/London",
+        "Europe/Paris",
+        "Europe/Berlin",
+        "Europe/Rome",
+        "Asia/Tokyo",
+    )
+    cal = Calendar(
+        x_wr_timezone="America/New_York",
+        timezones=[Timezone.from_tzif(z) for z in tz_names],
+        extras=[_tz_extra("x-cal-dt", "America/Chicago")],
+        extra_components=[
+            ExtraComponent(
+                name="x-custom",
+                components=[
+                    ExtraComponent(
+                        name="x-nested",
+                        properties=[_tz_extra("dtstart", "America/Denver")],
+                    )
+                ],
+            )
+        ],
+        events=[
+            Event(
+                uid="ev-ext",
+                alarm=[
+                    Alarm(
+                        action="DISPLAY",
+                        description="Ping",
+                        trigger=datetime.timedelta(minutes=-5),
+                        extras=[_tz_extra("x-ev-alarm", "America/Phoenix")],
+                    )
+                ],
+                locations=[
+                    Location(
+                        uid="loc-1",
+                        extras=[_tz_extra("x-loc", "Europe/London")],
+                    )
+                ],
+            )
+        ],
+        todos=[
+            Todo(
+                uid="td-ext",
+                alarms=[
+                    Alarm(
+                        action="DISPLAY",
+                        description="Due",
+                        trigger=datetime.timedelta(minutes=-5),
+                        extras=[_tz_extra("x-td-alarm", "Europe/Paris")],
+                    )
+                ],
+            )
+        ],
+        freebusy=[
+            FreeBusy(
+                uid="fb-ext",
+                extras=[_tz_extra("x-fb", "Europe/Berlin")],
+                locations=[
+                    Location(
+                        uid="loc-2",
+                        extras=[_tz_extra("x-fb-loc", "Europe/Rome")],
+                    )
+                ],
+            )
+        ],
+    )
+    cal.prune_unused_timezones()
+    assert [tz.tz_id for tz in cal.timezones] == list(tz_names[:-1])
+
+
+def test_prune_unused_timezones_ignores_fixed_offset_and_utc() -> None:
+    """prune_unused_timezones does not treat UTC or colliding fixed-offset tzinfo as TZID refs."""
+    colliding = datetime.timezone(datetime.timedelta(hours=-5), name="America/New_York")
+    cal = Calendar(
+        timezones=[Timezone.from_tzif("America/New_York")],
+        events=[
+            Event(
+                uid="ev-utc",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            ),
+            Event(uid="ev-naive", dtstart=datetime.datetime(2026, 5, 1, 10, 0)),
+            Event(
+                uid="ev-fixed",
+                dtstart=datetime.datetime(2026, 5, 1, 11, 0, tzinfo=colliding),
+            ),
+        ],
+    )
+    cal.prune_unused_timezones()
+    assert cal.timezones == []
+
+
+def test_prune_unused_timezones_empty_and_plain_rdate() -> None:
+    """prune_unused_timezones handles empty timezones and keeps item extras and plain RDATE."""
+    empty = Calendar()
+    empty.prune_unused_timezones()
+    assert empty.timezones == []
+
+    la = zoneinfo.ZoneInfo("America/Los_Angeles")
+    cal = Calendar(
+        timezones=[
+            Timezone.from_tzif(z)
+            for z in ("America/Los_Angeles", "America/Chicago", "Asia/Tokyo")
+        ],
+        journal=[
+            Journal(
+                uid="jr-rdate",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                rdate=[datetime.datetime(2026, 5, 2, 9, 0, tzinfo=la)],
+                extras=[
+                    ExtraProperty(
+                        name="x-note-dt",
+                        value="20260503T090000",
+                        params=[
+                            ExtraPropertyParameter(
+                                name="TZID", values=["America/Chicago"]
+                            )
+                        ],
+                    )
+                ],
+            )
+        ],
+    )
+    cal.prune_unused_timezones()
+    assert [tz.tz_id for tz in cal.timezones] == [
+        "America/Los_Angeles",
+        "America/Chicago",
+    ]

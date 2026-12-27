@@ -22,10 +22,14 @@ from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.journal import Journal, JournalStatus
+from ical.timeline import generic_timeline
 from ical.todo import Todo, TodoStatus
 from ical.store import (
     EventStore,
     EventStoreError,
+    JournalStore,
+    JournalStoreError,
     StoreError,
     TodoStore,
     TodoStoreError,
@@ -891,10 +895,10 @@ def test_timezone_for_dtend(
         ),
     )
     assert len(calendar.events) == 1
-    assert len(calendar.timezones) == 3
-    assert calendar.timezones[0].tz_id == "America/Los_Angeles"
-    assert calendar.timezones[1].tz_id == "America/New_York"
-    assert calendar.timezones[2].tz_id == "America/Denver"
+    assert [tz.tz_id for tz in calendar.timezones] == [
+        "America/Los_Angeles",
+        "America/Denver",
+    ]
 
 
 def test_edit_rejects_inverted_dtend_atomically(
@@ -6183,3 +6187,378 @@ def test_edit_first_instance_this_and_future_of_unknown_rscale_drops_overrides(
     assert ics.count("BEGIN:VEVENT") == 1
     assert "RRULE:FREQ=YEARLY;RSCALE=X-UNKNOWN" in ics
     assert "SUMMARY:Renamed" in ics
+
+
+def test_todo_store_synthesize_dtstart_false_undated(calendar: Calendar) -> None:
+    """synthesize_dtstart=False preserves undated VTODOs without synthesizing DTSTART."""
+    fixed_tz = datetime.timezone(datetime.timedelta(hours=-5))
+    todo_store = TodoStore(calendar, tzinfo=fixed_tz, synthesize_dtstart=False)
+    added = todo_store.add(Todo(summary="Buy milk"))
+    assert added.dtstart is None
+    assert added.due is None
+    assert added.created == added.dtstamp
+    assert added.sequence == 0
+    assert not calendar.timezones
+
+    ics = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "DTSTART" not in ics
+    roundtripped = IcsCalendarStream.calendar_from_ics(ics)
+    assert roundtripped.todos[0].dtstart is None
+    listed = list(todo_store.todo_list())
+    assert [t.uid for t in listed] == [added.uid]
+    assert listed[0].dtstart is None
+
+
+def test_todo_store_synthesize_dtstart_false_due_only(calendar: Calendar) -> None:
+    """synthesize_dtstart=False preserves DUE-only VTODOs and still registers due TZID."""
+    due = datetime.datetime(2026, 5, 10, 17, 0, tzinfo=NY_TZ)
+    todo_store = TodoStore(calendar, synthesize_dtstart=False)
+    added = todo_store.add(Todo(summary="File report", due=due))
+    assert added.dtstart is None
+    assert added.due == due
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+
+    ics = IcsCalendarStream.calendar_to_ics(calendar)
+    vtodo_block = ics.split("BEGIN:VTODO", 1)[1].split("END:VTODO", 1)[0]
+    assert "DTSTART" not in vtodo_block
+    assert "DUE;TZID=America/New_York:20260510T170000" in vtodo_block
+    roundtripped = IcsCalendarStream.calendar_from_ics(ics)
+    assert roundtripped.todos[0].dtstart is None
+    assert roundtripped.todos[0].due == due
+
+
+def test_todo_store_synthesize_dtstart_default_synthesizes_from_due(
+    calendar: Calendar,
+) -> None:
+    """Default TodoStore still synthesizes dtstart = due - 1 day for DUE-only todos."""
+    due = datetime.datetime(2026, 5, 10, 17, 0, tzinfo=NY_TZ)
+    todo_store = TodoStore(calendar)
+    added = todo_store.add(Todo(summary="File report", due=due))
+    assert added.dtstart == datetime.datetime(2026, 5, 9, 17, 0, tzinfo=NY_TZ)
+
+
+def test_todo_store_synthesize_dtstart_false_completed_sets_completed(
+    calendar: Calendar,
+) -> None:
+    """synthesize_dtstart=False still assigns completed timestamp for completed todos."""
+    todo_store = TodoStore(calendar, synthesize_dtstart=False)
+    added = todo_store.add(Todo(summary="Done task", status=TodoStatus.COMPLETED))
+    assert added.dtstart is None
+    assert added.completed == added.dtstamp
+
+
+def test_store_edit_prunes_unused_vtimezone_to_utc(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Editing an event from America/New_York to UTC prunes the orphaned VTIMEZONE."""
+    ev = store.add(
+        Event(
+            uid="ev-ny",
+            summary="Meeting",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=NY_TZ),
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+
+    store.edit(
+        ev.uid,
+        Event(
+            dtstart=datetime.datetime(2026, 5, 1, 13, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2026, 5, 1, 14, 0, tzinfo=datetime.UTC),
+        ),
+    )
+    assert calendar.timezones == []
+    assert "VTIMEZONE" not in IcsCalendarStream.calendar_to_ics(calendar)
+
+
+def test_store_delete_prunes_unused_vtimezone(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Deleting the last event referencing a TZID prunes its VTIMEZONE."""
+    ev = store.add(
+        Event(
+            uid="ev-del",
+            summary="Temp",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=NY_TZ),
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+    store.delete(ev.uid)
+    assert calendar.timezones == []
+
+
+def test_store_delete_keeps_vtimezone_referenced_by_journal_or_todo(
+    calendar: Calendar, store: EventStore, todo_store: TodoStore
+) -> None:
+    """Deleting an event keeps a VTIMEZONE still referenced by a Todo or Journal."""
+    ev = store.add(
+        Event(
+            uid="ev-shared-tz",
+            summary="Shared",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=NY_TZ),
+        )
+    )
+    jr_store = JournalStore(calendar)
+    jr = jr_store.add(
+        Journal(
+            uid="jr-shared-tz",
+            summary="Note",
+            dtstart=datetime.datetime(2026, 5, 2, 9, 0, tzinfo=NY_TZ),
+        )
+    )
+    store.delete(ev.uid)
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+
+    td = todo_store.add(
+        Todo(
+            uid="td-shared-tz",
+            summary="Task",
+            due=datetime.datetime(2026, 5, 3, 9, 0, tzinfo=NY_TZ),
+        )
+    )
+    jr_store.delete(jr.uid)
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+
+    todo_store.delete(td.uid)
+    assert calendar.timezones == []
+
+
+def test_store_delete_cascade_prunes_child_only_vtimezone(
+    calendar: Calendar, todo_store: TodoStore
+) -> None:
+    """Cascade-deleting a child todo prunes a VTIMEZONE referenced only by that child."""
+    parent = todo_store.add(
+        Todo(uid="parent-tz", summary="Parent", due=datetime.datetime(2026, 5, 1, 9, 0))
+    )
+    todo_store.add(
+        Todo(
+            uid="child-tz",
+            summary="Child",
+            due=datetime.datetime(2026, 5, 2, 9, 0, tzinfo=NY_TZ),
+            related_to=[RelatedTo(uid=parent.uid, reltype=RelationshipType.PARENT)],
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+    todo_store.delete(parent.uid)
+    assert calendar.todos == []
+    assert calendar.timezones == []
+
+
+def test_store_failed_edit_and_delete_do_not_prune_timezones(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Failed edit/delete operations leave pre-existing calendar.timezones untouched."""
+    calendar.timezones.append(Timezone.from_tzif("Europe/London"))
+    with pytest.raises(EventStoreError, match="No existing"):
+        store.edit("missing", Event(summary="Nope"))
+    with pytest.raises(EventStoreError, match="No existing"):
+        store.delete("missing")
+    assert [tz.tz_id for tz in calendar.timezones] == ["Europe/London"]
+
+
+def test_store_add_does_not_prune_existing_timezones(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Adding an item preserves pre-existing unrelated VTIMEZONEs."""
+    calendar.timezones.append(Timezone.from_tzif("Europe/London"))
+    store.add(
+        Event(
+            uid="ev-utc-add",
+            summary="UTC event",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC),
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["Europe/London"]
+
+
+def test_journal_store_add_edit_delete(calendar: Calendar) -> None:
+    """JournalStore manages add/edit/delete without synthesizing dtstart."""
+    journal_store = JournalStore(calendar)
+    added = journal_store.add(
+        Journal(uid="j-1", summary="Initial", description=["Line 1"])
+    )
+    assert added.dtstart is None
+    assert added.created == added.dtstamp
+    assert added.sequence == 0
+    assert not calendar.timezones
+
+    journal_store.edit(
+        "j-1",
+        Journal(
+            summary="Updated",
+            description=["Line 1", "Line 2"],
+            status=JournalStatus.FINAL,
+        ),
+    )
+    updated = calendar.journal[0]
+    assert updated.summary == "Updated"
+    assert updated.description == ["Line 1", "Line 2"]
+    assert updated.status == JournalStatus.FINAL
+    assert updated.sequence == 1
+
+    ics = IcsCalendarStream.calendar_to_ics(calendar)
+    roundtripped = IcsCalendarStream.calendar_from_ics(ics)
+    assert roundtripped.journal[0].summary == "Updated"
+    assert roundtripped.journal[0].description == ["Line 1", "Line 2"]
+    assert roundtripped.journal[0].dtstart is None
+
+    journal_store.delete("j-1")
+    assert calendar.journal == []
+
+
+def test_journal_store_missing_uid_raises(calendar: Calendar) -> None:
+    """JournalStore raises JournalStoreError when editing or deleting an unknown UID."""
+    journal_store = JournalStore(calendar)
+    with pytest.raises(JournalStoreError, match="No existing"):
+        journal_store.edit("missing", Journal(summary="Nope"))
+    with pytest.raises(JournalStoreError, match="No existing"):
+        journal_store.delete("missing")
+
+
+def test_journal_store_timezone_collection_and_pruning(calendar: Calendar) -> None:
+    """JournalStore collects TZIDs from dtstart/rdate/exdate and prunes on edit/delete."""
+    chi = zoneinfo.ZoneInfo("America/Chicago")
+    journal_store = JournalStore(calendar)
+    journal_store.add(
+        Journal(
+            uid="j-tz",
+            summary="Zoned note",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            rdate=[
+                Period(
+                    start=datetime.datetime(2026, 5, 3, 9, 0, tzinfo=TZ),
+                    end=datetime.datetime(2026, 5, 3, 10, 0, tzinfo=TZ),
+                )
+            ],
+            exdate=[datetime.datetime(2026, 5, 2, 9, 0, tzinfo=chi)],
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == [
+        "America/New_York",
+        "America/Los_Angeles",
+        "America/Chicago",
+    ]
+    journal_store.edit(
+        "j-tz",
+        Journal(
+            dtstart=datetime.datetime(2026, 5, 1, 13, 0, tzinfo=datetime.UTC),
+            rdate=[],
+            exdate=[],
+        ),
+    )
+    assert calendar.timezones == []
+
+
+def test_journal_store_rejects_fixed_offset_atomically(calendar: Calendar) -> None:
+    """JournalStore rejects non-UTC fixed-offset datetime.timezone without mutating calendar."""
+    fixed_tz = datetime.timezone(datetime.timedelta(hours=-5))
+    journal_store = JournalStore(calendar)
+    with pytest.raises(
+        JournalStoreError,
+        match=r"Fixed-offset datetime\.timezone \(UTC-05:00\) is not supported",
+    ):
+        journal_store.add(
+            Journal(
+                uid="j-fixed",
+                summary="Bad",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=fixed_tz),
+            )
+        )
+    assert calendar.journal == []
+    assert calendar.timezones == []
+
+
+def test_journal_store_recurring_edits_and_delete(calendar: Calendar) -> None:
+    """JournalStore supports single-instance, THIS_AND_FUTURE, and whole-series operations."""
+    journal_store = JournalStore(calendar)
+    journal_store.add(
+        Journal(
+            uid="j-rec",
+            summary="Daily log",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+    journal_store.edit(
+        "j-rec",
+        Journal(
+            summary="Day 2 special",
+            dtstart=datetime.datetime(2026, 5, 2, 11, 0, tzinfo=NY_TZ),
+        ),
+        recurrence_id="TZID=America/New_York:20260502T090000",
+        recurrence_range=Range.NONE,
+    )
+    journal_store.edit(
+        "j-rec",
+        Journal(
+            uid="j-rec-part2",
+            summary="Later log",
+            dtstart=datetime.datetime(2026, 5, 3, 10, 0, tzinfo=NY_TZ),
+        ),
+        recurrence_id="TZID=America/New_York:20260503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    entries = list(generic_timeline(calendar.journal, NY_TZ))
+    assert [(e.dtstart, e.summary) for e in entries] == [
+        (datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ), "Daily log"),
+        (datetime.datetime(2026, 5, 2, 11, 0, tzinfo=NY_TZ), "Day 2 special"),
+        (datetime.datetime(2026, 5, 3, 10, 0, tzinfo=NY_TZ), "Later log"),
+        (datetime.datetime(2026, 5, 4, 10, 0, tzinfo=NY_TZ), "Later log"),
+    ]
+    journal_store.delete("j-rec")
+    assert [j.uid for j in calendar.journal] == ["j-rec-part2"]
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+
+    journal_store.delete("j-rec-part2")
+    assert calendar.journal == []
+    assert calendar.timezones == []
+
+
+def test_journal_store_delete_single_and_this_and_future(calendar: Calendar) -> None:
+    """JournalStore supports single-instance and THIS_AND_FUTURE deletes."""
+    journal_store = JournalStore(calendar)
+    journal_store.add(
+        Journal(
+            uid="j-del",
+            summary="Daily log",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=4"),
+        )
+    )
+    journal_store.delete(
+        "j-del",
+        recurrence_id="TZID=America/New_York:20260502T090000",
+        recurrence_range=Range.NONE,
+    )
+    journal_store.delete(
+        "j-del",
+        recurrence_id="TZID=America/New_York:20260503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+    entries = list(generic_timeline(calendar.journal, NY_TZ))
+    assert [e.dtstart for e in entries] == [
+        datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ)
+    ]
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+
+
+def test_journal_store_custom_ics_timezone_and_reassigned_timezones(
+    calendar: Calendar,
+) -> None:
+    """JournalStore tracks custom IcsTimezoneInfo even if calendar.timezones is replaced."""
+    journal_store = JournalStore(calendar)
+    calendar.timezones = []
+    ics_tz = IcsTimezoneInfo.from_timezone(_custom_timezone(tz_id="Custom/Journal"))
+    journal_store.add(
+        Journal(
+            uid="j-cust",
+            summary="Custom TZ note",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=ics_tz),
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["Custom/Journal"]
+    journal_store.delete("j-cust")
+    assert calendar.timezones == []

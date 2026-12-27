@@ -57,8 +57,9 @@ from ._store_recur import (
 )
 from .calendar import Calendar
 from .event import Event
-from .exceptions import EventStoreError, StoreError, TodoStoreError
+from .exceptions import EventStoreError, JournalStoreError, StoreError, TodoStoreError
 from ._iter_rrule import as_rrule, rule_is_expandable
+from .journal import Journal
 from .list import todo_list_view
 from .timezone import Timezone
 from .todo import Todo, TodoStatus
@@ -71,12 +72,14 @@ _LOGGER = logging.getLogger(__name__)
 __all__ = [
     "EventStore",
     "EventStoreError",
+    "JournalStore",
+    "JournalStoreError",
     "TodoStore",
     "TodoStoreError",
     "StoreError",
 ]
 
-_T = TypeVar("_T", bound="Event | Todo")
+_T = TypeVar("_T", bound="Event | Todo | Journal")
 
 
 @dataclass(frozen=True)
@@ -156,8 +159,8 @@ def _inherit_this_and_future_override(
 
 
 def _base_update(
-    store_item: Event | Todo,
-    item: Event | Todo,
+    store_item: Event | Todo | Journal,
+    item: Event | Todo | Journal,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build (partial_update, update) with common revision metadata and field fixes."""
     # Extract live field values via model_fields_set rather than model_dump()
@@ -190,11 +193,18 @@ def _base_update(
             update["completed"] = None
     # RFC 5545 §3.6.1 / §3.6.2: DTEND/DUE and DURATION are mutually exclusive.
     # Switching from one to the other via a partial edit clears the old field.
-    end_field = "due" if isinstance(store_item, Todo) else "dtend"
-    if partial_update.get("duration") is not None and end_field not in partial_update:
-        update[end_field] = None
-    elif partial_update.get(end_field) is not None and "duration" not in partial_update:
-        update["duration"] = None
+    if not isinstance(store_item, Journal):
+        end_field = "due" if isinstance(store_item, Todo) else "dtend"
+        if (
+            partial_update.get("duration") is not None
+            and end_field not in partial_update
+        ):
+            update[end_field] = None
+        elif (
+            partial_update.get(end_field) is not None
+            and "duration" not in partial_update
+        ):
+            update["duration"] = None
     return partial_update, update
 
 
@@ -203,18 +213,21 @@ class GenericStore(Generic[_T]):
 
     def __init__(
         self,
+        calendar: Calendar,
         items: list[_T],
-        timezones: list[Timezone],
         exc: type[StoreError],
         dtstamp_fn: Callable[[], datetime.datetime] | None = None,
         tzinfo: datetime.tzinfo | None = None,
+        *,
+        synthesize_dtstart: bool,
     ):
         """Initialize the GenericStore."""
+        self._calendar = calendar
         self._items = items
-        self._timezones = timezones
         self._exc = exc
         self._dtstamp_fn = dtstamp_fn
         self._tzinfo = tzinfo or local_timezone()
+        self._synthesize_dtstart = synthesize_dtstart
 
     def _revision_update(self, store_item: _T) -> dict[str, Any]:
         """Return field updates advancing dtstamp, last_modified, and sequence."""
@@ -226,12 +239,13 @@ class GenericStore(Generic[_T]):
         }
 
     def _add_timezones(self, *tz_lists: Iterable[Timezone]) -> None:
-        """Append new VTIMEZONEs to `self._timezones` without duplicates."""
-        seen_ids = {tz.tz_id for tz in self._timezones}
+        """Append new VTIMEZONEs to `self._calendar.timezones` without duplicates."""
+        timezones = self._calendar.timezones
+        seen_ids = {tz.tz_id for tz in timezones}
         for tz_list in tz_lists:
             for tz in tz_list:
                 if tz.tz_id not in seen_ids:
-                    self._timezones.append(tz)
+                    timezones.append(tz)
                     seen_ids.add(tz.tz_id)
 
     def _validate_and_finalize(
@@ -251,7 +265,7 @@ class GenericStore(Generic[_T]):
             if pruned != new_item.exdate:
                 final_item = new_item.copy_and_validate(update={"exdate": pruned})
         new_timezones = collect_missing_timezones(
-            final_item, self._timezones, self._exc
+            final_item, self._calendar.timezones, self._exc
         )
         return final_item, new_timezones
 
@@ -281,7 +295,7 @@ class GenericStore(Generic[_T]):
             update["created"] = item.dtstamp
         if item.sequence is None:
             update["sequence"] = 0
-        if isinstance(item, Todo) and not item.dtstart:
+        if self._synthesize_dtstart and isinstance(item, Todo) and not item.dtstart:
             if item.due:
                 update["dtstart"] = item.due - datetime.timedelta(days=1)
             else:
@@ -303,7 +317,9 @@ class GenericStore(Generic[_T]):
         new_item = item.copy_and_validate(update=update)
 
         _LOGGER.debug("Adding item: %s", new_item)
-        new_timezones = collect_missing_timezones(new_item, self._timezones, self._exc)
+        new_timezones = collect_missing_timezones(
+            new_item, self._calendar.timezones, self._exc
+        )
         self._add_timezones(new_timezones)
         self._items.append(new_item)
         return new_item
@@ -395,6 +411,7 @@ class GenericStore(Generic[_T]):
         # Cascade-delete PARENT-related children only when the entire UID is removed.
         if not any(item.uid == uid for item in self._items):
             self._cascade_delete_children(uid)
+        self._calendar.prune_unused_timezones()
 
     def _check_instances_editable(self, uid: str, recurrence_id: str | None) -> None:
         """Reject instance-level changes to a series that can't be expanded."""
@@ -631,9 +648,7 @@ class GenericStore(Generic[_T]):
                     item,
                     first_instance_rid=first_instance_rid,
                 )
-            return
-
-        if recurrence_range == Range.NONE:
+        elif recurrence_range == Range.NONE:
             # Prefer an existing single-instance override over the master series
             # so re-editing an override updates it in place without creating
             # duplicates. Never edit a RANGE=THISANDFUTURE override in place on
@@ -654,15 +669,15 @@ class GenericStore(Generic[_T]):
                     matched[0],
                 )
             self._edit_single_instance(target[0], target[1], item, recurrence_id)
-            return
-
-        # THIS_AND_FUTURE targets the recurring master (not a standalone override
-        # that happens to sit at the split point).
-        target = next(
-            ((idx, itm) for idx, itm in matched if itm.recurring),
-            matched[0],
-        )
-        self._edit_this_and_future(target[0], target[1], item, recurrence_id)
+        else:
+            # THIS_AND_FUTURE targets the recurring master (not a standalone override
+            # that happens to sit at the split point).
+            target = next(
+                ((idx, itm) for idx, itm in matched if itm.recurring),
+                matched[0],
+            )
+            self._edit_this_and_future(target[0], target[1], item, recurrence_id)
+        self._calendar.prune_unused_timezones()
 
     def _edit_whole_series(
         self,
@@ -1100,11 +1115,31 @@ class EventStore(GenericStore[Event]):
     ):
         """Initialize the EventStore."""
         super().__init__(
+            calendar,
             calendar.events,
-            calendar.timezones,
             EventStoreError,
             dtstamp_fn,
             tzinfo=None,
+            synthesize_dtstart=False,
+        )
+
+
+class JournalStore(GenericStore[Journal]):
+    """A journal store manages the lifecycle of journal entries on a Calendar."""
+
+    def __init__(
+        self,
+        calendar: Calendar,
+        dtstamp_fn: Callable[[], datetime.datetime] | None = None,
+    ):
+        """Initialize the JournalStore."""
+        super().__init__(
+            calendar,
+            calendar.journal,
+            JournalStoreError,
+            dtstamp_fn,
+            tzinfo=None,
+            synthesize_dtstart=False,
         )
 
 
@@ -1116,6 +1151,8 @@ class TodoStore(GenericStore[Todo]):
         calendar: Calendar,
         tzinfo: datetime.tzinfo | None = None,
         dtstamp_fn: Callable[[], datetime.datetime] | None = None,
+        *,
+        synthesize_dtstart: bool = True,
     ):
         """Initialize the TodoStore.
 
@@ -1123,15 +1160,18 @@ class TodoStore(GenericStore[Todo]):
         todo (defaulting to the host local timezone). Fixed-offset
         `datetime.timezone` values are normalized to `datetime.UTC` so the
         synthesized `dtstart` can be encoded without a `VTIMEZONE`.
+
+        Set `synthesize_dtstart=False` to preserve undated and `DUE`-only
+        todos without automatically filling in `dtstart`.
         """
         super().__init__(
+            calendar,
             calendar.todos,
-            calendar.timezones,
             TodoStoreError,
             dtstamp_fn,
             tzinfo=tzinfo,
+            synthesize_dtstart=synthesize_dtstart,
         )
-        self._calendar = calendar
 
     def todo_list(self, dtstart: datetime.datetime | None = None) -> Iterable[Todo]:
         """Return a list of all todos on the calendar.

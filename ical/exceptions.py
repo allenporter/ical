@@ -8,6 +8,7 @@ __all__ = [
     "RecurrenceError",
     "StoreError",
     "EventStoreError",
+    "JournalStoreError",
     "TodoStoreError",
 ]
 
@@ -105,6 +106,13 @@ class EventStoreError(StoreError):
     """Exception raised by EventStore operations.
 
     Raised by :class:`ical.store.EventStore` when an event operation fails.
+    """
+
+
+class JournalStoreError(StoreError):
+    """Exception raised by JournalStore operations.
+
+    Raised by :class:`ical.store.JournalStore` when a journal operation fails.
     """
 
 

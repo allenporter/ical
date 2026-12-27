@@ -314,11 +314,7 @@ class Timezone(ComponentModel):
                 f"Fixed-offset datetime.timezone ({tzinfo}) is not supported; "
                 "convert to datetime.UTC or an IANA zoneinfo.ZoneInfo."
             )
-        key = (
-            tzinfo.timezone.tz_id
-            if isinstance(tzinfo, IcsTimezoneInfo)
-            else str(tzinfo)
-        )
+        key = tzinfo_tz_id(tzinfo)
         if not key.strip() or any(ord(ch) < 32 or ord(ch) == 127 for ch in key):
             raise timezoneinfo.TimezoneInfoError(
                 "TZID cannot be empty or contain control characters"
@@ -555,6 +551,11 @@ class TimezoneModel(ComponentModel):
 
     timezones: list[Timezone] = Field(alias="vtimezone", default_factory=list)
     """Timezones associated with this calendar."""
+
+
+def tzinfo_tz_id(tzinfo: datetime.tzinfo) -> str:
+    """Return the RFC 5545 TZID string for a tzinfo."""
+    return tzinfo.timezone.tz_id if isinstance(tzinfo, IcsTimezoneInfo) else str(tzinfo)
 
 
 def build_tzinfos(timezones: list[Timezone]) -> dict[str, datetime.tzinfo]:

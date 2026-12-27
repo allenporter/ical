@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import datetime
 from functools import cache
 import logging
@@ -15,13 +16,13 @@ from .exceptions import CalendarParseError
 from .freebusy import FreeBusy
 from .journal import Journal
 from .parse_context import get_parse_context, with_timezones
-from .types import ExtraComponent, ExtraProperty, Uri, Image
+from .types import ExtraComponent, ExtraProperty, Image, Period, RecurrenceId, Uri
 from .types.data_types import PropertySpec
 from .types.extra import is_valid_rfc_name, is_valid_x_name, parse_extra_component
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty
 from .timeline import Timeline, calendar_timeline
-from .timezone import Timezone, TimezoneModel, build_tzinfos
+from .timezone import Timezone, TimezoneModel, build_tzinfos, tzinfo_tz_id
 from .todo import Todo
 from .util import local_timezone, prodid_factory
 from .recurrence import normalize_recurrence_ids
@@ -60,6 +61,77 @@ def _validate_strict_x_component(
                 f"Unsupported component {child.name.upper()} inside {component.name.upper()}"
             )
         _validate_strict_x_component(child, reserved_names)
+
+
+def item_tz_datetimes(
+    item: Event | Todo | Journal,
+) -> list[datetime.date | datetime.datetime | None]:
+    """Return all date/datetime fields on a component that may carry a TZID."""
+    candidates: list[datetime.date | datetime.datetime | None] = [item.dtstart]
+    if isinstance(item, Event):
+        candidates.append(item.dtend)
+    elif isinstance(item, Todo):
+        candidates.append(item.due)
+    if item.recurrence_id is not None:
+        candidates.append(RecurrenceId.to_value(item.recurrence_id))
+    for rd in item.rdate:
+        if isinstance(rd, Period):
+            candidates.append(rd.start)
+            candidates.append(rd.end)
+        else:
+            candidates.append(rd)
+    candidates.extend(item.exdate)
+    return candidates
+
+
+def _tzids_from_extras(
+    properties: Sequence[ExtraProperty],
+    components: Sequence[ExtraComponent] = (),
+) -> set[str]:
+    """Collect TZID parameter values from unrecognized properties and components."""
+    tzids: set[str] = set()
+    for prop in properties:
+        for param in prop.params or ():
+            if param.name.upper() == "TZID":
+                tzids.update(param.values)
+    for comp in components:
+        tzids.update(_tzids_from_extras(comp.properties, comp.components))
+    return tzids
+
+
+def _referenced_tzids(calendar: Calendar) -> set[str]:
+    """Return all TZID strings referenced by components or properties on calendar."""
+    used = _tzids_from_extras(calendar.extras, calendar.extra_components)
+    if calendar.x_wr_timezone is not None:
+        used.add(calendar.x_wr_timezone)
+    items: list[Event | Todo | Journal] = [
+        *calendar.events,
+        *calendar.todos,
+        *calendar.journal,
+    ]
+    for item in items:
+        for dtvalue in item_tz_datetimes(item):
+            if (
+                not isinstance(dtvalue, datetime.datetime)
+                or dtvalue.tzinfo is None
+                or isinstance(dtvalue.tzinfo, datetime.timezone)
+            ):
+                continue
+            used.add(tzinfo_tz_id(dtvalue.tzinfo))
+        used.update(_tzids_from_extras(item.extras))
+        for loc in item.locations:
+            used.update(_tzids_from_extras(loc.extras))
+    for ev in calendar.events:
+        for alarm in ev.alarm:
+            used.update(_tzids_from_extras(alarm.extras))
+    for td in calendar.todos:
+        for alarm in td.alarms:
+            used.update(_tzids_from_extras(alarm.extras))
+    for fb in calendar.freebusy:
+        used.update(_tzids_from_extras(fb.extras))
+        for loc in fb.locations:
+            used.update(_tzids_from_extras(loc.extras))
+    return used
 
 
 __all__ = ["Calendar"]
@@ -182,6 +254,20 @@ class Calendar(ComponentModel):
         timeline; recurring events without `dtstart` raise `CalendarParseError`.
         """
         return calendar_timeline(self.events, tzinfo=tzinfo or local_timezone())
+
+    def prune_unused_timezones(self) -> None:
+        """Remove VTIMEZONE components not referenced on this calendar.
+
+        Checks component date/time properties, `x_wr_timezone`, and `TZID`
+        parameters on `extras` and `extra_components` (including nested
+        `VALARM`, `VLOCATION`, and `VFREEBUSY` extras). Mutates `timezones`
+        in place.
+        """
+        if not self.timezones:
+            return
+        used = _referenced_tzids(self)
+        # Mutate in place so callers retaining a reference to calendar.timezones stay synced.
+        self.timezones[:] = [tz for tz in self.timezones if tz.tz_id in used]
 
     @model_validator(mode="after")
     def _normalize_recurrence_ids(self) -> Calendar:
