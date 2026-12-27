@@ -25,7 +25,6 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "python-dateutil>=2.8.2",
   "tzdata>=2023.3",
   "pydantic>=2.10.4",
 ]
