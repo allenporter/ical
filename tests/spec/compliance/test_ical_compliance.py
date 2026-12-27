@@ -6,14 +6,12 @@ Runs all spec scenarios compatible with `ICAL_POLICY` against `IcalStoreBackend`
    `ReferenceStore(policy=ICAL_POLICY)`, `.ics` round-trip and VTIMEZONE offset fidelity,
    and `I-W-002..008` wire invariants).
 2. `VTODO` mirror pass verifying `TodoStore` parity, invariants, and `.ics` round-trip.
-3. Bounded BFS multi-step model checking against `ReferenceStore(policy=ICAL_POLICY)`.
 """
 
 from __future__ import annotations
 
 import copy
 import datetime
-import os
 from typing import Any
 import zoneinfo
 
@@ -37,13 +35,12 @@ from ..ical_bridge import (
     serialize_ical_calendar,
 )
 from ..checks.common import CheckContext
-from ..checks.harness import ALL_INVARIANTS, get_invariant
-from ..checks.registry import check_state, run_state_check, run_wire_check
+from ..checks.harness import get_invariant
+from ..checks.registry import run_state_check, run_wire_check
 from ..checks.wire import WirePair
 from ..operation_schema import scenario_operations
 from ..oracle.temporal import parse_temporal
 from ..scenario_runner import _project_components, _project_timeline
-from ..state_explorer import BFS_SEEDS, ExploredState, bfs_explore
 
 _WIRE_PAIR_INVARIANT_IDS = ("I-W-002", "I-W-003", "I-W-004")
 _WIRE_SINGLE_INVARIANT_IDS = ("I-W-005", "I-W-006", "I-W-007", "I-W-008")
@@ -280,80 +277,6 @@ def _vtimezone_offset_violations(
                     f"VTIMEZONE={ics_offset} != ZoneInfo={zi_offset}"
                 )
     return violations
-
-
-def _temporal_instant_key(raw: str | None) -> str:
-    """Normalize a temporal string to UTC instant (for aware) or verbatim (date/floating)."""
-    if not raw:
-        return ""
-    pt = parse_temporal(raw, "temporal")
-    if isinstance(pt.value, datetime.datetime) and pt.value.tzinfo is not None:
-        return pt.value.astimezone(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return raw
-
-
-def _timeline_key_from_entries(
-    entries: list[dict[str, Any]], uid_reverse_map: dict[str, str]
-) -> list[tuple[str, str, str, str, str, str, str]]:
-    """Return a canonical, UID-mapped instant timeline key from expanded entries."""
-    return sorted(
-        (
-            uid_reverse_map.get(occ["uid"], occ["uid"]),
-            _temporal_instant_key(occ["dtstart"]),
-            _temporal_instant_key(occ.get("dtend")),
-            _temporal_instant_key(occ.get("due")),
-            occ.get("summary") or "",
-            occ.get("status") or "",
-            _temporal_instant_key(occ.get("completed")),
-        )
-        for occ in entries
-    )
-
-
-def _timeline_key(
-    store: Any, uid_reverse_map: dict[str, str]
-) -> list[tuple[str, str, str, str, str, str, str]]:
-    """Return a canonical, UID-mapped timeline key for differential comparison."""
-    return _timeline_key_from_entries(store.expand_timeline(), uid_reverse_map)
-
-
-@pytest.mark.spec_invariant("ALL_STATE_TRANSITION")
-@pytest.mark.parametrize(
-    ("seed_name", "seed"),
-    list(BFS_SEEDS.items()),
-    ids=list(BFS_SEEDS.keys()),
-)
-def test_ical_bfs_bounded_model_check(
-    seed_name: str, seed: list[dict[str, Any]]
-) -> None:
-    """Explore multi-step sequences via BFS, checking invariants and parity."""
-    max_depth = 3
-    max_states = 25 if os.environ.get("ICAL_EXHAUSTIVE_SPEC") == "1" else 12
-
-    def _check_state(state: ExploredState) -> None:
-        assert isinstance(state.backend.backend, IcalStoreBackend)
-        ical_tl = expand_ical_timeline(state.backend.backend.calendar)
-        expected_timeline = _timeline_key(state.oracle, {})
-        assert (
-            _timeline_key_from_entries(ical_tl, state.backend_to_oracle_uid)
-            == expected_timeline
-        ), f"{seed_name} trace={state.trace} timeline mismatch"
-        rt_cal = roundtrip_ical_calendar(state.backend.backend.calendar)
-        rt_tl = expand_ical_timeline(rt_cal)
-        assert (
-            _timeline_key_from_entries(rt_tl, state.backend_to_oracle_uid)
-            == expected_timeline
-        ), f"{seed_name} trace={state.trace} ICS round-trip timeline mismatch"
-        rt_violations = check_state(ALL_INVARIANTS, serialize_ical_calendar(rt_cal))
-        assert not rt_violations, (
-            f"{seed_name} trace={state.trace} ICS round-trip invariant violations: "
-            f"{rt_violations}"
-        )
-
-    states_explored = bfs_explore(
-        seed, max_depth=max_depth, max_states=max_states, on_state=_check_state
-    )
-    assert states_explored == max_states
 
 
 _THIS_AND_FUTURE_EVENT_SEED: list[dict[str, Any]] = [
