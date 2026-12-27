@@ -1164,3 +1164,13 @@ def test_first_at_or_after_and_between() -> None:
         datetime.date(2025, 1, 3),
         datetime.date(2025, 1, 4),
     ]
+    # Non-seekable plain iterables work and mismatched date/datetime bounds terminate.
+    plain = [datetime.date(2025, 1, 2), datetime.date(2025, 1, 4)]
+    assert first_at_or_after(plain, datetime.date(2025, 1, 3)) == datetime.date(
+        2025, 1, 4
+    )
+    infinite_dt = RuleIterable(Frequency.DAILY, datetime.datetime(2025, 1, 1, 9, 0))
+    assert (
+        list(between(infinite_dt, datetime.date(2025, 1, 1), datetime.date(2025, 1, 3)))
+        == []
+    )
