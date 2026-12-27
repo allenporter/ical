@@ -232,7 +232,6 @@ def test_ical_rejects_malformed_component_structure(ics: str) -> None:
 
 
 @pytest.mark.spec_invariant("I-W-001")
-@pytest.mark.spec_invariant("I-W-001")
 @pytest.mark.parametrize(
     "line",
     [
