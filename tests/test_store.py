@@ -22,7 +22,9 @@ from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.freebusy import FreeBusy
 from ical.journal import Journal, JournalStatus
+from ical.location import Location
 from ical.timeline import generic_timeline
 from ical.todo import Todo, TodoStatus
 from ical.store import (
@@ -36,6 +38,7 @@ from ical.store import (
 )
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.timezone import IcsTimezoneInfo, Observance, Timezone
+from ical.types.extra import ExtraComponent, ExtraProperty, ExtraPropertyParameter
 from ical.types.recur import Range, Recur, RecurrenceId
 from ical.types import Geo, Period, RelationshipType, RelatedTo, UtcOffset
 
@@ -895,10 +898,10 @@ def test_timezone_for_dtend(
         ),
     )
     assert len(calendar.events) == 1
-    assert len(calendar.timezones) == 3
-    assert calendar.timezones[0].tz_id == "America/Los_Angeles"
-    assert calendar.timezones[1].tz_id == "America/New_York"
-    assert calendar.timezones[2].tz_id == "America/Denver"
+    assert [tz.tz_id for tz in calendar.timezones] == [
+        "America/Los_Angeles",
+        "America/Denver",
+    ]
 
 
 def test_edit_rejects_inverted_dtend_atomically(
@@ -6354,3 +6357,384 @@ def test_journal_store_delete_single_and_this_and_future(calendar: Calendar) -> 
     assert [e.dtstart for e in entries] == [
         datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ)
     ]
+
+
+def test_store_edit_prunes_unused_vtimezone_to_utc(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Editing an event from America/New_York to UTC prunes the orphaned VTIMEZONE."""
+    ev = store.add(
+        Event(
+            uid="ev-ny",
+            summary="Meeting",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=NY_TZ),
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+
+    store.edit(
+        ev.uid,
+        Event(
+            dtstart=datetime.datetime(2026, 5, 1, 13, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2026, 5, 1, 14, 0, tzinfo=datetime.UTC),
+        ),
+    )
+    assert calendar.timezones == []
+    assert "VTIMEZONE" not in IcsCalendarStream.calendar_to_ics(calendar)
+
+
+def test_store_delete_prunes_unused_vtimezone(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Deleting the last event referencing a TZID prunes its VTIMEZONE."""
+    ev = store.add(
+        Event(
+            uid="ev-del",
+            summary="Temp",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=NY_TZ),
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+    store.delete(ev.uid)
+    assert calendar.timezones == []
+
+
+def test_store_delete_keeps_vtimezone_referenced_by_journal_or_todo(
+    calendar: Calendar, store: EventStore, todo_store: TodoStore
+) -> None:
+    """Deleting an event keeps a VTIMEZONE still referenced by a Todo or Journal."""
+    ev = store.add(
+        Event(
+            uid="ev-shared-tz",
+            summary="Shared",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=NY_TZ),
+        )
+    )
+    calendar.journal.append(
+        Journal(
+            uid="jr-shared-tz",
+            summary="Note",
+            dtstart=datetime.datetime(2026, 5, 2, 9, 0, tzinfo=NY_TZ),
+        )
+    )
+    store.delete(ev.uid)
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+
+    td = todo_store.add(
+        Todo(
+            uid="td-shared-tz",
+            summary="Task",
+            due=datetime.datetime(2026, 5, 3, 9, 0, tzinfo=NY_TZ),
+        )
+    )
+    calendar.journal.clear()
+    todo_store.edit(td.uid, Todo(summary="Updated task"))
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+
+    todo_store.delete(td.uid)
+    assert calendar.timezones == []
+
+
+def test_store_pruning_keeps_all_referenced_component_and_extra_tzids(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Pruning on delete keeps TZIDs across Event/Todo/Journal fields, X-WR-TIMEZONE, and extras."""
+
+    def _tz_extra(name: str, tzid: str) -> ExtraProperty:
+        return ExtraProperty(
+            name=name,
+            value="20260501T090000",
+            params=[ExtraPropertyParameter(name="TZID", values=[tzid])],
+        )
+
+    ny, la, chi, den, phx, london, paris = (
+        zoneinfo.ZoneInfo(z)
+        for z in (
+            "America/New_York",
+            "America/Los_Angeles",
+            "America/Chicago",
+            "America/Denver",
+            "America/Phoenix",
+            "Europe/London",
+            "Europe/Paris",
+        )
+    )
+    custom_tz = _custom_timezone(tz_id="Custom/Keep")
+    calendar.x_wr_timezone = "America/New_York"
+    calendar.timezones.extend(
+        [
+            *(
+                Timezone.from_tzif(z)
+                for z in (
+                    "America/New_York",
+                    "America/Los_Angeles",
+                    "America/Chicago",
+                    "America/Denver",
+                    "America/Phoenix",
+                    "Europe/London",
+                    "Europe/Paris",
+                    "Europe/Berlin",
+                    "Europe/Rome",
+                    "Europe/Madrid",
+                    "Asia/Tokyo",
+                    "Australia/Sydney",
+                    "Pacific/Auckland",
+                )
+            ),
+            custom_tz,
+        ]
+    )
+    calendar.extras.append(_tz_extra("x-cal", "Europe/Berlin"))
+    calendar.extra_components.append(
+        ExtraComponent(
+            name="x-custom",
+            components=[
+                ExtraComponent(
+                    name="x-nested",
+                    properties=[_tz_extra("dtstart", "Europe/Rome")],
+                )
+            ],
+        )
+    )
+    calendar.events.extend(
+        [
+            Event(
+                uid="ev-del-trigger",
+                dtstart=datetime.datetime(
+                    2026, 5, 1, 9, 0, tzinfo=zoneinfo.ZoneInfo("Pacific/Auckland")
+                ),
+                rdate=[
+                    datetime.datetime(
+                        2026, 5, idx + 2, 9, 0, tzinfo=zoneinfo.ZoneInfo(z)
+                    )
+                    for idx, z in enumerate(
+                        (
+                            "America/New_York",
+                            "America/Los_Angeles",
+                            "America/Chicago",
+                            "America/Denver",
+                            "America/Phoenix",
+                            "Europe/London",
+                            "Europe/Paris",
+                            "Europe/Berlin",
+                            "Europe/Rome",
+                            "Europe/Madrid",
+                            "Asia/Tokyo",
+                            "Australia/Sydney",
+                        )
+                    )
+                ]
+                + [
+                    datetime.datetime(
+                        2026,
+                        5,
+                        20,
+                        9,
+                        0,
+                        tzinfo=IcsTimezoneInfo.from_timezone(custom_tz),
+                    )
+                ],
+            ),
+            Event(
+                uid="ev-keep",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=la),
+                dtend=datetime.datetime(2026, 5, 1, 12, 0, tzinfo=chi),
+                rdate=[
+                    Period(
+                        start=datetime.datetime(2026, 5, 2, 9, 0, tzinfo=den),
+                        end=datetime.datetime(2026, 5, 2, 10, 0, tzinfo=den),
+                    )
+                ],
+                exdate=[datetime.datetime(2026, 5, 3, 9, 0, tzinfo=phx)],
+                alarm=[
+                    Alarm(
+                        action="DISPLAY",
+                        description="Ping",
+                        trigger=datetime.timedelta(minutes=-5),
+                        extras=[_tz_extra("x-ev-alarm", "Europe/Madrid")],
+                    )
+                ],
+                locations=[
+                    Location(
+                        uid="loc-1",
+                        extras=[_tz_extra("x-loc", "Asia/Tokyo")],
+                    )
+                ],
+            ),
+        ]
+    )
+    calendar.todos.append(
+        Todo(
+            uid="td-keep",
+            due=datetime.datetime(2026, 5, 5, 9, 0, tzinfo=london),
+            alarms=[
+                Alarm(
+                    action="DISPLAY",
+                    description="Due",
+                    trigger=datetime.timedelta(minutes=-5),
+                    extras=[_tz_extra("x-td-alarm", "Australia/Sydney")],
+                )
+            ],
+        )
+    )
+    calendar.journal.append(
+        Journal(
+            uid="jr-keep",
+            dtstart=datetime.datetime(
+                2026, 5, 6, 9, 0, tzinfo=IcsTimezoneInfo.from_timezone(custom_tz)
+            ),
+            recurrence_id=RecurrenceId.from_value(
+                datetime.datetime(2026, 5, 6, 9, 0, tzinfo=paris)
+            ),
+            rdate=[datetime.datetime(2026, 5, 7, 9, 0, tzinfo=ny)],
+            extras=[_tz_extra("x-jr", "Europe/Berlin")],
+        )
+    )
+    calendar.freebusy.append(
+        FreeBusy(
+            uid="fb-keep",
+            extras=[_tz_extra("x-fb", "Europe/Rome")],
+            locations=[
+                Location(
+                    uid="loc-2",
+                    extras=[_tz_extra("x-fb-loc", "Asia/Tokyo")],
+                )
+            ],
+        )
+    )
+    store.delete("ev-del-trigger")
+    assert [tz.tz_id for tz in calendar.timezones] == [
+        "America/New_York",
+        "America/Los_Angeles",
+        "America/Chicago",
+        "America/Denver",
+        "America/Phoenix",
+        "Europe/London",
+        "Europe/Paris",
+        "Europe/Berlin",
+        "Europe/Rome",
+        "Europe/Madrid",
+        "Asia/Tokyo",
+        "Australia/Sydney",
+        "Custom/Keep",
+    ]
+
+
+def test_store_pruning_ignores_utc_naive_and_colliding_fixed_offset(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Pruning does not treat UTC, naive, or colliding fixed-offset tzinfo as TZID refs."""
+    colliding = datetime.timezone(datetime.timedelta(hours=-5), name="America/New_York")
+    store.add(
+        Event(
+            uid="ev-del-ny",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+        )
+    )
+    calendar.events.extend(
+        [
+            Event(
+                uid="ev-utc",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            ),
+            Event(uid="ev-naive", dtstart=datetime.datetime(2026, 5, 1, 10, 0)),
+            Event(
+                uid="ev-fixed",
+                dtstart=datetime.datetime(2026, 5, 1, 11, 0, tzinfo=colliding),
+            ),
+        ]
+    )
+    store.delete("ev-del-ny")
+    assert calendar.timezones == []
+
+
+def test_store_edit_and_delete_preserve_unrelated_preexisting_vtimezone(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Scoped pruning does not remove unrelated pre-existing VTIMEZONEs."""
+    calendar.timezones.append(Timezone.from_tzif("Europe/London"))
+    ev = store.add(
+        Event(
+            uid="ev-ny-only",
+            summary="Before",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=NY_TZ),
+            dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=NY_TZ),
+        )
+    )
+    store.edit(ev.uid, Event(summary="After"))
+    assert [tz.tz_id for tz in calendar.timezones] == [
+        "Europe/London",
+        "America/New_York",
+    ]
+    store.delete(ev.uid)
+    assert [tz.tz_id for tz in calendar.timezones] == ["Europe/London"]
+
+
+def test_store_delete_cascade_prunes_child_only_vtimezone(
+    calendar: Calendar, todo_store: TodoStore
+) -> None:
+    """Cascade-deleting a child todo prunes a VTIMEZONE referenced only by that child."""
+    parent = todo_store.add(
+        Todo(uid="parent-tz", summary="Parent", due=datetime.datetime(2026, 5, 1, 9, 0))
+    )
+    todo_store.add(
+        Todo(
+            uid="child-tz",
+            summary="Child",
+            due=datetime.datetime(2026, 5, 2, 9, 0, tzinfo=NY_TZ),
+            related_to=[RelatedTo(uid=parent.uid, reltype=RelationshipType.PARENT)],
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+    todo_store.delete(parent.uid)
+    assert calendar.todos == []
+    assert calendar.timezones == []
+
+
+def test_store_failed_edit_and_delete_do_not_prune_timezones(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Failed edit/delete operations leave pre-existing calendar.timezones untouched."""
+    calendar.timezones.append(Timezone.from_tzif("Europe/London"))
+    with pytest.raises(EventStoreError, match="No existing"):
+        store.edit("missing", Event(summary="Nope"))
+    with pytest.raises(EventStoreError, match="No existing"):
+        store.delete("missing")
+    assert [tz.tz_id for tz in calendar.timezones] == ["Europe/London"]
+
+
+def test_store_add_does_not_prune_existing_timezones(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Adding an item preserves pre-existing unrelated VTIMEZONEs."""
+    calendar.timezones.append(Timezone.from_tzif("Europe/London"))
+    store.add(
+        Event(
+            uid="ev-utc-add",
+            summary="UTC event",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC),
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["Europe/London"]
+
+
+def test_store_tracks_reassigned_calendar_timezones(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """Store reads calendar.timezones dynamically even if the list is reassigned."""
+    calendar.timezones = []
+    ics_tz = IcsTimezoneInfo.from_timezone(_custom_timezone(tz_id="Custom/Reassigned"))
+    store.add(
+        Event(
+            uid="ev-reassigned",
+            summary="Custom TZ",
+            dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=ics_tz),
+            dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=ics_tz),
+        )
+    )
+    assert [tz.tz_id for tz in calendar.timezones] == ["Custom/Reassigned"]
+    store.delete("ev-reassigned")
+    assert calendar.timezones == []
