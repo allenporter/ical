@@ -24,13 +24,14 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import datetime
 from enum import Enum, auto
 import logging
 from typing import Any, Generic, TypeVar
 
 from ._recur_range import (
+    ShiftFn,
     active_this_and_future_override,
     is_non_recurring_override,
     is_single_instance_override,
@@ -113,13 +114,7 @@ class _SingleInstanceTarget(Generic[_T]):
     taf_at_boundary: _T | None
     """Active `RANGE=THISANDFUTURE` override sitting directly on `slot` that must be advanced (or replaced) to keep `(UID, RECURRENCE-ID)` unique."""
 
-    taf_shift_fn: (
-        Callable[
-            [datetime.datetime | datetime.date],
-            datetime.datetime | datetime.date,
-        ]
-        | None
-    )
+    taf_shift_fn: ShiftFn | None
     """Start-time shift from the active `RANGE=THISANDFUTURE` override, or `None` when no shift applies."""
 
 
@@ -134,16 +129,16 @@ class _StoreMutation(Generic[_T]):
     pruning.
     """
 
-    replacements: dict[int, _T]
+    replacements: dict[int, _T] = field(default_factory=dict)
     """Pre-mutation `self._items` indices mapped to validated replacement items."""
 
-    remove_indices: set[int]
+    remove_indices: set[int] = field(default_factory=set)
     """Pre-mutation `self._items` indices to drop (disjoint from `replacements`; e.g., invalidated or split future overrides)."""
 
-    insert: tuple[int, _T] | None
+    insert: tuple[int, _T] | None = None
     """Optional `(orig_index, new_item)` inserted after removals, adjusted for any indices removed ahead of `orig_index`."""
 
-    new_timezones: list[Timezone]
+    new_timezones: list[Timezone] = field(default_factory=list)
     """`VTIMEZONE` blocks required by the replacement and inserted items."""
 
 
@@ -478,27 +473,20 @@ class GenericStore(Generic[_T]):
                 uid, recurrence_id, remove_indices, pending_updates
             )
 
-        replacements = {
+        replacements: dict[int, _T] = {
             idx: store_item.copy_and_validate(update=update)
             for idx, store_item, update in pending_updates
         }
-
-        dropped_tzids: set[str] = set()
-        for idx in remove_indices:
-            dropped_tzids.update(item_tzids(self._items[idx]))
-        for idx, store_item, _ in pending_updates:
-            dropped_tzids.update(item_tzids(store_item) - item_tzids(replacements[idx]))
-
-        self._items[:] = [
-            replacements.get(idx, item)
-            for idx, item in enumerate(self._items)
-            if idx not in remove_indices
-        ]
+        self._commit_mutation(
+            _StoreMutation(
+                replacements=replacements,
+                remove_indices=remove_indices,
+            )
+        )
 
         # Cascade-delete PARENT-related children only when the entire UID is removed.
         if not any(item.uid == uid for item in self._items):
-            dropped_tzids.update(self._cascade_delete_children(uid))
-        self._prune_timezones(dropped_tzids)
+            self._prune_timezones(self._cascade_delete_children(uid))
 
     def _apply_taf_delete_overrides(
         self,
@@ -898,7 +886,6 @@ class GenericStore(Generic[_T]):
         return _StoreMutation(
             replacements=replacements,
             remove_indices=remove_indices,
-            insert=None,
             new_timezones=all_timezones,
         )
 
@@ -1003,14 +990,10 @@ class GenericStore(Generic[_T]):
         if is_non_recurring_override(store_item):
             return _StoreMutation(
                 replacements={store_index: new_item},
-                remove_indices=set(),
-                insert=None,
                 new_timezones=new_timezones,
             )
         # Forking from a recurring master uses RFC_OVERRIDE_ONLY (no EXDATE).
         return _StoreMutation(
-            replacements={},
-            remove_indices=set(),
             insert=(store_index, new_item),
             new_timezones=new_timezones,
         )
@@ -1020,10 +1003,7 @@ class GenericStore(Generic[_T]):
         store_index: int,
         store_item: _T,
         taf_override: _T,
-        taf_shift_fn: Callable[
-            [datetime.datetime | datetime.date], datetime.datetime | datetime.date
-        ]
-        | None,
+        taf_shift_fn: ShiftFn | None,
         slot: datetime.date | datetime.datetime,
         new_item: _T,
         new_timezones: list[Timezone],
@@ -1045,12 +1025,12 @@ class GenericStore(Generic[_T]):
             ),
             None,
         )
-        taf_idx = self._items.index(taf_override)
+        taf_idx = next(
+            idx for idx, itm in enumerate(self._items) if itm is taf_override
+        )
         if next_occ is None:
             return _StoreMutation(
                 replacements={taf_idx: new_item},
-                remove_indices=set(),
-                insert=None,
                 new_timezones=new_timezones,
             )
         next_base_rid = RecurrenceId.from_value(next_occ)
@@ -1071,7 +1051,6 @@ class GenericStore(Generic[_T]):
         )
         return _StoreMutation(
             replacements={taf_idx: advanced_taf},
-            remove_indices=set(),
             insert=(store_index, new_item),
             new_timezones=[*new_timezones, *adv_timezones],
         )
@@ -1179,8 +1158,6 @@ class GenericStore(Generic[_T]):
             new_item, new_timezones = self._validate_and_finalize(store_item, update)
             return _StoreMutation(
                 replacements={store_index: new_item},
-                remove_indices=set(),
-                insert=None,
                 new_timezones=new_timezones,
             )
 
