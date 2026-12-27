@@ -1,8 +1,9 @@
-"""Native RFC 5545 recurrence rule engine for ical.
+"""Native RFC 5545 and RFC 7529 recurrence rule engine for ical.
 
-This package implements recurrence rule expansion directly on top of the Python
-standard library (datetime, calendar, zoneinfo) with no Pydantic or third-party
-recurrence dependencies.
+This package implements recurrence rule expansion (including non-Gregorian
+RSCALE calendar systems such as Gregorian, Hebrew, and Islamic) directly on
+top of the Python standard library (datetime, calendar, zoneinfo) with no
+Pydantic or third-party recurrence dependencies.
 
 Although python-dateutil provides a widely used rrule implementation, this
 package exists to address two limitations that matter for calendar applications:

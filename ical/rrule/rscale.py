@@ -6,58 +6,13 @@ import calendar
 import datetime
 import functools
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Protocol
 
-from ical.exceptions import CalendarError
-from ical.types.recur import MonthValue
-
-
-class CalendarRangeError(CalendarError):
-    """Exception raised when a date is outside a calendar system's range.
-
-    A recurring series that reaches the end of a calendar system's range ends
-    there.
-    """
-
-
-@dataclass(frozen=True)
-class CalendarDate:
-    """A date in a calendar system."""
-
-    year: int
-    """Year number in the calendar system."""
-
-    month: MonthValue
-    """Month of the year, which may be a leap month."""
-
-    day: int
-    """Day of the month, starting at 1."""
-
-
-class CalendarSystem(Protocol):
-    """Converts dates between the Gregorian calendar and a calendar system.
-
-    The engine relies on these guarantees: `months` raises `CalendarRangeError`
-    for a year past the supported range, `from_calendar` returns a date for
-    day 1 of every month that `months` lists, the month of `to_calendar` is
-    one of `months(year)` for its year, and `from_calendar` inverts
-    `to_calendar`. Methods may raise `CalendarRangeError` for other dates
-    outside the range, which ends the series.
-    """
-
-    def to_calendar(self, day: datetime.date) -> CalendarDate:
-        """Return the date in this calendar system for a Gregorian date."""
-
-    def from_calendar(self, value: CalendarDate) -> datetime.date | None:
-        """Return the Gregorian date, or None if the date does not exist."""
-
-    def months(self, year: int) -> Sequence[MonthValue]:
-        """Return the months of a year in order, including leap months."""
-
-    def days_in_month(self, year: int, month: MonthValue) -> int:
-        """Return the number of days in a month of a year."""
-
+from .types import (
+    CalendarDate,
+    CalendarRangeError,
+    CalendarSystem,
+    MonthValue,
+)
 
 _GREGORIAN_MONTHS = tuple(MonthValue(month) for month in range(1, 13))
 

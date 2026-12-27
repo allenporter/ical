@@ -11,7 +11,7 @@ __all__ = [
     "freebusy",
     "journal",
     "location",
-    "rscale",
+    "rrule",
     "store",
     "timeline",
     "timespan",
