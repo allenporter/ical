@@ -133,26 +133,24 @@ def test_rfc7986_refresh_interval_serializes_value_duration(
 
 
 @pytest.mark.spec_invariant("I-W-015")
-def test_rfc7986_multiple_name_requires_distinct_language(
+@pytest.mark.parametrize(
+    ("prop", "first", "second"),
+    [
+        pytest.param("NAME", "Holidays", "Vacances", id="name"),
+        pytest.param(
+            "DESCRIPTION", "Company holidays", "Jours feries", id="description"
+        ),
+    ],
+)
+def test_rfc7986_multiple_localized_property_requires_distinct_language(
+    prop: str,
+    first: str,
+    second: str,
     wire_check: WireCheckFn,
 ) -> None:
-    """RFC 7986 §5.1: Multiple NAME properties with the same LANGUAGE MUST be rejected."""
-    ics = wrap_vcalendar(["NAME;LANGUAGE=en:Holidays", "NAME;LANGUAGE=en:Vacances"])
-    assert wire_check("I-W-015", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
-
-
-@pytest.mark.spec_invariant("I-W-015")
-def test_rfc7986_multiple_description_requires_distinct_language(
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 7986 §5.2: Multiple DESCRIPTION properties with the same LANGUAGE MUST be rejected."""
+    """RFC 7986 §5.1/§5.2: Multiple NAME or DESCRIPTION properties with the same LANGUAGE MUST be rejected."""
     ics = wrap_vcalendar(
-        [
-            "DESCRIPTION;LANGUAGE=en:Company holidays",
-            "DESCRIPTION;LANGUAGE=en:Jours feries",
-        ]
+        [f"{prop};LANGUAGE=en:{first}", f"{prop};LANGUAGE=en:{second}"]
     )
     assert wire_check("I-W-015", ics_after=ics)
     with pytest.raises(CalendarParseError):

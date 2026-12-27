@@ -50,37 +50,12 @@ def _component_related_to(cal: Calendar, component_kind: str) -> list[RelatedTo]
 @pytest.mark.parametrize(
     "reltype",
     [
+        # RFC 9253 §4 temporal RELTYPEs
         pytest.param("FINISHTOSTART", id="finishtostart"),
         pytest.param("FINISHTOFINISH", id="finishtofinish"),
         pytest.param("STARTTOFINISH", id="starttofinish"),
         pytest.param("STARTTOSTART", id="starttostart"),
-    ],
-)
-def test_rfc9253_temporal_reltypes_roundtrip(
-    component_kind: str,
-    reltype: str,
-    ics_roundtrip: IcsRoundtripFn,
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9253 §4: Temporal RELTYPE values round-trip cleanly across VEVENT, VTODO, and VJOURNAL."""
-    ics_before = _component_ics(
-        component_kind, f"RELATED-TO;RELTYPE={reltype}:successor-uid-1"
-    )
-    cal, ics_after = ics_roundtrip(ics_before)
-    rels = _component_related_to(cal, component_kind)
-    assert len(rels) == 1
-    assert rels[0].uid == "successor-uid-1"
-    assert str(rels[0].reltype) == reltype
-
-    errors = wire_check("I-W-021", ics_before=ics_before, ics_after=ics_after)
-    assert not errors, errors
-
-
-@pytest.mark.spec_invariant("I-W-021")
-@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
-@pytest.mark.parametrize(
-    "reltype",
-    [
+        # RFC 9253 §5 additional RELTYPEs
         pytest.param("DEPENDS-ON", id="depends-on"),
         pytest.param("REFID", id="refid"),
         pytest.param("CONCEPT", id="concept"),
@@ -89,13 +64,13 @@ def test_rfc9253_temporal_reltypes_roundtrip(
         pytest.param("X-CUSTOM-REL", id="x-name"),
     ],
 )
-def test_rfc9253_additional_reltypes_roundtrip(
+def test_rfc9253_reltypes_roundtrip(
     component_kind: str,
     reltype: str,
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
 ) -> None:
-    """RFC 9253 §5: Additional RELTYPE values round-trip cleanly across VEVENT, VTODO, and VJOURNAL."""
+    """RFC 9253 §4/§5: Temporal and additional RELTYPE values round-trip cleanly across components."""
     ics_before = _component_ics(
         component_kind, f"RELATED-TO;RELTYPE={reltype}:target-uid-1"
     )
