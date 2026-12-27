@@ -1,8 +1,9 @@
-"""Native RFC 5545 recurrence rule engine for ical.
+"""Native RFC 5545 and RFC 7529 recurrence rule engine for ical.
 
-This package implements recurrence rule expansion directly on top of the Python
-standard library (datetime, calendar, zoneinfo) with no Pydantic or third-party
-recurrence dependencies.
+This package implements recurrence rule expansion (including non-Gregorian
+RSCALE calendar systems such as Gregorian, Hebrew, and Islamic) directly on
+top of the Python standard library (datetime, calendar, zoneinfo) with no
+Pydantic or third-party recurrence dependencies.
 
 Although python-dateutil provides a widely used rrule implementation, this
 package exists to address two limitations that matter for calendar applications:
@@ -18,8 +19,17 @@ package exists to address two limitations that matter for calendar applications:
    O(1) via iter_from() and iter_after().
 """
 
+from .calendars import (
+    GregorianCalendar,
+    HebrewCalendar,
+    IslamicTabularCalendar,
+    get_calendar_system,
+)
 from .engine import NativeRuleIterable
 from .types import (
+    CalendarDate,
+    CalendarRangeError,
+    CalendarSystem,
     Frequency,
     MonthValue,
     SeekableIterable,
@@ -29,11 +39,18 @@ from .types import (
 )
 
 __all__ = [
+    "CalendarDate",
+    "CalendarRangeError",
+    "CalendarSystem",
     "Frequency",
+    "GregorianCalendar",
+    "HebrewCalendar",
+    "IslamicTabularCalendar",
     "MonthValue",
     "NativeRuleIterable",
     "SeekableIterable",
     "Skip",
     "Weekday",
     "WeekdayValue",
+    "get_calendar_system",
 ]

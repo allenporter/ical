@@ -1,17 +1,19 @@
 """Core RFC 5545 and RFC 7529 recurrence value types.
 
 Kept free of Pydantic, `dateutil`, and `ical.types` imports so `ical.rrule`
-remains a standalone lower layer that `ical.types.recur` can import without
-circular dependencies.
+remains a standalone lower layer that `ical.types.recur` and `ical.rscale`
+can import without circular dependencies.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 import datetime
 import enum
-from typing import Self, TypeVar
+from typing import Protocol, Self, TypeVar
+
+from ..exceptions import CalendarError
 
 _T = TypeVar("_T")
 
@@ -80,11 +82,7 @@ class WeekdayValue:
     """Day of the week value."""
 
     occurrence: int | None = None
-    """The occurrence value indicates the nth occurrence.
-    Indicates the nth occurrence of a specific day within the MONTHLY or
-    YEARLY "RRULE". For example +1 represents the first Monday of the
-    month, or -1 represents the last Monday of the month.
-    """
+    """The occurrence value indicates the nth occurrence."""
 
     def __post_init__(self) -> None:
         """Validate properties."""
@@ -121,19 +119,11 @@ class MonthValue:
 
 
 class Skip(_CaseInsensitiveStrEnum):
-    """How to handle recurrence instances that do not exist in the calendar.
-
-    See RFC 7529 §4.1. Only valid when the rule has an RSCALE part.
-    """
+    """How to handle recurrence instances that do not exist in the calendar."""
 
     OMIT = "OMIT"
-    """Drop instances that do not exist."""
-
     BACKWARD = "BACKWARD"
-    """Move the instance to the previous valid date."""
-
     FORWARD = "FORWARD"
-    """Move the instance to the next valid date."""
 
     def __str__(self) -> str:
         """Return string representation."""
@@ -144,26 +134,42 @@ class Frequency(_CaseInsensitiveStrEnum):
     """Type of recurrence rule."""
 
     DAILY = "DAILY"
-    """Repeating events based on an interval of a day or more."""
-
     WEEKLY = "WEEKLY"
-    """Repeating events based on an interval of a week or more."""
-
     MONTHLY = "MONTHLY"
-    """Repeating events based on an interval of a month or more."""
-
     YEARLY = "YEARLY"
-    """Repeating events based on an interval of a year or more."""
-
     HOURLY = "HOURLY"
-    """Repeating events based on an interval of an hour or more."""
-
     MINUTELY = "MINUTELY"
-    """Repeating events based on an interval of a minute or more."""
-
     SECONDLY = "SECONDLY"
-    """Repeating events based on an interval of a second or more."""
 
     def __str__(self) -> str:
         """Return string representation."""
         return self.value
+
+
+class CalendarRangeError(CalendarError):
+    """Exception raised when a date is outside a calendar system's range."""
+
+
+@dataclass(frozen=True)
+class CalendarDate:
+    """A date in a non-Gregorian calendar system."""
+
+    year: int
+    month: MonthValue
+    day: int
+
+
+class CalendarSystem(Protocol):
+    """Converts dates between the Gregorian calendar and a calendar system."""
+
+    def to_calendar(self, day: datetime.date) -> CalendarDate:
+        """Return the date in this calendar system for a Gregorian date."""
+
+    def from_calendar(self, value: CalendarDate) -> datetime.date | None:
+        """Return the Gregorian date, or None if the date does not exist."""
+
+    def months(self, year: int) -> Sequence[MonthValue]:
+        """Return the months of a year in order, including leap months."""
+
+    def days_in_month(self, year: int, month: MonthValue) -> int:
+        """Return the number of days in a month of a year."""

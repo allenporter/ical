@@ -3,7 +3,7 @@
 This library handles the parsing of the rules from a pydantic model and
 relies on the `dateutil.rrule` implementation for the actual implementation
 of the date and time repetition. Rules with an `RSCALE` part are expanded in
-the calendar systems of `ical.rscale`.
+the calendar systems of `ical.rrule`.
 
 Many existing libraries, such as UI components, support directly creating or
 modifying recurrence rule strings. This is an example of creating a recurring
@@ -89,8 +89,7 @@ __all__ = [
 
 
 # RSCALE values that name the Gregorian calendar: the RFC 7529 name and its
-# CLDR alias. `ical.rscale` keeps the full alias map; this module cannot
-# import it without an import cycle.
+# CLDR alias. `ical.rrule.calendars` keeps the full alias map.
 _GREGORIAN_NAMES = frozenset({"GREGORIAN", "GREGORY"})
 
 

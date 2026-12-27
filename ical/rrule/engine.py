@@ -27,7 +27,17 @@ from typing import TypeVar
 
 from ..exceptions import RecurrenceError
 from ..util import is_aware, resolve_dst_gap, to_utc
-from .types import Frequency, MonthValue, SeekableIterable, Weekday, WeekdayValue
+from .types import (
+    CalendarDate,
+    CalendarRangeError,
+    CalendarSystem,
+    Frequency,
+    MonthValue,
+    SeekableIterable,
+    Skip,
+    Weekday,
+    WeekdayValue,
+)
 
 _T = TypeVar("_T")
 
@@ -229,6 +239,92 @@ def _comparison_key(
     return value
 
 
+def _rscale_month_value(month: int | MonthValue) -> MonthValue:
+    return month if isinstance(month, MonthValue) else MonthValue(month)
+
+
+def _rscale_resolve_month(
+    month: MonthValue, available: Sequence[MonthValue], skip: Skip | None
+) -> MonthValue | None:
+    """Apply RFC 7529 §4.1 SKIP to a month missing from a non-Gregorian year."""
+    if month in available:
+        return month
+    key = (month.month, month.leap)
+    if skip is Skip.BACKWARD:
+        earlier = [m for m in available if (m.month, m.leap) < key]
+        return earlier[-1] if earlier else None
+    if skip is Skip.FORWARD:
+        later = [m for m in available if (m.month, m.leap) > key]
+        return later[0] if later else None
+    return None
+
+
+def _rscale_month_dates(
+    system: CalendarSystem, year: int, month: MonthValue
+) -> list[datetime.date]:
+    first = system.from_calendar(CalendarDate(year, month, 1))
+    assert first is not None
+    return [
+        first + datetime.timedelta(days=offset)
+        for offset in range(system.days_in_month(year, month))
+    ]
+
+
+def _rscale_skip_day(
+    day: int, dates: Sequence[datetime.date], skip: Skip | None
+) -> datetime.date | None:
+    if 1 <= day <= len(dates):
+        return dates[day - 1]
+    if day < 1:
+        return None
+    if skip is Skip.BACKWARD:
+        return dates[-1]
+    if skip is Skip.FORWARD:
+        return dates[-1] + datetime.timedelta(days=1)
+    return None
+
+
+def _rscale_weekday_days(
+    dates: Sequence[datetime.date], weekdays: Sequence[tuple[int, int | None]]
+) -> set[datetime.date]:
+    result: set[datetime.date] = set()
+    for target_wd, nth in weekdays:
+        matches = [d for d in dates if d.weekday() == target_wd]
+        if nth is None:
+            result.update(matches)
+        else:
+            result.update(_apply_setpos(matches, (nth,)))
+    return result
+
+
+def _rscale_in_weekdays(
+    date: datetime.date,
+    weekdays: Sequence[tuple[int, int | None]],
+    system: CalendarSystem,
+    in_year: bool,
+) -> bool:
+    position: tuple[int, int] | None = None
+    for target_wd, nth in weekdays:
+        if date.weekday() != target_wd:
+            continue
+        if nth is None:
+            return True
+        if position is None:
+            val = system.to_calendar(date)
+            months = system.months(val.year) if in_year else [val.month]
+            lengths = [system.days_in_month(val.year, m) for m in months]
+            length = sum(lengths)
+            elapsed = (
+                val.day
+                - 1
+                + (sum(lengths[: months.index(val.month)]) if in_year else 0)
+            )
+            position = (elapsed // 7 + 1, -((length - 1 - elapsed) // 7 + 1))
+        if nth in position:
+            return True
+    return False
+
+
 class NativeRuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
     """Seekable, PEP 495 fold-aware RFC 5545 recurrence rule iterable.
 
@@ -255,6 +351,8 @@ class NativeRuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
         by_minute: Sequence[int] = (),
         by_second: Sequence[int] = (),
         by_setpos: Sequence[int] = (),
+        calendar_system: CalendarSystem | None = None,
+        skip: Skip | None = None,
     ) -> None:
         """Initialize the native recurrence iterable for the given rule parts."""
         if interval < 1:
@@ -265,20 +363,25 @@ class NativeRuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
         self._interval = interval
         self._count = count
         self._wkst = wkst.weekday_num if wkst is not None else 0
+        self._calendar_system = calendar_system
+        self._skip = skip
 
-        # Normalize BYMONTH to Gregorian integer months (1..12).
+        self._rscale_months: tuple[MonthValue, ...] = ()
         months: list[int] = []
-        for m in by_month:
-            if isinstance(m, MonthValue):
-                if m.leap:
-                    raise RecurrenceError(
-                        f"Leap month {m} is not supported in Gregorian recurrence expansion"
-                    )
-                months.append(m.month)
-            else:
-                months.append(m)
+        if calendar_system is not None:
+            self._rscale_months = tuple(_rscale_month_value(m) for m in by_month)
+        else:
+            for m in by_month:
+                if isinstance(m, MonthValue):
+                    if m.leap:
+                        raise RecurrenceError(
+                            f"Leap month {m} is not supported in Gregorian recurrence expansion"
+                        )
+                    months.append(m.month)
+                else:
+                    months.append(m)
+            _validate_int_range("BYMONTH", months, 1, 12, exclude_zero=False)
         for name, vals, lo, hi, excl_zero in (
-            ("BYMONTH", months, 1, 12, False),
             ("BYWEEKNO", by_week_no, -53, 53, True),
             ("BYYEARDAY", by_year_day, -366, 366, True),
             ("BYMONTHDAY", by_month_day, -31, 31, True),
@@ -391,11 +494,7 @@ class NativeRuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
         return True
 
     def __repr__(self) -> str:
-        return (
-            f"NativeRuleIterable(freq={self._freq.value!r}, "
-            f"dtstart={self._dtstart!r}, interval={self._interval}, "
-            f"count={self._count!r}, until={self._until_key!r})"
-        )
+        return f"NativeRuleIterable(freq={self._freq.value!r}, dtstart={self._dtstart!r}, interval={self._interval})"
 
     def __iter__(self) -> Iterator[datetime.datetime | datetime.date]:
         """Yield all matching occurrences in chronological order."""
@@ -438,6 +537,8 @@ class NativeRuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
         jumps directly to `k` with `pre_emitted_count = k`. Otherwise returns
         `(0, 0)` so `COUNT` is counted accurately from `DTSTART`.
         """
+        if self._calendar_system is not None:
+            return (0, 0)
         if self._count is not None and not self._is_uniform_single:
             return (0, 0)
         if cutoff_key <= self._start_key:
@@ -507,45 +608,63 @@ class NativeRuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
         else:
             step, emitted = (0, 0)
 
-        empty_periods = 0
-        max_empty = _MAX_EMPTY_PERIODS_BY_FREQ[self._freq]
+        last_key: datetime.date | datetime.datetime | None = None
         past_bounds = False
-        need_key = self._until_key is not None
+        need_key = self._until_key is not None or self._calendar_system is not None
+        period_stream = (
+            self._iter_rscale_periods(self._calendar_system)
+            if self._calendar_system is not None
+            else self._iter_gregorian_periods(step)
+        )
+        try:
+            for candidates in period_stream:
+                for cand in candidates:
+                    if not past_bounds or need_key:
+                        cand_key = _comparison_key(cand)
+                        if cand_key < self._start_key:
+                            continue
+                        if self._until_key is not None and cand_key > self._until_key:
+                            return
+                        if (
+                            self._calendar_system is not None
+                            and last_key is not None
+                            and cand_key <= last_key
+                        ):
+                            continue
+                        last_key = cand_key
+                        emitted += 1
+                        if cutoff_key is None or cand_key >= cutoff_key:
+                            past_bounds = True
+                            yield cand
+                    else:
+                        emitted += 1
+                        yield cand
+                    if self._count is not None and emitted >= self._count:
+                        return
+        except (CalendarRangeError, OverflowError):
+            if (
+                self._calendar_system is not None
+                and emitted == 0
+                and (cutoff_key is None or self._start_key >= cutoff_key)
+            ):
+                yield self._start_resolved
+            return
 
+    def _iter_gregorian_periods(
+        self, step: int
+    ) -> Iterator[Sequence[datetime.date | datetime.datetime]]:
+        empty = 0
+        max_empty = _MAX_EMPTY_PERIODS_BY_FREQ[self._freq]
         while True:
-            try:
-                candidates = self._period_candidates(step)
-            except OverflowError:
-                return
+            candidates = self._period_candidates(step)
             step += 1
-
             if not candidates:
-                empty_periods += 1
-                if empty_periods >= max_empty:
+                empty += 1
+                if empty >= max_empty:
                     return
                 continue
-            empty_periods = 0
-
-            for cand in candidates:
-                if not past_bounds or need_key:
-                    cand_key = _comparison_key(cand)
-                    if cand_key < self._start_key:
-                        continue
-                    if self._until_key is not None and cand_key > self._until_key:
-                        return
-                    emitted += 1
-                    if cutoff_key is None or cand_key >= cutoff_key:
-                        past_bounds = True
-                        yield cand
-                else:
-                    emitted += 1
-                    yield cand
-                if self._count is not None and emitted >= self._count:
-                    return
-
-    # ------------------------------------------------------------------
-    # Per-frequency period candidate generators
-    # ------------------------------------------------------------------
+            empty = 0
+            yield candidates
 
     def _expand_days(
         self, days: Sequence[datetime.date]
@@ -596,7 +715,7 @@ class NativeRuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
             if self._freq is Frequency.YEARLY
             else self._monthly_days(step)
         )
-        return self._expand_days(sorted(days)) if days else ()
+        return self._expand_days(sorted(days)) if days else []
 
     def _yearly_days(self, step: int) -> set[datetime.date]:
         year = self._start_date.year + step * self._interval
@@ -885,3 +1004,154 @@ class NativeRuleIterable(SeekableIterable[datetime.datetime | datetime.date]):
             if self._by_setpos
             else candidates
         )
+
+    # ------------------------------------------------------------------
+    # Non-Gregorian RSCALE expansion (RFC 7529)
+    # ------------------------------------------------------------------
+
+    def _iter_rscale_periods(
+        self, system: CalendarSystem
+    ) -> Iterator[Sequence[datetime.date | datetime.datetime]]:
+        """Yield candidate lists for YEARLY, MONTHLY, WEEKLY, or DAILY RSCALE rules."""
+        if self._freq in (Frequency.WEEKLY, Frequency.DAILY):
+            yield from (
+                self._expand_days([d]) for d in self._rscale_filtered_days(system)
+            )
+            return
+
+        seed = system.to_calendar(self._start_date)
+        in_year = (
+            self._freq is Frequency.YEARLY
+            and bool(self._by_weekday)
+            and not self._rscale_months
+        )
+        empty, max_empty = 0, _MAX_EMPTY_PERIODS_BY_FREQ[self._freq]
+        year = seed.year
+        available = system.months(year)
+        month_idx = (
+            available.index(seed.month) if self._freq is Frequency.MONTHLY else 0
+        )
+        while True:
+            cur_available = system.months(year)
+            if self._freq is Frequency.YEARLY:
+                months = (
+                    list(self._rscale_months)
+                    if self._rscale_months
+                    else (
+                        list(cur_available)
+                        if (self._by_month_day or self._by_weekday)
+                        else [seed.month]
+                    )
+                )
+                next_year = year + self._interval
+            else:
+                m = available[month_idx]
+                months = (
+                    [m] if not self._rscale_months or m in self._rscale_months else []
+                )
+                next_year = year
+                month_idx += self._interval
+                while month_idx >= len(available):
+                    month_idx -= len(available)
+                    next_year += 1
+                    available = system.months(next_year)
+
+            if in_year and not self._by_month_day:
+                dates = _rscale_weekday_days(
+                    [
+                        d
+                        for m in cur_available
+                        for d in _rscale_month_dates(system, year, m)
+                    ],
+                    self._by_weekday,
+                )
+            else:
+                dates = set()
+                for m in months:
+                    if (
+                        res := _rscale_resolve_month(m, cur_available, self._skip)
+                    ) is not None:
+                        mdates = _rscale_month_dates(system, year, res)
+                        if not self._by_month_day and self._by_weekday:
+                            dates |= _rscale_weekday_days(mdates, self._by_weekday)
+                        else:
+                            raw_days = [
+                                v if v > 0 else len(mdates) + 1 + v
+                                for v in self._by_month_day
+                            ] or [seed.day]
+                            mres = {
+                                d
+                                for dnum in raw_days
+                                if (d := _rscale_skip_day(dnum, mdates, self._skip))
+                                is not None
+                            }
+                            if self._by_weekday:
+                                mres = {
+                                    d
+                                    for d in mres
+                                    if _rscale_in_weekdays(
+                                        d, self._by_weekday, system, in_year
+                                    )
+                                }
+                            dates |= mres
+
+            year = next_year
+            if not dates:
+                empty += 1
+                if empty >= max_empty:
+                    return
+                continue
+            empty = 0
+            yield self._expand_days(sorted(dates))
+
+    def _rscale_filtered_days(self, system: CalendarSystem) -> Iterator[datetime.date]:
+        months = set(self._rscale_months)
+        empty, current, step = 0, None, 0
+        target_wds = (
+            self._by_weekday_ints
+            if self._by_weekday
+            else frozenset({self._start_date.weekday()})
+        )
+        while True:
+            if self._freq is Frequency.DAILY:
+                day = self._start_date + datetime.timedelta(days=step * self._interval)
+                batch = (
+                    [day]
+                    if (not self._by_weekday or day.weekday() in self._by_weekday_ints)
+                    else []
+                )
+            else:
+                w_start = self._week0_ord + 7 * step * self._interval
+                if w_start > _MAX_ORD:
+                    return
+                batch = [
+                    day
+                    for off in range(7)
+                    if _MIN_ORD <= (d_ord := w_start + off) <= _MAX_ORD
+                    and (day := datetime.date.fromordinal(d_ord)).weekday()
+                    in target_wds
+                ]
+            step += 1
+            for day in batch:
+                if day < self._start_date:
+                    continue
+                cdate = system.to_calendar(day)
+                if (cdate.year, cdate.month) != current:
+                    current = (cdate.year, cdate.month)
+                    empty += 1
+                if (not months or cdate.month in months) and (
+                    not self._by_month_day
+                    or any(
+                        cdate.day
+                        == (
+                            v
+                            if v > 0
+                            else system.days_in_month(cdate.year, cdate.month) + 1 + v
+                        )
+                        for v in self._by_month_day
+                    )
+                ):
+                    empty = 0
+                    yield day
+                elif empty >= _MAX_EMPTY_PERIODS_BY_FREQ[Frequency.MONTHLY]:
+                    return

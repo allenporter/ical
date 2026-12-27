@@ -15,8 +15,11 @@ from dateutil import rrule
 from ._iter_cache import LazyCachedIterable
 from ._iter_combinators import SeekableIterable
 from .exceptions import CalendarParseError, RecurrenceError
-from .rscale import engine
-from .rscale.calendars import CalendarRangeError, CalendarSystem, get_calendar_system
+from .rrule import (
+    CalendarSystem,
+    NativeRuleIterable,
+    get_calendar_system,
+)
 from .types.duration import Duration
 from .types.period import Period
 from .types.recur import Frequency, Recur, is_dateutil_expandable
@@ -125,9 +128,29 @@ class _UtcToZoneIterable(Iterable[datetime.datetime]):
         return str(self._rule)
 
 
+_RSCALE_PERIOD_FREQS = frozenset({Frequency.YEARLY, Frequency.MONTHLY})
+_RSCALE_DAY_FREQS = frozenset({Frequency.WEEKLY, Frequency.DAILY})
+_RSCALE_FREQS = _RSCALE_PERIOD_FREQS | _RSCALE_DAY_FREQS
+
+
+def _rscale_supports(rule: Recur) -> bool:
+    """Return True if the rule parts can be expanded in a non-Gregorian system."""
+    if rule.freq not in _RSCALE_FREQS:
+        return False
+    if (
+        rule.by_year_day
+        or rule.by_week_no
+        or rule.by_hour
+        or rule.by_minute
+        or rule.by_second
+    ):
+        return False
+    return not (rule.by_setpos and rule.freq in _RSCALE_DAY_FREQS)
+
+
 def _calendar_system(rule: Recur, rscale: str) -> CalendarSystem | None:
     """Return the built-in calendar system that expands an RSCALE rule, if any."""
-    if engine.supports(rule):
+    if _rscale_supports(rule):
         return get_calendar_system(rscale)
     return None
 
@@ -180,13 +203,25 @@ class RscaleRuleIterable(Iterable[datetime.datetime]):
 
     def __iter__(self) -> Iterator[datetime.datetime]:
         """Yield the occurrences in ascending order."""
-        try:
-            yield from engine.iter_occurrences(self._rule, self._dtstart, self._system)
-        except CalendarRangeError:
-            # DTSTART is always the first instance, so a series whose first
-            # instance lies outside the system's range still shows it rather
-            # than vanishing from the timeline.
-            yield from FirstOccurrenceIterable(self._rule, self._dtstart)
+        native = NativeRuleIterable(
+            self._rule.freq,
+            self._dtstart,
+            interval=self._rule.interval,
+            count=self._rule.count,
+            until=self._rule.until,
+            wkst=self._rule.wkst,
+            by_month=self._rule.by_month,
+            by_month_day=self._rule.by_month_day,
+            by_weekday=self._rule.by_weekday,
+            by_setpos=self._rule.by_setpos,
+            calendar_system=self._system,
+            skip=self._rule.skip,
+        )
+        for value in native:
+            if isinstance(value, datetime.datetime):
+                yield value
+            else:
+                yield datetime.datetime.combine(value, datetime.time())
 
     def __str__(self) -> str:
         """Return the rule string for recurrence cache keys."""

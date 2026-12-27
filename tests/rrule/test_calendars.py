@@ -8,16 +8,16 @@ import warnings
 import pytest
 from convertdate import hebrew, islamic
 
-from ical.rscale.calendars import (
+from ical.rrule import (
     CalendarDate,
     CalendarRangeError,
     CalendarSystem,
     GregorianCalendar,
     HebrewCalendar,
     IslamicTabularCalendar,
+    MonthValue,
     get_calendar_system,
 )
-from ical.types.recur import MonthValue
 
 # convertdate's own Hebrew conversion uses a deprecated helper internally.
 pytestmark = pytest.mark.filterwarnings(

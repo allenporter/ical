@@ -9,13 +9,37 @@ import pytest
 
 from ical.calendar import Calendar
 from ical.event import Event
-from ical.rscale.calendars import (
+from ical.rrule import (
     CalendarSystem,
     GregorianCalendar,
     HebrewCalendar,
+    NativeRuleIterable,
 )
-from ical.rscale.engine import iter_occurrences
 from ical.types.recur import MonthValue, Recur
+
+
+def iter_occurrences(
+    rule: Recur,
+    dtstart: datetime.date | datetime.datetime,
+    system: CalendarSystem,
+) -> list[datetime.date | datetime.datetime]:
+    """Expand an RSCALE rule directly through `NativeRuleIterable`."""
+    return list(
+        NativeRuleIterable(
+            rule.freq,
+            dtstart,
+            interval=rule.interval,
+            count=rule.count,
+            until=rule.until,
+            wkst=rule.wkst,
+            by_month=rule.by_month,
+            by_month_day=rule.by_month_day,
+            by_weekday=rule.by_weekday,
+            by_setpos=rule.by_setpos,
+            calendar_system=system,
+            skip=rule.skip,
+        )
+    )
 
 
 def _timeline_starts(
@@ -33,7 +57,10 @@ def _engine_dates(
 ) -> list[datetime.date]:
     """Return the dates of every instance the engine yields for a rule."""
     rule = Recur.from_rrule(rrule)
-    return [value.date() for value in iter_occurrences(rule, dtstart, system)]
+    return [
+        value.date() if isinstance(value, datetime.datetime) else value
+        for value in iter_occurrences(rule, dtstart, system)
+    ]
 
 
 def _dates(values: str) -> list[datetime.date]:
@@ -171,7 +198,10 @@ def test_never_matching_rule_terminates(rrule: str) -> None:
 def test_matches_dateutil_in_gregorian(rrule: str) -> None:
     """The engine expands the Gregorian calendar system like dateutil."""
     dtstart = datetime.date(2024, 1, 15)
-    expected = [value.date() for value in Recur.from_rrule(rrule).as_rrule(dtstart)]
+    expected = [
+        value.date() if isinstance(value, datetime.datetime) else value
+        for value in Recur.from_rrule(rrule).as_rrule(dtstart)
+    ]
     assert (
         _engine_dates(f"RSCALE=GREGORIAN;{rrule}", dtstart, GregorianCalendar())
         == expected
