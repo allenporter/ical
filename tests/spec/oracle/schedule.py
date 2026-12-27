@@ -28,7 +28,6 @@ from .temporal import (
     compute_wall_clock_delta,
     expand_component_candidates,
     format_canonical_rid,
-    format_stored_rid,
     format_temporal_like,
     parse_temporal,
     replace_rrule_count,
@@ -264,54 +263,6 @@ def shift_comp_end_or_due(
         return
     new_end_v = add_temporal_duration(pt_ns.value, orig_dur, min_days=1)
     comp[end_key] = format_temporal_like(new_end_v, pt_ns)
-
-
-def shift_override_in_place(
-    ov: dict[str, Any],
-    wall_delta: datetime.timedelta,
-    pt_old_ref: ParsedTemporal,
-    pt_new_ref: ParsedTemporal,
-) -> bool:
-    """Shift override recurrence_id/dtstart/end in wall-clock time; return True if RID gap-folded."""
-    if not wall_delta:
-        return False
-    pt_rid = align_rid_to_master(ov["recurrence_id"], pt_old_ref)
-    shifted_rid_val = shift_wall_clock(pt_rid.value, wall_delta)
-    was_gap_folded = False
-    if (
-        isinstance(pt_rid.value, datetime.datetime)
-        and isinstance(pt_new_ref.value, datetime.datetime)
-        and isinstance(shifted_rid_val, datetime.datetime)
-    ):
-        expected_naive = pt_rid.value.replace(tzinfo=None) + wall_delta
-        if isinstance(pt_new_ref.value.tzinfo, ZoneInfo):
-            actual_zoned = (
-                shifted_rid_val.astimezone(pt_new_ref.value.tzinfo)
-                if shifted_rid_val.tzinfo is not None
-                else shifted_rid_val
-            )
-            was_gap_folded = actual_zoned.replace(tzinfo=None) != expected_naive
-    shifted_rid_str = format_temporal_like(shifted_rid_val, pt_new_ref)
-    ov["recurrence_id"] = format_stored_rid(
-        parse_temporal(shifted_rid_str, "recurrence_id")
-    )
-    if ov.get("dtstart"):
-        orig_dur = compute_component_duration(ov)
-        pt_ov_s = parse_temporal(ov["dtstart"], "dtstart")
-        ov["dtstart"] = format_temporal_like(
-            shift_wall_clock(pt_ov_s.value, wall_delta), pt_ov_s
-        )
-        pt_ov_ns = parse_temporal(ov["dtstart"], "dtstart")
-        if ov.get("duration") is not None:
-            ov["duration"] = coerce_duration_for_date(ov["duration"], pt_ov_ns.is_date)
-        else:
-            for end_k in ("dtend", "due"):
-                if ov.get(end_k) is not None and orig_dur is not None:
-                    ov[end_k] = format_temporal_like(
-                        add_temporal_duration(pt_ov_ns.value, orig_dur, min_days=1),
-                        pt_ov_ns,
-                    )
-    return was_gap_folded
 
 
 def filter_valid_exdates(comp: dict[str, Any]) -> list[str]:

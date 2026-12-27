@@ -2,34 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 import datetime
 
 import pytest
 
 from ..checks.harness import CheckedStore
 from ..ical_bridge import ICAL_POLICY, IcalStoreBackend
-from ..oracle.policy import (
-    PolicyConfig,
-    SeriesRescheduleExceptionMode,
-    SingleEditExdateMode,
-    SplitFutureOverrideMode,
-    StoreError,
-)
+from ..oracle.policy import StoreError
 from ..oracle.temporal import parse_temporal
 
 NY = "America/New_York"
-EXDATE_AXIS_POLICIES = [
-    ICAL_POLICY,
-    replace(
-        ICAL_POLICY,
-        single_edit_exdate_mode=SingleEditExdateMode.LEGACY_DUAL_EXDATE,
-    ),
-]
 
 
-def test_dst_fold_and_gap_arithmetic_and_shift_with_series() -> None:
-    """Verify fold=1 parsing/duration, nonexistent spring-forward gap handling, and DST wall-clock shift."""
+def test_dst_fold_and_gap_arithmetic() -> None:
+    """Verify fold=1 parsing/duration and nonexistent spring-forward gap handling."""
     pt_edt = parse_temporal("2025-11-02T01:30:00-04:00[America/New_York]")
     pt_est = parse_temporal("2025-11-02T01:30:00-05:00[America/New_York]")
     assert isinstance(pt_edt.value, datetime.datetime)
@@ -69,51 +55,9 @@ def test_dst_fold_and_gap_arithmetic_and_shift_with_series() -> None:
     assert tl_gap[1]["dtstart"] == "2025-03-09T03:30:00-04:00[America/New_York]"
     assert tl_gap[1]["dtend"] == "2025-03-09T04:00:00-04:00[America/New_York]"
 
-    store_shift = CheckedStore(
-        [
-            {
-                "uid": "dst-shift",
-                "summary": "Morning Sync",
-                "dtstart": "2025-03-08T09:00:00-05:00[America/New_York]",
-                "dtend": "2025-03-08T10:00:00-05:00[America/New_York]",
-                "rrule": "FREQ=DAILY;COUNT=3",
-                "exdate": ["2025-03-08T09:00:00-05:00[America/New_York]"],
-            },
-            {
-                "uid": "dst-shift",
-                "recurrence_id": "TZID=America/New_York:20250309T090000",
-                "summary": "Custom",
-                "dtstart": "2025-03-09T11:00:00-04:00[America/New_York]",
-                "dtend": "2025-03-09T12:00:00-04:00[America/New_York]",
-            },
-        ],
-        policy=PolicyConfig(
-            series_reschedule_exception_mode=SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES
-        ),
-    )
-    store_shift.edit(
-        "dst-shift",
-        {"dtstart": "2025-03-09T09:00:00-04:00[America/New_York]"},
-    )
-    tl_s = store_shift.expand_timeline()
-    master_s = next(
-        c
-        for c in store_shift.components
-        if c.get("type") != "VTIMEZONE" and c["recurrence_id"] is None
-    )
-    ov_s = next(
-        c
-        for c in store_shift.components
-        if c.get("type") != "VTIMEZONE" and c["recurrence_id"] is not None
-    )
-    assert master_s["exdate"] == ["2025-03-09T09:00:00-04:00[America/New_York]"]
-    assert ov_s["recurrence_id"] == "TZID=America/New_York:20250310T090000"
-    assert ov_s["dtstart"] == "2025-03-10T11:00:00-04:00[America/New_York]"
-    assert len(tl_s) == 2
 
-
-def test_utc_exdate_on_tzid_series_and_migrate_with_legacy_dual_exdate() -> None:
-    """Verify UTC EXDATE on TZID series survives filtering (M4) and MIGRATE + LEGACY_DUAL_EXDATE re-keys the override with its EXDATE (C5)."""
+def test_utc_exdate_on_tzid_series_survives_edit() -> None:
+    """Verify UTC EXDATE on TZID series survives filtering during whole-series edit."""
     store_utc_ex = CheckedStore(
         [
             {
@@ -131,45 +75,6 @@ def test_utc_exdate_on_tzid_series_and_migrate_with_legacy_dual_exdate() -> None
     utc_ev = next(c for c in store_utc_ex.components if c.get("uid") == "utc-ex-1")
     assert utc_ev["exdate"] == ["2025-03-11T13:00:00Z"]
     assert len(tl_u) == 2
-
-    pol = PolicyConfig(
-        single_edit_exdate_mode=SingleEditExdateMode.LEGACY_DUAL_EXDATE,
-        split_future_override_mode=SplitFutureOverrideMode.MIGRATE_TO_FUTURE_SERIES,
-    )
-    st_mig = CheckedStore(policy=pol)
-    st_mig.add(
-        {
-            "uid": "mig-dual-1",
-            "summary": "Daily",
-            "dtstart": "2025-05-01T09:00:00",
-            "dtend": "2025-05-01T10:00:00",
-            "rrule": "FREQ=DAILY;COUNT=5",
-        }
-    )
-    st_mig.edit(
-        "mig-dual-1",
-        {"summary": "Day 4 Special", "dtstart": "2025-05-04T15:00:00"},
-        recurrence_id="20250504T090000",
-        recurrence_range="NONE",
-    )
-    st_mig.edit(
-        "mig-dual-1",
-        {"summary": "Daily v2"},
-        recurrence_id="20250502T090000",
-        recurrence_range="THIS_AND_FUTURE",
-    )
-    tl_m = st_mig.expand_timeline()
-    assert len(tl_m) == 5
-    future_master = next(
-        c for c in st_mig.components if c["uid"] != "mig-dual-1" and c["rrule"]
-    )
-    migrated_ov = next(c for c in st_mig.components if c["recurrence_id"] is not None)
-    assert migrated_ov["uid"] == future_master["uid"]
-    assert future_master["exdate"] == ["2025-05-04T09:00:00"]
-    assert migrated_ov["recurrence_id"] == "20250504T090000"
-
-    st_mig.delete("mig-dual-1")
-    assert {c["uid"] for c in st_mig.components} == {future_master["uid"]}
 
 
 def test_dst_spring_forward_multi_split() -> None:
@@ -247,12 +152,9 @@ def test_dst_spring_forward_multi_split() -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    "policy", EXDATE_AXIS_POLICIES, ids=[p.id for p in EXDATE_AXIS_POLICIES]
-)
-def test_taf_dst_shift_until_exdate_rdate(policy: PolicyConfig) -> None:
-    """Red-Team (e): DST THIS_AND_FUTURE shift realigns UNTIL, EXDATE, RDATE and strips dual-override EXDATE (R-L3-010)."""
-    store = CheckedStore(policy=policy)
+def test_taf_dst_shift_until_exdate_rdate() -> None:
+    """Red-Team (e): DST THIS_AND_FUTURE shift realigns UNTIL, EXDATE, RDATE (R-L3-010)."""
+    store = CheckedStore(policy=ICAL_POLICY)
     store.add(
         {
             "uid": "dst-taf-1",
@@ -343,34 +245,6 @@ def test_dst_fall_back_fold_and_spring_forward_gap() -> None:
         f"2025-03-09T03:30:00-04:00[{NY}]",
         f"2025-03-10T02:30:00-04:00[{NY}]",
     ]
-
-
-def test_shift_with_series_dst_gap_override_collision_dedup() -> None:
-    """SHIFT_WITH_SERIES deduplicates 02:30 (gap-folded) vs 03:30 overrides deterministically."""
-    policy = replace(
-        ICAL_POLICY,
-        series_reschedule_exception_mode=SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES,
-    )
-    store = CheckedStore(policy=policy)
-    store.add(
-        {
-            "uid": "gap-coll",
-            "summary": "Hourly",
-            "dtstart": f"2025-03-08T01:30:00-05:00[{NY}]",
-            "duration": "PT30M",
-            "rrule": "FREQ=HOURLY;COUNT=4",
-        }
-    )
-    store.edit("gap-coll", {"summary": "Ov-0230"}, recurrence_id="20250308T023000")
-    store.edit("gap-coll", {"summary": "Ov-0330"}, recurrence_id="20250308T033000")
-    store.edit("gap-coll", {"dtstart": f"2025-03-09T01:30:00-05:00[{NY}]"})
-    ovs = [
-        c
-        for c in store.components
-        if c.get("uid") == "gap-coll" and c.get("recurrence_id") is not None
-    ]
-    assert len(ovs) == 1
-    assert ovs[0]["summary"] == "Ov-0330"
 
 
 @pytest.mark.parametrize(

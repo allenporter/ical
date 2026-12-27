@@ -8,9 +8,6 @@ import pytest
 
 from ..checks.harness import CheckedStore
 from ..oracle.policy import (
-    PolicyConfig,
-    SeriesRescheduleExceptionMode,
-    SplitFutureOverrideMode,
     StoreError,
 )
 
@@ -146,58 +143,6 @@ def test_strict_membership_and_validation_errors() -> None:
         )
 
 
-def test_canonical_completeness_extra_props_and_propagate_metadata() -> None:
-    """Verify canonical complete fields, arbitrary extra property preservation, and PROPAGATE_PATCH revision bump."""
-    store = CheckedStore()
-    added = store.add(
-        {
-            "uid": "extra-1",
-            "summary": "Board Review",
-            "dtstart": "2025-05-01T09:00:00",
-            "dtend": "2025-05-01T10:00:00",
-            "rrule": "FREQ=DAILY;COUNT=3",
-            "categories": ["EXEC", "Q2"],
-            "x_room_code": "RM-404",
-        },
-        now="2025-05-01T08:00:00Z",
-    )
-    assert added["type"] == "VEVENT"
-    assert added["sequence"] == 0
-    assert added["created"] == "2025-05-01T08:00:00Z"
-    assert added["categories"] == ["EXEC", "Q2"]
-    assert added["x_room_code"] == "RM-404"
-
-    store.edit(
-        "extra-1",
-        {"summary": "Day 2 Special", "x_note": "Bring deck"},
-        recurrence_id="20250502T090000",
-        recurrence_range="NONE",
-        now="2025-05-01T09:00:00Z",
-    )
-    ov = next(c for c in store.components if c["recurrence_id"] == "20250502T090000")
-    assert ov["sequence"] == 1
-    assert ov["created"] == "2025-05-01T08:00:00Z"
-    assert ov["last_modified"] == "2025-05-01T09:00:00Z"
-    assert ov["categories"] == ["EXEC", "Q2"]
-    assert ov["x_note"] == "Bring deck"
-
-    store.edit(
-        "extra-1",
-        {"summary": "Renamed Board Review", "x_room_code": "RM-500"},
-        recurrence_id=None,
-        now="2025-05-01T10:00:00Z",
-    )
-    assert ov["summary"] == "Renamed Board Review"
-    assert ov["x_room_code"] == "RM-500"
-    assert ov["sequence"] == 2
-    assert ov["dtstamp"] == "2025-05-01T10:00:00Z"
-    assert ov["last_modified"] == "2025-05-01T10:00:00Z"
-
-    tl = store.expand_timeline()
-    assert all(occ["x_room_code"] == "RM-500" for occ in tl)
-    assert tl[1]["x_note"] == "Bring deck"
-
-
 def test_strict_positive_bounds_and_vtodo_date_clamping() -> None:
     """Zero-duration DTEND==DTSTART, DUE==DTSTART, and PT0S are rejected; VTODO DATE clamps >=1d."""
     store = CheckedStore()
@@ -290,68 +235,3 @@ def test_validation_and_error_atomicity() -> None:
     ):
         with pytest.raises(StoreError):
             store.add(bad_item)
-
-
-def test_monotonicity_shift_meta_and_migration() -> None:
-    """Clock-skew monotonicity, persisting key-collision meta, UTC->TZID, and EXDATE migration."""
-    shift_pol = PolicyConfig(
-        series_reschedule_exception_mode=SeriesRescheduleExceptionMode.SHIFT_WITH_SERIES,
-        split_future_override_mode=SplitFutureOverrideMode.MIGRATE_TO_FUTURE_SERIES,
-    )
-    store = CheckedStore(policy=shift_pol)
-    store.add(
-        {
-            "uid": "val-1",
-            "summary": "Base",
-            "dtstart": "2025-05-01T09:00:00Z",
-            "dtend": "2025-05-01T10:00:00Z",
-            "rrule": "FREQ=DAILY;UNTIL=20250505T090000Z",
-        },
-        now="2025-05-10T00:00:00Z",
-    )
-    store.edit(
-        "val-1",
-        {"summary": "Ov2"},
-        recurrence_id="20250502T090000Z",
-        now="2025-05-11T00:00:00Z",
-    )
-    store.edit(
-        "val-1",
-        {"summary": "Ov3"},
-        recurrence_id="20250503T090000Z",
-        now="2025-05-12T00:00:00Z",
-    )
-    store.edit("val-1", {"dtstart": "2025-05-02T09:00:00Z"}, now="2025-05-01T00:00:00Z")
-    store.edit(
-        "val-1",
-        {
-            "dtstart": f"2025-05-02T09:00:00-04:00[{NY}]",
-            "dtend": f"2025-05-02T10:00:00-04:00[{NY}]",
-        },
-        now="2025-05-15T00:00:00Z",
-    )
-    assert len(store.expand_timeline()) == 5
-
-    s_mig = CheckedStore(policy=shift_pol)
-    s_mig.add(
-        {
-            "uid": "mig-ex",
-            "summary": "Base",
-            "dtstart": "2025-05-01T09:00:00",
-            "duration": "PT1H",
-            "rrule": "FREQ=DAILY;COUNT=5",
-        }
-    )
-    s_mig.delete("mig-ex", "20250503T090000", "NONE")
-    s_mig.edit("mig-ex", {"summary": "Ov4"}, recurrence_id="20250504T090000")
-    s_mig.edit(
-        "mig-ex",
-        {"dtstart": "2025-05-03T09:00:00"},
-        recurrence_id="20250502T090000",
-        recurrence_range="THIS_AND_FUTURE",
-        new_uid="mig-ex-2",
-    )
-    assert all(
-        not (c.get("uid") == "mig-ex-2" and c.get("recurrence_id") == "20250504T090000")
-        for c in s_mig.components
-    )

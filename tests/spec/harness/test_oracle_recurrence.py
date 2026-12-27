@@ -2,33 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Any
-
-import pytest
 
 from ..checks.harness import CheckedStore
 from ..ical_bridge import ICAL_POLICY
-from ..oracle.policy import (
-    PolicyConfig,
-    SeriesEditOverrideMode,
-    SplitFutureOverrideMode,
-)
-
-SERIES_EDIT_AXIS_POLICIES = [
-    ICAL_POLICY,
-    replace(
-        ICAL_POLICY,
-        series_edit_override_mode=SeriesEditOverrideMode.PROPAGATE_PATCH,
-    ),
-]
-SPLIT_OVERRIDE_AXIS_POLICIES = [
-    ICAL_POLICY,
-    replace(
-        ICAL_POLICY,
-        split_future_override_mode=SplitFutureOverrideMode.MIGRATE_TO_FUTURE_SERIES,
-    ),
-]
+from ..oracle.policy import PolicyConfig
 
 
 def _setup_cross_boundary_store(policy: PolicyConfig) -> CheckedStore:
@@ -121,14 +99,7 @@ def test_cross_boundary_rescheduled_overrides_this_and_future_delete_and_edit() 
     ]
 
 
-@pytest.mark.parametrize(
-    "policy",
-    SERIES_EDIT_AXIS_POLICIES,
-    ids=[p.id for p in SERIES_EDIT_AXIS_POLICIES],
-)
-def test_out_of_order_overrides_metadata_edit_and_schedule_shift(
-    policy: PolicyConfig,
-) -> None:
+def test_out_of_order_overrides_metadata_edit_and_schedule_shift() -> None:
     """Red-Team (b): Out-of-order [override_2, override_1, master] + metadata edit + schedule shift (R-L4-002..005)."""
     init_out_of_order: list[dict[str, Any]] = [
         {
@@ -160,7 +131,7 @@ def test_out_of_order_overrides_metadata_edit_and_schedule_shift(
             "exdate": ["2025-05-01T09:00:00", "2025-05-04T09:00:00"],
         },
     ]
-    store = CheckedStore(init_out_of_order, policy=policy)
+    store = CheckedStore(init_out_of_order, policy=ICAL_POLICY)
     tl0 = store.expand_timeline()
     assert [item["recurrence_id"] for item in tl0] == [
         "20250502T090000",
@@ -174,20 +145,10 @@ def test_out_of_order_overrides_metadata_edit_and_schedule_shift(
         patch={"summary": "Renamed Series"},
     )
     tl1 = store.expand_timeline()
-    expected_ov1_sum = (
-        "Renamed Series"
-        if policy.series_edit_override_mode == SeriesEditOverrideMode.PROPAGATE_PATCH
-        else "Override 1 Custom"
-    )
-    expected_ov2_sum = (
-        "Renamed Series"
-        if policy.series_edit_override_mode == SeriesEditOverrideMode.PROPAGATE_PATCH
-        else "Override 2 Custom"
-    )
     assert [(item["recurrence_id"], item["summary"]) for item in tl1] == [
-        ("20250502T090000", expected_ov1_sum),
+        ("20250502T090000", "Override 1 Custom"),
         ("20250503T090000", "Renamed Series"),
-        ("20250505T090000", expected_ov2_sum),
+        ("20250505T090000", "Override 2 Custom"),
     ]
 
     store.edit(
@@ -207,7 +168,7 @@ def test_out_of_order_overrides_metadata_edit_and_schedule_shift(
         (item["recurrence_id"], item["dtstart"], item["summary"]) for item in tl2
     ] == [
         ("20250503T090000", "2025-05-03T09:00:00", "Renamed Series"),
-        ("20250505T090000", "2025-05-05T15:00:00", expected_ov2_sum),
+        ("20250505T090000", "2025-05-05T15:00:00", "Override 2 Custom"),
         ("20250506T090000", "2025-05-06T09:00:00", "Renamed Series"),
         ("20250507T090000", "2025-05-07T09:00:00", "Renamed Series"),
     ]
@@ -538,15 +499,8 @@ def test_duration_property_across_edit_split_and_date_coercion() -> None:
     assert seg2["duration"] == "P1D"
 
 
-@pytest.mark.parametrize(
-    "policy",
-    SPLIT_OVERRIDE_AXIS_POLICIES,
-    ids=[p.id for p in SPLIT_OVERRIDE_AXIS_POLICIES],
-)
-def test_first_instance_this_and_future_without_dtstart_applies_split_policy(
-    policy: PolicyConfig,
-) -> None:
-    """First-instance THIS_AND_FUTURE metadata edit honors split_future_override_mode (R-L3-002/006)."""
+def test_first_instance_this_and_future_without_dtstart_applies_split_policy() -> None:
+    """First-instance THIS_AND_FUTURE metadata edit discards standalone overrides under ICAL_POLICY (R-L3-002/006)."""
     comp = {
         "uid": "fi-1",
         "summary": "Base",
@@ -554,12 +508,9 @@ def test_first_instance_this_and_future_without_dtstart_applies_split_policy(
         "dtend": "2025-05-01T10:00:00",
         "rrule": "FREQ=DAILY;COUNT=4",
     }
-    store = CheckedStore([comp], policy=policy)
+    store = CheckedStore([comp], policy=ICAL_POLICY)
     store.edit("fi-1", {"summary": "Custom Day 3"}, recurrence_id="20250503T090000")
     store.edit("fi-1", {"summary": "Renamed"}, "20250501T090000", "THIS_AND_FUTURE")
     overrides = [c for c in store.components if c.get("recurrence_id")]
-    if policy.split_future_override_mode == SplitFutureOverrideMode.DISCARD:
-        assert overrides == []
-        assert [o["summary"] for o in store.expand_timeline()] == ["Renamed"] * 4
-    else:
-        assert len(overrides) == 1
+    assert overrides == []
+    assert [o["summary"] for o in store.expand_timeline()] == ["Renamed"] * 4

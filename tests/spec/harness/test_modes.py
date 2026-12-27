@@ -1,4 +1,4 @@
-"""Tests for the PolicyMode registry and scenario mode coverage."""
+"""Tests for the PolicyMode decision record registry (`modes/*.json`)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import enum
 
 import pytest
 
-from ..oracle.policy import PolicyConfig, single_axis_policies
+from ..oracle.policy import PolicyConfig
 from ..scenario_runner import load_scenarios
 from ..schema import load_modes, verify_mode
 
@@ -32,19 +32,8 @@ def test_policy_config_matches_mode_registry() -> None:
         assert {m.value for m in enum_cls} == {opt.id for opt in mode.options}
 
 
-def test_single_axis_policies_cover_every_mode_option() -> None:
-    """Single-axis policies cover the base config plus every alternative mode option."""
-    policies = single_axis_policies()
-    expected_count = 1 + sum(len(mode.options) - 1 for mode in MODES.values())
-    assert len(MODES) == 5
-    assert len(policies) == expected_count
-    for mode_id, mode in MODES.items():
-        seen = {getattr(policy, mode_id).value for policy in policies}
-        assert seen == {opt.id for opt in mode.options}
-
-
 def test_every_mode_option_is_exercised_by_a_scenario() -> None:
-    """Every option of every recorded PolicyMode is exercised by at least one scenario."""
+    """Every option of every recorded PolicyMode is documented by at least one scenario."""
     coverage: dict[str, dict[str, list[str]]] = {
         mode_id: {opt.id: [] for opt in mode.options} for mode_id, mode in MODES.items()
     }

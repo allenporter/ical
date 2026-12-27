@@ -33,7 +33,7 @@ from ..checks.registry import (
 from ..checks.wire import WirePair
 from ..checks.schema import InvariantExample, SpecInvariant, verify_invariants
 from ..checks.timeline import expand_occurrences
-from ..ical_bridge import ICAL_POLICY
+from ..ical_bridge import ICAL_POLICY, ical_compatible_scenarios
 from ..oracle.policy import StoreError, policy_from_modes
 from ..oracle.store import ReferenceStore
 from ..scenario_runner import dispatch_scenario_operations, load_scenarios
@@ -64,10 +64,12 @@ CLEANROOM_FILES = sorted(
 )
 
 
-def _scenario_params() -> list[Any]:
+def _scenario_params(
+    scenarios: list[tuple[str, int, str, dict[str, Any]]] = ALL_SCENARIOS,
+) -> list[Any]:
     return [
         pytest.param(scen, id=f"{rule_id}[{idx}]-{name}")
-        for rule_id, idx, name, scen in ALL_SCENARIOS
+        for rule_id, idx, name, scen in scenarios
     ]
 
 
@@ -119,7 +121,7 @@ def test_scenario_vectors_satisfy_invariants(scenario: dict[str, Any]) -> None:
     assert not errors, errors
 
 
-@pytest.mark.parametrize("scenario", _scenario_params())
+@pytest.mark.parametrize("scenario", _scenario_params(ical_compatible_scenarios()))
 def test_oracle_states_satisfy_invariants(scenario: dict[str, Any]) -> None:
     """The live oracle state satisfies every invariant before and after the operation."""
     store = CheckedStore(
