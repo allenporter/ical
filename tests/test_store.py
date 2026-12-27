@@ -6738,3 +6738,61 @@ def test_store_tracks_reassigned_calendar_timezones(
     assert [tz.tz_id for tz in calendar.timezones] == ["Custom/Reassigned"]
     store.delete("ev-reassigned")
     assert calendar.timezones == []
+
+
+def test_todo_store_synthesize_dtstart_false_undated(calendar: Calendar) -> None:
+    """synthesize_dtstart=False preserves undated VTODOs without synthesizing DTSTART."""
+    fixed_tz = datetime.timezone(datetime.timedelta(hours=-5))
+    todo_store = TodoStore(calendar, tzinfo=fixed_tz, synthesize_dtstart=False)
+    added = todo_store.add(Todo(summary="Buy milk"))
+    assert added.dtstart is None
+    assert added.due is None
+    assert added.created == added.dtstamp
+    assert added.sequence == 0
+    assert not calendar.timezones
+
+    ics = IcsCalendarStream.calendar_to_ics(calendar)
+    assert "DTSTART" not in ics
+    roundtripped = IcsCalendarStream.calendar_from_ics(ics)
+    assert roundtripped.todos[0].dtstart is None
+    listed = list(todo_store.todo_list())
+    assert [t.uid for t in listed] == [added.uid]
+    assert listed[0].dtstart is None
+
+
+def test_todo_store_synthesize_dtstart_false_due_only(calendar: Calendar) -> None:
+    """synthesize_dtstart=False preserves DUE-only VTODOs and still registers due TZID."""
+    due = datetime.datetime(2026, 5, 10, 17, 0, tzinfo=NY_TZ)
+    todo_store = TodoStore(calendar, synthesize_dtstart=False)
+    added = todo_store.add(Todo(summary="File report", due=due))
+    assert added.dtstart is None
+    assert added.due == due
+    assert [tz.tz_id for tz in calendar.timezones] == ["America/New_York"]
+
+    ics = IcsCalendarStream.calendar_to_ics(calendar)
+    vtodo_block = ics.split("BEGIN:VTODO", 1)[1].split("END:VTODO", 1)[0]
+    assert "DTSTART" not in vtodo_block
+    assert "DUE;TZID=America/New_York:20260510T170000" in vtodo_block
+    roundtripped = IcsCalendarStream.calendar_from_ics(ics)
+    assert roundtripped.todos[0].dtstart is None
+    assert roundtripped.todos[0].due == due
+
+
+def test_todo_store_synthesize_dtstart_default_synthesizes_from_due(
+    calendar: Calendar,
+) -> None:
+    """Default TodoStore still synthesizes dtstart = due - 1 day for DUE-only todos."""
+    due = datetime.datetime(2026, 5, 10, 17, 0, tzinfo=NY_TZ)
+    todo_store = TodoStore(calendar)
+    added = todo_store.add(Todo(summary="File report", due=due))
+    assert added.dtstart == datetime.datetime(2026, 5, 9, 17, 0, tzinfo=NY_TZ)
+
+
+def test_todo_store_synthesize_dtstart_false_completed_sets_completed(
+    calendar: Calendar,
+) -> None:
+    """synthesize_dtstart=False still assigns completed timestamp for completed todos."""
+    todo_store = TodoStore(calendar, synthesize_dtstart=False)
+    added = todo_store.add(Todo(summary="Done task", status=TodoStatus.COMPLETED))
+    assert added.dtstart is None
+    assert added.completed == added.dtstamp
