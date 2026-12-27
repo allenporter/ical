@@ -124,6 +124,11 @@
       "description": "Evaluating BYDAY=FR before SKIP=BACKWARD drops 2025-02-28 (a Friday) and jumps to 2025-10-31.",
       "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:skip-order-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250131\r\nRRULE:RSCALE=GREGORIAN;FREQ=MONTHLY;BYMONTHDAY=31;SKIP=BACKWARD;BYDAY=FR;COUNT=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:skip-order-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250131\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:skip-order-bad\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20251031\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_time_component_in_dtstart",
+      "description": "DTSTART has an invalid hour 25 in its Gregorian DATE-TIME value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:bad-time-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART:20250101T250000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

@@ -60,6 +60,21 @@
       "name": "valarm_nested_inside_x_component",
       "description": "VALARM is only allowed inside VEVENT/VTODO, not inside extension X-* components.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:X-CUSTOM\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nEND:VALARM\r\nEND:X-CUSTOM\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "wrong_vcalendar_version",
+      "description": "VCALENDAR specifies VERSION:1.0 instead of required VERSION:2.0.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:1.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "top_level_non_vcalendar_component",
+      "description": "A top-level VEVENT appears alongside VCALENDAR instead of being nested inside VCALENDAR.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:stray-top\r\nEND:VEVENT\r\n"
+    },
+    {
+      "name": "empty_ics_stream_no_vcalendar",
+      "description": "Empty ICS stream contains no VCALENDAR component.",
+      "ics_after": ""
     }
   ]
 }

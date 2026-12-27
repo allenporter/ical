@@ -176,6 +176,38 @@
           "sequence": 0
         }
       ]
+    },
+    {
+      "name": "delete_non_existent_occurrence",
+      "description": "Range=NONE delete reported success on a recurrence_id not in the before timeline.",
+      "before": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "rrule": "FREQ=DAILY;COUNT=3",
+          "sequence": 0
+        }
+      ],
+      "operation": {
+        "op": "delete",
+        "uid": "s1",
+        "recurrence_id": "20250510T090000",
+        "range": "NONE"
+      },
+      "after": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "rrule": "FREQ=DAILY;COUNT=3",
+          "sequence": 0
+        }
+      ]
     }
   ]
 }

@@ -107,6 +107,21 @@
           "sequence": 0
         }
       ]
+    },
+    {
+      "name": "unparsable_until",
+      "description": "RRULE UNTIL is not a valid date or date-time.",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "summary": "Sync",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "rrule": "FREQ=DAILY;UNTIL=not-a-date",
+          "sequence": 0
+        }
+      ]
     }
   ]
 }

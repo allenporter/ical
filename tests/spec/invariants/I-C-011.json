@@ -104,6 +104,47 @@
           ]
         }
       ]
+    },
+    {
+      "name": "unparsable_exdate_entry",
+      "description": "EXDATE list contains an unparsable timestamp string.",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "s3",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "exdate": [
+            "not-a-date"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "non_list_exdate",
+      "description": "EXDATE is a bare string instead of a list of entries.",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "s4",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "exdate": "2025-05-02T09:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "exdate_without_dtstart",
+      "description": "VTODO specifies EXDATE without a valid DTSTART.",
+      "components": [
+        {
+          "type": "VTODO",
+          "uid": "t1",
+          "exdate": [
+            "2025-05-02T09:00:00Z"
+          ]
+        }
+      ]
     }
   ]
 }

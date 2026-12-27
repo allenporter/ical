@@ -38,6 +38,46 @@
       "name": "inverted_freebusy_period",
       "description": "FREEBUSY period whose end precedes its start.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb4\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T100000Z/20250501T090000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_dtstamp",
+      "description": "VFREEBUSY specifies an unparsable DTSTAMP instead of a valid UTC DATE-TIME.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb5\r\nDTSTAMP:not-a-timestamp\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "freebusy_period_missing_slash",
+      "description": "FREEBUSY period omits '/' separator.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb6\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T090000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "freebusy_period_zero_duration",
+      "description": "FREEBUSY period carries zero duration PT0S.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb7\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T090000Z/PT0S\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "freebusy_period_invalid_end",
+      "description": "FREEBUSY period end is neither a valid UTC DATE-TIME nor a duration.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb8\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY:20250501T090000Z/not-a-date\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_dtstart",
+      "description": "VFREEBUSY specifies DTSTART twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb9\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTSTART:20250501T100000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dtstart_with_forbidden_tzid",
+      "description": "VFREEBUSY DTSTART carries a forbidden TZID parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb10\r\nDTSTAMP:20250501T080000Z\r\nDTSTART;TZID=America/New_York:20250501T090000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dtstart_not_utc",
+      "description": "VFREEBUSY DTSTART uses floating local time instead of UTC.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb11\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "freebusy_with_forbidden_tzid",
+      "description": "FREEBUSY property carries a forbidden TZID parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb12\r\nDTSTAMP:20250501T080000Z\r\nFREEBUSY;TZID=America/New_York:20250501T090000Z/PT1H\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

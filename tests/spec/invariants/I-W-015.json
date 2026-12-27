@@ -99,6 +99,32 @@
       "description": "ALTREP parameter on VCALENDAR NAME is dropped between input and output ICS.",
       "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nNAME;ALTREP=\"https://example.com/cal\";LANGUAGE=en:Holidays\r\nEND:VCALENDAR\r\n",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nNAME:Holidays\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "empty_uid_value",
+      "description": "VCALENDAR specifies an empty UID property value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nUID:\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "uid_exceeds_254_octets",
+      "description": "UID is 255 octets long, violating the RFC 7986 Section 5.3 <255-octet limit.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nUID:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_color_on_vevent",
+      "description": "VEVENT specifies COLOR twice, violating RFC 7986 Section 4 single-occurrence cardinality.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-opaque-01\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCOLOR:red\r\nCOLOR:blue\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "refresh_interval_on_vevent",
+      "description": "REFRESH-INTERVAL appears on VEVENT instead of VCALENDAR.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-opaque-01\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nREFRESH-INTERVAL;VALUE=DURATION:P1D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "malformed_ics_before_abnf",
+      "description": "Input ICS before round-trip contains a syntactically malformed content line.",
+      "ics_before": "NOT-A-CONTENTLINE\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

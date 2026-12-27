@@ -84,6 +84,24 @@
           "dtend": "2025-05-03"
         }
       ]
+    },
+    {
+      "name": "missing_override_dtstart",
+      "description": "Override omits DTSTART entirely.",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "dtstart": "2025-05-01T09:00:00Z",
+          "dtend": "2025-05-01T10:00:00Z",
+          "rrule": "FREQ=DAILY;COUNT=3"
+        },
+        {
+          "type": "VEVENT",
+          "uid": "s1",
+          "recurrence_id": "20250502T090000Z"
+        }
+      ]
     }
   ]
 }

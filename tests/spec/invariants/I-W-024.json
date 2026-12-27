@@ -90,6 +90,36 @@
       "description": "iTIP METHOD:REPLY returns 2.0 (Success) instead of 3.1/2.8/2.10 for an unsupported RSCALE.",
       "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:itip-bad-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=X-MARS;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\nUID:itip-bad-1\r\nDTSTAMP:20250101T000000Z\r\nREQUEST-STATUS:2.0;Success\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "supported_cldr_rscale_dropped_on_roundtrip",
+      "description": "Supported CLDR RSCALE=CHINESE is dropped on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:cldr-drop-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:RSCALE=CHINESE;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:cldr-drop-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "supported_cldr_rscale_changed_on_roundtrip",
+      "description": "Supported CLDR RSCALE=CHINESE is altered to non-equivalent HEBREW on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:cldr-chg-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:RSCALE=CHINESE;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:cldr-chg-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20130210\r\nRRULE:RSCALE=HEBREW;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "itip_reply_missing_response_component",
+      "description": "iTIP METHOD:REPLY omits the response component for the unsupported RSCALE UID.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:itip-miss-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=X-MARS;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REPLY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "itip_reply_missing_request_status",
+      "description": "iTIP METHOD:REPLY component for unsupported RSCALE omits REQUEST-STATUS.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:itip-nostat-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=X-MARS;FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\nUID:itip-nostat-1\r\nDTSTAMP:20250101T000000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "non_recurring_fallback_leaves_orphaned_override",
+      "description": "Unsupported RSCALE falls back to a non-recurring master while leaving an orphaned RECURRENCE-ID override.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:fallback-orphan-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nRRULE:RSCALE=X-CUSTOM;FREQ=YEARLY\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:fallback-orphan-1\r\nDTSTAMP:20250101T000000Z\r\nRECURRENCE-ID;VALUE=DATE:20250101\r\nDTSTART;VALUE=DATE:20250102\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:fallback-orphan-1\r\nDTSTAMP:20250101T000000Z\r\nDTSTART;VALUE=DATE:20250101\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:fallback-orphan-1\r\nDTSTAMP:20250101T000000Z\r\nRECURRENCE-ID;VALUE=DATE:20250101\r\nDTSTART;VALUE=DATE:20250102\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

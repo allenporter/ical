@@ -57,6 +57,17 @@
       "description": "LABEL parameter on URL is dropped during round-trip serialization.",
       "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nURL;LABEL=Agenda:https://example.com/agenda\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nURL:https://example.com/agenda\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "conference_invalid_uri",
+      "description": "CONFERENCE with VALUE=URI carries a non-URI value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCONFERENCE;VALUE=URI:not-a-uri\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "malformed_ics_before_abnf",
+      "description": "Input ICS before round-trip contains a syntactically malformed content line.",
+      "ics_before": "NOT-A-CONTENTLINE\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

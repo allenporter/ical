@@ -178,6 +178,36 @@
         "recurrence_id": null
       },
       "after": []
+    },
+    {
+      "name": "after_state_unexpandable_rrule",
+      "description": "Operation leaves an unexpandable RRULE in the calendar after state.",
+      "before": [
+        {
+          "type": "VEVENT",
+          "uid": "u1",
+          "summary": "Keep",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00"
+        }
+      ],
+      "operation": {
+        "op": "edit",
+        "uid": "u1",
+        "patch": {
+          "summary": "Updated"
+        }
+      },
+      "after": [
+        {
+          "type": "VEVENT",
+          "uid": "u1",
+          "summary": "Updated",
+          "dtstart": "2025-05-01T09:00:00",
+          "dtend": "2025-05-01T10:00:00",
+          "rrule": "FREQ=INVALID"
+        }
+      ]
     }
   ]
 }

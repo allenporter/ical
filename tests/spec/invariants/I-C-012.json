@@ -107,6 +107,41 @@
           "rrule": "COUNT=3"
         }
       ]
+    },
+    {
+      "name": "empty_rrule_string",
+      "description": "RRULE is an empty string.",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "e5",
+          "dtstart": "2025-05-01T09:00:00",
+          "rrule": ""
+        }
+      ]
+    },
+    {
+      "name": "invalid_rrule_byday_token",
+      "description": "RRULE has valid FREQ but an invalid BYDAY token rejected by the recurrence parser.",
+      "components": [
+        {
+          "type": "VEVENT",
+          "uid": "e6",
+          "dtstart": "2025-05-01T09:00:00",
+          "rrule": "FREQ=WEEKLY;BYDAY=XX"
+        }
+      ]
+    },
+    {
+      "name": "unsupported_component_type",
+      "description": "Calendar item has an unsupported component type.",
+      "components": [
+        {
+          "type": "VJOURNAL",
+          "uid": "j1",
+          "dtstart": "2025-05-01T09:00:00"
+        }
+      ]
     }
   ]
 }

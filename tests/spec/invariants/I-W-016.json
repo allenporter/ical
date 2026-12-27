@@ -74,6 +74,21 @@
       "name": "image_on_disallowed_valarm",
       "description": "IMAGE appears inside VALARM, which is not permitted by RFC 7986 Section 4/5.10.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:5FC53010-1267-4F8E-BC28-1D7AE55A7C99\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Ping\r\nTRIGGER:-PT15M\r\nIMAGE;VALUE=URI:https://example.com/alarm.png\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "image_uri_with_forbidden_encoding",
+      "description": "IMAGE with VALUE=URI also specifies ENCODING=BASE64.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nIMAGE;VALUE=URI;ENCODING=BASE64:https://example.com/badge.png\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "image_uri_with_invalid_uri",
+      "description": "IMAGE with VALUE=URI carries a value that is not a valid URI.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nIMAGE;VALUE=URI:not-a-uri\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "image_binary_with_invalid_base64",
+      "description": "IMAGE with VALUE=BINARY and ENCODING=BASE64 carries malformed base64 data.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nIMAGE;VALUE=BINARY;ENCODING=BASE64:!!!not-base64!!!\r\nEND:VCALENDAR\r\n"
     }
   ]
 }
