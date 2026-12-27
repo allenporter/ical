@@ -65,6 +65,18 @@ Review `git diff origin/main` and new files from a fresh-context adversarial per
 
 Fix all blocking findings and re-run `./script/check-rfc-coverage --details`, `./script/check-predicate-quality --module <module> --details` (for touched check modules), `./script/lint`, and `./script/test` before committing.
 
+## 5b. Sampled Production-Mutation Probe (Major Subsystems, On-Demand)
+
+`./script/check-predicate-quality` mutates *checkers* (`tests/spec/checks/`) to prove predicates are not vacuous. When landing a new or refactored core subsystem (e.g., native `rrule`, `store`, JSCalendar), run a sampled **production-mutation probe** against `tests/spec/` to verify the live suite actually kills real `ical/` bugs:
+
+1. **Sample high-signal mutants (~15–25 per module):** Target semantic boundaries (`<`/`<=`, `==`/`!=`, `and`/`or`, off-by-one `+1`/`-1`, `fold=0/1`, fast-path seek/cache guards) — skip logging, docstrings, and type annotations.
+2. **Two-stage execution:** Run the fast, module-relevant `tests/spec/` subset first (`-x --tb=no -q`, `HYPOTHESIS_PROFILE=ci`), and only run full `tests/spec/` on mutants that survive the fast subset. Always restore `ical/` in a `finally:` block.
+3. **Triage survivors before writing tests:**
+   - **(a) Unreached path:** Add a live spec test exercising the unreached public API or RFC scenario.
+   - **(b) Spec blind spot (reached, not caught):** Strengthen PBT generators (weird calendar geometry, exact boundaries) or add fast-path == slow-path parity assertions.
+   - **(c) Equivalent mutant:** Ignore — do not pad tests for noise.
+4. **Keep it diagnostic:** Never wire production-mutation probes or heuristic coverage radars into `./script/lint`, and never record line-coupled mutation metrics in `docs/rfcs/status/*.yaml` or `tests/spec/invariants/*.json`.
+
 ## 6. Keep PRs Focused and Standalone
 
 - Scope each PR to one cohesive RFC section group or invariant batch against `main` (see root `AGENTS.md`).
