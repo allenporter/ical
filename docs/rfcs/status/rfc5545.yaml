@@ -542,7 +542,7 @@ sections:
         summary: FREEBUSY FBTYPE parameter MUST default to BUSY and handle unknown tokens per RFC 5545 §3.2.9.
         status: partial
         maturity: basic
-        details: Standard FBTYPE values round-trip under I-W-002, while unknown FBTYPE tokens raise CalendarParseError (pinned as strict xfail in test_invariant_wire.py; tracked alongside REQ-5545-3.2.9-1).
+        details: FreeBusyType subclasses ExtensibleEnum so standard and unknown iana-token/x-name FBTYPE values round-trip under I-W-002 while rejecting malformed tokens (tracked alongside REQ-5545-3.2.9-1).
         invariants:
           - I-W-002
 
