@@ -529,6 +529,18 @@ class ComponentModel(BaseModel):
         return result
 
     @classmethod
+    @cache
+    def _component_field_names(cls) -> tuple[str, ...]:
+        """Return Python field names on `cls` whose values are child ComponentModel lists."""
+        return tuple(
+            name
+            for name, field in cls.model_fields.items()
+            if (type_info := get_field_type_info(field.annotation)).is_repeated
+            and isinstance(type_info.annotation, type)
+            and issubclass(type_info.annotation, ComponentModel)
+        )
+
+    @classmethod
     def _component_to_dict(cls, component: ParsedComponent) -> dict[str, Any]:
         """Convert a ParsedComponent tree into a Pydantic input dict for this model."""
         strict = not get_parse_context().compat.allow_lenient_stream

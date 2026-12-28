@@ -10,7 +10,7 @@ from pydantic.fields import FieldInfo
 from .component import ComponentModel
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty
-from .types import ExtraProperty, Geo
+from .types import ExtraProperty, Geo, Link
 from .types.data_types import PropertySpec, _split_unescaped
 from .types.uri import StrictUri
 
@@ -51,6 +51,9 @@ class Location(ComponentModel):
         PropertySpec(allowed_value_type="TEXT"),
     ] = Field(default_factory=list)
     """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
+
+    link: list[Link] = Field(default_factory=list)
+    """Typed relationship links associated with the location (RFC 9253 Section 8.2)."""
 
     extras: list[ExtraProperty] = Field(default_factory=list)
     """Additional properties such as `STRUCTURED-DATA`, `X-*`, or IANA extensions."""

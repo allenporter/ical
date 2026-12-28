@@ -49,6 +49,7 @@ from .types import (
     ExtraProperty,
     Geo,
     Image,
+    Link,
     Priority,
     Recur,
     RecurrenceId,
@@ -185,6 +186,9 @@ class Todo(ComponentModel):
         PropertySpec(allowed_value_type="TEXT"),
     ] = Field(default_factory=list)
     """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
+
+    link: list[Link] = Field(default_factory=list)
+    """Typed relationship links associated with the todo (RFC 9253 Section 8.2)."""
 
     request_status: list[RequestStatus] = Field(
         alias="request-status",

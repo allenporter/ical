@@ -40,7 +40,7 @@ from .iter import (
     SeekableIterable,
 )
 from .parse_context import get_parse_context
-from .types import ExtraProperty, Recur, Uri, UtcOffset
+from .types import ExtraProperty, Link, Recur, Uri, UtcOffset
 from .types.data_types import PropertySpec
 from .types.uri import StrictUri
 from .tzif import timezoneinfo, tz_rule
@@ -113,6 +113,9 @@ class Observance(ComponentModel):
         PropertySpec(allowed_value_type="TEXT"),
     ] = Field(default_factory=list)
     """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
+
+    link: list[Link] = Field(default_factory=list)
+    """Typed relationship links associated with this component (RFC 9253 Section 8.2)."""
 
     extras: list[ExtraProperty] = Field(default_factory=list)
 
@@ -264,6 +267,9 @@ class Timezone(ComponentModel):
         PropertySpec(allowed_value_type="TEXT"),
     ] = Field(default_factory=list)
     """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
+
+    link: list[Link] = Field(default_factory=list)
+    """Typed relationship links associated with this component (RFC 9253 Section 8.2)."""
 
     # Unknown or unsupported properties
     extras: list[ExtraProperty] = Field(default_factory=list)

@@ -518,28 +518,38 @@ def test_rfc9253_refid_rejects_invalid_wire(
 
 
 @pytest.mark.spec_invariant("I-W-039")
-@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
-def test_rfc9253_link_valid_roundtrip_control(
+@pytest.mark.parametrize(
+    ("component_kind", "attr"),
+    [("VEVENT", "events"), ("VTODO", "todos"), ("VJOURNAL", "journal")],
+)
+def test_rfc9253_link_valid_roundtrip(
     component_kind: str,
+    attr: str,
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
 ) -> None:
-    """Passing control: valid LINK round-trips through ical without becoming ATTACH."""
+    """RFC 9253 §1.4/§8.2: Valid LINK parses into typed fields and round-trips without becoming ATTACH."""
     ics_before = _component_ics(
         component_kind,
         "LINK;LINKREL=SOURCE;LABEL=Venue;VALUE=URI:https://example.com/events",
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
+    comp = getattr(cal, attr)[0]
+    assert len(comp.link) == 1
+    assert comp.link[0].value == "https://example.com/events"
+    assert comp.link[0].linkrel == "SOURCE"
+    assert comp.link[0].label == "Venue"
+    assert comp.attach == []
     errors = wire_check("I-W-039", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-039")
-def test_rfc9253_link_rich_variants_roundtrip_control(
+def test_rfc9253_link_rich_variants_roundtrip(
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
 ) -> None:
-    """Passing control: LINK VALUE=UID, XML-REFERENCE, FMTTYPE/LANGUAGE, URI LINKREL, and ATTACH coexistence."""
+    """RFC 9253 §2/§6.1/§7/§8.2: LINK VALUE=UID, XML-REFERENCE, FMTTYPE/LANGUAGE, URI LINKREL, and ATTACH coexistence."""
     ics_before = wrap_vcalendar(
         [],
         extra=(
@@ -560,7 +570,12 @@ def test_rfc9253_link_rich_variants_roundtrip_control(
             "END:VTODO\r\n"
         ),
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
+    assert len(cal.link) == 1
+    assert len(cal.events[0].link) == 2
+    assert len(cal.events[0].attach) == 1
+    assert len(cal.todos[0].link) == 1
+    assert cal.todos[0].link[0].value == "evt-target"
     errors = wire_check("I-W-039", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
@@ -602,10 +617,6 @@ def test_rfc9253_link_rich_variants_roundtrip_control(
             id="self-uid",
         ),
     ],
-)
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9253-1.4-1 / 2-1 / 6.1-1 / 7-1 / 8.2-1: LINK is not modeled or validated yet",
 )
 def test_rfc9253_link_rejects_invalid_wire(
     bad_link: str,
