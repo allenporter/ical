@@ -48,6 +48,15 @@ def test_default_reltype() -> None:
         ("first", RelationshipType.FIRST),
         ("NEXT", RelationshipType.NEXT),
         ("next", RelationshipType.NEXT),
+        ("FINISHTOSTART", RelationshipType.FINISHTOSTART),
+        ("finishtostart", RelationshipType.FINISHTOSTART),
+        ("FINISHTOFINISH", RelationshipType.FINISHTOFINISH),
+        ("STARTTOFINISH", RelationshipType.STARTTOFINISH),
+        ("STARTTOSTART", RelationshipType.STARTTOSTART),
+        ("DEPENDS-ON", RelationshipType.DEPENDS_ON),
+        ("depends-on", RelationshipType.DEPENDS_ON),
+        ("REFID", RelationshipType.REFID),
+        ("CONCEPT", RelationshipType.CONCEPT),
     ],
 )
 def test_reltype(reltype: str, expected: RelationshipType) -> None:

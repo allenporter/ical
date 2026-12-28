@@ -29,11 +29,11 @@ sections:
     requirements:
       - id: REQ-9253-4-1
         summary: Support temporal RELTYPE values FINISHTOSTART, FINISHTOFINISH, STARTTOFINISH, and STARTTOSTART.
-        status: partial
-        maturity: basic
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-021
-        details: RelationshipType inherits ExtensibleEnum so temporal RELTYPE strings round-trip, without dedicated enum members or scheduling semantics.
+        details: RelationshipType defines FINISHTOSTART, FINISHTOFINISH, STARTTOFINISH, and STARTTOSTART enum members and round-trips them on RELATED-TO, verified by I-W-021.
 
   - id: "5"
     title: Additional New RELTYPE Parameter Values
@@ -49,11 +49,11 @@ sections:
             rationale: Enforces acyclic, linear RELTYPE=NEXT/FIRST split chains on iCalendar RELATED-TO properties (RFC 9253 Section 5); the invariant's primary citation is JSCalendar RFC 8984 Section 1.4.10.
       - id: REQ-9253-5-2
         summary: Support RELTYPE=DEPENDS-ON, RELTYPE=REFID, and RELTYPE=CONCEPT parameter values.
-        status: partial
-        maturity: basic
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-021
-        details: RelationshipType inherits ExtensibleEnum so these values round-trip as custom strings, without dedicated enum members or semantics.
+        details: RelationshipType defines DEPENDS_ON, REFID, and CONCEPT enum members and round-trips them on RELATED-TO, verified by I-W-021.
 
   - id: "6.1"
     title: Link Relation
