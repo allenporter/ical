@@ -15,6 +15,11 @@ rules (such as Monday-Friday, 9am-5pm).
 Multiple `Availability` components can exist on a calendar with different
 `priority` values so a higher-priority schedule (such as a holiday or travel
 week) overrides a lower-priority baseline schedule.
+
+To turn these availability rules (together with events and any existing
+free/busy blocks) into a flat, privacy-safe UTC `FreeBusy` (`VFREEBUSY`)
+snapshot for a specific time window, call `evaluate_freebusy` or
+`Calendar.evaluate_freebusy`.
 """
 
 from __future__ import annotations
