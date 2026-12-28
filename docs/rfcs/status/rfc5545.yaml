@@ -296,14 +296,14 @@ sections:
           - I-W-004
 
   - id: "3.4"
-    covers: ["3.7.2", "3.7.3", "3.7.4"]
+    covers: ["3.7.3", "3.7.4"]
     title: iCalendar Object and Calendar Properties
     requirements:
       - id: REQ-5545-3.4-1
-        summary: VCALENDAR MUST include required PRODID and VERSION properties, optional METHOD, and valid component nesting.
-        status: partial
-        maturity: basic
-        details: I-W-005 verifies PRODID, VERSION, and component nesting, and CompatOptions.strict() enforces VERSION:2.0 while allowing top-level X-* extension components, but METHOD (3.7.2) is parsed and serialized without iTIP method-token validation or invariant verification.
+        summary: VCALENDAR MUST include required PRODID and VERSION properties and valid component nesting.
+        status: implemented
+        maturity: production_grade
+        details: Verified by I-W-005 (PRODID, VERSION:2.0, and component nesting); CompatOptions.strict() enforces VERSION:2.0 while allowing top-level X-* extension components. Optional METHOD (3.7.2) is tracked separately.
         invariants:
           - I-W-005
       - id: REQ-5545-3.4-2
@@ -327,25 +327,33 @@ sections:
     title: Event Component
     requirements:
       - id: REQ-5545-3.6.1-1
-        summary: VEVENT requires UID, DTSTAMP, and DTSTART (when METHOD is absent) and enforces DTEND/DURATION mutual exclusivity.
-        status: partial
-        maturity: basic
-        details: I-C-003 and I-C-012 verify DTEND/DURATION mutual exclusivity and well-formed temporal/RRULE syntax, but Event.dtstart remains optional even when VCALENDAR METHOD is absent, and no spec invariant currently verifies mandatory DTSTAMP presence on VEVENT.
+        summary: VEVENT enforces DTEND/DURATION mutual exclusivity and well-formed temporal and RRULE syntax.
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-C-003
           - I-C-012
+      - id: REQ-5545-3.6.1-2
+        summary: VEVENT requires UID, DTSTAMP, and DTSTART (when VCALENDAR METHOD is absent).
+        status: partial
+        maturity: basic
+        details: Event.dtstart remains optional even when VCALENDAR METHOD is absent, and no spec invariant currently verifies mandatory DTSTAMP presence on VEVENT.
 
   - id: "3.6.2"
     title: To-Do Component
     requirements:
       - id: REQ-5545-3.6.2-1
-        summary: VTODO requires UID and DTSTAMP and enforces DUE/DURATION mutual exclusivity.
+        summary: VTODO requires UID and enforces DUE/DURATION mutual exclusivity.
         status: implemented
-        maturity: basic
-        details: I-C-001 and I-C-003 verify UID presence and DUE/DURATION mutual exclusivity, but no spec invariant currently verifies mandatory DTSTAMP presence on VTODO.
+        maturity: production_grade
         invariants:
           - I-C-001
           - I-C-003
+      - id: REQ-5545-3.6.2-2
+        summary: VTODO requires DTSTAMP.
+        status: implemented
+        maturity: basic
+        details: Todo assigns a default DTSTAMP, but no spec invariant currently verifies mandatory DTSTAMP presence on VTODO.
 
   - id: "3.6.3"
     title: Journal Component
@@ -399,6 +407,15 @@ sections:
         details: "Alarm.trigger_times and Event/Todo.alarm_trigger_times evaluate relative/absolute triggers with tzinfo anchoring; negative VALARM DURATION is intentionally preserved on round-trip for #477 compatibility (xfailed in golden fixture sweep)."
         invariants:
           - I-W-008
+
+  - id: "3.7.2"
+    title: Method
+    requirements:
+      - id: REQ-5545-3.7.2-1
+        summary: VCALENDAR METHOD property MUST specify a valid iCalendar method token when present and occur at most once.
+        status: partial
+        maturity: basic
+        details: METHOD is parsed and serialized on Calendar, without iTIP method-token validation or invariant verification.
 
   - id: "3.8.1.1"
     title: Attachment
