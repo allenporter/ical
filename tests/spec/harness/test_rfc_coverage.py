@@ -36,11 +36,7 @@ MAX_SECTION_COVERS = 3
 
 LEGACY_OVERSIZED_COVERS: Mapping[str, int] = {}
 
-LEGACY_MIXED_MATURITY_INVARIANTS: frozenset[str] = frozenset(
-    {
-        "I-W-009",
-    }
-)
+LEGACY_MIXED_MATURITY_INVARIANTS: frozenset[str] = frozenset()
 
 
 class _MarkLike(Protocol):
