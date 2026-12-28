@@ -74,10 +74,11 @@ sections:
     requirements:
       - id: REQ-9253-6.2-1
         summary: Support GAP duration parameter on RELATED-TO for lead/lag intervals.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-036
+        details: RelatedTo.gap parses and serializes signed RFC 5545 dur-value GAP parameters (positive lag and negative lead) while rejecting malformed or duplicate GAP values, verified by I-W-036.
 
   - id: "7"
     title: New Value Data Types
@@ -130,7 +131,8 @@ sections:
           - I-W-021
       - id: REQ-9253-9.1-2
         summary: Support VALUE=URI and GAP parameter extensions on RELATED-TO.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-036
+        details: RelatedTo supports RelatedValueType (UID, URI, TEXT) on non-hierarchical RELTYPEs with URI syntax validation and preserves VALUE=URI and GAP parameters on round-trip, verified by I-W-036.

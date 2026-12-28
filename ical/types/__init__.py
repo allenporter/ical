@@ -21,7 +21,7 @@ from .recur import (
     Weekday,
     WeekdayValue,
 )
-from .relation import RelatedTo, RelationshipType
+from .relation import RelatedTo, RelatedValueType, RelationshipType
 from .request_status import RequestStatus
 from .attachment import Attachment
 from .conference import Conference, Feature
@@ -51,6 +51,7 @@ __all__ = [
     "Recur",
     "RecurrenceId",
     "RelatedTo",
+    "RelatedValueType",
     "RelationshipType",
     "RequestStatus",
     "Skip",

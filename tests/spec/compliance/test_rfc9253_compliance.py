@@ -289,10 +289,6 @@ def test_rfc9253_related_to_without_gap_roundtrip_control(
         ),
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9253-6.2-1: RelatedTo silently drops GAP parameter on round-trip",
-)
 def test_rfc9253_related_to_gap_roundtrip(
     component_kind: str,
     gap_line: str,
@@ -308,10 +304,6 @@ def test_rfc9253_related_to_gap_roundtrip(
 
 @pytest.mark.spec_invariant("I-W-036")
 @pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9253-9.1-2: RelatedTo does not support VALUE=URI on non-hierarchical RELTYPE yet",
-)
 def test_rfc9253_related_to_value_uri_roundtrip(
     component_kind: str,
     ics_roundtrip: IcsRoundtripFn,
@@ -328,16 +320,44 @@ def test_rfc9253_related_to_value_uri_roundtrip(
 
 
 @pytest.mark.spec_invariant("I-W-036")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9253-6.2-1: RelatedTo does not validate GAP duration syntax yet",
-)
-def test_rfc9253_related_to_rejects_malformed_gap(wire_check: WireCheckFn) -> None:
-    """RFC 9253 §6.2: Malformed GAP dur-value MUST raise CalendarParseError."""
-    bad_ics = _component_ics(
-        "VTODO",
-        "RELATED-TO;RELTYPE=FINISHTOSTART;GAP=1DAY:todo-2",
+def test_rfc9253_related_to_value_uri_and_gap_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9253 §6.2 & §9.1: Combined VALUE=URI and GAP=+P2D round-trips cleanly."""
+    ics_before = _component_ics(
+        "VEVENT",
+        "RELATED-TO;VALUE=URI;RELTYPE=FINISHTOSTART;GAP=+P2D:https://example.com/task-1.ics",
     )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-036", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-036")
+@pytest.mark.parametrize(
+    "bad_line",
+    [
+        pytest.param(
+            "RELATED-TO;RELTYPE=FINISHTOSTART;GAP=1DAY:todo-2",
+            id="malformed-gap",
+        ),
+        pytest.param(
+            "RELATED-TO;RELTYPE=FINISHTOSTART;GAP=P1D;GAP=P2D:todo-2",
+            id="duplicate-gap",
+        ),
+        pytest.param(
+            "RELATED-TO;VALUE=URI;RELTYPE=DEPENDS-ON:not-a-uri",
+            id="invalid-uri",
+        ),
+    ],
+)
+def test_rfc9253_related_to_rejects_invalid_gap_or_uri(
+    bad_line: str,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9253 §6.2 & §9.1: Invalid GAP or VALUE=URI MUST raise CalendarParseError."""
+    bad_ics = _component_ics("VTODO", bad_line)
     assert wire_check("I-W-036", ics_after=bad_ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(bad_ics)
