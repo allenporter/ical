@@ -9,7 +9,7 @@ from typing import Annotated, Any, Self
 
 from pydantic import Field, field_validator, model_validator
 
-from .availability import Availability
+from .availability import Availability, evaluate_freebusy
 from .component import ComponentModel, validate_component_list
 from .event import Event
 from .exceptions import CalendarParseError
@@ -236,6 +236,29 @@ class Calendar(ComponentModel):
         timeline; recurring events without `dtstart` raise `CalendarParseError`.
         """
         return calendar_timeline(self.events, tzinfo=tzinfo or local_timezone())
+
+    def evaluate_freebusy(
+        self,
+        start: datetime.datetime,
+        end: datetime.datetime,
+        *,
+        tzinfo: datetime.tzinfo | None = None,
+    ) -> FreeBusy:
+        """Evaluate availability, events, and free/busy data over `[start, end)`.
+
+        Floating and all-day (`VALUE=DATE`) events are anchored in `tzinfo`
+        when provided, or `start.tzinfo` otherwise. Returns a privacy-safe
+        `FreeBusy` component in UTC with all user-facing metadata stripped
+        (RFC 7953 §4, §5, and §9).
+        """
+        return evaluate_freebusy(
+            start,
+            end,
+            availability=self.availability,
+            events=self.events,
+            freebusy=self.freebusy,
+            tzinfo=tzinfo,
+        )
 
     @field_validator("refresh_interval", mode="after")
     @classmethod

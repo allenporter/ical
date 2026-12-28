@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import datetime
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Self
 
 from pydantic import ConfigDict, Field, model_validator
@@ -67,8 +67,8 @@ def build_rrule(
 
 def as_rrule(
     rrule: Recur | None,
-    rdate: list[datetime.datetime | datetime.date | Period],
-    exdate: list[datetime.datetime | datetime.date],
+    rdate: Sequence[datetime.datetime | datetime.date | Period],
+    exdate: Sequence[datetime.datetime | datetime.date],
     start: datetime.datetime | datetime.date | None,
 ) -> Iterable[datetime.datetime | datetime.date] | None:
     """Return an iterable containing the occurrences of a recurring component."""
