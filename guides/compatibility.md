@@ -63,6 +63,7 @@ The table below summarizes every flag in `ical.parse_context.CompatOptions` and 
 | Missing `UID` on `VEVENT`/`VTODO`/`VJOURNAL`/`VFREEBUSY` (`allow_missing_uid`) | Synthesizes a UUID by default (`True`) | Unchanged | Set to `False` (or use `CompatOptions.strict()`) to reject missing or blank `UID`s |
 | Empty stream, stray root, missing/non-`2.0` `VERSION`, or unknown sub-components (`allow_lenient_stream`) | Accepted by default (`True`) | Unchanged | Set to `False` (or use `CompatOptions.strict()`) to enforce strict RFC 5545 envelope and component rules |
 | Missing, duplicate, or empty `VTIMEZONE`/`TZID` definitions (`allow_missing_vtimezone`) | Accepted by default (`True`); unresolvable `TZID`s still fail unless `allow_invalid_timezones=True` | Unchanged | Set to `False` (or use `CompatOptions.strict()`) to require single non-empty `TZID` params with unique non-empty `VTIMEZONE`s before `X-WR-TIMEZONE` synthesis |
+| Invalid backslash escapes in `TEXT` (`allow_invalid_text_escapes`) | Preserved literally by default (`True`) | Unchanged | Set to `False` (or use `CompatOptions.strict()`) to reject unknown escapes and trailing backslashes |
 
 ## How `ical.compat` Works
 
@@ -103,7 +104,7 @@ assert calendar.events[0].start.tzinfo is None
 
 Individual wrapper context managers also exist in `ical/compat/` (such as `enable_extended_timezones`, `enable_same_day_dtend_compat`, and `enable_duration_compat`) for callers that already import them.
 
-To disable every relaxation at once (including the three default-enabled flags, `allow_missing_uid`, `allow_lenient_stream`, and `allow_missing_vtimezone`), pass `CompatOptions.strict()` to `with_compat_options()`:
+To disable every relaxation at once (including the default-enabled flags `allow_missing_uid`, `allow_lenient_stream`, `allow_missing_vtimezone`, and `allow_invalid_text_escapes`), pass `CompatOptions.strict()` to `with_compat_options()`:
 
 ```python
 from ical.calendar_stream import IcsCalendarStream

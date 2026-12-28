@@ -59,6 +59,12 @@ class CompatOptions:
     allow_invalid_timezones: bool | None = None
     extended_timezones: bool | None = None
     exchange_midnight_recurrence_id: bool | None = None
+    allow_invalid_text_escapes: bool | None = None
+    """Preserve unknown backslash escapes and trailing backslashes in `TEXT` values.
+
+    Defaults to `True`. Set to `False` (or use `CompatOptions.strict()`)
+    to enforce RFC 5545 §3.3.11.
+    """
 
     @classmethod
     def defaults(cls) -> CompatOptions:
@@ -91,6 +97,7 @@ _DEFAULT_COMPAT = CompatOptions(
     allow_missing_uid=True,
     allow_lenient_stream=True,
     allow_missing_vtimezone=True,
+    allow_invalid_text_escapes=True,
     dtstart_dtend=False,
     dtstart_until=False,
     floating_dtstart_until=False,

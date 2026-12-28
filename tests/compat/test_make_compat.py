@@ -137,6 +137,28 @@ def test_make_compat_always_enabled_flags() -> None:
         assert get_parse_context().compat.floating_dtstart_until
 
 
+def test_invalid_text_escape_strict() -> None:
+    """Strict parsing rejects an invalid escape in an event description."""
+    ics = (TESTDATA_PATH / "invalid_text_escape.ics").read_text(encoding="utf-8")
+    with (
+        with_compat_options(CompatOptions.strict()),
+        pytest.raises(CalendarParseError, match="Invalid TEXT escape"),
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_invalid_text_escape_roundtrip() -> None:
+    """Preserve unknown escapes literally and serialize valid TEXT."""
+    ics = (TESTDATA_PATH / "invalid_text_escape.ics").read_text(encoding="utf-8")
+    with enable_compat_mode(ics) as compat_ics:
+        calendar = IcsCalendarStream.calendar_from_ics(compat_ics)
+    assert calendar.events[0].description == 'Bad \\"escaping\\" here.\nNext line'
+    output = IcsCalendarStream.calendar_to_ics(calendar)
+    with with_compat_options(CompatOptions.strict()):
+        reparsed = IcsCalendarStream.calendar_from_ics(output)
+    assert reparsed.events[0].description == calendar.events[0].description
+
+
 def test_non_iana_timezone_roundtrip() -> None:
     """Verify that parsed non-IANA timezones round-trip back to ICS with preserved names."""
     ics_content = """BEGIN:VCALENDAR

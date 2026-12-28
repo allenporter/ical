@@ -1,8 +1,11 @@
 """Tests for property values."""
 
 from pydantic import Field
+import pytest
 
+from ical.compat import CompatOptions, with_compat_options
 from ical.component import ComponentModel
+from ical.exceptions import CalendarParseError
 from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
@@ -114,6 +117,29 @@ def test_text_literal_escaped_characters() -> None:
     # When decoded again, we get the exact same text_value back
     reparsed = Model.model_validate(encoded.as_dict())
     assert reparsed.text_value == model.text_value
+
+
+@pytest.mark.parametrize(
+    "value",
+    [r"\"", r"\t", r"\x", "trailing\\", r"\\\x"],
+    ids=["quote", "tab", "unknown", "trailing", "odd-backslashes"],
+)
+def test_strict_text_rejects_invalid_escapes(value: str) -> None:
+    """Only defined TEXT escapes are valid in strict mode."""
+    prop = ParsedProperty(name="text_value", value=value)
+    with (
+        with_compat_options(CompatOptions.strict()),
+        pytest.raises(CalendarParseError, match="Invalid TEXT escape"),
+    ):
+        Model.model_validate({"text_value": [prop]})
+
+
+def test_strict_text_escaped_backslashes() -> None:
+    """An escaped backslash leaves the following character literal."""
+    prop = ParsedProperty(name="text_value", value=r'quote\\" and \\x and end\\')
+    with with_compat_options(CompatOptions.strict()):
+        model = Model.model_validate({"text_value": [prop]})
+    assert model.text_value == 'quote\\" and \\x and end\\'
 
 
 class MultiTextModel(ComponentModel):
