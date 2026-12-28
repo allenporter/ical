@@ -34,16 +34,7 @@ STATE_TRANSITION_IDS: frozenset[str] = frozenset(
 # Tighten entries downward whenever umbrella sections or shared invariants are split.
 MAX_SECTION_COVERS = 3
 
-LEGACY_OVERSIZED_COVERS: Mapping[str, int] = {
-    "RFC 5546 §3.2.1": 9,
-    "RFC 5546 §3.4.1": 9,
-    "RFC 8984 §1.4.1": 5,
-    "RFC 8984 §2.1": 5,
-    "RFC 8984 §4.2.3": 5,
-    "RFC 8984 §4.3": 6,
-    "RFC 8984 §4.4.2": 5,
-    "RFC 8984 §5.1.3": 4,
-}
+LEGACY_OVERSIZED_COVERS: Mapping[str, int] = {}
 
 LEGACY_MIXED_MATURITY_INVARIANTS: frozenset[str] = frozenset(
     {

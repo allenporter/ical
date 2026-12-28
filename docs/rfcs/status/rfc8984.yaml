@@ -14,15 +14,26 @@ non_applicable_sections:
 
 sections:
   - id: "1.4.1"
-    covers: ["1.4.4", "1.4.5", "1.4.6", "1.4.9", "1.4.11"]
-    title: JSCalendar Primitive and Structured Data Types
+    covers: ["1.4.4", "1.4.5", "1.4.6"]
+    title: JSCalendar Scalar and Temporal Data Types
     requirements:
       - id: REQ-8984-1.4.1-1
-        summary: Parse and serialize JSCalendar JSON data types (Id, UTCDateTime, LocalDateTime, Duration, PatchObject, Link).
+        summary: Parse and serialize JSCalendar JSON scalar and temporal data types (Id, UTCDateTime, LocalDateTime, Duration).
         status: not_implemented
         maturity: none
         issue: "#650"
-        details: Planned in ical/jscalendar/ (types.py and patch.py) as RFC 8984 canonical Pydantic v2 primitives and atomic PatchObject apply/diff utilities, keeping wire models independent of ComponentModel and transport-agnostic for icaldav, JMAP, REST, and Home Assistant.
+        details: Planned in ical/jscalendar/types.py as RFC 8984 canonical Pydantic v2 primitives, keeping wire models independent of ComponentModel and transport-agnostic for icaldav, JMAP, REST, and Home Assistant.
+
+  - id: "1.4.9"
+    covers: ["1.4.11"]
+    title: PatchObject and Link Data Types
+    requirements:
+      - id: REQ-8984-1.4.9-1
+        summary: Parse, apply, and serialize JSCalendar PatchObject and Link JSON data types.
+        status: not_implemented
+        maturity: none
+        issue: "#650"
+        details: Planned in ical/jscalendar/ (patch.py and types.py) as atomic PatchObject apply/diff utilities and canonical Link models.
 
   - id: "1.4.10"
     title: Relation
@@ -37,15 +48,26 @@ sections:
           - I-K-008
 
   - id: "2.1"
-    covers: ["2.2", "2.3", "3", "3.1", "3.3"]
-    title: JSCalendar Object Types and JSON Structure
+    covers: ["2.2", "2.3"]
+    title: JSCalendar Event, Task, and Group Object Types
     requirements:
       - id: REQ-8984-2.1-1
-        summary: Represent and serialize JSCalendar Event, Task, and Group JSON objects with @type and vendor extensions.
+        summary: Represent and serialize JSCalendar Event, Task, and Group JSON objects.
         status: not_implemented
         maturity: none
         issue: "#650"
-        details: Planned in ical/jscalendar/ (_base.py, objects.py, and stream.py) as @type-discriminated Pydantic v2 Event, Task, and Group wire models with extra="allow" vendor extensions and transport-agnostic JSON parse/dump helpers (no HTTP/CalDAV coupling).
+        details: Planned in ical/jscalendar/ (objects.py and stream.py) as Pydantic v2 Event, Task, and Group wire models with transport-agnostic JSON parse/dump helpers (no HTTP/CalDAV coupling).
+
+  - id: "3"
+    covers: ["3.1", "3.3"]
+    title: Structure of JSCalendar Objects, @type, and Vendor Extensions
+    requirements:
+      - id: REQ-8984-3-1
+        summary: Enforce JSCalendar JSON object structure, @type discrimination, and vendor-specific property extensions.
+        status: not_implemented
+        maturity: none
+        issue: "#650"
+        details: Planned in ical/jscalendar/_base.py using @type-discriminated Pydantic v2 base models with extra="allow" vendor extensions.
 
   - id: "4.1.2"
     covers: ["4.1.4", "4.1.7", "4.1.8"]
@@ -79,26 +101,48 @@ sections:
           - I-T-004
 
   - id: "4.2.3"
-    covers: ["4.2.5", "4.2.6", "4.2.7", "4.2.9", "4.2.10"]
-    title: What and Where Properties
+    covers: ["4.2.9", "4.2.10"]
+    title: Description Content Type, Keywords, and Categories
     requirements:
       - id: REQ-8984-4.2.3-1
-        summary: Support JSCalendar descriptionContentType, locations, virtualLocations, links, keywords, and categories JSON properties.
+        summary: Support JSCalendar descriptionContentType, keywords, and categories JSON properties.
+        status: not_implemented
+        maturity: none
+        issue: "#650"
+        details: Planned in ical/jscalendar/objects.py with bidirectional DESCRIPTION/CATEGORIES conversion in ical/jscalendar/convert/ aligned with draft-ietf-calext-jscalendar-icalendar.
+
+  - id: "4.2.5"
+    covers: ["4.2.6", "4.2.7"]
+    title: Locations, Virtual Locations, and Links
+    requirements:
+      - id: REQ-8984-4.2.5-1
+        summary: Support JSCalendar locations, virtualLocations, and links JSON properties.
         status: not_implemented
         maturity: none
         issue: "#650"
         details: Planned in ical/jscalendar/types.py and objects.py as RFC 8984 canonical wire models with bidirectional LOCATION/GEO/VLOCATION, CONFERENCE, and ATTACH/IMAGE/LINK conversion in ical/jscalendar/convert/ aligned with draft-ietf-calext-jscalendar-icalendar.
 
   - id: "4.3"
-    covers: ["4.3.2", "4.3.3", "4.3.3.1", "4.3.5", "4.3.6", "7.1"]
-    title: Recurrence Properties and Expansion
+    covers: ["4.3.2", "4.3.3", "4.3.3.1"]
+    title: Recurrence Rules and Recurrence Time Zone
     requirements:
       - id: REQ-8984-4.3-1
-        summary: Support JSCalendar JSON recurrence properties (recurrenceIdTimeZone, recurrenceRules, recurrenceOverrides, excluded) and JSON recurrence expansion.
+        summary: Support JSCalendar recurrenceIdTimeZone and recurrenceRules JSON properties and rule interpretation.
         status: not_implemented
         maturity: none
         issue: "#650"
-        details: Planned in ical/jscalendar/ (RecurrenceRule, NDay, and PatchObject recurrenceOverrides) with bidirectional RRULE/EXDATE/RDATE/RECURRENCE-ID conversion in ical/jscalendar/convert/ aligned with draft-ietf-calext-jscalendar-icalendar and timeline expansion via Calendar.timeline.
+        details: Planned in ical/jscalendar/ (RecurrenceRule and NDay) with bidirectional RRULE conversion in ical/jscalendar/convert/ aligned with draft-ietf-calext-jscalendar-icalendar.
+
+  - id: "4.3.5"
+    covers: ["4.3.6", "7.1"]
+    title: Recurrence Overrides, Exclusions, and Expansion
+    requirements:
+      - id: REQ-8984-4.3.5-1
+        summary: Support JSCalendar recurrenceOverrides, excluded, and recurrence expansion.
+        status: not_implemented
+        maturity: none
+        issue: "#650"
+        details: Planned in ical/jscalendar/ (PatchObject recurrenceOverrides and excluded flags) with bidirectional EXDATE/RDATE/RECURRENCE-ID conversion in ical/jscalendar/convert/ and timeline expansion via Calendar.timeline.
 
   - id: "4.3.1"
     title: recurrenceId
@@ -113,15 +157,26 @@ sections:
           - I-C-006
 
   - id: "4.4.2"
-    covers: ["4.4.3", "4.4.4", "4.4.5", "4.4.6", "4.4.7"]
-    title: Sharing and Scheduling Properties
+    covers: ["4.4.3", "4.4.4"]
+    title: Free/Busy Status, Privacy, and Reply-To
     requirements:
       - id: REQ-8984-4.4.2-1
-        summary: Support JSCalendar scheduling JSON properties (freeBusyStatus, privacy, replyTo, sentBy, participants, requestStatus).
+        summary: Support JSCalendar freeBusyStatus, privacy, and replyTo JSON properties.
         status: not_implemented
         maturity: none
         issue: "#650"
-        details: Planned in ical/jscalendar/types.py and objects.py using RFC 8984 canonical Participant, replyTo, and scheduling properties with bidirectional ORGANIZER/ATTENDEE/PARTICIPANT conversion in ical/jscalendar/convert/ aligned with draft-ietf-calext-jscalendar-icalendar.
+        details: Planned in ical/jscalendar/types.py and objects.py with bidirectional TRANSP/CLASS/ORGANIZER conversion in ical/jscalendar/convert/ aligned with draft-ietf-calext-jscalendar-icalendar.
+
+  - id: "4.4.5"
+    covers: ["4.4.6", "4.4.7"]
+    title: Sent-By, Participants, and Request Status
+    requirements:
+      - id: REQ-8984-4.4.5-1
+        summary: Support JSCalendar sentBy, participants, and requestStatus JSON properties.
+        status: not_implemented
+        maturity: none
+        issue: "#650"
+        details: Planned in ical/jscalendar/types.py and objects.py using RFC 8984 canonical Participant and scheduling properties with bidirectional ORGANIZER/ATTENDEE/PARTICIPANT/REQUEST-STATUS conversion in ical/jscalendar/convert/ aligned with draft-ietf-calext-jscalendar-icalendar.
 
   - id: "4.5.1"
     covers: ["4.5.2"]
@@ -156,12 +211,23 @@ sections:
         details: Planned in ical/jscalendar/types.py and objects.py with RFC 8984 canonical timeZone and custom timeZones/TimeZoneRule wire models plus bidirectional TZID/VTIMEZONE conversion in ical/jscalendar/convert/ aligned with draft-ietf-calext-jscalendar-icalendar.
 
   - id: "5.1.3"
-    covers: ["5.2.4", "5.2.5", "5.3.1", "5.3.2"]
-    title: Type-Specific Properties
+    covers: ["5.2.4", "5.2.5"]
+    title: Event and Task Status and Progress Properties
     requirements:
       - id: REQ-8984-5.1.3-1
-        summary: Support JSCalendar Event, Task, and Group type-specific JSON properties (status, percentComplete, progress, entries, source).
+        summary: Support JSCalendar Event status and Task percentComplete and progress JSON properties.
         status: not_implemented
         maturity: none
         issue: "#650"
-        details: Planned on JsEvent, JsTask, and JsGroup Pydantic v2 models in ical/jscalendar/objects.py with bidirectional Calendar/Event/Todo conversion in ical/jscalendar/convert/ aligned with draft-ietf-calext-jscalendar-icalendar for icaldav, JMAP, REST, and Home Assistant consumers.
+        details: Planned on JsEvent and JsTask Pydantic v2 models in ical/jscalendar/objects.py with bidirectional Event/Todo status and completion conversion in ical/jscalendar/convert/ aligned with draft-ietf-calext-jscalendar-icalendar.
+
+  - id: "5.3.1"
+    covers: ["5.3.2"]
+    title: Group Entries and Source Properties
+    requirements:
+      - id: REQ-8984-5.3.1-1
+        summary: Support JSCalendar Group entries and source JSON properties.
+        status: not_implemented
+        maturity: none
+        issue: "#650"
+        details: Planned on JsGroup Pydantic v2 models in ical/jscalendar/objects.py with bidirectional Calendar/SOURCE conversion in ical/jscalendar/convert/ aligned with draft-ietf-calext-jscalendar-icalendar for icaldav, JMAP, REST, and Home Assistant consumers.
