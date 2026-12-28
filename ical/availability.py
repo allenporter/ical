@@ -19,8 +19,9 @@ week) overrides a lower-priority baseline schedule.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import datetime
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from pydantic import Field, field_validator, model_validator
 
@@ -31,8 +32,12 @@ from .component import (
     validate_uid_present,
     validate_until_dtstart,
 )
+from .event import EventStatus
+from .freebusy import FreeBusy
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty
+from .recurrence import as_rrule
+from .rrule.ruleset import between
 from .types import (
     CalAddress,
     Classification,
@@ -45,10 +50,15 @@ from .types import (
     Uri,
 )
 from .types.data_types import DATA_TYPE
+from .types.duration import add_duration
 from .types.extra import is_valid_rfc_name
+from .types.period import FreeBusyType
 from .util import dtstamp_factory, uid_factory
 
-__all__ = ["Availability", "Available", "BusyType"]
+if TYPE_CHECKING:
+    from .calendar import Calendar
+
+__all__ = ["Availability", "Available", "BusyType", "evaluate_freebusy"]
 
 
 @DATA_TYPE.register("BUSYTYPE")
@@ -326,3 +336,326 @@ class Availability(ComponentModel):
         ):
             raise ValueError("VAVAILABILITY DTEND must be equal to or after DTSTART")
         return self
+
+
+_UTC_MIN = datetime.datetime.min.replace(tzinfo=datetime.UTC)
+_BUSYTYPE_PRECEDENCE: dict[str, int] = {
+    FreeBusyType.BUSY: 4,
+    FreeBusyType.BUSY_UNAVAILABLE: 3,
+    FreeBusyType.BUSY_TENTATIVE: 2,
+}
+
+
+def _fbtype_precedence(fbtype: FreeBusyType | None) -> int:
+    """Return RFC 7953 §4 busy-type precedence (BUSY > BUSY-UNAVAILABLE > BUSY-TENTATIVE > FREE)."""
+    if fbtype is None:
+        return 0
+    return _BUSYTYPE_PRECEDENCE.get(fbtype, 1)
+
+
+def _priority_rank(priority: Priority | None) -> int:
+    """Return RFC 7953 §4 priority rank (0/omitted lowest -> 0; 9..1 ascending -> 1..9)."""
+    if priority is None or priority == 0:
+        return 0
+    return 10 - priority
+
+
+def _availability_window(
+    availability: Availability,
+    query_start: datetime.datetime,
+    query_end: datetime.datetime,
+) -> tuple[datetime.datetime, datetime.datetime] | None:
+    """Return the availability component's UTC span clipped to `[query_start, query_end)`."""
+    va_start = (
+        availability.dtstart.astimezone(datetime.UTC)
+        if availability.dtstart is not None
+        else query_start
+    )
+    if availability.dtend is not None:
+        va_end = availability.dtend.astimezone(datetime.UTC)
+    elif availability.duration is not None and availability.dtstart is not None:
+        va_end = add_duration(availability.dtstart, availability.duration).astimezone(
+            datetime.UTC
+        )
+    else:
+        va_end = query_end
+    clip_start = max(va_start, query_start)
+    clip_end = min(va_end, query_end)
+    if clip_end <= clip_start:
+        return None
+    return (clip_start, clip_end)
+
+
+def _expand_available_instance(
+    avail: Available,
+    clip_start: datetime.datetime,
+    clip_end: datetime.datetime,
+    overridden_rids: set[datetime.datetime],
+) -> list[tuple[datetime.datetime, datetime.datetime]]:
+    """Expand a single AVAILABLE subcomponent to clipped UTC intervals."""
+    dt_rdates: list[datetime.datetime | datetime.date | Period] = []
+    period_rdates: list[Period] = []
+    for rd in avail.rdate:
+        if isinstance(rd, Period):
+            period_rdates.append(rd)
+        else:
+            dt_rdates.append(rd)
+
+    exdates_utc = {ex.astimezone(datetime.UTC) for ex in avail.exdate}
+    excluded_utc = exdates_utc | overridden_rids
+
+    if avail.dtend is not None:
+        base_dur = avail.dtend.astimezone(datetime.UTC) - avail.dtstart.astimezone(
+            datetime.UTC
+        )
+    elif avail.duration is not None:
+        base_dur = avail.duration
+    else:
+        base_dur = datetime.timedelta(0)
+
+    windows: list[tuple[datetime.datetime, datetime.datetime]] = []
+    if base_dur > datetime.timedelta(0):
+        if avail.rrule is not None or dt_rdates:
+            ruleset = as_rrule(avail.rrule, dt_rdates, avail.exdate, avail.dtstart)
+            assert ruleset is not None
+            # Include a small cushion before clip_start so DST transitions never
+            # clip an occurrence that starts before clip_start and overlaps it,
+            # clamping to UTC min so huge AVAILABLE spans cannot raise OverflowError.
+            try:
+                search_start = clip_start - base_dur - datetime.timedelta(hours=2)
+            except OverflowError:
+                search_start = _UTC_MIN
+            occurrences = [
+                occ
+                for occ in between(ruleset, search_start, clip_end)
+                if isinstance(occ, datetime.datetime)
+                and occ.astimezone(datetime.UTC) not in overridden_rids
+            ]
+        elif avail.dtstart.astimezone(datetime.UTC) not in excluded_utc:
+            occurrences = [avail.dtstart]
+        else:
+            occurrences = []
+
+        for occ in occurrences:
+            occ_utc = occ.astimezone(datetime.UTC)
+            if avail.duration is not None:
+                end_utc = add_duration(occ, avail.duration).astimezone(datetime.UTC)
+            else:
+                end_utc = occ_utc + base_dur
+            c_start = max(occ_utc, clip_start)
+            c_end = min(end_utc, clip_end)
+            if c_end > c_start:
+                windows.append((c_start, c_end))
+
+    for period in period_rdates:
+        p_start = period.start.astimezone(datetime.UTC)
+        if p_start in excluded_utc:
+            continue
+        p_end = period.end_value.astimezone(datetime.UTC)
+        c_start = max(p_start, clip_start)
+        c_end = min(p_end, clip_end)
+        if c_end > c_start:
+            windows.append((c_start, c_end))
+
+    return windows
+
+
+def _expand_available_group(
+    availables: Sequence[Available],
+    clip_start: datetime.datetime,
+    clip_end: datetime.datetime,
+) -> list[tuple[datetime.datetime, datetime.datetime]]:
+    """Expand all AVAILABLE subcomponents, applying RECURRENCE-ID overrides."""
+    overrides_by_uid: dict[str, set[datetime.datetime]] = {}
+    for avail in availables:
+        if avail.recurrence_id is not None:
+            rid_dt = RecurrenceId.to_value(avail.recurrence_id)
+            if isinstance(rid_dt, datetime.datetime):
+                overrides_by_uid.setdefault(avail.uid, set()).add(
+                    rid_dt.astimezone(datetime.UTC)
+                )
+
+    windows: list[tuple[datetime.datetime, datetime.datetime]] = []
+    for avail in availables:
+        overridden = (
+            set()
+            if avail.recurrence_id is not None
+            else overrides_by_uid.get(avail.uid, set())
+        )
+        windows.extend(
+            _expand_available_instance(avail, clip_start, clip_end, overridden)
+        )
+    return windows
+
+
+def _collect_overlay_segments(
+    calendar: Calendar,
+    query_start: datetime.datetime,
+    query_end: datetime.datetime,
+) -> list[tuple[datetime.datetime, datetime.datetime, FreeBusyType]]:
+    """Collect busy intervals from calendar VEVENT and VFREEBUSY components."""
+    segments: list[tuple[datetime.datetime, datetime.datetime, FreeBusyType]] = []
+
+    if calendar.events:
+        for event in calendar.timeline_tz(datetime.UTC).overlapping(
+            query_start, query_end
+        ):
+            if event.transparency and event.transparency.upper() == "TRANSPARENT":
+                continue
+            if event.status == EventStatus.CANCELLED:
+                continue
+            fbtype = (
+                FreeBusyType.BUSY_TENTATIVE
+                if event.status == EventStatus.TENTATIVE
+                else FreeBusyType.BUSY
+            )
+            timespan = event.timespan_of(datetime.UTC)
+            c_start = max(timespan.start.astimezone(datetime.UTC), query_start)
+            c_end = min(timespan.end.astimezone(datetime.UTC), query_end)
+            if c_end > c_start:
+                segments.append((c_start, c_end, fbtype))
+
+    for fb in calendar.freebusy:
+        for period in fb.freebusy:
+            fbtype = period.free_busy_type or FreeBusyType.BUSY
+            if fbtype == FreeBusyType.FREE:
+                continue
+            c_start = max(period.start.astimezone(datetime.UTC), query_start)
+            c_end = min(period.end_value.astimezone(datetime.UTC), query_end)
+            if c_end > c_start:
+                segments.append((c_start, c_end, fbtype))
+
+    return segments
+
+
+def _merge_freebusy_segments(
+    segments: list[tuple[datetime.datetime, datetime.datetime, FreeBusyType]],
+) -> list[tuple[datetime.datetime, datetime.datetime, FreeBusyType]]:
+    """Merge touching or overlapping segments that share the same FreeBusyType."""
+    if not segments:
+        return []
+    merged = [segments[0]]
+    for start, end, fbtype in segments[1:]:
+        prev_start, prev_end, prev_type = merged[-1]
+        if prev_type == fbtype and start <= prev_end:
+            merged[-1] = (prev_start, max(prev_end, end), prev_type)
+        else:
+            merged.append((start, end, fbtype))
+    return merged
+
+
+def evaluate_freebusy(
+    calendar: Calendar,
+    start: datetime.datetime,
+    end: datetime.datetime,
+    *,
+    dtstamp: datetime.datetime | None = None,
+    uid: str | None = None,
+) -> FreeBusy:
+    """Evaluate calendar availability, events, and free/busy data over `[start, end)`.
+
+    Combines `VAVAILABILITY` components in `PRIORITY` order (0/omitted lowest,
+    9..1 ascending), carves out recurring `AVAILABLE` windows, overlays opaque
+    non-cancelled `VEVENT`s (evaluating floating and all-day events in UTC) and
+    `VFREEBUSY` entries, and returns a privacy-safe `FreeBusy` component in UTC
+    with all user-facing metadata stripped (RFC 7953 §4, §5, and §9).
+    """
+    _validate_aware_datetime(start, "start")
+    _validate_aware_datetime(end, "end")
+    if dtstamp is not None:
+        _validate_aware_datetime(dtstamp, "dtstamp")
+
+    query_start = start.astimezone(datetime.UTC)
+    query_end = end.astimezone(datetime.UTC)
+    if query_end <= query_start:
+        raise ValueError("end must be later than start")
+
+    boundaries: set[datetime.datetime] = {query_start, query_end}
+    vavails_by_rank: dict[
+        int,
+        list[
+            tuple[
+                FreeBusyType,
+                datetime.datetime,
+                datetime.datetime,
+                list[tuple[datetime.datetime, datetime.datetime]],
+            ]
+        ],
+    ] = {}
+
+    for availability in calendar.availability:
+        win = _availability_window(availability, query_start, query_end)
+        if win is None:
+            continue
+        va_start, va_end = win
+        avail_windows = _expand_available_group(
+            availability.available, va_start, va_end
+        )
+        rank = _priority_rank(availability.priority)
+        fbtype = FreeBusyType(str(availability.busytype))
+        vavails_by_rank.setdefault(rank, []).append(
+            (fbtype, va_start, va_end, avail_windows)
+        )
+        boundaries.add(va_start)
+        boundaries.add(va_end)
+        for aw_start, aw_end in avail_windows:
+            boundaries.add(aw_start)
+            boundaries.add(aw_end)
+
+    overlay_segments = _collect_overlay_segments(calendar, query_start, query_end)
+    for ov_start, ov_end, _ in overlay_segments:
+        boundaries.add(ov_start)
+        boundaries.add(ov_end)
+
+    ordered_ranks = sorted(vavails_by_rank)
+    points = sorted(boundaries)
+    raw_segments: list[tuple[datetime.datetime, datetime.datetime, FreeBusyType]] = []
+
+    for seg_idx in range(len(points) - 1):
+        seg_start = points[seg_idx]
+        seg_end = points[seg_idx + 1]
+        state: FreeBusyType | None = None
+
+        for rank in ordered_ranks:
+            covered = False
+            rank_state: FreeBusyType | None = None
+            for bt, va_start, va_end, avail_windows in vavails_by_rank[rank]:
+                if not (va_start <= seg_start and seg_end <= va_end):
+                    continue
+                covered = True
+                entry_state: FreeBusyType | None = bt
+                for aw_start, aw_end in avail_windows:
+                    if aw_start <= seg_start and seg_end <= aw_end:
+                        entry_state = None
+                        break
+                if _fbtype_precedence(entry_state) > _fbtype_precedence(rank_state):
+                    rank_state = entry_state
+            if covered:
+                state = rank_state
+
+        for ov_start, ov_end, ov_type in overlay_segments:
+            if (
+                ov_start <= seg_start
+                and seg_end <= ov_end
+                and _fbtype_precedence(ov_type) >= _fbtype_precedence(state)
+            ):
+                state = ov_type
+
+        if state is not None:
+            raw_segments.append((seg_start, seg_end, state))
+
+    merged = _merge_freebusy_segments(raw_segments)
+    return FreeBusy(
+        uid=uid if uid is not None else uid_factory(),
+        dtstamp=(
+            dtstamp.astimezone(datetime.UTC)
+            if dtstamp is not None
+            else dtstamp_factory()
+        ),
+        dtstart=query_start,
+        dtend=query_end,
+        freebusy=[
+            Period(start=seg_start, end=seg_end, free_busy_type=fbtype)
+            for seg_start, seg_end, fbtype in merged
+        ],
+    )

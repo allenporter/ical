@@ -38,17 +38,17 @@ sections:
     requirements:
       - id: REQ-7953-4-1
         summary: Evaluate combined VAVAILABILITY components in PRIORITY order (0/omitted lowest, 9..1 ascending) with BUSY > BUSY-UNAVAILABLE > BUSY-TENTATIVE tie-breaking and carve out recurring AVAILABLE subcomponent windows when calculating free-busy time.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants: [I-W-034]
-        details: No availability combination or free-busy calculation engine is implemented.
+        details: evaluate_freebusy() in ical/availability.py and Calendar.evaluate_freebusy() combine VAVAILABILITY components in PRIORITY order with equal-priority BUSYTYPE tie-breaking, expand recurring AVAILABLE subcomponents (including EXDATE, RDATE, Period RDATE, and RECURRENCE-ID overrides), and overlay opaque non-cancelled VEVENTs and VFREEBUSY entries.
 
   - id: "9"
     title: Privacy Considerations
     requirements:
       - id: REQ-7953-9-1
         summary: Ensure VFREEBUSY data generated from VAVAILABILITY components MUST NOT include non-free-busy user properties such as SUMMARY, LOCATION, or DESCRIPTION.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants: [I-W-035]
-        details: VFREEBUSY generation from VAVAILABILITY is not yet implemented; multi-user access control and sharing-UI stripping requirements in this section are deployment-level concerns outside library scope.
+        details: evaluate_freebusy() constructs a fresh FreeBusy containing only UTC dtstart, dtend, dtstamp, uid, and merged Period entries so user-facing properties from VAVAILABILITY/AVAILABLE/VEVENT are never copied into output. Multi-user access control and sharing-UI stripping remain deployment-level concerns outside library scope.

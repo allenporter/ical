@@ -1,16 +1,18 @@
 """Live RFC 7953 compliance tests for `I-W-033`, `I-W-034`, and `I-W-035`.
 
-Exercises `ical` parsing, serialization, and free-busy evaluation for
-`VAVAILABILITY`, `AVAILABLE`, and `BUSYTYPE`, pairing passing controls with
-narrow `xfail(strict=True)` burndowns for documented `not_implemented` gaps in
-`docs/rfcs/status/rfc7953.yaml`.
+Exercises `ical` parsing, serialization, and privacy-safe free-busy evaluation
+for `VAVAILABILITY`, `AVAILABLE`, and `BUSYTYPE` against the clean-room wire
+oracles in `tests/spec/checks/rfc7953.py`.
 """
 
 from __future__ import annotations
 
+import datetime
+
 import pytest
 
 from ical.availability import BusyType
+from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 
@@ -247,11 +249,9 @@ def test_rfc7953_freebusy_evaluation_oracle_control(wire_check: WireCheckFn) -> 
 
 
 @pytest.mark.spec_invariant("I-W-034")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-7953-4-1: No VAVAILABILITY free-busy evaluation API is implemented yet",
-)
-def test_rfc7953_calendar_evaluates_vavailability_to_vfreebusy() -> None:
+def test_rfc7953_calendar_evaluates_vavailability_to_vfreebusy(
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7953 §4/§5: Calendar parses VAVAILABILITY and evaluates free-busy over a query window."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
@@ -260,6 +260,7 @@ def test_rfc7953_calendar_evaluates_vavailability_to_vfreebusy() -> None:
         "BEGIN:VAVAILABILITY\r\n"
         "UID:va-base\r\n"
         "DTSTAMP:20250501T000000Z\r\n"
+        "PRIORITY:0\r\n"
         "BEGIN:AVAILABLE\r\n"
         "UID:av-work\r\n"
         "DTSTAMP:20250501T000000Z\r\n"
@@ -268,13 +269,30 @@ def test_rfc7953_calendar_evaluates_vavailability_to_vfreebusy() -> None:
         "RRULE:FREQ=DAILY\r\n"
         "END:AVAILABLE\r\n"
         "END:VAVAILABILITY\r\n"
+        "BEGIN:VAVAILABILITY\r\n"
+        "UID:va-override\r\n"
+        "DTSTAMP:20250501T000000Z\r\n"
+        "PRIORITY:1\r\n"
+        "BUSYTYPE:BUSY\r\n"
+        "DTSTART:20250503T100000Z\r\n"
+        "DTEND:20250503T120000Z\r\n"
+        "END:VAVAILABILITY\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-lunch\r\n"
+        "DTSTAMP:20250501T000000Z\r\n"
+        "DTSTART:20250503T140000Z\r\n"
+        "DURATION:PT1H\r\n"
+        "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
     cal = IcsCalendarStream.calendar_from_ics(ics_before)
-    assert cal is not None
-    pytest.fail(
-        "RFC 7953 VAVAILABILITY free-busy evaluation API is not yet implemented"
+    fb = cal.evaluate_freebusy(
+        datetime.datetime(2025, 5, 3, 0, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2025, 5, 4, 0, 0, tzinfo=datetime.UTC),
     )
+    ics_after = IcsCalendarStream.calendar_to_ics(Calendar(freebusy=[fb]))
+    errors = wire_check("I-W-034", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
 
 
 # ---------------------------------------------------------------------------
@@ -320,11 +338,9 @@ def test_rfc7953_vfreebusy_privacy_oracle_control(wire_check: WireCheckFn) -> No
 
 
 @pytest.mark.spec_invariant("I-W-035")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-7953-9-1: Privacy-safe VFREEBUSY generation from VAVAILABILITY is not yet implemented",
-)
-def test_rfc7953_generated_vfreebusy_strips_user_properties() -> None:
+def test_rfc7953_generated_vfreebusy_strips_user_properties(
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 7953 §9: Generated VFREEBUSY from VAVAILABILITY MUST strip SUMMARY/LOCATION/DESCRIPTION."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
@@ -335,11 +351,18 @@ def test_rfc7953_generated_vfreebusy_strips_user_properties() -> None:
         "DTSTAMP:20250501T000000Z\r\n"
         "SUMMARY:Private medical leave\r\n"
         "LOCATION:Clinic Room 4\r\n"
+        "DESCRIPTION:Confidential appointment\r\n"
+        "COMMENT:Do not share\r\n"
+        "CONTACT:Dr. Smith\r\n"
+        "CATEGORIES:MEDICAL\r\n"
         "END:VAVAILABILITY\r\n"
         "END:VCALENDAR\r\n"
     )
     cal = IcsCalendarStream.calendar_from_ics(ics_before)
-    assert cal is not None
-    pytest.fail(
-        "RFC 7953 VFREEBUSY generation from VAVAILABILITY is not yet implemented"
+    fb = cal.evaluate_freebusy(
+        datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2025, 5, 2, 0, 0, tzinfo=datetime.UTC),
     )
+    ics_after = IcsCalendarStream.calendar_to_ics(Calendar(freebusy=[fb]))
+    errors = wire_check("I-W-035", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
