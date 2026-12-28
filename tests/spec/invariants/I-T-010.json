@@ -5,18 +5,18 @@
   "authority": "STORE_POLICY",
   "citations": [
     {
-      "doc": "rfc5546.txt",
-      "section": "Section 2.1.5",
-      "line_start": 694,
-      "line_end": 700,
-      "verbatim_quote": "To maximize interoperability and to handle messages that arrive in an unexpected order, use the following rules: 1. The primary key for referencing a particular iCalendar component is the \"UID\" property value."
-    },
-    {
       "doc": "rfc5545.txt",
       "section": "Section 3.8.4.5",
       "line_start": 6541,
       "line_end": 6547,
       "verbatim_quote": "Similarly, if a PARENT calendar component is cancelled or deleted, then there is an implied impact to the related CHILD calendar components. This property is intended only to provide information on the relationship of calendar components. It is up to the target calendar system to maintain any property implications of this relationship."
+    },
+    {
+      "doc": "rfc5546.txt",
+      "section": "Section 2.1.5",
+      "line_start": 694,
+      "line_end": 700,
+      "verbatim_quote": "To maximize interoperability and to handle messages that arrive in an unexpected order, use the following rules: 1. The primary key for referencing a particular iCalendar component is the \"UID\" property value."
     },
     {
       "doc": "rfc9253.txt",

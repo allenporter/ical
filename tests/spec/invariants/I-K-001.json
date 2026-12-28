@@ -2,21 +2,21 @@
   "id": "I-K-001",
   "title": "(UID, RECURRENCE-ID) Is Unique",
   "scope": "CALENDAR",
-  "authority": "RFC_5546",
+  "authority": "RFC_5545",
   "citations": [
-    {
-      "doc": "rfc5546.txt",
-      "section": "Section 2.1.5",
-      "line_start": 697,
-      "line_end": 700,
-      "verbatim_quote": "The primary key for referencing a particular iCalendar component is the \"UID\" property value. To reference an instance of a recurring component, the primary key is composed of the \"UID\" and the \"RECURRENCE-ID\" properties."
-    },
     {
       "doc": "rfc5545.txt",
       "section": "Section 3.8.4.4",
       "line_start": 6377,
       "line_end": 6381,
       "verbatim_quote": "This property is used in conjunction with the \"UID\" and \"SEQUENCE\" properties to identify a specific instance of a recurring \"VEVENT\", \"VTODO\", or \"VJOURNAL\" calendar component. The property value is the original value of the \"DTSTART\" property of the recurrence instance."
+    },
+    {
+      "doc": "rfc5546.txt",
+      "section": "Section 2.1.5",
+      "line_start": 697,
+      "line_end": 700,
+      "verbatim_quote": "The primary key for referencing a particular iCalendar component is the \"UID\" property value. To reference an instance of a recurring component, the primary key is composed of the \"UID\" and the \"RECURRENCE-ID\" properties."
     }
   ],
   "statement": "No two VEVENT/VTODO components in a calendar share the same UID and the same RECURRENCE-ID (compared after aligning the RECURRENCE-ID to the series DTSTART, so different notations of one instant collide).",
