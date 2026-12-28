@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 from pydantic.fields import FieldInfo
 
 from .component import ComponentModel
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty
 from .types import ExtraProperty, Geo
-from .types.data_types import _split_unescaped
+from .types.data_types import PropertySpec, _split_unescaped
+from .types.uri import StrictUri
 
 __all__ = ["Location"]
 
@@ -39,6 +40,17 @@ class Location(ComponentModel):
     RFC 9073 §6.1 encodes multiple types as comma-separated TEXT values within a
     single `LOCATION-TYPE` property, and §7.2 forbids repeating the property.
     """
+
+    concept: Annotated[list[StrictUri], PropertySpec(allowed_value_type="URI")] = Field(
+        default_factory=list
+    )
+    """Formal URI categories for the location (RFC 9253 Section 8.1)."""
+
+    refid: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1)]],
+        PropertySpec(allowed_value_type="TEXT"),
+    ] = Field(default_factory=list)
+    """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
 
     extras: list[ExtraProperty] = Field(default_factory=list)
     """Additional properties such as `STRUCTURED-DATA`, `X-*`, or IANA extensions."""

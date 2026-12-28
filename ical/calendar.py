@@ -7,7 +7,7 @@ from functools import cache
 import logging
 from typing import Annotated, Any, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from .availability import Availability, evaluate_freebusy
 from .component import ComponentModel, validate_component_list
@@ -18,6 +18,7 @@ from .journal import Journal
 from .parse_context import get_parse_context, with_timezones
 from .types import ExtraComponent, ExtraProperty, Uri, Image
 from .types.data_types import PropertySpec
+from .types.uri import StrictUri
 from .types.extra import is_valid_rfc_name, is_valid_x_name, parse_extra_component
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty
@@ -178,6 +179,17 @@ class Calendar(ComponentModel):
 
     image: list[Image] = Field(default_factory=list)
     """Specifies one or more images (e.g. logo or badge) to represent the calendar. Can be links or inline binary data."""
+
+    concept: Annotated[list[StrictUri], PropertySpec(allowed_value_type="URI")] = Field(
+        default_factory=list
+    )
+    """Formal URI categories for the calendar (RFC 9253 Section 8.1)."""
+
+    refid: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1)]],
+        PropertySpec(allowed_value_type="TEXT"),
+    ] = Field(default_factory=list)
+    """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
 
     #
     # Calendar components

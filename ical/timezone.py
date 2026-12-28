@@ -25,6 +25,7 @@ from pydantic import (
     BeforeValidator,
     Field,
     PrivateAttr,
+    StringConstraints,
     field_validator,
     model_validator,
 )
@@ -40,6 +41,8 @@ from .iter import (
 )
 from .parse_context import get_parse_context
 from .types import ExtraProperty, Recur, Uri, UtcOffset
+from .types.data_types import PropertySpec
+from .types.uri import StrictUri
 from .tzif import timezoneinfo, tz_rule
 from .util import parse_date_and_datetime_list
 
@@ -99,6 +102,17 @@ class Observance(ComponentModel):
 
     comment: list[str] = Field(default_factory=list)
     """Descriptive explanatory text."""
+
+    concept: Annotated[list[StrictUri], PropertySpec(allowed_value_type="URI")] = Field(
+        default_factory=list
+    )
+    """Formal URI categories for the observance (RFC 9253 Section 8.1)."""
+
+    refid: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1)]],
+        PropertySpec(allowed_value_type="TEXT"),
+    ] = Field(default_factory=list)
+    """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
 
     extras: list[ExtraProperty] = Field(default_factory=list)
 
@@ -239,6 +253,17 @@ class Timezone(ComponentModel):
 
     last_modified: datetime.datetime | None = Field(alias="last-modified", default=None)
     """Specifies the date and time that this time zone was last updated."""
+
+    concept: Annotated[list[StrictUri], PropertySpec(allowed_value_type="URI")] = Field(
+        default_factory=list
+    )
+    """Formal URI categories for the timezone (RFC 9253 Section 8.1)."""
+
+    refid: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1)]],
+        PropertySpec(allowed_value_type="TEXT"),
+    ] = Field(default_factory=list)
+    """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
 
     # Unknown or unsupported properties
     extras: list[ExtraProperty] = Field(default_factory=list)

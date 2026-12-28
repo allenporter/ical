@@ -95,10 +95,11 @@ sections:
     requirements:
       - id: REQ-9253-8.1-1
         summary: Support CONCEPT property with URI value for structured categorization.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-037
+        details: Components expose concept (list[StrictUri]) validating URI syntax and optional VALUE=URI on parse while round-tripping multiple CONCEPT URIs and extension parameters, verified by I-W-037.
 
   - id: "8.2"
     title: Link
@@ -115,10 +116,11 @@ sections:
     requirements:
       - id: REQ-9253-8.3-1
         summary: Support REFID property for grouping associated components.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-038
+        details: Components expose refid (non-empty list[str]) validating non-empty TEXT values and optional VALUE=TEXT on parse while round-tripping multiple REFID keys and extension parameters, verified by I-W-038.
 
   - id: "9.1"
     title: RELATED-TO

@@ -51,6 +51,9 @@ class PropertySpec:
     explicit_value_type: str | None = None
     """Required single-occurrence `VALUE` parameter type enforced on parse and emitted on serialization (e.g. `DURATION`)."""
 
+    allowed_value_type: str | None = None
+    """Optional `VALUE` parameter type that, when present on parse, must match case-insensitively without being required or emitted."""
+
     distinct_param: str | None = None
     """Parameter name whose values must be distinct across repeated properties."""
 
@@ -79,6 +82,20 @@ def _validate_explicit_value_type(
         values = value_params[0].values
         if len(values) != 1 or values[0].upper() != expected:
             raise ValueError(f"{name.upper()} must specify VALUE={expected}")
+
+
+def _validate_allowed_value_type(
+    name: str, items: list[ParsedProperty], expected_value_type: str
+) -> None:
+    """Reject explicit VALUE parameters that do not match the expected value type."""
+    expected = expected_value_type.upper()
+    for prop in items:
+        if (
+            raw_value := prop.get_parameter_value("VALUE")
+        ) is not None and raw_value.upper() != expected:
+            raise ValueError(
+                f"{name.upper()} must have VALUE={expected}, got {raw_value!r}"
+            )
 
 
 def _validate_distinct_param(
@@ -251,6 +268,8 @@ class Registry:
         if (spec := get_property_spec(field)) is not None:
             if spec.explicit_value_type is not None:
                 _validate_explicit_value_type(name, items, spec.explicit_value_type)
+            if spec.allowed_value_type is not None:
+                _validate_allowed_value_type(name, items, spec.allowed_value_type)
             if spec.distinct_param is not None and len(items) > 1:
                 _validate_distinct_param(name, items, spec.distinct_param)
 

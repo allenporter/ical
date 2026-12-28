@@ -369,18 +369,53 @@ def test_rfc9253_related_to_rejects_invalid_gap_or_uri(
 
 
 @pytest.mark.spec_invariant("I-W-037")
-@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
-def test_rfc9253_concept_valid_roundtrip_control(
+@pytest.mark.parametrize(
+    ("component_kind", "attr"),
+    [("VEVENT", "events"), ("VTODO", "todos"), ("VJOURNAL", "journal")],
+)
+def test_rfc9253_concept_valid_roundtrip(
     component_kind: str,
+    attr: str,
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
 ) -> None:
-    """Passing control: valid CONCEPT URIs round-trip through ical without loss."""
+    """RFC 9253 §8.1: Valid CONCEPT URIs parse into typed fields and round-trip without loss."""
     ics_before = _component_ics(
         component_kind,
         "CONCEPT:https://example.com/event-types/arts/music",
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
+    assert getattr(cal, attr)[0].concept == [
+        "https://example.com/event-types/arts/music"
+    ]
+    errors = wire_check("I-W-037", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-037")
+def test_rfc9253_concept_vcalendar_and_explicit_value_uri_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9253 §8.1: Multiple CONCEPTs on VCALENDAR and explicit VALUE=URI round-trip cleanly."""
+    ics_before = wrap_vcalendar(
+        [
+            "CONCEPT:https://example.com/calendars/work",
+            "BEGIN:VTODO",
+            "UID:todo-concept-1",
+            "DTSTAMP:20250501T080000Z",
+            "CONCEPT;VALUE=URI:https://example.com/tasks/ops",
+            "CONCEPT;X-SOURCE=taxonomy:urn:example:topic:engineering",
+            "END:VTODO",
+        ]
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    assert cal.concept == ["https://example.com/calendars/work"]
+    assert cal.todos[0].concept == [
+        "https://example.com/tasks/ops",
+        "urn:example:topic:engineering",
+    ]
+    assert "CONCEPT;X-SOURCE=taxonomy:urn:example:topic:engineering" in ics_after
     errors = wire_check("I-W-037", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
@@ -395,10 +430,6 @@ def test_rfc9253_concept_valid_roundtrip_control(
             id="wrong-value-type",
         ),
     ],
-)
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9253-8.1-1: CONCEPT is not modeled as a typed URI property yet",
 )
 def test_rfc9253_concept_rejects_invalid_wire(
     bad_line: str,
@@ -417,15 +448,45 @@ def test_rfc9253_concept_rejects_invalid_wire(
 
 
 @pytest.mark.spec_invariant("I-W-038")
-@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
-def test_rfc9253_refid_valid_roundtrip_control(
+@pytest.mark.parametrize(
+    ("component_kind", "attr"),
+    [("VEVENT", "events"), ("VTODO", "todos"), ("VJOURNAL", "journal")],
+)
+def test_rfc9253_refid_valid_roundtrip(
     component_kind: str,
+    attr: str,
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
 ) -> None:
-    """Passing control: valid REFID values round-trip through ical without loss."""
+    """RFC 9253 §8.3: Valid REFID values parse into typed fields and round-trip without loss."""
     ics_before = _component_ics(component_kind, "REFID:itinerary-2025-05-01")
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
+    assert getattr(cal, attr)[0].refid == ["itinerary-2025-05-01"]
+    errors = wire_check("I-W-038", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-038")
+def test_rfc9253_refid_vcalendar_escaped_and_explicit_value_text_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9253 §8.3: Escaped TEXT REFID, VALUE=TEXT, and X-* params round-trip cleanly."""
+    ics_before = wrap_vcalendar(
+        [
+            r"REFID:proj\,alpha\;q2",
+            "BEGIN:VTODO",
+            "UID:todo-refid-1",
+            "DTSTAMP:20250501T080000Z",
+            "REFID;VALUE=TEXT:itinerary-2025-05-01",
+            "REFID;X-GROUP=travel:trip-2025",
+            "END:VTODO",
+        ]
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    assert cal.refid == ["proj,alpha;q2"]
+    assert cal.todos[0].refid == ["itinerary-2025-05-01", "trip-2025"]
+    assert "REFID;X-GROUP=travel:trip-2025" in ics_after
     errors = wire_check("I-W-038", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
@@ -439,10 +500,6 @@ def test_rfc9253_refid_valid_roundtrip_control(
             "REFID;VALUE=URI:https://example.com/itinerary", id="wrong-value-type"
         ),
     ],
-)
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9253-8.3-1: REFID is not modeled or validated yet",
 )
 def test_rfc9253_refid_rejects_invalid_wire(
     bad_line: str,
