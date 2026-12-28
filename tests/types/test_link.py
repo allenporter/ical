@@ -235,8 +235,8 @@ def test_python_constructed_link_defaults_to_value_uri() -> None:
     )
 
 
-def test_python_constructed_calendar_validates_uid_links() -> None:
-    """Calendar construction accepts valid cross-component VALUE=UID links and rejects self-links."""
+def test_python_constructed_calendar_accepts_cross_component_uid_link() -> None:
+    """Calendar construction accepts a VALUE=UID link to another component in the calendar."""
     evt = Event(
         uid="evt-1",
         dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
@@ -251,6 +251,9 @@ def test_python_constructed_calendar_validates_uid_links() -> None:
     cal = Calendar(events=[evt], todos=[todo])
     assert cal.todos[0].link[0].value == "evt-1"
 
+
+def test_python_constructed_calendar_rejects_self_uid_link() -> None:
+    """Calendar construction rejects a VALUE=UID link referencing its own component UID."""
     with pytest.raises(CalendarParseError, match="own component UID"):
         Calendar(
             todos=[
@@ -268,11 +271,24 @@ def test_python_constructed_calendar_validates_uid_links() -> None:
         )
 
 
-def test_link_multi_valued_extension_param_and_lowercase_value_type() -> None:
-    """Multi-valued X-* params and lowercase VALUE types parse cleanly on LINK."""
+def test_link_multi_valued_extension_param_tolerated() -> None:
+    """Multi-valued X-* extension parameters on LINK are tolerated."""
     ics = _vevent_ics(
-        "LINK;value=uri;linkrel=alternate;X-TAGS=a,b:https://example.com/events"
+        "LINK;VALUE=URI;LINKREL=alternate;X-TAGS=a,b:https://example.com/events"
     )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert cal.events[0].link == [
+        Link(
+            value="https://example.com/events",
+            linkrel="alternate",
+            value_type=LinkValueType.URI,
+        )
+    ]
+
+
+def test_link_lowercase_value_type_parsed() -> None:
+    """Lowercase VALUE and LINKREL parameters parse cleanly on LINK."""
+    ics = _vevent_ics("LINK;value=uri;linkrel=alternate:https://example.com/events")
     cal = IcsCalendarStream.calendar_from_ics(ics)
     assert cal.events[0].link == [
         Link(
@@ -319,8 +335,8 @@ def test_link_uid_from_timezone_to_event_succeeds() -> None:
     assert cal.timezones[0].link[0].value == "evt-1"
 
 
-def test_direct_parsed_property_case_insensitive_params() -> None:
-    """Direct ParsedProperty parsing handles lowercase/mixed-case VALUE and LINKREL."""
+def test_direct_parsed_property_accepts_lowercase_params() -> None:
+    """Direct ParsedProperty parsing handles lowercase value and linkrel parameters."""
     prop = ParsedProperty(
         name="LINK",
         value="https://example.com/events",
@@ -336,6 +352,9 @@ def test_direct_parsed_property_case_insensitive_params() -> None:
         linkrel="alternate",
     )
 
+
+def test_direct_parsed_property_rejects_mixed_case_invalid_value_type() -> None:
+    """Direct ParsedProperty parsing rejects unsupported Value=TEXT regardless of casing."""
     bad_prop = ParsedProperty(
         name="LINK",
         value="https://example.com/events",
