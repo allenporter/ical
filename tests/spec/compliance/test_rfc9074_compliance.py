@@ -12,12 +12,16 @@ import datetime
 
 import pytest
 
+from ical.alarm import Alarm, dismiss_alarm, snooze_alarm
+from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.todo import Todo
 from ical.types import RelationshipType
 
 from .builders import wrap_component, wrap_vevent
-from .conftest import IcsRoundtripFn, WireCheckFn
+from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
 
 
 # ---------------------------------------------------------------------------
@@ -725,11 +729,84 @@ def test_rfc9074_snooze_valarm_sibling_pair_roundtrip_control(
 
 
 @pytest.mark.spec_invariant("I-W-032")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-7-1: RelationshipType does not yet define SNOOZE enum member",
-)
 def test_rfc9074_relationship_type_defines_snooze() -> None:
     """RFC 9074 §7.1: RelationshipType enum includes SNOOZE."""
-    assert hasattr(RelationshipType, "SNOOZE")
     assert RelationshipType.SNOOZE == "SNOOZE"
+
+
+@pytest.mark.spec_invariant("I-W-032")
+def test_rfc9074_snooze_resnooze_dismiss_lifecycle(
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9074 §7.2: Full snooze -> re-snooze -> dismiss lifecycle satisfies I-W-032."""
+    orig = Alarm(
+        action="DISPLAY",
+        trigger=datetime.timedelta(minutes=-15),
+        description="Event reminder",
+    )
+    t1 = datetime.datetime(2021, 3, 2, 15, 15, 14, tzinfo=datetime.UTC)
+    s1 = datetime.datetime(2021, 3, 2, 15, 20, 0, tzinfo=datetime.UTC)
+    alarms = snooze_alarm([orig], orig, trigger=s1, acknowledged_at=t1)
+    assert len(alarms) == 2
+    assert alarms[0].uid is not None
+    assert alarms[0].acknowledged == t1
+    assert alarms[1].related_to[0].uid == alarms[0].uid
+    assert alarms[1].related_to[0].reltype == RelationshipType.SNOOZE
+
+    cal = Calendar(
+        events=[
+            Event(
+                uid="AC67C078-CED3-4BF5-9726-832C3749F627",
+                summary="Meeting",
+                dtstart=datetime.datetime(2021, 3, 2, 15, 30, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2021, 3, 2, 16, 30, tzinfo=datetime.UTC),
+                alarm=alarms,
+            )
+        ]
+    )
+    ics1 = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    assert not wire_check("I-W-032", ics_after=ics1)
+
+    # Re-snooze the snooze alarm
+    t2 = datetime.datetime(2021, 3, 2, 15, 20, 24, tzinfo=datetime.UTC)
+    s2 = datetime.datetime(2021, 3, 2, 15, 25, 0, tzinfo=datetime.UTC)
+    alarms2 = snooze_alarm(alarms, alarms[1], trigger=s2, acknowledged_at=t2)
+    assert len(alarms2) == 2
+    assert alarms2[0].acknowledged == t2
+    assert alarms2[1].uid != alarms[1].uid
+    assert alarms2[1].related_to[0].uid == alarms2[0].uid
+
+    cal2 = Calendar(
+        todos=[
+            Todo(
+                uid="22222222-3333-4444-8555-666666666666",
+                summary="Task",
+                alarms=alarms2,
+            )
+        ]
+    )
+    ics2 = IcsCalendarStream.calendar_to_ics(cal2, options=CRLF_OPTIONS)
+    assert not wire_check("I-W-032", ics_after=ics2)
+
+    # Dismiss snooze alarm (acknowledge both)
+    t3 = datetime.datetime(2021, 3, 2, 15, 25, 7, tzinfo=datetime.UTC)
+    dismissed = dismiss_alarm(alarms2, alarms2[1], acknowledged_at=t3)
+    assert len(dismissed) == 2
+    assert dismissed[0].acknowledged == t3
+    assert dismissed[1].acknowledged == t3
+    cal3 = Calendar(
+        todos=[
+            Todo(
+                uid="22222222-3333-4444-8555-666666666666",
+                summary="Task",
+                alarms=dismissed,
+            )
+        ]
+    )
+    ics3 = IcsCalendarStream.calendar_to_ics(cal3, options=CRLF_OPTIONS)
+    assert not wire_check("I-W-032", ics_after=ics3)
+
+    # Dismiss snooze alarm (remove snooze)
+    removed = dismiss_alarm(alarms2, alarms2[1], acknowledged_at=t3, remove_snooze=True)
+    assert len(removed) == 1
+    assert removed[0].acknowledged == t3

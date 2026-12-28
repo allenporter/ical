@@ -54,10 +54,10 @@ sections:
     requirements:
       - id: REQ-9074-7-1
         summary: Support alarm snoozing semantics (setting ACKNOWLEDGED on the original alarm, creating a sibling snooze VALARM with RELATED-TO;RELTYPE=SNOOZE referencing the original alarm UID, and updating/dismissing on trigger).
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants: [I-W-032]
-        details: RelationshipType preserves RELTYPE=SNOOZE as an extensible string, but Alarm does not model uid, related_to, or acknowledged, and no snooze workflow API exists. Note that I-W-032 covers the wire structure of snooze VALARM sibling linkage; full promotion also requires snooze workflow semantics.
+        details: RelationshipType.SNOOZE (ical/types/relation.py) and pure snooze_alarm/dismiss_alarm helpers (ical/alarm.py) implement RFC 9074 §7 snooze, re-snooze, and dismiss workflows across VEVENT and VTODO alarms.
 
   - id: "8"
     covers: ["8.1"]

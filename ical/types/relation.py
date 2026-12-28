@@ -33,6 +33,9 @@ class RelationshipType(ExtensibleEnum):
     NEXT = "NEXT"
     """Next component in a split recurrence chain (RFC 9253)."""
 
+    SNOOZE = "SNOOZE"
+    """Snoozed alarm referencing the original alarm UID (RFC 9074 Section 7.1)."""
+
     FINISHTOSTART = "FINISHTOSTART"
     """Successor cannot start until predecessor finishes (RFC 9253)."""
 

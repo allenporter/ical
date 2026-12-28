@@ -8,7 +8,7 @@ import zoneinfo
 
 import pytest
 
-from ical.alarm import Alarm, Proximity, Related
+from ical.alarm import Alarm, Proximity, Related, dismiss_alarm, snooze_alarm
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.compat import enable_compat_mode
@@ -520,6 +520,94 @@ def test_alarm_extra_components_roundtrip() -> None:
     assert alarm.extra_components[0].properties == [
         ExtraProperty(name="x-source", value="mobile")
     ]
+
+
+def test_snooze_and_dismiss_alarm_helpers() -> None:
+    """Test pure snooze_alarm and dismiss_alarm helpers (RFC 9074 §7)."""
+    orig = Alarm(
+        action="DISPLAY",
+        description="Meeting soon",
+        trigger=datetime.timedelta(minutes=-15),
+    )
+    other = Alarm(
+        uid="other-alarm",
+        action="AUDIO",
+        trigger=datetime.timedelta(minutes=-5),
+    )
+    t1 = datetime.datetime(2021, 3, 2, 15, 15, 14, tzinfo=datetime.UTC)
+    s1 = datetime.datetime(2021, 3, 2, 15, 20, 0, tzinfo=datetime.UTC)
+
+    # Initial snooze assigns UID if missing, does not mutate inputs
+    snoozed = snooze_alarm([orig, other], orig, trigger=s1, acknowledged_at=t1)
+    assert orig.uid is None
+    assert orig.acknowledged is None
+    assert len(snoozed) == 3
+    assert snoozed[0].uid is not None
+    assert snoozed[0].acknowledged == t1
+    assert snoozed[1] is other
+    assert snoozed[2].related_to == [
+        RelatedTo(uid=snoozed[0].uid, reltype=RelationshipType.SNOOZE)
+    ]
+
+    # Re-snooze via equal copy (not identical object)
+    t2 = datetime.datetime(2021, 3, 2, 15, 20, 24, tzinfo=datetime.UTC)
+    s2 = datetime.datetime(2021, 3, 2, 15, 25, 0, tzinfo=datetime.UTC)
+    resnoozed = snooze_alarm(
+        snoozed, snoozed[2].model_copy(), trigger=s2, acknowledged_at=t2
+    )
+    assert len(resnoozed) == 3
+    assert resnoozed[0].acknowledged == t2
+    assert resnoozed[2].uid != snoozed[2].uid
+    assert resnoozed[2].trigger == s2
+
+    # Dismiss original directly
+    t3 = datetime.datetime(2021, 3, 2, 15, 25, 7, tzinfo=datetime.UTC)
+    dismissed_orig = dismiss_alarm([orig, other], orig, acknowledged_at=t3)
+    assert dismissed_orig[0].acknowledged == t3
+    assert dismissed_orig[1] is other
+
+    # Dismiss snooze (keep acknowledged vs remove)
+    dismissed_keep = dismiss_alarm(resnoozed, resnoozed[2], acknowledged_at=t3)
+    assert dismissed_keep[0].acknowledged == t3
+    assert dismissed_keep[2].acknowledged == t3
+
+    dismissed_remove = dismiss_alarm(
+        resnoozed, resnoozed[2], acknowledged_at=t3, remove_snooze=True
+    )
+    assert len(dismissed_remove) == 2
+    assert dismissed_remove[0].acknowledged == t3
+
+
+def test_snooze_and_dismiss_alarm_errors() -> None:
+    """Test error cases for snooze_alarm and dismiss_alarm."""
+    alarm = Alarm(
+        action="DISPLAY",
+        description="Reminder",
+        trigger=datetime.timedelta(minutes=-15),
+    )
+    utc_dt = datetime.datetime(2021, 3, 2, 15, 15, 0, tzinfo=datetime.UTC)
+    naive_dt = datetime.datetime(2021, 3, 2, 15, 15, 0)
+
+    with pytest.raises(ValueError, match="trigger must be a UTC"):
+        snooze_alarm([alarm], alarm, trigger=naive_dt, acknowledged_at=utc_dt)
+
+    with pytest.raises(ValueError, match="acknowledged_at must be a UTC"):
+        dismiss_alarm([alarm], alarm, acknowledged_at=naive_dt)
+
+    with pytest.raises(ValueError, match="Alarm not found"):
+        snooze_alarm([], alarm, trigger=utc_dt, acknowledged_at=utc_dt)
+
+    orphan_snooze = Alarm(
+        uid="snooze-1",
+        action="DISPLAY",
+        description="Reminder",
+        trigger=utc_dt,
+        related_to=[RelatedTo(uid="missing-uid", reltype=RelationshipType.SNOOZE)],
+    )
+    with pytest.raises(ValueError, match="Original alarm with UID 'missing-uid'"):
+        snooze_alarm(
+            [orphan_snooze], orphan_snooze, trigger=utc_dt, acknowledged_at=utc_dt
+        )
 
 
 def test_absolute_trigger_emits_value_datetime() -> None:
