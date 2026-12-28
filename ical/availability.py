@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 import datetime
-from typing import Self
+from typing import NamedTuple, Self
 
 from pydantic import Field, field_validator, model_validator
 
@@ -550,6 +550,116 @@ def _merge_freebusy_segments(
     return merged
 
 
+class _AvailabilityLayer(NamedTuple):
+    """A VAVAILABILITY component clipped to the query window with expanded AVAILABLE slots."""
+
+    busytype: FreeBusyType
+    start: datetime.datetime
+    end: datetime.datetime
+    available_windows: list[tuple[datetime.datetime, datetime.datetime]]
+
+
+def _group_availability_by_priority(
+    availability: Sequence[Availability],
+    query_start: datetime.datetime,
+    query_end: datetime.datetime,
+) -> tuple[dict[int, list[_AvailabilityLayer]], set[datetime.datetime]]:
+    """Clip VAVAILABILITY components to the query window and group by priority rank."""
+    layers_by_rank: dict[int, list[_AvailabilityLayer]] = {}
+    boundaries: set[datetime.datetime] = set()
+    for item in availability:
+        win = _availability_window(item, query_start, query_end)
+        if win is None:
+            continue
+        va_start, va_end = win
+        avail_windows = _expand_available_group(item.available, va_start, va_end)
+        layer = _AvailabilityLayer(
+            busytype=FreeBusyType(str(item.busytype)),
+            start=va_start,
+            end=va_end,
+            available_windows=avail_windows,
+        )
+        layers_by_rank.setdefault(_priority_rank(item.priority), []).append(layer)
+        boundaries.add(va_start)
+        boundaries.add(va_end)
+        for aw_start, aw_end in avail_windows:
+            boundaries.add(aw_start)
+            boundaries.add(aw_end)
+    return layers_by_rank, boundaries
+
+
+def _resolve_interval_busytype(
+    seg_start: datetime.datetime,
+    seg_end: datetime.datetime,
+    ordered_ranks: Sequence[int],
+    layers_by_rank: dict[int, list[_AvailabilityLayer]],
+    overlay_segments: Sequence[
+        tuple[datetime.datetime, datetime.datetime, FreeBusyType]
+    ],
+) -> FreeBusyType | None:
+    """Resolve the winning busy type for one elementary interval `[seg_start, seg_end)`.
+
+    Walks VAVAILABILITY priority ranks from lowest to highest so higher-priority
+    components override lower ones (including carving out FREE), resolves equal-
+    priority ties by BUSYTYPE precedence, and finally overlays VEVENT/VFREEBUSY
+    busy intervals.
+    """
+    state: FreeBusyType | None = None
+
+    # Apply VAVAILABILITY priority layers from lowest rank (0) to highest (9).
+    for rank in ordered_ranks:
+        covered = False
+        rank_state: FreeBusyType | None = None
+        for layer in layers_by_rank[rank]:
+            if not (layer.start <= seg_start and seg_end <= layer.end):
+                continue
+            covered = True
+            # Inside a VAVAILABILITY, an AVAILABLE window carves out FREE (None).
+            entry_state: FreeBusyType | None = layer.busytype
+            for aw_start, aw_end in layer.available_windows:
+                if aw_start <= seg_start and seg_end <= aw_end:
+                    entry_state = None
+                    break
+            # Equal-priority tie-break: BUSY > BUSY-UNAVAILABLE > BUSY-TENTATIVE > FREE.
+            if _fbtype_precedence(entry_state) > _fbtype_precedence(rank_state):
+                rank_state = entry_state
+        if covered:
+            state = rank_state
+
+    # Overlay opaque non-cancelled VEVENT and VFREEBUSY busy periods.
+    for ov_start, ov_end, ov_type in overlay_segments:
+        if (
+            ov_start <= seg_start
+            and seg_end <= ov_end
+            and _fbtype_precedence(ov_type) >= _fbtype_precedence(state)
+        ):
+            state = ov_type
+
+    return state
+
+
+def _sweep_busy_segments(
+    boundaries: set[datetime.datetime],
+    layers_by_rank: dict[int, list[_AvailabilityLayer]],
+    overlay_segments: Sequence[
+        tuple[datetime.datetime, datetime.datetime, FreeBusyType]
+    ],
+) -> list[tuple[datetime.datetime, datetime.datetime, FreeBusyType]]:
+    """Sweep elementary intervals between change points and merge adjacent identical states."""
+    ordered_ranks = sorted(layers_by_rank)
+    points = sorted(boundaries)
+    raw_segments: list[tuple[datetime.datetime, datetime.datetime, FreeBusyType]] = []
+    for seg_idx in range(len(points) - 1):
+        seg_start = points[seg_idx]
+        seg_end = points[seg_idx + 1]
+        state = _resolve_interval_busytype(
+            seg_start, seg_end, ordered_ranks, layers_by_rank, overlay_segments
+        )
+        if state is not None:
+            raw_segments.append((seg_start, seg_end, state))
+    return _merge_freebusy_segments(raw_segments)
+
+
 def evaluate_freebusy(
     start: datetime.datetime,
     end: datetime.datetime,
@@ -580,81 +690,24 @@ def evaluate_freebusy(
     if query_end <= query_start:
         raise ValueError("end must be later than start")
 
-    boundaries: set[datetime.datetime] = {query_start, query_end}
-    vavails_by_rank: dict[
-        int,
-        list[
-            tuple[
-                FreeBusyType,
-                datetime.datetime,
-                datetime.datetime,
-                list[tuple[datetime.datetime, datetime.datetime]],
-            ]
-        ],
-    ] = {}
+    # 1. Clip VAVAILABILITY layers to the query window and expand AVAILABLE carveouts.
+    layers_by_rank, avail_boundaries = _group_availability_by_priority(
+        availability, query_start, query_end
+    )
 
-    for item in availability:
-        win = _availability_window(item, query_start, query_end)
-        if win is None:
-            continue
-        va_start, va_end = win
-        avail_windows = _expand_available_group(item.available, va_start, va_end)
-        rank = _priority_rank(item.priority)
-        fbtype = FreeBusyType(str(item.busytype))
-        vavails_by_rank.setdefault(rank, []).append(
-            (fbtype, va_start, va_end, avail_windows)
-        )
-        boundaries.add(va_start)
-        boundaries.add(va_end)
-        for aw_start, aw_end in avail_windows:
-            boundaries.add(aw_start)
-            boundaries.add(aw_end)
-
+    # 2. Collect busy intervals from VEVENTs and existing VFREEBUSY components.
     overlay_segments = _collect_overlay_segments(
         events, freebusy, query_start, query_end, viewer_tz
     )
+
+    # 3. Sweep all change-point boundaries to combine layers and merge adjacent periods.
+    boundaries: set[datetime.datetime] = {query_start, query_end, *avail_boundaries}
     for ov_start, ov_end, _ in overlay_segments:
         boundaries.add(ov_start)
         boundaries.add(ov_end)
+    merged = _sweep_busy_segments(boundaries, layers_by_rank, overlay_segments)
 
-    ordered_ranks = sorted(vavails_by_rank)
-    points = sorted(boundaries)
-    raw_segments: list[tuple[datetime.datetime, datetime.datetime, FreeBusyType]] = []
-
-    for seg_idx in range(len(points) - 1):
-        seg_start = points[seg_idx]
-        seg_end = points[seg_idx + 1]
-        state: FreeBusyType | None = None
-
-        for rank in ordered_ranks:
-            covered = False
-            rank_state: FreeBusyType | None = None
-            for bt, va_start, va_end, avail_windows in vavails_by_rank[rank]:
-                if not (va_start <= seg_start and seg_end <= va_end):
-                    continue
-                covered = True
-                entry_state: FreeBusyType | None = bt
-                for aw_start, aw_end in avail_windows:
-                    if aw_start <= seg_start and seg_end <= aw_end:
-                        entry_state = None
-                        break
-                if _fbtype_precedence(entry_state) > _fbtype_precedence(rank_state):
-                    rank_state = entry_state
-            if covered:
-                state = rank_state
-
-        for ov_start, ov_end, ov_type in overlay_segments:
-            if (
-                ov_start <= seg_start
-                and seg_end <= ov_end
-                and _fbtype_precedence(ov_type) >= _fbtype_precedence(state)
-            ):
-                state = ov_type
-
-        if state is not None:
-            raw_segments.append((seg_start, seg_end, state))
-
-    merged = _merge_freebusy_segments(raw_segments)
+    # 4. Build a fresh UTC FreeBusy with no user-facing metadata (RFC 7953 §9).
     return FreeBusy(
         dtstart=query_start,
         dtend=query_end,
