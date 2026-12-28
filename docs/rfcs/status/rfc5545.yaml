@@ -533,12 +533,18 @@ sections:
     title: Free/Busy Time
     requirements:
       - id: REQ-5545-3.8.2.6-1
-        summary: FREEBUSY periods MUST use UTC format and valid FBTYPE parameters.
-        status: partial
-        maturity: basic
-        details: I-W-009 verifies FREEBUSY UTC period format, but does not check FBTYPE parameters and ical/types/period.py silently drops unknown FBTYPE values to None.
+        summary: FREEBUSY periods MUST use UTC time format with valid start/end or start/duration values.
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-009
+      - id: REQ-5545-3.8.2.6-2
+        summary: FREEBUSY FBTYPE parameter MUST default to BUSY and handle unknown tokens per RFC 5545 §3.2.9.
+        status: partial
+        maturity: basic
+        details: Standard FBTYPE values round-trip under I-W-002, while unknown FBTYPE tokens raise CalendarParseError (pinned as strict xfail in test_invariant_wire.py; tracked alongside REQ-5545-3.2.9-1).
+        invariants:
+          - I-W-002
 
   - id: "3.8.4.1"
     covers: ["3.8.4.2", "3.8.4.3", "3.8.4.6"]
