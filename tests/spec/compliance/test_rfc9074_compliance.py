@@ -372,13 +372,12 @@ def test_rfc9074_valarm_related_to_wire_roundtrip_control(
 
 
 @pytest.mark.spec_invariant("I-W-029")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-5-1: Alarm does not model a dedicated related_to field",
-)
-def test_rfc9074_valarm_related_to_modeled_on_alarm() -> None:
+def test_rfc9074_valarm_related_to_modeled_on_alarm(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 9074 §5: Alarm exposes structured related_to entries with reltype."""
-    ics = wrap_component(
+    ics_before = wrap_component(
         "VTODO",
         [
             "BEGIN:VALARM",
@@ -389,20 +388,17 @@ def test_rfc9074_valarm_related_to_modeled_on_alarm() -> None:
             "END:VALARM",
         ],
     )
-    cal = IcsCalendarStream.calendar_from_ics(ics)
+    cal, ics_after = ics_roundtrip(ics_before)
     alarm = cal.todos[0].alarms[0]
-    related_to = getattr(alarm, "related_to", None)
-    assert isinstance(related_to, list)
-    assert len(related_to) == 1
-    assert related_to[0].uid == "8297C37D-BA2D-4476-91AE-C1EAA364F8E1"
-    assert related_to[0].reltype == "SNOOZE"
+    assert len(alarm.related_to) == 1
+    assert alarm.related_to[0].uid == "8297C37D-BA2D-4476-91AE-C1EAA364F8E1"
+    assert alarm.related_to[0].reltype == "SNOOZE"
+    assert not alarm.extras
+    errors = wire_check("I-W-029", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-029")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-5-1: Alarm accepts duplicate RELTYPE parameters on RELATED-TO into extras",
-)
 def test_rfc9074_valarm_related_to_rejects_duplicate_reltype(
     wire_check: WireCheckFn,
 ) -> None:
