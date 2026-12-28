@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 import datetime
-from typing import Any, Self
+from typing import Annotated, Any, Self
 import logging
 
 from pydantic import Field, field_validator, model_validator
@@ -56,6 +56,7 @@ from .types import (
     Uri,
     RelatedTo,
 )
+from .types.data_types import PropertySpec
 from .types.duration import add_duration
 from .util import (
     disambiguate_fall_back_end,
@@ -146,7 +147,9 @@ class Todo(ComponentModel):
     image: list[Image] = Field(default_factory=list)
     """Specifies one or more images associated with the todo."""
 
-    conference: list[Conference] = Field(default_factory=list)
+    conference: Annotated[list[Conference], PropertySpec(explicit_value_type="URI")] = (
+        Field(default_factory=list)
+    )
     """Specifies one or more conferences associated with the todo."""
 
     location: str | None = None
