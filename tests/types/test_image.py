@@ -183,3 +183,24 @@ def test_image_rejects_repeated_single_value_param() -> None:
                 "params": [{"name": "FMTTYPE", "values": ["image/png", "image/jpeg"]}],
             }
         )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param({"uri": "not-a-uri"}, id="missing-scheme"),
+        pytest.param({"uri": "https://example.com/has space"}, id="uri-whitespace"),
+        pytest.param(
+            {"uri": "https://example.com/logo.png", "display": "BAD TOKEN"},
+            id="invalid-single-display-token",
+        ),
+        pytest.param(
+            {"uri": "https://example.com/logo.png", "display": ["BADGE", "BAD TOKEN"]},
+            id="invalid-list-display-token",
+        ),
+    ],
+)
+def test_image_rejects_invalid_uri_and_display(payload: dict[str, object]) -> None:
+    """RFC 7986 §5.10/§6.1: Image rejects invalid URI schemes and DISPLAY tokens."""
+    with pytest.raises(ValidationError):
+        Image.model_validate(payload)
