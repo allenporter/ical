@@ -85,7 +85,7 @@ sections:
         summary: Parse and serialize CUTYPE, PARTSTAT, and ROLE parameters with RFC unknown-token fallback semantics.
         status: partial
         maturity: basic
-        details: Standard values round-trip under I-W-002, but unknown-enum fallback MUSTs (3.2.3, 3.2.12, 3.2.16) are not yet verified.
+        details: Standard and unknown X-* tokens round-trip under I-W-002, but RFC unknown-enum fallback semantics (3.2.3, 3.2.12, 3.2.16) are not yet verified.
         invariants:
           - I-W-002
 
@@ -97,7 +97,7 @@ sections:
         summary: Parse and serialize DELEGATED-FROM, DELEGATED-TO, MEMBER, and SENT-BY quoted cal-address parameters.
         status: partial
         maturity: basic
-        details: DELEGATED-FROM/DELEGATED-TO/MEMBER (3.2.4, 3.2.5, 3.2.11) lack I-W-002 parameter matrix cases, and SENT-BY (3.2.18) mailto:/quoted-URI rules are not yet verified.
+        details: DELEGATED-FROM, DELEGATED-TO, MEMBER, and SENT-BY round-trip under I-W-002, but mailto:/quoted-URI validation rules (3.2.4, 3.2.5, 3.2.11, 3.2.18) are not yet verified.
         invariants:
           - I-W-002
 
@@ -120,7 +120,7 @@ sections:
         summary: Parse and serialize FBTYPE parameter on FREEBUSY with RFC fallback for unknown values.
         status: partial
         maturity: basic
-        details: Standard FBTYPE values round-trip under I-W-002, but unknown FBTYPE values are dropped to None in ical/types/period.py instead of defaulting per RFC.
+        details: Standard FBTYPE values round-trip under I-W-002, while unknown FBTYPE tokens raise CalendarParseError (pinned as strict xfail in test_invariant_wire.py).
         invariants:
           - I-W-002
 
