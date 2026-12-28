@@ -28,9 +28,9 @@ sections:
     requirements:
       - id: REQ-5546-2.1.4-1
         summary: Increment SEQUENCE on significant component revisions while keeping CREATED immutable.
-        status: partial
-        maturity: basic
-        details: Local store edits increment SEQUENCE on significant temporal/status changes and preserve CREATED (verified by I-T-005), but iTIP method-specific SEQUENCE rules (ADD, CANCEL, REPLY, COUNTER, etc.) are not implemented.
+        status: implemented
+        maturity: production_grade
+        details: Local store edits increment SEQUENCE on all significant temporal/status changes (DTSTART, DTEND, DURATION, DUE, RRULE, RDATE, EXDATE, STATUS) and preserve CREATED, verified by I-T-005 across scenarios and PBT; iTIP method-specific SEQUENCE rules are tracked separately in REQ-5546-2.1.4-2.
         invariants:
           - I-T-005
       - id: REQ-5546-2.1.4-2
@@ -46,17 +46,14 @@ sections:
         summary: Order incoming iTIP scheduling messages by SEQUENCE and DTSTAMP for each (UID, RECURRENCE-ID) component.
         status: not_implemented
         maturity: none
-        details: iTIP out-of-order message sequencing is not implemented. I-K-001 (primary citation RFC 5546 Section 2.1.5) verifies only local-store (UID, RECURRENCE-ID) uniqueness.
-        invariants:
-          - I-K-001
+        details: iTIP out-of-order message sequencing is not implemented; local-store (UID, RECURRENCE-ID) uniqueness is tracked under RFC 5545 Section 3.8.4.4 (I-K-001).
       - id: REQ-5546-2.1.5-2
         summary: Reject or ignore obsolete out-of-order iTIP messages without mutating unrelated components.
         status: not_implemented
         maturity: none
-        details: iTIP message sequencing and obsolete-message rejection are not implemented. I-T-009 and I-T-010 (primary citation RFC 5546 Section 2.1.5) verify only local-store input-order invariance and isolation of unrelated UIDs.
+        details: iTIP message sequencing and obsolete-message rejection are not implemented. I-T-009 (primary citation RFC 5546 Section 2.1.5) verifies only local-store input-order invariance; local-store isolation of unrelated UIDs is tracked under RFC 5545 Section 3.8.4.5 (I-T-010).
         invariants:
           - I-T-009
-          - I-T-010
 
   - id: "3"
     covers: ["3.1.1", "3.1.2", "3.1.3"]
