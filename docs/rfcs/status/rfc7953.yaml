@@ -30,7 +30,7 @@ sections:
         status: implemented
         maturity: production_grade
         invariants: [I-W-033]
-        details: Availability, Available, and BusyType (ical/availability.py) are wired onto Calendar.availability, enforcing all RFC 7953 §3.1/§3.2 syntax, nesting, BUSYTYPE, PRIORITY, DURATION, and UTC/TZID DATE-TIME rules.
+        details: Availability, Available, and BusyType (ical/availability.py) are wired onto Calendar.availability, enforcing RFC 7953 §3.1/§3.2 syntax, nesting (under CompatOptions.strict()), BUSYTYPE, PRIORITY, DURATION, and UTC/TZID DATE-TIME rules (DTSTAMP synthesis on missing DTSTAMP follows library-wide defaults).
 
   - id: "4"
     covers: ["5"]

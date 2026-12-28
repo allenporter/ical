@@ -20,16 +20,17 @@ week) overrides a lower-priority baseline schedule.
 from __future__ import annotations
 
 import datetime
-from typing import Any, Self
+from typing import Self
 
 from pydantic import Field, field_validator, model_validator
 
 from .component import (
     ComponentModel,
+    add_rdate_period_value_param,
     validate_uid_non_empty,
     validate_uid_present,
+    validate_until_dtstart,
 )
-from .exceptions import CalendarParseError
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty
 from .types import (
@@ -157,18 +158,17 @@ class Available(ComponentModel):
     extras: list[ExtraProperty] = Field(default_factory=list)
     """Additional x-prop or iana-prop properties."""
 
-    @classmethod
-    def _component_to_dict(cls, component: ParsedComponent) -> dict[str, Any]:
-        """Reject nested subcomponents inside AVAILABLE per RFC 7953 §3.1."""
-        if component.components:
-            bad = component.components[0].name.upper()
-            raise CalendarParseError(f"Unsupported component {bad} inside AVAILABLE")
-        return super()._component_to_dict(component)
+    def __encode_component__(self, name: str) -> ParsedComponent:
+        """Encode component properties, adding VALUE=PERIOD for Period RDATEs."""
+        return add_rdate_period_value_param(
+            super().__encode_component__(name), self.rdate
+        )
 
     _validate_uid_present = model_validator(mode="before")(validate_uid_present)
     _validate_uid_non_empty = field_validator("uid", mode="after")(
         validate_uid_non_empty
     )
+    _validate_until_dtstart = model_validator(mode="after")(validate_until_dtstart)
 
     @field_validator("dtstart", "dtend", mode="after")
     @classmethod
@@ -176,6 +176,39 @@ class Available(ComponentModel):
         cls, value: datetime.datetime | None
     ) -> datetime.datetime | None:
         return _validate_aware_datetime(value, "AVAILABLE DATE-TIME")
+
+    @field_validator("recurrence_id", mode="after")
+    @classmethod
+    def _validate_recurrence_id(cls, value: RecurrenceId | None) -> RecurrenceId | None:
+        if value is not None:
+            dt_val = RecurrenceId.to_value(value)
+            if not isinstance(dt_val, datetime.datetime) or dt_val.tzinfo is None:
+                raise ValueError(
+                    "AVAILABLE RECURRENCE-ID must be a UTC or TZID-qualified DATE-TIME"
+                )
+        return value
+
+    @field_validator("exdate", mode="after")
+    @classmethod
+    def _validate_exdate(
+        cls, values: list[datetime.datetime]
+    ) -> list[datetime.datetime]:
+        for value in values:
+            _validate_aware_datetime(value, "AVAILABLE EXDATE")
+        return values
+
+    @field_validator("rdate", mode="after")
+    @classmethod
+    def _validate_rdate(
+        cls, values: list[datetime.datetime | Period]
+    ) -> list[datetime.datetime | Period]:
+        for value in values:
+            if isinstance(value, Period):
+                _validate_aware_datetime(value.start, "AVAILABLE RDATE")
+                _validate_aware_datetime(value.end, "AVAILABLE RDATE")
+            else:
+                _validate_aware_datetime(value, "AVAILABLE RDATE")
+        return values
 
     @field_validator("duration", mode="after")
     @classmethod
@@ -259,16 +292,6 @@ class Availability(ComponentModel):
 
     extras: list[ExtraProperty] = Field(default_factory=list)
     """Additional x-prop or iana-prop properties."""
-
-    @classmethod
-    def _component_to_dict(cls, component: ParsedComponent) -> dict[str, Any]:
-        """Reject any subcomponent other than AVAILABLE inside VAVAILABILITY."""
-        for child in component.components:
-            if child.name != "available":
-                raise CalendarParseError(
-                    f"Unsupported component {child.name.upper()} inside VAVAILABILITY"
-                )
-        return super()._component_to_dict(component)
 
     _validate_uid_present = model_validator(mode="before")(validate_uid_present)
     _validate_uid_non_empty = field_validator("uid", mode="after")(
