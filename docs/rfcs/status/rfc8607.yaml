@@ -46,30 +46,30 @@ sections:
     requirements:
       - id: REQ-8607-4.1-1
         summary: Support SIZE parameter (positive integer octet count, including values > 2147483647) on ATTACH properties and preserve it across ICS parse/serialize round-trips.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-026
-        details: Attachment in ical/types/attachment.py does not model the SIZE parameter yet, so SIZE is dropped on ATTACH parse/serialize round-trips.
+        details: Modeled by Attachment.size (alias SIZE) in ical/types/attachment.py with positive integer validation (arbitrary-precision int) and single-occurrence enforcement.
 
   - id: "4.2"
     title: FILENAME Property Parameter
     requirements:
       - id: REQ-8607-4.2-1
         summary: Support FILENAME parameter on ATTACH properties and preserve it across ICS parse/serialize round-trips (consumers MUST follow RFC 6266 Section 4.3 guidelines when using the filename).
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-026
-        details: Attachment in ical/types/attachment.py does not model the FILENAME parameter yet, so FILENAME is dropped on ATTACH parse/serialize round-trips.
+        details: Modeled by Attachment.filename (alias FILENAME) in ical/types/attachment.py with non-empty validation and single-occurrence enforcement.
 
   - id: "4.3"
     title: MANAGED-ID Property Parameter
     requirements:
       - id: REQ-8607-4.3-1
         summary: Support MANAGED-ID parameter on managed ATTACH properties (MUST be present on managed attachments, MUST NOT be present on unmanaged/inline attachments) and preserve it across ICS parse/serialize round-trips.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-026
-        details: Attachment in ical/types/attachment.py does not model the MANAGED-ID parameter yet, so MANAGED-ID is dropped on ATTACH parse/serialize round-trips.
+        details: Modeled by Attachment.managed_id (alias MANAGED-ID) in ical/types/attachment.py with non-empty validation, single-occurrence enforcement, and rejection on inline binary attachments.

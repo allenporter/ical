@@ -273,3 +273,72 @@ def test_copy_and_validate_binary_attachment() -> None:
     updated_twice = updated.copy_and_validate({})
     assert isinstance(updated_twice, FakeModel)
     assert updated_twice.attach[0].content == raw_bytes
+
+
+def test_uri_attachment_with_rfc8607_params() -> None:
+    """Test parsing and encoding RFC 8607 FILENAME, SIZE, and MANAGED-ID parameters."""
+    model = FakeModel.model_validate(
+        {
+            "attach": [
+                ParsedProperty(
+                    name="attach",
+                    value="https://cal.example.com/attach/64/34X22R",
+                    params=[
+                        ParsedPropertyParameter(name="MANAGED-ID", values=["97S"]),
+                        ParsedPropertyParameter(name="FMTTYPE", values=["text/html"]),
+                        ParsedPropertyParameter(name="SIZE", values=["5368709120"]),
+                        ParsedPropertyParameter(
+                            name="FILENAME", values=["agenda.html"]
+                        ),
+                    ],
+                )
+            ]
+        }
+    )
+    assert len(model.attach) == 1
+    attachment = model.attach[0]
+    assert attachment.uri == "https://cal.example.com/attach/64/34X22R"
+    assert attachment.fmttype == "text/html"
+    assert attachment.filename == "agenda.html"
+    assert attachment.size == 5368709120
+    assert attachment.managed_id == "97S"
+
+    encoded = model.__encode_component_root__()
+    assert encoded == ParsedComponent(
+        name="FakeModel",
+        properties=[
+            ParsedProperty(
+                name="attach",
+                value="https://cal.example.com/attach/64/34X22R",
+                params=[
+                    ParsedPropertyParameter(name="FMTTYPE", values=["text/html"]),
+                    ParsedPropertyParameter(name="FILENAME", values=["agenda.html"]),
+                    ParsedPropertyParameter(name="SIZE", values=["5368709120"]),
+                    ParsedPropertyParameter(name="MANAGED-ID", values=["97S"]),
+                ],
+            )
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        pytest.param({"size": 0}, id="size-zero"),
+        pytest.param({"size": -1}, id="size-negative"),
+        pytest.param({"size": True}, id="size-bool"),
+        pytest.param({"size": 1.5}, id="size-float"),
+        pytest.param({"size": "0123"}, id="size-leading-zero"),
+        pytest.param({"size": "12kb"}, id="size-non-numeric"),
+        pytest.param({"filename": ""}, id="empty-filename"),
+        pytest.param({"managed_id": ""}, id="empty-managed-id"),
+        pytest.param(
+            {"content": b"raw bytes", "managed_id": "id-1"},
+            id="managed-id-with-inline-content",
+        ),
+    ],
+)
+def test_rfc8607_invalid_attachment_fields(kwargs: dict[str, object]) -> None:
+    """Test invalid RFC 8607 Attachment fields raise ValidationError."""
+    with pytest.raises(ValidationError):
+        Attachment.model_validate(kwargs)
