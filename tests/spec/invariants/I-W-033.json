@@ -162,6 +162,26 @@
       "description": "Nested AVAILABLE subcomponent is dropped during round-trip.",
       "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_negative_duration",
+      "description": "VAVAILABILITY specifies a negative DURATION.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDURATION:-PT1H\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_priority_out_of_range",
+      "description": "VAVAILABILITY specifies PRIORITY:10 outside 0..9.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nPRIORITY:10\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_disallowed_valarm_child",
+      "description": "VAVAILABILITY contains a VALARM subcomponent (only AVAILABLE allowed).",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nDESCRIPTION:Nope\r\nEND:VALARM\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "available_disallowed_nested_subcomponent",
+      "description": "AVAILABLE contains a nested subcomponent (none allowed).",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nDESCRIPTION:Nope\r\nEND:VALARM\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
     }
   ]
 }

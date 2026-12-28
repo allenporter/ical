@@ -1,8 +1,8 @@
 """Clean-room RFC 7953 wire-format and evaluation invariant predicates (`I-W-033` through `I-W-035`).
 
 All predicates operate exclusively on raw ICS strings via the standalone ABNF
-grammar oracle in `checks/abnf.py` and stdlib `datetime`/`zoneinfo` (zero
-imports from the implementation package).
+grammar oracle in `checks/abnf.py`, stdlib `datetime`/`zoneinfo`, and
+`dateutil.rrule` (zero imports from the implementation package).
 """
 
 from __future__ import annotations
@@ -10,9 +10,10 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable
 import datetime
-import itertools
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from dateutil import rrule as du_rrule
 
 from ..oracle.duration import try_parse_duration
 from .abnf import (
@@ -82,6 +83,12 @@ _FORBIDDEN_VFREEBUSY_USER_PROPS = frozenset(
         "geo",
     }
 )
+_SENSITIVE_SOURCE_PROPS = frozenset(
+    {"summary", "location", "description", "comment", "contact", "categories"}
+)
+_STRUCTURAL_VFREEBUSY_PROPS = frozenset(
+    {"dtstamp", "uid", "dtstart", "dtend", "freebusy"}
+)
 
 
 def _parse_utc_or_tzid_datetime(
@@ -131,7 +138,7 @@ def _parse_utc_or_tzid_datetime(
             )
         y, m, d, hh, mm, ss = (int(g) for g in match.groups())
         try:
-            tz = ZoneInfo(tzid)
+            tz: datetime.tzinfo = ZoneInfo(tzid)
         except ZoneInfoNotFoundError:
             tz = datetime.UTC
         try:
@@ -144,6 +151,16 @@ def _parse_utc_or_tzid_datetime(
         f"{prop_path}: expected UTC or TZID-qualified DATE-TIME, got {prop.value!r}"
     )
     return None, errors
+
+
+def _validate_non_negative_duration(prop: AbnfProperty, prop_path: str) -> list[str]:
+    """Validate that DURATION is a well-formed non-negative RFC 5545 duration."""
+    if prop.value.startswith("-") or try_parse_duration(prop.value) is None:
+        return [
+            f"{prop_path}: DURATION must be a non-negative RFC 5545 duration, "
+            f"got {prop.value!r}"
+        ]
+    return []
 
 
 def _defined_vtimezone_tzids(vcal: ComponentNode) -> set[str]:
@@ -182,12 +199,33 @@ def _collect_availability_summary(
     return vavail_counts, avail_counts
 
 
+def _iter_nodes_with_vcal(
+    roots: list[ComponentNode],
+) -> list[tuple[ComponentNode, ComponentNode | None, ComponentNode | None]]:
+    """Yield `(node, parent, enclosing_vcal)` for every node in the tree."""
+    result: list[tuple[ComponentNode, ComponentNode | None, ComponentNode | None]] = []
+
+    def _walk(
+        node: ComponentNode,
+        parent: ComponentNode | None,
+        vcal: ComponentNode | None,
+    ) -> None:
+        current_vcal = node if node.kind == "VCALENDAR" else vcal
+        result.append((node, parent, current_vcal))
+        for child in node.children:
+            _walk(child, node, current_vcal)
+
+    for root in roots:
+        _walk(root, None, None)
+    return result
+
+
 def wire_rfc7953_vavailability_syntax(pair: WirePair) -> list[str]:
     """I-W-033: RFC 7953 §3.1/§3.2 VAVAILABILITY, AVAILABLE, and BUSYTYPE wire syntax."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
 
-    for node, parent in iter_component_nodes(tree.roots):
+    for node, parent, vcal in _iter_nodes_with_vcal(tree.roots):
         props = _props_by_name(node)
         busytypes = props.get("busytype", [])
         if busytypes and node.kind != "VAVAILABILITY":
@@ -201,10 +239,14 @@ def wire_rfc7953_vavailability_syntax(pair: WirePair) -> list[str]:
                 errors.append(
                     f"{node.path}: VAVAILABILITY must be a direct child of VCALENDAR"
                 )
+            errors.extend(
+                f"{child.path}: {child.kind} is not allowed inside VAVAILABILITY "
+                "(only AVAILABLE subcomponents are permitted)"
+                for child in node.children
+                if child.kind != "AVAILABLE"
+            )
             defined_tzids = (
-                _defined_vtimezone_tzids(parent)
-                if parent is not None and parent.kind == "VCALENDAR"
-                else set()
+                _defined_vtimezone_tzids(vcal) if vcal is not None else set()
             )
             errors.extend(
                 f"{node.path}: VAVAILABILITY requires exactly one {req.upper()}"
@@ -222,17 +264,27 @@ def wire_rfc7953_vavailability_syntax(pair: WirePair) -> list[str]:
                 for bt in busytypes
                 if not _IANA_TOKEN_RE.match(bt.value) or bt.value.upper() == "FREE"
             )
+            errors.extend(
+                f"{node.path}/priority: PRIORITY must be an integer 0..9, "
+                f"got {prio.value!r}"
+                for prio in props.get("priority", [])
+                if not prio.value.isdigit() or not (0 <= int(prio.value) <= 9)
+            )
 
             has_dtstart = bool(props.get("dtstart"))
             has_dtend = bool(props.get("dtend"))
-            has_duration = bool(props.get("duration"))
-            if has_dtend and has_duration:
+            durations = props.get("duration", [])
+            if has_dtend and durations:
                 errors.append(
                     f"{node.path}: VAVAILABILITY must not specify both DTEND and DURATION"
                 )
-            if has_duration and not has_dtstart:
+            if durations and not has_dtstart:
                 errors.append(
                     f"{node.path}: VAVAILABILITY DURATION must not occur without DTSTART"
+                )
+            for dur_prop in durations:
+                errors.extend(
+                    _validate_non_negative_duration(dur_prop, f"{node.path}/duration")
                 )
 
             dtstart_dt: datetime.datetime | None = None
@@ -261,14 +313,15 @@ def wire_rfc7953_vavailability_syntax(pair: WirePair) -> list[str]:
                 errors.append(
                     f"{node.path}: AVAILABLE must be a direct child of VAVAILABILITY"
                 )
-            vcal = next(
-                (r for r in tree.roots if r.kind == "VCALENDAR"),
-                None,
+            errors.extend(
+                f"{child.path}: subcomponent {child.kind} is not allowed inside AVAILABLE"
+                for child in node.children
             )
             defined_tzids = (
                 _defined_vtimezone_tzids(vcal) if vcal is not None else set()
             )
-
+            # RFC 7953 §3.1 ABNF (availableprop) requires DTSTAMP, DTSTART, and UID
+            # (even though the RFC's own illustrative examples omit DTSTAMP).
             errors.extend(
                 f"{node.path}: AVAILABLE requires exactly one {req.upper()}"
                 for req in ("dtstamp", "dtstart", "uid")
@@ -279,9 +332,14 @@ def wire_rfc7953_vavailability_syntax(pair: WirePair) -> list[str]:
                 for opt in _AVAILABLE_SINGLE_PROPS
                 if len(props.get(opt, [])) > 1
             )
-            if props.get("dtend") and props.get("duration"):
+            durations = props.get("duration", [])
+            if props.get("dtend") and durations:
                 errors.append(
                     f"{node.path}: AVAILABLE must not specify both DTEND and DURATION"
+                )
+            for dur_prop in durations:
+                errors.extend(
+                    _validate_non_negative_duration(dur_prop, f"{node.path}/duration")
                 )
 
             dtstart_dt = None
@@ -350,15 +408,10 @@ def _parse_period(raw: str) -> tuple[datetime.datetime, datetime.datetime] | Non
 def _priority_rank(node: ComponentNode) -> int:
     """Return RFC 7953 §4 priority rank (0/omitted -> 0 lowest; 9 -> 1 .. 1 -> 9 highest)."""
     prios = _props_by_name(node).get("priority", [])
-    if not prios:
+    if not prios or not prios[0].value.isdigit():
         return 0
-    try:
-        val = int(prios[0].value)
-    except ValueError:
-        return 0
-    if val <= 0 or val > 9:
-        return 0
-    return 10 - val
+    val = int(prios[0].value)
+    return 10 - val if 1 <= val <= 9 else 0
 
 
 def _component_window(
@@ -387,7 +440,7 @@ def _component_window(
         end = dt.astimezone(datetime.UTC)
     elif props.get("duration"):
         dur = try_parse_duration(props["duration"][0].value)
-        if dur is None:
+        if dur is None or props["duration"][0].value.startswith("-"):
             return None
         end = start + dur.delta
     clipped_start = max(start, query_start)
@@ -397,17 +450,131 @@ def _component_window(
     return (clipped_start, clipped_end)
 
 
+def _expand_node_instances(
+    node: ComponentNode,
+    clip_start: datetime.datetime,
+    clip_end: datetime.datetime,
+    defined_tzids: set[str],
+    overridden_rids: set[datetime.datetime],
+) -> list[tuple[datetime.datetime, datetime.datetime]]:
+    """Expand a single AVAILABLE or VEVENT node (including RRULE/RDATE/EXDATE) to UTC windows."""
+    props = _props_by_name(node)
+    if not props.get("dtstart"):
+        return []
+    dtstart, errs = _parse_utc_or_tzid_datetime(
+        props["dtstart"][0], node.path, defined_tzids
+    )
+    if errs or dtstart is None:
+        return []
+
+    duration = datetime.timedelta(0)
+    if props.get("dtend"):
+        dtend, end_errs = _parse_utc_or_tzid_datetime(
+            props["dtend"][0], node.path, defined_tzids
+        )
+        if end_errs or dtend is None or dtend <= dtstart:
+            return []
+        duration = dtend.astimezone(datetime.UTC) - dtstart.astimezone(datetime.UTC)
+    elif props.get("duration"):
+        dur = try_parse_duration(props["duration"][0].value)
+        if dur is None or dur.delta.total_seconds() <= 0:
+            return []
+        duration = dur.delta
+    else:
+        return []
+
+    tz = dtstart.tzinfo or datetime.UTC
+    starts_utc: set[datetime.datetime] = set()
+    rrule_props = props.get("rrule", [])
+    if rrule_props:
+        rule = du_rrule.rrulestr(
+            f"RRULE:{rrule_props[0].value}",
+            dtstart=dtstart.replace(tzinfo=None),
+        )
+        window_start_local = (clip_start - duration).astimezone(tz).replace(tzinfo=None)
+        window_end_local = clip_end.astimezone(tz).replace(tzinfo=None)
+        for occ_naive in rule.between(window_start_local, window_end_local, inc=True):
+            occ_aware = occ_naive.replace(tzinfo=tz)
+            starts_utc.add(occ_aware.astimezone(datetime.UTC))
+    else:
+        starts_utc.add(dtstart.astimezone(datetime.UTC))
+
+    for rdate_prop in props.get("rdate", []):
+        for tok in rdate_prop.value.split(","):
+            sub = AbnfProperty(name="rdate", value=tok, params=rdate_prop.params)
+            rdt, r_errs = _parse_utc_or_tzid_datetime(sub, node.path, defined_tzids)
+            if not r_errs and rdt is not None:
+                starts_utc.add(rdt.astimezone(datetime.UTC))
+
+    exdates_utc: set[datetime.datetime] = set()
+    for ex_prop in props.get("exdate", []):
+        for tok in ex_prop.value.split(","):
+            sub = AbnfProperty(name="exdate", value=tok, params=ex_prop.params)
+            edt, e_errs = _parse_utc_or_tzid_datetime(sub, node.path, defined_tzids)
+            if not e_errs and edt is not None:
+                exdates_utc.add(edt.astimezone(datetime.UTC))
+
+    windows: list[tuple[datetime.datetime, datetime.datetime]] = []
+    for st_utc in sorted(starts_utc - exdates_utc - overridden_rids):
+        en_utc = st_utc + duration
+        c_start = max(st_utc, clip_start)
+        c_end = min(en_utc, clip_end)
+        if c_end > c_start:
+            windows.append((c_start, c_end))
+    return windows
+
+
+def _expand_component_group(
+    nodes: list[ComponentNode],
+    clip_start: datetime.datetime,
+    clip_end: datetime.datetime,
+    defined_tzids: set[str],
+) -> list[tuple[datetime.datetime, datetime.datetime]]:
+    """Expand a group of AVAILABLE or VEVENT nodes, applying RECURRENCE-ID overrides."""
+    overrides_by_uid: dict[str, set[datetime.datetime]] = {}
+    for node in nodes:
+        props = _props_by_name(node)
+        rids = props.get("recurrence-id", [])
+        uids = props.get("uid", [])
+        if rids and uids:
+            rdt, errs = _parse_utc_or_tzid_datetime(
+                rids[0], f"{node.path}/recurrence-id", defined_tzids
+            )
+            if not errs and rdt is not None:
+                overrides_by_uid.setdefault(uids[0].value, set()).add(
+                    rdt.astimezone(datetime.UTC)
+                )
+
+    windows: list[tuple[datetime.datetime, datetime.datetime]] = []
+    for node in nodes:
+        props = _props_by_name(node)
+        uids = props.get("uid", [])
+        is_override = bool(props.get("recurrence-id"))
+        overridden = (
+            set()
+            if is_override or not uids
+            else overrides_by_uid.get(uids[0].value, set())
+        )
+        windows.extend(
+            _expand_node_instances(
+                node, clip_start, clip_end, defined_tzids, overridden
+            )
+        )
+    return windows
+
+
 def _merge_segments(
     segments: list[tuple[datetime.datetime, datetime.datetime, str]],
 ) -> list[tuple[datetime.datetime, datetime.datetime, str]]:
-    """Merge adjacent/touching segments with identical FBTYPE."""
+    """Merge touching or overlapping segments with identical FBTYPE."""
     if not segments:
         return []
-    merged = [segments[0]]
-    for start, end, fbtype in segments[1:]:
+    ordered = sorted(segments, key=lambda s: (s[0], s[1], s[2]))
+    merged = [ordered[0]]
+    for start, end, fbtype in ordered[1:]:
         prev_start, prev_end, prev_type = merged[-1]
-        if prev_type == fbtype and prev_end == start:
-            merged[-1] = (prev_start, end, prev_type)
+        if prev_type == fbtype and start <= prev_end:
+            merged[-1] = (prev_start, max(prev_end, end), prev_type)
         else:
             merged.append((start, end, fbtype))
     return merged
@@ -418,7 +585,7 @@ def _evaluate_reference_busy(
     query_start: datetime.datetime,
     query_end: datetime.datetime,
 ) -> list[tuple[datetime.datetime, datetime.datetime, str]]:
-    """Clean-room RFC 7953 §4/§5 evaluator for non-recurring VAVAILABILITY + VEVENTs."""
+    """Clean-room RFC 7953 §4/§5 evaluator including recurring AVAILABLE and overlays."""
     tree = parse_component_tree(ics_before)
     vcal = next((r for r in tree.roots if r.kind == "VCALENDAR"), None)
     if vcal is None:
@@ -426,11 +593,19 @@ def _evaluate_reference_busy(
     defined_tzids = _defined_vtimezone_tzids(vcal)
 
     vavails: list[
-        tuple[int, int, str, ComponentNode, datetime.datetime, datetime.datetime]
+        tuple[
+            int,
+            int,
+            str,
+            datetime.datetime,
+            datetime.datetime,
+            list[tuple[datetime.datetime, datetime.datetime]],
+        ]
     ] = []
-    vevents: list[tuple[datetime.datetime, datetime.datetime]] = []
+    overlay_segments: list[tuple[datetime.datetime, datetime.datetime, str]] = []
     boundaries: set[datetime.datetime] = {query_start, query_end}
 
+    vevent_nodes_by_fbtype: dict[str, list[ComponentNode]] = {}
     for node in vcal.children:
         if node.kind == "VAVAILABILITY":
             win = _component_window(node, query_start, query_end, defined_tzids)
@@ -440,46 +615,70 @@ def _evaluate_reference_busy(
             bt = bt_props[0].value.upper() if bt_props else "BUSY-UNAVAILABLE"
             rank = _priority_rank(node)
             bt_prec = _BUSYTYPE_PRECEDENCE.get(bt, 0)
-            vavails.append((rank, bt_prec, bt, node, win[0], win[1]))
+            avail_children = [c for c in node.children if c.kind == "AVAILABLE"]
+            avail_windows = _expand_component_group(
+                avail_children, win[0], win[1], defined_tzids
+            )
+            vavails.append((rank, bt_prec, bt, win[0], win[1], avail_windows))
             boundaries.update(win)
-            for child in node.children:
-                if child.kind == "AVAILABLE":
-                    c_win = _component_window(child, win[0], win[1], defined_tzids)
-                    if c_win is not None:
-                        boundaries.update(c_win)
+            for aw_start, aw_end in avail_windows:
+                boundaries.add(aw_start)
+                boundaries.add(aw_end)
         elif node.kind == "VEVENT":
-            win = _component_window(node, query_start, query_end, defined_tzids)
-            if win is not None:
-                vevents.append(win)
-                boundaries.update(win)
+            props = _props_by_name(node)
+            transp = props.get("transp", [])
+            if transp and transp[0].value.upper() == "TRANSPARENT":
+                continue
+            status = props.get("status", [])
+            status_val = status[0].value.upper() if status else "CONFIRMED"
+            if status_val == "CANCELLED":
+                continue
+            fbtype = "BUSY-TENTATIVE" if status_val == "TENTATIVE" else "BUSY"
+            vevent_nodes_by_fbtype.setdefault(fbtype, []).append(node)
+        elif node.kind == "VFREEBUSY":
+            for fb in _props_by_name(node).get("freebusy", []):
+                fbtype_raw, _ = _single_param_value(fb, "FBTYPE", node.path)
+                fbtype = fbtype_raw.upper() if fbtype_raw is not None else "BUSY"
+                if fbtype == "FREE":
+                    continue
+                for tok in fb.value.split(","):
+                    if (period := _parse_period(tok)) is not None:
+                        c_start = max(period[0], query_start)
+                        c_end = min(period[1], query_end)
+                        if c_end > c_start:
+                            overlay_segments.append((c_start, c_end, fbtype))
+                            boundaries.add(c_start)
+                            boundaries.add(c_end)
 
-    # Order lowest to highest priority, then lowest to highest busytype precedence
-    # so higher precedence overwrites lower on ties (BUSY > BUSY-UNAVAILABLE > BUSY-TENTATIVE).
+    for fbtype, ev_nodes in vevent_nodes_by_fbtype.items():
+        for ev_start, ev_end in _expand_component_group(
+            ev_nodes, query_start, query_end, defined_tzids
+        ):
+            overlay_segments.append((ev_start, ev_end, fbtype))
+            boundaries.add(ev_start)
+            boundaries.add(ev_end)
+
     vavails.sort(key=lambda item: (item[0], item[1]))
     points = sorted(boundaries)
     raw_segments: list[tuple[datetime.datetime, datetime.datetime, str]] = []
 
-    for seg_start, seg_end in itertools.pairwise(points):
+    for seg_idx in range(len(points) - 1):
+        seg_start, seg_end = points[seg_idx], points[seg_idx + 1]
         if seg_end <= seg_start:
             continue
         state: str | None = None
-        for _, _, bt, node, va_start, va_end in vavails:
+        for _, _, bt, va_start, va_end, avail_windows in vavails:
             if va_start <= seg_start and seg_end <= va_end:
                 state = bt
-                for child in node.children:
-                    if child.kind != "AVAILABLE":
-                        continue
-                    c_win = _component_window(child, va_start, va_end, defined_tzids)
-                    if (
-                        c_win is not None
-                        and c_win[0] <= seg_start
-                        and seg_end <= c_win[1]
-                    ):
+                for aw_start, aw_end in avail_windows:
+                    if aw_start <= seg_start and seg_end <= aw_end:
                         state = None
                         break
-        for ev_start, ev_end in vevents:
-            if ev_start <= seg_start and seg_end <= ev_end:
-                state = "BUSY"
+        for ov_start, ov_end, ov_type in overlay_segments:
+            if ov_start <= seg_start and seg_end <= ov_end:
+                cur_prec = _BUSYTYPE_PRECEDENCE.get(state or "", 0)
+                if _BUSYTYPE_PRECEDENCE.get(ov_type, 0) >= cur_prec:
+                    state = ov_type
         if state is not None:
             raw_segments.append((seg_start, seg_end, state))
     return _merge_segments(raw_segments)
@@ -527,13 +726,19 @@ def wire_rfc7953_freebusy_evaluation(pair: WirePair) -> list[str]:
                 )
             actual_segments.append((p_start, p_end, fbtype))
 
+    # Sweep-line conflict check catches non-adjacent overlapping segments with
+    # different FBTYPEs (e.g., [08-18 U, 10-12 U, 13-15 B]).
     actual_segments.sort(key=lambda s: (s[0], s[1], s[2]))
-    errors.extend(
-        f"{vfb.path}/freebusy: overlapping FREEBUSY periods with conflicting "
-        f"FBTYPEs ({t1} vs {t2})"
-        for (_s1, e1, t1), (s2, _e2, t2) in itertools.pairwise(actual_segments)
-        if s2 < e1 and t1 != t2
-    )
+    active_max_end: dict[str, datetime.datetime] = {}
+    for start, end, fbtype in actual_segments:
+        errors.extend(
+            f"{vfb.path}/freebusy: overlapping FREEBUSY periods with conflicting "
+            f"FBTYPEs ({other_type} vs {fbtype})"
+            for other_type, other_end in active_max_end.items()
+            if other_type != fbtype and start < other_end
+        )
+        prev_end = active_max_end.get(fbtype)
+        active_max_end[fbtype] = end if prev_end is None else max(prev_end, end)
 
     if pair.ics_before is not None and not errors:
         expected = _evaluate_reference_busy(pair.ics_before, query_start, query_end)
@@ -573,18 +778,27 @@ def wire_rfc7953_vfreebusy_privacy(pair: WirePair) -> list[str]:
             if node.kind not in ("VAVAILABILITY", "AVAILABLE", "VEVENT"):
                 continue
             for prop in node.props:
-                if prop.name in ("summary", "location", "description") and prop.value:
+                if prop.name in _SENSITIVE_SOURCE_PROPS and prop.value:
                     sensitive_values.add(prop.value)
         for vfb in vfreebusys:
             for prop in vfb.props:
                 if prop.name in _FORBIDDEN_VFREEBUSY_USER_PROPS:
                     continue
-                errors.extend(
-                    f"{vfb.path}/{prop.name}: leaked sensitive source text "
-                    f"{secret!r} into VFREEBUSY"
-                    for secret in sensitive_values
-                    if secret in prop.value
-                )
+                if prop.name not in _STRUCTURAL_VFREEBUSY_PROPS:
+                    errors.extend(
+                        f"{vfb.path}/{prop.name}: leaked sensitive source text "
+                        f"{secret!r} into VFREEBUSY"
+                        for secret in sensitive_values
+                        if secret in prop.value
+                    )
+                for param in prop.params:
+                    errors.extend(
+                        f"{vfb.path}/{prop.name};{param.name}: leaked sensitive source "
+                        f"text {secret!r} into VFREEBUSY parameter"
+                        for val in param.values
+                        for secret in sensitive_values
+                        if secret in val
+                    )
     return errors
 
 
