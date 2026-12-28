@@ -222,6 +222,13 @@ _PARAM_MATRIX_CASES: list[tuple[str, str]] = [
         ),
     ),
     (
+        "vfreebusy-fbtype-extensible",
+        _wrap_component(
+            "VFREEBUSY",
+            ["FREEBUSY;FBTYPE=X-CUSTOM:20250501T090000Z/20250501T100000Z"],
+        ),
+    ),
+    (
         "vevent-conference-params",
         _wrap_vevent(
             [
@@ -329,25 +336,6 @@ def test_wire_invariant_typed_property_xparam_conservation(
     wire_check: WireCheckFn,
 ) -> None:
     """I-W-002: General X-* parameters on typed properties survive ICS round-trip."""
-    _cal, ics_out = ics_roundtrip(ics_in)
-    errors = wire_check("I-W-002", ics_before=ics_in, ics_after=ics_out)
-    assert not errors, errors
-
-
-@pytest.mark.spec_invariant("I-W-002")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-5545-3.2.9-1: unknown FBTYPE values raise CalendarParseError instead of falling back per RFC 5545 §3.2.9",
-)
-def test_wire_invariant_unknown_fbtype_roundtrip(
-    ics_roundtrip: IcsRoundtripFn,
-    wire_check: WireCheckFn,
-) -> None:
-    """I-W-002: Unknown FBTYPE parameter tokens on FREEBUSY parse and survive round-trip."""
-    ics_in = _wrap_component(
-        "VFREEBUSY",
-        ["FREEBUSY;FBTYPE=X-CUSTOM:20250501T090000Z/20250501T100000Z"],
-    )
     _cal, ics_out = ics_roundtrip(ics_in)
     errors = wire_check("I-W-002", ics_before=ics_in, ics_after=ics_out)
     assert not errors, errors

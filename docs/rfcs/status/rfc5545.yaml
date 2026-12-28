@@ -120,7 +120,7 @@ sections:
         summary: Parse and serialize FBTYPE parameter on FREEBUSY with RFC fallback for unknown values.
         status: partial
         maturity: basic
-        details: Standard FBTYPE values round-trip under I-W-002, while unknown FBTYPE tokens raise CalendarParseError (pinned as strict xfail in test_invariant_wire.py).
+        details: FreeBusyType subclasses ExtensibleEnum so standard and unknown iana-token/x-name FBTYPE values round-trip under I-W-002 while rejecting malformed tokens.
         invariants:
           - I-W-002
 

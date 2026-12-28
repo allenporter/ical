@@ -7,6 +7,7 @@ from pydantic import ValidationError
 import pytest
 from ical.exceptions import CalendarParseError
 
+from ical.calendar_stream import IcsCalendarStream
 from ical.component import ComponentModel
 from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
@@ -106,7 +107,7 @@ def test_encode_period() -> None:
 
 
 def test_free_busy_type_parse() -> None:
-    """Test FreeBusyType parsing."""
+    """Test FreeBusyType parsing for standard, extensible, and malformed tokens."""
     assert (
         FreeBusyType.__parse_property_value__(
             ParsedProperty(name="FBTYPE", value="BUSY-UNAVAILABLE")
@@ -119,12 +120,55 @@ def test_free_busy_type_parse() -> None:
         )
         == FreeBusyType.BUSY_TENTATIVE
     )
-    assert (
-        FreeBusyType.__parse_property_value__(
-            ParsedProperty(name="FBTYPE", value="INVALID")
-        )
-        is None
+    ext = FreeBusyType.__parse_property_value__(
+        ParsedProperty(name="FBTYPE", value="X-CUSTOM")
     )
+    assert isinstance(ext, FreeBusyType)
+    assert ext == "X-CUSTOM"
+    with pytest.raises(ValueError):
+        FreeBusyType.__parse_property_value__(
+            ParsedProperty(name="FBTYPE", value="BUSY.OTHER")
+        )
+    with pytest.raises(ValueError):
+        FreeBusyType.__parse_property_value__(ParsedProperty(name="FBTYPE", value=""))
+
+
+@pytest.mark.parametrize("fbtype", ["X-CUSTOM", "OTHER-1"])
+def test_free_busy_type_extensible_ics_roundtrip(fbtype: str) -> None:
+    """Unknown RFC 5545 iana-token and x-name FBTYPE values round-trip unchanged."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VFREEBUSY\r\n"
+        "UID:fb-ext-1\r\n"
+        "DTSTAMP:20250501T000000Z\r\n"
+        f"FREEBUSY;FBTYPE={fbtype}:20250501T090000Z/20250501T100000Z\r\n"
+        "END:VFREEBUSY\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert cal.freebusy[0].freebusy[0].free_busy_type == fbtype
+    assert isinstance(cal.freebusy[0].freebusy[0].free_busy_type, FreeBusyType)
+    assert f"FREEBUSY;FBTYPE={fbtype}:" in IcsCalendarStream.calendar_to_ics(cal)
+
+
+@pytest.mark.parametrize("param", ["FBTYPE=BUSY.OTHER", "FBTYPE="])
+def test_free_busy_type_malformed_ics_rejected(param: str) -> None:
+    """Malformed or empty FBTYPE parameter tokens are rejected at ICS parse time."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VFREEBUSY\r\n"
+        "UID:fb-bad-1\r\n"
+        "DTSTAMP:20250501T000000Z\r\n"
+        f"FREEBUSY;{param}:20250501T090000Z/20250501T100000Z\r\n"
+        "END:VFREEBUSY\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
 
 
 def test_period_missing_end_and_duration() -> None:
