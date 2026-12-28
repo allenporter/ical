@@ -233,6 +233,51 @@ def test_rfc7986_multiple_localized_property_requires_distinct_language(
         IcsCalendarStream.calendar_from_ics(ics)
 
 
+@pytest.mark.spec_invariant("I-W-015")
+@pytest.mark.parametrize(
+    "prop_line",
+    [
+        pytest.param(
+            'NAME;ALTREP="https://a.example";ALTREP="https://b.example":Holidays',
+            id="name-duplicate-altrep",
+        ),
+        pytest.param(
+            'NAME;ALTREP="https://a.example","https://b.example":Holidays',
+            id="name-multi-value-altrep",
+        ),
+        pytest.param(
+            "NAME;LANGUAGE=en;LANGUAGE=fr:Holidays",
+            id="name-duplicate-language",
+        ),
+        pytest.param(
+            "NAME;LANGUAGE=en,fr:Holidays",
+            id="name-multi-value-language",
+        ),
+        pytest.param(
+            'DESCRIPTION;ALTREP="https://a.example";ALTREP="https://b.example":Desc',
+            id="description-duplicate-altrep",
+        ),
+        pytest.param(
+            "DESCRIPTION;LANGUAGE=en;LANGUAGE=fr:Desc",
+            id="description-duplicate-language",
+        ),
+        pytest.param(
+            "DESCRIPTION;LANGUAGE=en,fr:Desc",
+            id="description-multi-value-language",
+        ),
+    ],
+)
+def test_rfc7986_localized_property_invalid_altrep_or_language_rejected(
+    prop_line: str,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 7986 §5.1/§5.2: Duplicate or multi-valued ALTREP/LANGUAGE violates I-W-015 and is rejected."""
+    ics = wrap_vcalendar([prop_line])
+    assert wire_check("I-W-015", ics_after=ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
 # ---------------------------------------------------------------------------
 # I-W-016: RFC 7986 §5.10 & §6.1 (IMAGE & DISPLAY Parameter)
 # ---------------------------------------------------------------------------
