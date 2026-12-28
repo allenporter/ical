@@ -21,8 +21,62 @@ def test_todo() -> None:
     alarm = Alarm(action="AUDIO", trigger=datetime.timedelta(minutes=-5))
     assert alarm.action == "AUDIO"
     assert alarm.trigger == datetime.timedelta(minutes=-5)
+    assert alarm.uid is None
     assert not alarm.duration
     assert not alarm.repeat
+
+
+def test_alarm_uid_roundtrip() -> None:
+    """Test optional VALARM UID serialization and parsing (RFC 9074 §4)."""
+    cal = Calendar(
+        events=[
+            Event(
+                uid="evt-alarm-uid",
+                summary="Meeting",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                alarm=[
+                    Alarm(
+                        uid="8297C37D-BA2D-4476-91AE-C1EAA364F8E1",
+                        action="DISPLAY",
+                        description="Reminder",
+                        trigger=datetime.timedelta(minutes=-15),
+                    )
+                ],
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "UID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1" in ics
+    parsed = IcsCalendarStream.calendar_from_ics(ics)
+    alarm = parsed.events[0].alarm[0]
+    assert alarm.uid == "8297C37D-BA2D-4476-91AE-C1EAA364F8E1"
+    assert not alarm.extras
+
+
+def test_alarm_duplicate_uid_rejected() -> None:
+    """Test that a VALARM with more than one UID is rejected (RFC 9074 §4)."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//example//example//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-dup-alarm-uid\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "DTEND:20250501T100000Z\r\n"
+        "BEGIN:VALARM\r\n"
+        "UID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\n"
+        "UID:DE7B5C34-83FF-47FE-BE9E-FF41AE6DD097\r\n"
+        "ACTION:DISPLAY\r\n"
+        "TRIGGER:-PT15M\r\n"
+        "DESCRIPTION:Reminder\r\n"
+        "END:VALARM\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
 
 
 def test_duration_and_repeat() -> None:
