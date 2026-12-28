@@ -113,8 +113,15 @@ def test_display_enum() -> None:
     """Test Display enum validation and fallback handling."""
     assert Display("BADGE") == Display.BADGE
     assert Display("badge") == Display.BADGE  # case insensitive fallback lookup
+    assert Display("graphic") == Display.GRAPHIC
     assert Display("x-custom") == "x-custom"  # custom token fallback
     assert Display._missing_(None) is None
+
+
+def test_image_model_validate_ignores_extra_name_key() -> None:
+    """Programmatic dict validation with an ignored 'name' key does not trigger wire checks."""
+    img = Image.model_validate({"uri": "https://example.com/logo.png", "name": "logo"})
+    assert img.uri == Uri("https://example.com/logo.png")
 
 
 def test_copy_and_validate_binary_image() -> None:
