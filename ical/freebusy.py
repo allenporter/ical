@@ -1,7 +1,5 @@
 """A set of properties that describes a free/busy times."""
 
-# pylint: disable=unnecessary-lambda
-
 from __future__ import annotations
 
 import datetime

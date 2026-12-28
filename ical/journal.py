@@ -1,7 +1,5 @@
 """A grouping of component properties that describe a journal entry."""
 
-# pylint: disable=unnecessary-lambda
-
 from __future__ import annotations
 
 import datetime

@@ -62,7 +62,7 @@ class Timespan:
             raise ValueError(f"End time did not have a timezone: {self._end}") from err
 
     @classmethod
-    def of(  # pylint: disable=invalid-name
+    def of(
         cls,
         start: datetime.date | datetime.datetime,
         end: datetime.date | datetime.datetime,
