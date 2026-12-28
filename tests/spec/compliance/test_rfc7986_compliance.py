@@ -445,6 +445,80 @@ def test_rfc7986_python_conference_emits_value_uri(wire_check: WireCheckFn) -> N
 
 
 @pytest.mark.spec_invariant("I-W-017")
+@pytest.mark.parametrize(
+    "conf_line",
+    [
+        pytest.param(
+            "CONFERENCE;FEATURE=AUDIO:https://chat.example.com/room",
+            id="missing-value-uri",
+        ),
+        pytest.param(
+            "CONFERENCE;VALUE=URI;VALUE=URI:https://chat.example.com/room",
+            id="duplicate-value-uri",
+        ),
+        pytest.param(
+            "CONFERENCE;VALUE=TEXT:https://chat.example.com/room",
+            id="wrong-value-type",
+        ),
+        pytest.param(
+            "CONFERENCE;VALUE=URI;FEATURE=AUDIO;FEATURE=VIDEO:https://chat.example.com/room",
+            id="duplicate-feature-param",
+        ),
+        pytest.param(
+            "CONFERENCE;VALUE=URI;LABEL=Room A;LABEL=Room B:https://chat.example.com/room",
+            id="duplicate-label-param",
+        ),
+        pytest.param(
+            "CONFERENCE;VALUE=URI;LANGUAGE=en;LANGUAGE=fr:https://chat.example.com/room",
+            id="duplicate-language-param",
+        ),
+        pytest.param(
+            'CONFERENCE;VALUE=URI;FEATURE="BAD TOKEN":https://chat.example.com/room',
+            id="invalid-feature-token",
+        ),
+        pytest.param(
+            "CONFERENCE;VALUE=URI:not-a-uri",
+            id="invalid-uri",
+        ),
+    ],
+)
+def test_rfc7986_conference_invalid_inputs_rejected(
+    conf_line: str,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 7986 §5.11: Invalid CONFERENCE inputs on VEVENT violate I-W-017 and are rejected."""
+    ics = wrap_vevent(
+        [conf_line],
+        uid="11111111-2222-4333-8444-555555555555",
+        dtstamp="20250501T080000Z",
+    )
+    assert wire_check("I-W-017", ics_after=ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.spec_invariant("I-W-017")
+def test_rfc7986_vtodo_conference_missing_value_uri_rejected(
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 7986 §5.11: CONFERENCE without VALUE=URI on VTODO violates I-W-017 and is rejected."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Spec//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:22222222-3333-4444-8555-666666666666\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "CONFERENCE:https://chat.example.com/room\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    assert wire_check("I-W-017", ics_after=ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.spec_invariant("I-W-017")
 def test_rfc7986_label_preserved_on_extra_property_control(
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,

@@ -32,9 +32,16 @@ def parse_parameter_values(
         return values
     if params := values.get("params"):
         all_fields = _all_fields(cls)
+        seen_params: set[str] = set()
         for param in params:
             if not (field := all_fields.get(param["name"])):
                 continue
+            param_name = param["name"].upper()
+            if param_name in seen_params:
+                raise ValueError(
+                    f"Parameter {param_name} must not occur more than once"
+                )
+            seen_params.add(param_name)
             type_info = get_field_type_info(field.annotation)
             if type_info.is_repeated:
                 values[param["name"]] = param["values"]

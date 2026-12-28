@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
+from pydantic import ValidationError
+
 from ical.calendar_stream import IcsCalendarStream
 from ical.types import Conference, Feature, Uri
 
@@ -107,3 +110,24 @@ def test_rfc7986_canonical_examples() -> None:
     # SIP call
     assert event.conference[4].uri == Uri("sip:user@example.com")
     assert event.conference[4].feature == [Feature.AUDIO, Feature.VIDEO]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        pytest.param({"uri": "not-a-uri"}, id="missing-scheme"),
+        pytest.param({"uri": "https://example.com/has space"}, id="uri-whitespace"),
+        pytest.param(
+            {"uri": "https://example.com/room", "feature": ["BAD TOKEN"]},
+            id="invalid-feature-token",
+        ),
+        pytest.param(
+            {"uri": "https://example.com/room", "feature": [""]},
+            id="empty-feature-token",
+        ),
+    ],
+)
+def test_conference_rejects_invalid_fields(kwargs: dict[str, object]) -> None:
+    """RFC 7986 §5.11/§6.3: Conference rejects invalid URIs and FEATURE tokens."""
+    with pytest.raises(ValidationError):
+        Conference.model_validate(kwargs)

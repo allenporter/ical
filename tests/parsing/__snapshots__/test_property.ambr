@@ -1018,6 +1018,12 @@
       name='conference',
       params=list([
         ParsedPropertyParameter(
+          name='VALUE',
+          values=list([
+            'URI',
+          ]),
+        ),
+        ParsedPropertyParameter(
           name='FEATURE',
           values=list([
             'AUDIO',
@@ -1036,6 +1042,12 @@
     ParsedProperty(
       name='conference',
       params=list([
+        ParsedPropertyParameter(
+          name='VALUE',
+          values=list([
+            'URI',
+          ]),
+        ),
         ParsedPropertyParameter(
           name='FEATURE',
           values=list([
@@ -1085,6 +1097,12 @@
     ParsedProperty(
       name='conference',
       params=list([
+        ParsedPropertyParameter(
+          name='VALUE',
+          values=list([
+            'URI',
+          ]),
+        ),
         ParsedPropertyParameter(
           name='FEATURE',
           values=list([

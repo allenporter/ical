@@ -6,15 +6,15 @@ DTEND:20260708T160000Z
 COLOR:blue
 IMAGE;DISPLAY=THUMBNAIL;FMTTYPE=image/jpeg:http://example.com/event.jpg
 IMAGE;DISPLAY=x-custom-display:http://example.com/custom.jpg
-CONFERENCE;FEATURE=AUDIO,VIDEO;LABEL="Zoom Meeting":https://zoom.us/j/123456
-CONFERENCE;FEATURE=x-custom-feature:https://custom-conf.com
+CONFERENCE;VALUE=URI;FEATURE=AUDIO,VIDEO;LABEL="Zoom Meeting":https://zoom.us/j/123456
+CONFERENCE;VALUE=URI;FEATURE=x-custom-feature:https://custom-conf.com
 END:VEVENT
 BEGIN:VTODO
 UID:todo-1
 DTSTART:20260708T150000Z
 COLOR:red
 IMAGE;DISPLAY=FULLSIZE:http://example.com/todo.jpg
-CONFERENCE;FEATURE=CHAT;LABEL="Slack Channel":https://slack.com/123
+CONFERENCE;VALUE=URI;FEATURE=CHAT;LABEL="Slack Channel":https://slack.com/123
 END:VTODO
 BEGIN:VJOURNAL
 UID:journal-1
