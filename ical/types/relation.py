@@ -65,12 +65,7 @@ class RelatedTo:
             for param in prop.params or ():
                 if len(param.values) > 1:
                     raise ValueError("Expected only one value for RELATED-TO parameter")
-                param_name = param.name.lower()
-                if param_name in ("reltype", "value") and param_name in data:
-                    raise ValueError(
-                        f"Expected at most one {param_name.upper()} parameter on RELATED-TO"
-                    )
-                data[param_name] = param.values[0]
+                data[param.name.lower()] = param.values[0]
             if (
                 value_type := data.pop("value", None)
             ) is not None and value_type.upper() != "UID":

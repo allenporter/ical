@@ -35,7 +35,7 @@ sections:
         status: implemented
         maturity: production_grade
         invariants: [I-W-029]
-        details: Alarm (ical/alarm.py) models optional multi-valued related_to using RelatedTo, validates single-occurrence RELTYPE/VALUE parameters, and round-trips RELATED-TO on VEVENT and VTODO alarms.
+        details: Alarm (ical/alarm.py) models optional multi-valued related_to using RelatedTo, validates single-occurrence RELTYPE via ComponentModel._SINGLE_VALUE_PARAMS, and round-trips RELATED-TO on VEVENT and VTODO alarms.
 
   - id: "6"
     covers: ["6.1"]
