@@ -17,7 +17,7 @@ from .freebusy import FreeBusy
 from .journal import Journal
 from .parse_context import get_parse_context, with_timezones
 from .types import ExtraComponent, ExtraProperty, Image, Link, LinkValueType, Uri
-from .types.data_types import PropertySpec, get_field_type_info
+from .types.data_types import PropertySpec
 from .types.uri import StrictUri
 from .types.extra import is_valid_rfc_name, is_valid_x_name, parse_extra_component
 from .parsing.component import ParsedComponent
@@ -113,17 +113,6 @@ def _validate_vtimezones(component: ParsedComponent) -> frozenset[str]:
 
 
 __all__ = ["Calendar"]
-
-
-@cache
-def _component_field_names(cls: type[ComponentModel]) -> tuple[str, ...]:
-    """Return Python field names on `cls` whose values are child ComponentModel lists."""
-    return tuple(
-        name
-        for name, field in cls.model_fields.items()
-        if isinstance((ann := get_field_type_info(field.annotation).annotation), type)
-        and issubclass(ann, ComponentModel)
-    )
 
 
 class Calendar(ComponentModel):
@@ -329,28 +318,25 @@ class Calendar(ComponentModel):
         """Require LINK VALUE=UID targets to reference another component in this calendar (RFC 9253 Section 2)."""
         if get_parse_context().skip_invalid_components:
             return self
-        uid_links: list[tuple[str | None, str]] = []
+        uid_targets: list[str] = []
         collection_uids: set[str] = set()
         stack: list[ComponentModel] = [self]
         while stack:
             comp = stack.pop()
-            own_uid = getattr(comp, "uid", None)
-            if own_uid:
+            if own_uid := getattr(comp, "uid", None):
                 collection_uids.add(own_uid)
-            if links := getattr(comp, "link", ()):
-                uid_links.extend(
-                    (own_uid, lnk.value)
-                    for lnk in links
-                    if lnk.value_type == LinkValueType.UID
-                )
-            for name in _component_field_names(type(comp)):
+            for lnk in getattr(comp, "link", ()):
+                if lnk.value_type != LinkValueType.UID:
+                    continue
+                if lnk.value == own_uid:
+                    raise ValueError(
+                        f"LINK with VALUE=UID must not reference its own component UID {lnk.value!r}"
+                    )
+                uid_targets.append(lnk.value)
+            for name in type(comp)._component_field_names():
                 if children := getattr(comp, name):
                     stack.extend(children)
-        for own_uid, target_uid in uid_links:
-            if target_uid == own_uid:
-                raise ValueError(
-                    f"LINK with VALUE=UID must not reference its own component UID {target_uid!r}"
-                )
+        for target_uid in uid_targets:
             if target_uid not in collection_uids:
                 raise ValueError(
                     f"LINK with VALUE=UID references unknown UID {target_uid!r} not in this calendar"

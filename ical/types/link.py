@@ -1,4 +1,24 @@
-"""Library for parsing and encoding RFC 9253 LINK values."""
+"""Typed relationship links (`LINK`, RFC 9253 Sections 6.1, 7, and 8.2).
+
+A `Link` associates a calendar or component (such as an event, to-do, or
+journal entry) with a related resource and labels *how* the two are related
+using an RFC 8288 link relation (`linkrel`, e.g., `alternate`, `SOURCE`,
+`describedby`, `related`, or a custom URI).
+
+Unlike `Attachment` (`ATTACH`), which attaches a file or document directly to a
+component, `Link` represents a typed reference to external or sibling data and
+is never treated as an attachment. Each `Link` carries an explicit
+`LinkValueType` (`VALUE` parameter on the wire):
+
+- `URI`: an external web or URN resource (e.g., an event landing page).
+- `UID`: the `UID` of another component in the same `Calendar`.
+- `XML_REFERENCE`: a URI with an XPointer fragment pointing into an XML
+  document (e.g., `https://example.com/doc.xml#xpointer(//Cost)`).
+
+Optional metadata includes `fmttype` (an RFC 4288 MIME type such as
+`text/html`), `label` (a human-readable title), and `language` (an RFC 5646
+language tag for the label).
+"""
 
 from __future__ import annotations
 
