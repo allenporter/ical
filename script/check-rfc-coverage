@@ -121,6 +121,7 @@ class RfcSummary:
     weighted_prod: float = 0.0
     weighted_impl: float = 0.0
     weighted_backed: float = 0.0
+    xfail_invariants: tuple[str, ...] = ()
 
     @property
     def prod_pct(self) -> float | None:
@@ -642,6 +643,13 @@ def validate_rfc_entry(
         weighted_prod=weighted_prod,
         weighted_impl=weighted_impl,
         weighted_backed=weighted_backed,
+        xfail_invariants=tuple(
+            sorted(
+                inv_id
+                for inv_id in linked_invariants
+                if scan is not None and inv_id in scan.xfail_invariants
+            )
+        ),
     )
     return errors, summary, linked_invariants
 
@@ -716,6 +724,9 @@ def _overall_summary(summaries: list[RfcSummary]) -> RfcSummary:
         weighted_prod=sum(row.weighted_prod for row in summaries),
         weighted_impl=sum(row.weighted_impl for row in summaries),
         weighted_backed=sum(row.weighted_backed for row in summaries),
+        xfail_invariants=tuple(
+            sorted({inv_id for row in summaries for inv_id in row.xfail_invariants})
+        ),
     )
 
 
@@ -783,6 +794,11 @@ def format_report(summaries: list[RfcSummary], *, details: bool) -> str:
         f"Normative sections accounted: "
         f"{overall.covered_normative}/{overall.total_normative}"
     )
+    if overall.xfail_invariants:
+        lines.append(
+            f"Invariants with xfail tests: {len(overall.xfail_invariants)} "
+            f"({', '.join(overall.xfail_invariants)})"
+        )
     if details:
         for row in summaries:
             if not row.unbacked_reqs:
