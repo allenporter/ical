@@ -1,7 +1,5 @@
 """Tests for the event store."""
 
-# pylint: disable=too-many-lines
-
 from __future__ import annotations
 
 import datetime

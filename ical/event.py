@@ -10,8 +10,6 @@ alone. Events may also span more than one day. Alternatively, an event
 can have a start and a duration.
 """
 
-# pylint: disable=unnecessary-lambda
-
 from __future__ import annotations
 
 import datetime
