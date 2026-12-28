@@ -18,6 +18,7 @@ from .types import (
     CalAddress,
     CaseInsensitiveEnum,
     ExtensibleEnum,
+    ExtraComponent,
     ExtraProperty,
     RelatedTo,
 )
@@ -164,6 +165,9 @@ class Alarm(ComponentModel):
 
     extras: list[ExtraProperty] = Field(default_factory=list)
 
+    extra_components: list[ExtraComponent] = Field(default_factory=list)
+    """Unrecognized nested subcomponents preserved verbatim for round-tripping."""
+
     @field_validator("acknowledged", mode="after")
     @classmethod
     def _validate_acknowledged_utc(
@@ -193,8 +197,24 @@ class Alarm(ComponentModel):
         return value
 
     @model_validator(mode="after")
+    def _validate_audio_fields(self) -> Self:
+        """Validate action-specific properties for AUDIO alarms (RFC 9074 §3)."""
+        action = self.action
+        if action.upper() != Action.AUDIO:
+            return self
+        if len(self.attach) > 1:
+            raise ValueError(f"At most one attach is allowed for action {action}")
+        if self.description is not None:
+            raise ValueError(f"Description is not allowed for action {action}")
+        if self.summary is not None:
+            raise ValueError(f"Summary is not allowed for action {action}")
+        if self.attendees:
+            raise ValueError(f"Attendee is not allowed for action {action}")
+        return self
+
+    @model_validator(mode="after")
     def parse_display_required_fields(self) -> Self:
-        """Validate required fields for display actions."""
+        """Validate action-specific properties for DISPLAY alarms (RFC 9074 §3)."""
         action = self.action
         if action.upper() != Action.DISPLAY:
             return self
@@ -211,6 +231,12 @@ class Alarm(ComponentModel):
                 self._set_field_unvalidated("description", "")
             else:
                 raise ValueError(f"Description value is required for action {action}")
+        if self.summary is not None:
+            raise ValueError(f"Summary is not allowed for action {action}")
+        if self.attendees:
+            raise ValueError(f"Attendee is not allowed for action {action}")
+        if self.attach:
+            raise ValueError(f"Attach is not allowed for action {action}")
         return self
 
     def __encode_component__(self, name: str) -> ParsedComponent:
@@ -248,6 +274,8 @@ class Alarm(ComponentModel):
             raise ValueError(f"Description value is required for action {action}")
         if self.summary is None:
             raise ValueError(f"Summary value is required for action {action}")
+        if not self.attendees:
+            raise ValueError(f"Attendee value is required for action {action}")
         return self
 
     @model_validator(mode="after")

@@ -147,10 +147,6 @@ def test_rfc9074_valarm_preserves_nested_vlocation_subcomponent(
 
 
 @pytest.mark.spec_invariant("I-W-027")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-3-1: Alarm silently drops nested x-comp (*alarm-subcomp) on round-trip",
-)
 def test_rfc9074_valarm_preserves_nested_extension_subcomponent(
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
@@ -169,16 +165,15 @@ def test_rfc9074_valarm_preserves_nested_extension_subcomponent(
             "END:VALARM",
         ],
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
+    alarm = cal.todos[0].alarms[0]
+    assert len(alarm.extra_components) == 1
+    assert alarm.extra_components[0].name == "x-alarm-meta"
     errors = wire_check("I-W-027", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-027")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-3-1: Alarm does not enforce required ATTENDEE on EMAIL alarms",
-)
 def test_rfc9074_email_alarm_requires_attendee(wire_check: WireCheckFn) -> None:
     """RFC 9074 §3: EMAIL VALARM without ATTENDEE MUST be rejected."""
     ics = wrap_vevent(
@@ -197,10 +192,6 @@ def test_rfc9074_email_alarm_requires_attendee(wire_check: WireCheckFn) -> None:
 
 
 @pytest.mark.spec_invariant("I-W-027")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-3-1: Alarm does not enforce max-once ATTACH on AUDIO alarms",
-)
 def test_rfc9074_audio_alarm_rejects_multiple_attach(wire_check: WireCheckFn) -> None:
     """RFC 9074 §3: AUDIO VALARM with more than one ATTACH MUST be rejected."""
     ics = wrap_vevent(
@@ -236,10 +227,6 @@ def test_rfc9074_audio_alarm_rejects_multiple_attach(wire_check: WireCheckFn) ->
             id="display-with-attach",
         ),
     ],
-)
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-3-1: Alarm does not reject mismatched action-specific properties",
 )
 def test_rfc9074_valarm_rejects_mismatched_action_properties(
     alarm_lines: list[str],
