@@ -450,6 +450,10 @@ def test_rfc7986_image_duplicate_params_and_invalid_base64_rejected(
             id="binary-wrong-encoding",
         ),
         pytest.param(
+            "IMAGE;VALUE=BINARY;ENCODING=BASE64,8BIT:iVBORw0KGgo=",
+            id="binary-multi-value-encoding",
+        ),
+        pytest.param(
             "IMAGE;VALUE=URI:not-a-uri",
             id="uri-invalid-scheme",
         ),
