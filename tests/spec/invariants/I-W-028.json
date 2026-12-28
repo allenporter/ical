@@ -1,0 +1,72 @@
+{
+  "id": "I-W-028",
+  "title": "RFC 9074 VALARM UID Property",
+  "scope": "WIRE",
+  "authority": "RFC_9074",
+  "citations": [
+    {
+      "doc": "rfc9074.txt",
+      "section": "Section 4",
+      "line_start": 236,
+      "line_end": 251,
+      "verbatim_quote": "   The \"UID\" property defined here follows the definition in\n   Section 3.8.4.7 of [RFC5545] with the security and privacy updates in\n   Section 5.3 of [RFC7986].  In particular, it MUST be a globally\n   unique identifier that does not contain any security- or privacy-\n   sensitive information.\n\n   The \"VALARM\" component defined in Section 3 is extended here as:\n\n   alarmprop  =/ (\n                 ;\n                 ; the following is OPTIONAL\n                 ; but MUST NOT occur more than once\n                 ;\n                 uid\n                 ;\n                 )"
+    },
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 5.3",
+      "line_start": 384,
+      "line_end": 387,
+      "verbatim_quote": "Additionally, if calendar user agents choose to use other forms of\nopaque identifiers for the \"UID\" value, they MUST have a length less\nthan 255 octets and MUST conform to the \"iana-token\" ABNF syntax\ndefined in Section 3.1 of [RFC5545]."
+    }
+  ],
+  "statement": "Every VALARM component MAY carry at most one UID property; when present, its value MUST be non-empty, less than 255 UTF-8 octets, conform to opaque iana-token/UUID syntax without privacy-sensitive identifiers, and be preserved across round-trip.",
+  "rationale": "RFC 9074 Section 4 adds an optional single-occurrence UID property to VALARM so alarms can be uniquely referenced (for example by RELATED-TO;RELTYPE=SNOOZE) while following RFC 7986 Section 5.3 privacy guidance.",
+  "check": "wire_rfc9074_valarm_uid",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valarm_uid_roundtrip_and_optional_omission",
+      "description": "VEVENT and VTODO VALARMs with UUIDv4 UIDs preserved across round-trip, alongside a VALARM omitting optional UID.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:AC67C078-CED3-4BF5-9726-832C3749F627\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:11111111-2222-4333-8444-555555555555\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VALARM\r\nUID:77D80D14-906B-4257-963F-85B1E734DBB6\r\nACTION:DISPLAY\r\nTRIGGER:-PT10M\r\nDESCRIPTION:Todo reminder\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:AC67C078-CED3-4BF5-9726-832C3749F627\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:11111111-2222-4333-8444-555555555555\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VALARM\r\nUID:77D80D14-906B-4257-963F-85B1E734DBB6\r\nACTION:DISPLAY\r\nTRIGGER:-PT10M\r\nDESCRIPTION:Todo reminder\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "single_side_valid_valarm_uid",
+      "description": "Single-side wire check on a VALARM with a valid opaque UUIDv4 UID.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:AC67C078-CED3-4BF5-9726-832C3749F627\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "duplicate_valarm_uid",
+      "description": "VALARM specifies UID twice, violating RFC 9074 Section 4 max-once rule.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:AC67C078-CED3-4BF5-9726-832C3749F627\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nUID:DE7B5C34-83FF-47FE-BE9E-FF41AE6DD097\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "empty_valarm_uid",
+      "description": "VALARM specifies an empty UID value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:AC67C078-CED3-4BF5-9726-832C3749F627\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "privacy_leaking_valarm_uid",
+      "description": "VALARM UID contains user/domain identifier instead of opaque identifier.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:AC67C078-CED3-4BF5-9726-832C3749F627\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:alice@example.com\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "oversized_valarm_uid",
+      "description": "VALARM UID is 255 octets long (>= 255 octet limit).",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:AC67C078-CED3-4BF5-9726-832C3749F627\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_valarm_uid_on_roundtrip",
+      "description": "VALARM UID is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:AC67C078-CED3-4BF5-9726-832C3749F627\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:AC67C078-CED3-4BF5-9726-832C3749F627\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_sibling_valarm_uid",
+      "description": "Two sibling VALARMs inside the same VEVENT share the same UID.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:AC67C078-CED3-4BF5-9726-832C3749F627\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:First reminder\r\nEND:VALARM\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nDESCRIPTION:Second reminder\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "id": "I-W-032",
+  "title": "RFC 9074 Snooze VALARM Sibling Linkage and RELTYPE=SNOOZE",
+  "scope": "WIRE",
+  "authority": "RFC_9074",
+  "citations": [
+    {
+      "doc": "rfc9074.txt",
+      "section": "Section 7",
+      "line_start": 374,
+      "line_end": 397,
+      "verbatim_quote": "   To \"snooze\" an alarm that has been triggered, clients MUST do the\n   following:\n\n   1.  Set the \"ACKNOWLEDGED\" property (see Section 6.1) on the\n       triggered alarm.\n\n   2.  Create a new \"VALARM\" component (the \"snooze\" alarm) within the\n       parent component of the triggered alarm (i.e., as a \"sibling\"\n       component of the triggered alarm).\n\n       a.  The new \"snooze\" alarm MUST be set to trigger at the user's\n           chosen \"snooze\" interval after the original alarm is\n           triggered.  Clients SHOULD use an absolute \"TRIGGER\" property\n           with a \"DATE-TIME\" value specified in UTC.\n\n       b.  The new \"snooze\" alarm MUST have a \"RELATED-TO\" property (see\n           Section 5) with a value set to the \"UID\" property value of\n           the original \"VALARM\" component that was triggered.  If the\n           triggered \"VALARM\" component does not already have a \"UID\"\n           property, the client MUST add one.  The \"RELATED-TO\" property\n           added to the new \"snooze\" alarm MUST include a \"RELTYPE\"\n           property parameter with a value set to \"SNOOZE\" (see\n           Section 7.1)."
+    },
+    {
+      "doc": "rfc9074.txt",
+      "section": "Section 7.1",
+      "line_start": 420,
+      "line_end": 423,
+      "verbatim_quote": "   This specification adds the \"SNOOZE\" relationship type for use with\n   the \"RELTYPE\" property defined in Section 3.2.15 of [RFC5545].  This\n   is used when relating a \"snoozed\" \"VALARM\" component to the original\n   alarm that the \"snooze\" was generated for."
+    }
+  ],
+  "statement": "Every VALARM with RELATED-TO;RELTYPE=SNOOZE MUST reference the UID of a distinct sibling VALARM within the same parent component whose ACKNOWLEDGED property is set, and all RELTYPE=SNOOZE sibling links are preserved across round-trip.",
+  "rationale": "RFC 9074 Section 7 represents a snoozed alarm as a sibling VALARM linked via RELATED-TO;RELTYPE=SNOOZE to the acknowledged original VALARM's UID. Dangling or self-referential snooze links, or an unacknowledged original alarm, break multi-device snooze interoperability.",
+  "check": "wire_rfc9074_valarm_snooze_wire",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "snooze_alarm_sibling_pair_roundtrip",
+      "description": "RFC 9074 Section 7.2 active snooze pair: acknowledged original VALARM and sibling snooze VALARM with RELATED-TO;RELTYPE=SNOOZE.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:AC67C078-CED3-4BF5-9726-832C3749F627\r\nDTSTAMP:20210302T151516Z\r\nDTSTART:20210302T153000Z\r\nDTEND:20210302T163000Z\r\nSUMMARY:Meeting\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nACTION:DISPLAY\r\nACKNOWLEDGED:20210302T151514Z\r\nEND:VALARM\r\nBEGIN:VALARM\r\nUID:DE7B5C34-83FF-47FE-BE9E-FF41AE6DD097\r\nTRIGGER;VALUE=DATE-TIME:20210302T152000Z\r\nRELATED-TO;RELTYPE=SNOOZE:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nDESCRIPTION:Event reminder\r\nACTION:DISPLAY\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:AC67C078-CED3-4BF5-9726-832C3749F627\r\nDTSTAMP:20210302T151516Z\r\nDTSTART:20210302T153000Z\r\nDTEND:20210302T163000Z\r\nSUMMARY:Meeting\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nACTION:DISPLAY\r\nACKNOWLEDGED:20210302T151514Z\r\nEND:VALARM\r\nBEGIN:VALARM\r\nUID:DE7B5C34-83FF-47FE-BE9E-FF41AE6DD097\r\nTRIGGER;VALUE=DATE-TIME:20210302T152000Z\r\nRELATED-TO;RELTYPE=SNOOZE:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nDESCRIPTION:Event reminder\r\nACTION:DISPLAY\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dismissed_snooze_pair_both_acknowledged",
+      "description": "RFC 9074 Section 7.2 dismissed snooze state where both original and snooze VALARM carry ACKNOWLEDGED.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-9074-7-1\r\nDTSTAMP:20210302T152508Z\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Task reminder\r\nACTION:DISPLAY\r\nACKNOWLEDGED:20210302T152507Z\r\nEND:VALARM\r\nBEGIN:VALARM\r\nUID:87D690A7-B5E8-4EB4-8500-491F50AFE394\r\nTRIGGER;VALUE=DATE-TIME:20210302T152500Z\r\nRELATED-TO;RELTYPE=SNOOZE:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nDESCRIPTION:Task reminder\r\nACTION:DISPLAY\r\nACKNOWLEDGED:20210302T152507Z\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "snooze_dangling_target_uid",
+      "description": "RELATED-TO;RELTYPE=SNOOZE points to a UID that does not match any sibling VALARM.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20210302T151516Z\r\nDTSTART:20210302T153000Z\r\nDTEND:20210302T163000Z\r\nBEGIN:VALARM\r\nUID:DE7B5C34-83FF-47FE-BE9E-FF41AE6DD097\r\nTRIGGER;VALUE=DATE-TIME:20210302T152000Z\r\nRELATED-TO;RELTYPE=SNOOZE:00000000-0000-4000-8000-000000000000\r\nDESCRIPTION:Event reminder\r\nACTION:DISPLAY\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "snooze_self_referential_uid",
+      "description": "VALARM RELATED-TO;RELTYPE=SNOOZE references its own UID.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20210302T151516Z\r\nDTSTART:20210302T153000Z\r\nDTEND:20210302T163000Z\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nTRIGGER;VALUE=DATE-TIME:20210302T152000Z\r\nRELATED-TO;RELTYPE=SNOOZE:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nDESCRIPTION:Event reminder\r\nACTION:DISPLAY\r\nACKNOWLEDGED:20210302T151514Z\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "snooze_original_missing_acknowledged",
+      "description": "Original sibling VALARM referenced by RELTYPE=SNOOZE lacks ACKNOWLEDGED.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20210302T151516Z\r\nDTSTART:20210302T153000Z\r\nDTEND:20210302T163000Z\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nACTION:DISPLAY\r\nEND:VALARM\r\nBEGIN:VALARM\r\nUID:DE7B5C34-83FF-47FE-BE9E-FF41AE6DD097\r\nTRIGGER;VALUE=DATE-TIME:20210302T152000Z\r\nRELATED-TO;RELTYPE=SNOOZE:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nDESCRIPTION:Event reminder\r\nACTION:DISPLAY\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "snooze_link_dropped_on_roundtrip",
+      "description": "RELTYPE=SNOOZE RELATED-TO link is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20210302T151516Z\r\nDTSTART:20210302T153000Z\r\nDTEND:20210302T163000Z\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nACTION:DISPLAY\r\nACKNOWLEDGED:20210302T151514Z\r\nEND:VALARM\r\nBEGIN:VALARM\r\nUID:DE7B5C34-83FF-47FE-BE9E-FF41AE6DD097\r\nTRIGGER;VALUE=DATE-TIME:20210302T152000Z\r\nRELATED-TO;RELTYPE=SNOOZE:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nDESCRIPTION:Event reminder\r\nACTION:DISPLAY\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20210302T151516Z\r\nDTSTART:20210302T153000Z\r\nDTEND:20210302T163000Z\r\nBEGIN:VALARM\r\nUID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nACTION:DISPLAY\r\nACKNOWLEDGED:20210302T151514Z\r\nEND:VALARM\r\nBEGIN:VALARM\r\nUID:DE7B5C34-83FF-47FE-BE9E-FF41AE6DD097\r\nTRIGGER;VALUE=DATE-TIME:20210302T152000Z\r\nDESCRIPTION:Event reminder\r\nACTION:DISPLAY\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

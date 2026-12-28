@@ -1,0 +1,90 @@
+{
+  "id": "I-W-031",
+  "title": "RFC 9074 VALARM PROXIMITY Property and Nested VLOCATION Subcomponents",
+  "scope": "WIRE",
+  "authority": "RFC_9074",
+  "citations": [
+    {
+      "doc": "rfc9074.txt",
+      "section": "Section 8",
+      "line_start": 567,
+      "line_end": 584,
+      "verbatim_quote": "   alarmprop       =/ (\n                      ;\n                      ; the following is OPTIONAL\n                      ; but MUST NOT occur more than once\n                      ;\n                      proximity\n                      ;\n                      )\n\n   alarm-subcomp   =/ (\n                      ;\n                      ; the following is OPTIONAL\n                      ; and MAY occur more than once but only\n                      ; when a PROXIMITY property is also present\n                      ;\n                      locationc\n                      ;\n                      )"
+    },
+    {
+      "doc": "rfc9074.txt",
+      "section": "Section 8.1",
+      "line_start": 606,
+      "line_end": 619,
+      "verbatim_quote": "   Conformance:  This property can be specified within \"VALARM\" calendar\n      components.\n\n   Description:  This property is used to indicate that an alarm has a\n      location-based trigger.  Its value identifies the action that will\n      trigger the alarm.\n\n      When the property value is set to \"ARRIVE\", the alarm is triggered\n      when the calendar user agent arrives in the vicinity of one or\n      more locations.  When set to \"DEPART\", the alarm is triggered when\n      the calendar user agent departs from the vicinity of one or more\n      locations.  Each location MUST be specified with a \"VLOCATION\"\n      component.  Note that the meaning of \"vicinity\" in this context is\n      implementation defined."
+    },
+    {
+      "doc": "rfc9074.txt",
+      "section": "Section 8.1",
+      "line_start": 634,
+      "line_end": 646,
+      "verbatim_quote": "      proximity = \"PROXIMITY\" *proximityparam \":\" proximityvalue CRLF\n\n      proximityparam  = (\n                        ;\n                        ; the following is OPTIONAL\n                        ; and MAY occur more than once\n                        ;\n                        (\";\" other-param)\n                        ;\n                        )\n\n      proximityvalue  = \"ARRIVE\" / \"DEPART\" /\n                        \"CONNECT\" / \"DISCONNECT\" / iana-token / x-name"
+    }
+  ],
+  "statement": "PROXIMITY is allowed only on VALARM components, is optional and MUST NOT occur more than once, MUST conform to ARRIVE/DEPART/CONNECT/DISCONNECT/iana-token/x-name syntax, permits nested VLOCATION subcomponents only when PROXIMITY is present, requires at least one nested VLOCATION when PROXIMITY is ARRIVE or DEPART, and preserves PROXIMITY and nested VLOCATION subcomponents across round-trip.",
+  "rationale": "RFC 9074 Section 8 defines location-based alarm triggers using PROXIMITY paired with nested VLOCATION subcomponents. Allowing VLOCATION without PROXIMITY or ARRIVE/DEPART without any VLOCATION violates the Section 8 grammar and semantics.",
+  "check": "wire_rfc9074_valarm_proximity",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "proximity_arrive_and_depart_with_vlocation_roundtrip",
+      "description": "VEVENT with PROXIMITY:DEPART + 1 VLOCATION and VTODO with PROXIMITY:ARRIVE + 2 VLOCATIONs round-trip cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-9074-8-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:77D80D14-906B-4257-963F-85B1E734DBB6\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Remember to buy milk\r\nPROXIMITY:DEPART\r\nBEGIN:VLOCATION\r\nUID:123456-abcdef-98765432\r\nNAME:Office\r\nURL:geo:40.443,-79.945;u=10\r\nEND:VLOCATION\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-9074-8-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Pick up parcel\r\nPROXIMITY:ARRIVE\r\nBEGIN:VLOCATION\r\nUID:loc-home-1\r\nNAME:Home\r\nURL:geo:37.386,-122.084;u=25\r\nEND:VLOCATION\r\nBEGIN:VLOCATION\r\nUID:loc-post-2\r\nNAME:Post Office\r\nURL:geo:37.390,-122.080;u=50\r\nEND:VLOCATION\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-9074-8-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:77D80D14-906B-4257-963F-85B1E734DBB6\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Remember to buy milk\r\nPROXIMITY:DEPART\r\nBEGIN:VLOCATION\r\nUID:123456-abcdef-98765432\r\nNAME:Office\r\nURL:geo:40.443,-79.945;u=10\r\nEND:VLOCATION\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-9074-8-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Pick up parcel\r\nPROXIMITY:ARRIVE\r\nBEGIN:VLOCATION\r\nUID:loc-home-1\r\nNAME:Home\r\nURL:geo:37.386,-122.084;u=25\r\nEND:VLOCATION\r\nBEGIN:VLOCATION\r\nUID:loc-post-2\r\nNAME:Post Office\r\nURL:geo:37.390,-122.080;u=50\r\nEND:VLOCATION\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "proximity_connect_disconnect_and_ext_without_vlocation",
+      "description": "CONNECT, DISCONNECT, and x-name PROXIMITY values are valid without nested VLOCATION.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-9074-8-2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Call home\r\nPROXIMITY:CONNECT\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Check trunk\r\nPROXIMITY:DISCONNECT\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Custom beacon\r\nPROXIMITY:X-BEACON\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "duplicate_proximity",
+      "description": "VALARM specifies PROXIMITY twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Call home\r\nPROXIMITY:CONNECT\r\nPROXIMITY:DISCONNECT\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_proximity_value",
+      "description": "PROXIMITY value contains whitespace instead of iana-token/x-name.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Call home\r\nPROXIMITY:ARRIVE HOME\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vlocation_without_proximity",
+      "description": "Nested VLOCATION inside VALARM without a PROXIMITY property.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Reminder\r\nBEGIN:VLOCATION\r\nUID:123456-abcdef-98765432\r\nNAME:Office\r\nURL:geo:40.443,-79.945;u=10\r\nEND:VLOCATION\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "arrive_without_vlocation",
+      "description": "PROXIMITY:ARRIVE without any nested VLOCATION component.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Buy milk\r\nPROXIMITY:ARRIVE\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "depart_without_vlocation",
+      "description": "PROXIMITY:DEPART without any nested VLOCATION component.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Buy milk\r\nPROXIMITY:DEPART\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "proximity_outside_valarm",
+      "description": "PROXIMITY placed directly on VEVENT instead of VALARM.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nPROXIMITY:CONNECT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_vlocation_on_roundtrip",
+      "description": "Nested VLOCATION is dropped from a PROXIMITY:CONNECT VALARM on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Call home\r\nPROXIMITY:CONNECT\r\nBEGIN:VLOCATION\r\nUID:loc-1\r\nNAME:Garage\r\nURL:geo:40.443,-79.945;u=10\r\nEND:VLOCATION\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Call home\r\nPROXIMITY:CONNECT\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_proximity_on_roundtrip",
+      "description": "PROXIMITY property is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Call home\r\nPROXIMITY:CONNECT\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Call home\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
