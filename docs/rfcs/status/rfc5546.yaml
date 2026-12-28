@@ -68,11 +68,37 @@ sections:
         maturity: none
 
   - id: "3.2.1"
-    covers: ["3.2.2", "3.2.2.3", "3.2.2.6", "3.2.3", "3.2.4", "3.2.5", "3.2.6", "3.2.7", "3.2.8"]
-    title: Methods for VEVENT Components
+    title: VEVENT PUBLISH Method
     requirements:
       - id: REQ-5546-3.2.1-1
-        summary: Implement iTIP VEVENT scheduling methods (PUBLISH, REQUEST, REPLY, ADD, CANCEL, REFRESH, COUNTER, DECLINECOUNTER, delegation, and forwarding).
+        summary: Implement the iTIP VEVENT PUBLISH scheduling method.
+        status: not_implemented
+        maturity: none
+
+  - id: "3.2.2"
+    covers: ["3.2.2.3", "3.2.2.6"]
+    title: VEVENT REQUEST Method (Scheduling, Delegation, and Forwarding)
+    requirements:
+      - id: REQ-5546-3.2.2-1
+        summary: Implement the iTIP VEVENT REQUEST scheduling method including delegation and forwarding.
+        status: not_implemented
+        maturity: none
+
+  - id: "3.2.3"
+    covers: ["3.2.4", "3.2.5"]
+    title: VEVENT REPLY, ADD, and CANCEL Methods
+    requirements:
+      - id: REQ-5546-3.2.3-1
+        summary: Implement iTIP VEVENT REPLY, ADD, and CANCEL scheduling methods.
+        status: not_implemented
+        maturity: none
+
+  - id: "3.2.6"
+    covers: ["3.2.7", "3.2.8"]
+    title: VEVENT REFRESH, COUNTER, and DECLINECOUNTER Methods
+    requirements:
+      - id: REQ-5546-3.2.6-1
+        summary: Implement iTIP VEVENT REFRESH, COUNTER, and DECLINECOUNTER scheduling methods.
         status: not_implemented
         maturity: none
 
@@ -86,11 +112,37 @@ sections:
         maturity: none
 
   - id: "3.4.1"
-    covers: ["3.4.2", "3.4.2.3", "3.4.2.4", "3.4.3", "3.4.4", "3.4.5", "3.4.6", "3.4.7", "3.4.8"]
-    title: Methods for VTODO Components
+    title: VTODO PUBLISH Method
     requirements:
       - id: REQ-5546-3.4.1-1
-        summary: Implement iTIP VTODO scheduling methods (PUBLISH, REQUEST, REPLY, ADD, CANCEL, REFRESH, COUNTER, DECLINECOUNTER, delegation, and forwarding).
+        summary: Implement the iTIP VTODO PUBLISH scheduling method.
+        status: not_implemented
+        maturity: none
+
+  - id: "3.4.2"
+    covers: ["3.4.2.3", "3.4.2.4"]
+    title: VTODO REQUEST Method (Scheduling, Delegation, and Forwarding)
+    requirements:
+      - id: REQ-5546-3.4.2-1
+        summary: Implement the iTIP VTODO REQUEST scheduling method including delegation and forwarding.
+        status: not_implemented
+        maturity: none
+
+  - id: "3.4.3"
+    covers: ["3.4.4", "3.4.5"]
+    title: VTODO REPLY, ADD, and CANCEL Methods
+    requirements:
+      - id: REQ-5546-3.4.3-1
+        summary: Implement iTIP VTODO REPLY, ADD, and CANCEL scheduling methods.
+        status: not_implemented
+        maturity: none
+
+  - id: "3.4.6"
+    covers: ["3.4.7", "3.4.8"]
+    title: VTODO REFRESH, COUNTER, and DECLINECOUNTER Methods
+    requirements:
+      - id: REQ-5546-3.4.6-1
+        summary: Implement iTIP VTODO REFRESH, COUNTER, and DECLINECOUNTER scheduling methods.
         status: not_implemented
         maturity: none
 
