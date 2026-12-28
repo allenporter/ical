@@ -463,13 +463,12 @@ def test_rfc9074_valarm_acknowledged_wire_roundtrip_control(
 
 
 @pytest.mark.spec_invariant("I-W-030")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-6-1: Alarm does not model a dedicated acknowledged datetime field",
-)
-def test_rfc9074_valarm_acknowledged_modeled_on_alarm() -> None:
+def test_rfc9074_valarm_acknowledged_modeled_on_alarm(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
     """RFC 9074 §6.1: Alarm parses ACKNOWLEDGED into a UTC datetime attribute."""
-    ics = wrap_vevent(
+    ics_before = wrap_vevent(
         [
             "BEGIN:VALARM",
             "ACTION:DISPLAY",
@@ -479,19 +478,17 @@ def test_rfc9074_valarm_acknowledged_modeled_on_alarm() -> None:
             "END:VALARM",
         ]
     )
-    cal = IcsCalendarStream.calendar_from_ics(ics)
+    cal, ics_after = ics_roundtrip(ics_before)
     alarm = cal.events[0].alarm[0]
-    assert hasattr(alarm, "acknowledged")
     assert alarm.acknowledged == datetime.datetime(
         2021, 3, 2, 15, 15, 14, tzinfo=datetime.UTC
     )
+    assert not alarm.extras
+    errors = wire_check("I-W-030", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-030")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-6-1: Alarm accepts duplicate ACKNOWLEDGED properties into extras",
-)
 def test_rfc9074_valarm_rejects_duplicate_acknowledged(
     wire_check: WireCheckFn,
 ) -> None:
@@ -522,10 +519,6 @@ def test_rfc9074_valarm_rejects_duplicate_acknowledged(
             id="tzid-param-forbidden",
         ),
     ],
-)
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-6-1: Alarm does not validate UTC DATE-TIME on ACKNOWLEDGED",
 )
 def test_rfc9074_valarm_rejects_non_utc_acknowledged(
     ack_line: str,

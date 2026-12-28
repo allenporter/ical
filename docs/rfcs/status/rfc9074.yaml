@@ -43,10 +43,10 @@ sections:
     requirements:
       - id: REQ-9074-6-1
         summary: Support optional single-valued ACKNOWLEDGED UTC DATE-TIME property on VALARM components indicating when the alarm was last sent or acknowledged.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants: [I-W-030]
-        details: Alarm does not model a dedicated acknowledged field; incoming ACKNOWLEDGED properties fall through to Alarm.extras without UTC DATE-TIME parsing or max-once validation.
+        details: Alarm (ical/alarm.py) models optional single-valued acknowledged as a UTC datetime.datetime, rejects floating/TZID/duplicate ACKNOWLEDGED values, and round-trips cleanly on VEVENT and VTODO alarms.
 
   - id: "7"
     covers: ["7.1"]

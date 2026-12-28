@@ -152,6 +152,58 @@ def test_alarm_related_to_duplicate_reltype_rejected() -> None:
         IcsCalendarStream.calendar_from_ics(ics)
 
 
+def test_alarm_acknowledged_roundtrip() -> None:
+    """Test UTC ACKNOWLEDGED serialization and parsing on VALARM (RFC 9074 §6.1)."""
+    ack = datetime.datetime(2021, 3, 2, 15, 15, 14, tzinfo=datetime.UTC)
+    cal = Calendar(
+        events=[
+            Event(
+                uid="evt-alarm-ack",
+                summary="Meeting",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                alarm=[
+                    Alarm(
+                        action="DISPLAY",
+                        description="Reminder",
+                        trigger=datetime.timedelta(minutes=-15),
+                        acknowledged=ack,
+                    )
+                ],
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "ACKNOWLEDGED:20210302T151514Z" in ics
+    parsed = IcsCalendarStream.calendar_from_ics(ics)
+    alarm = parsed.events[0].alarm[0]
+    assert alarm.acknowledged == ack
+    assert not alarm.extras
+
+
+@pytest.mark.parametrize(
+    "bad_dt",
+    [
+        pytest.param(datetime.datetime(2021, 3, 2, 15, 15, 14), id="naive"),
+        pytest.param(
+            datetime.datetime(
+                2021, 3, 2, 10, 15, 14, tzinfo=zoneinfo.ZoneInfo("America/New_York")
+            ),
+            id="non-utc-zoneinfo",
+        ),
+    ],
+)
+def test_alarm_acknowledged_requires_utc(bad_dt: datetime.datetime) -> None:
+    """Test that non-UTC acknowledged datetimes are rejected (RFC 9074 §6.1)."""
+    with pytest.raises(CalendarParseError, match="ACKNOWLEDGED must be a UTC"):
+        Alarm(
+            action="DISPLAY",
+            description="Reminder",
+            trigger=datetime.timedelta(minutes=-15),
+            acknowledged=bad_dt,
+        )
+
+
 def test_duration_and_repeat() -> None:
     """Test relationship between the duration and repeat fields."""
 

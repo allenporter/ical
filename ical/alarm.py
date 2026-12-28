@@ -79,6 +79,9 @@ class Alarm(ComponentModel):
     related_to: list[RelatedTo] = Field(alias="related-to", default_factory=list)
     """Relationships to other alarms by UID (RFC 9074 Section 5)."""
 
+    acknowledged: datetime.datetime | None = None
+    """UTC date and time when the alarm was last sent or acknowledged (RFC 9074 Section 6)."""
+
     trigger_related: Related = Related.START
     """Whether a relative `trigger` is measured from the start or the end.
 
@@ -120,6 +123,16 @@ class Alarm(ComponentModel):
     """Associate a document object with the alarm."""
 
     extras: list[ExtraProperty] = Field(default_factory=list)
+
+    @field_validator("acknowledged", mode="after")
+    @classmethod
+    def _validate_acknowledged_utc(
+        cls, value: datetime.datetime | None
+    ) -> datetime.datetime | None:
+        """Require ACKNOWLEDGED to be a UTC DATE-TIME per RFC 9074 §6.1."""
+        if value is not None and value.tzinfo != datetime.UTC:
+            raise ValueError("ACKNOWLEDGED must be a UTC date-time")
+        return value
 
     @field_validator("attendees", mode="after")
     @classmethod
