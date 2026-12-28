@@ -56,10 +56,10 @@ sections:
     requirements:
       - id: REQ-7986-5.7-1
         summary: REFRESH-INTERVAL MUST include VALUE=DURATION exactly once with a DURATION value.
-        status: partial
-        maturity: basic
+        status: implemented
+        maturity: production_grade
         invariants: [I-W-015]
-        details: Calendar.refresh_interval parses DURATION values and emits VALUE=DURATION on serialization; parsing does not yet reject missing/duplicate VALUE=DURATION or non-positive durations.
+        details: Calendar.refresh_interval enforces single-occurrence VALUE=DURATION on parse (rejecting missing, duplicate, multi-valued, or non-DURATION VALUE parameters), rejects zero or negative durations on both parse and Python construction, and emits VALUE=DURATION on serialization.
 
   - id: "5.10"
     title: IMAGE Property

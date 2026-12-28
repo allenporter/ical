@@ -7,7 +7,7 @@ from functools import cache
 import logging
 from typing import Annotated, Any, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from .component import ComponentModel, validate_component_list
 from .event import Event
@@ -230,6 +230,16 @@ class Calendar(ComponentModel):
         timeline; recurring events without `dtstart` raise `CalendarParseError`.
         """
         return calendar_timeline(self.events, tzinfo=tzinfo or local_timezone())
+
+    @field_validator("refresh_interval", mode="after")
+    @classmethod
+    def _validate_refresh_interval_positive(
+        cls, value: datetime.timedelta | None
+    ) -> datetime.timedelta | None:
+        """Require REFRESH-INTERVAL to be a positive duration per RFC 7986 §5.7."""
+        if value is not None and value <= datetime.timedelta(0):
+            raise ValueError("REFRESH-INTERVAL must be a positive duration")
+        return value
 
     @model_validator(mode="after")
     def _normalize_recurrence_ids(self) -> Calendar:

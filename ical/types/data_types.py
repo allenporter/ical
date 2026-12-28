@@ -49,7 +49,7 @@ class PropertySpec:
     """Declarative wire-level parse and encode rules for a component field."""
 
     explicit_value_type: str | None = None
-    """`VALUE` parameter type to emit on serialization (e.g. `DURATION`)."""
+    """Required single-occurrence `VALUE` parameter type enforced on parse and emitted on serialization (e.g. `DURATION`)."""
 
     distinct_param: str | None = None
     """Parameter name whose values must be distinct across repeated properties."""
@@ -61,6 +61,24 @@ def get_property_spec(field: FieldInfo) -> PropertySpec | None:
         if isinstance(meta, PropertySpec):
             return meta
     return None
+
+
+def _validate_explicit_value_type(
+    name: str, items: list[ParsedProperty], expected_value_type: str
+) -> None:
+    """Require an explicit single-occurrence VALUE=<type> parameter on each property."""
+    expected = expected_value_type.upper()
+    for prop in items:
+        value_params = [
+            param for param in (prop.params or ()) if param.name.upper() == "VALUE"
+        ]
+        if len(value_params) != 1:
+            raise ValueError(
+                f"{name.upper()} must specify VALUE={expected} exactly once"
+            )
+        values = value_params[0].values
+        if len(values) != 1 or values[0].upper() != expected:
+            raise ValueError(f"{name.upper()} must specify VALUE={expected}")
 
 
 def _validate_distinct_param(
@@ -230,12 +248,11 @@ class Registry:
         if len(items) > 1 and not type_info.is_repeated:
             raise ValueError(f"Expected one value for field: {name}")
 
-        if (
-            (spec := get_property_spec(field)) is not None
-            and spec.distinct_param is not None
-            and len(items) > 1
-        ):
-            _validate_distinct_param(name, items, spec.distinct_param)
+        if (spec := get_property_spec(field)) is not None:
+            if spec.explicit_value_type is not None:
+                _validate_explicit_value_type(name, items, spec.explicit_value_type)
+            if spec.distinct_param is not None and len(items) > 1:
+                _validate_distinct_param(name, items, spec.distinct_param)
 
         items = expand_property_items(name, items)
 
