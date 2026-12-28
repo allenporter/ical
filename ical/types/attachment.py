@@ -22,7 +22,6 @@ from .data_types import DATA_TYPE
 from .uri import Uri
 
 _POSITIVE_INT_RE = re.compile(r"^[1-9][0-9]*$")
-_SINGLE_RFC8607_PARAMS = frozenset({"SIZE", "FILENAME", "MANAGED-ID"})
 
 
 @DATA_TYPE.register("ATTACH", disable_value_param=True)
@@ -53,19 +52,7 @@ class Attachment(BaseModel):
     encoding: str | None = Field(alias="ENCODING", default=None)
     """The encoding parameter."""
 
-    @model_validator(mode="before")
-    @classmethod
-    def _parse_attachment(cls, values: Any) -> Any:
-        """Validate single-occurrence RFC 8607 parameters and decode value."""
-        if isinstance(values, dict) and (params := values.get("params")):
-            seen: set[str] = set()
-            for param in params:
-                name = param["name"].upper()
-                if name in _SINGLE_RFC8607_PARAMS:
-                    if name in seen:
-                        raise ValueError(f"Duplicate {name} parameter on ATTACH")
-                    seen.add(name)
-        return parse_binary_or_uri(cls, values)
+    _parse_attachment = model_validator(mode="before")(parse_binary_or_uri)
 
     @field_validator("size", mode="before")
     @classmethod
