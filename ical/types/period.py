@@ -3,6 +3,7 @@
 import dataclasses
 import datetime
 import logging
+import re
 from typing import Any, Self
 
 from pydantic import (
@@ -20,7 +21,7 @@ from ical.util import (
     is_ambiguous_fold1,
 )
 
-from .const import CaseInsensitiveEnum
+from .const import ExtensibleEnum
 from .data_types import DATA_TYPE, encode_model_property_params, serialize_field
 from .date_time import DateTimeEncoder, encode_datetime_property
 from .duration import DurationEncoder, add_duration
@@ -28,10 +29,11 @@ from .parsing import parse_parameter_values
 
 _LOGGER = logging.getLogger(__name__)
 _PERIOD_VALUE_FIELDS = frozenset({"start", "end", "duration"})
+_FBTYPE_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
 
 
 @DATA_TYPE.register("FBTYPE")
-class FreeBusyType(CaseInsensitiveEnum):
+class FreeBusyType(ExtensibleEnum):
     """Specifies the free/busy time type."""
 
     FREE = "FREE"
@@ -47,12 +49,16 @@ class FreeBusyType(CaseInsensitiveEnum):
     """One or more events have been tentatively scheduled for the interval."""
 
     @classmethod
-    def __parse_property_value__(cls, prop: ParsedProperty) -> Self | None:
-        """Parse value into enum."""
-        try:
-            return cls(prop.value)
-        except ValueError:
+    def _missing_(cls, value: object) -> Self | None:
+        """Accept valid RFC 5545 iana-token/x-name values and reject malformed tokens."""
+        if not isinstance(value, str) or not _FBTYPE_TOKEN_RE.fullmatch(value):
             return None
+        return super()._missing_(value)
+
+    @classmethod
+    def __parse_property_value__(cls, prop: ParsedProperty) -> Self:
+        """Parse value into enum."""
+        return cls(prop.value)
 
 
 @DATA_TYPE.register("PERIOD", parse_order=3)
