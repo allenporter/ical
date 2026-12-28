@@ -242,16 +242,16 @@ class Calendar(ComponentModel):
         start: datetime.datetime,
         end: datetime.datetime,
         *,
-        dtstamp: datetime.datetime | None = None,
-        uid: str | None = None,
+        tzinfo: datetime.tzinfo | None = None,
     ) -> FreeBusy:
         """Evaluate availability, events, and free/busy data over `[start, end)`.
 
-        Floating and all-day (`VALUE=DATE`) events are evaluated in UTC.
-        Returns a privacy-safe `FreeBusy` component in UTC with all user-facing
-        metadata stripped (RFC 7953 §4, §5, and §9).
+        Floating and all-day (`VALUE=DATE`) events are anchored in `tzinfo`
+        when provided, or `start.tzinfo` otherwise. Returns a privacy-safe
+        `FreeBusy` component in UTC with all user-facing metadata stripped
+        (RFC 7953 §4, §5, and §9).
         """
-        return evaluate_freebusy(self, start, end, dtstamp=dtstamp, uid=uid)
+        return evaluate_freebusy(self, start, end, tzinfo=tzinfo)
 
     @field_validator("refresh_interval", mode="after")
     @classmethod

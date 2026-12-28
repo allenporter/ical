@@ -433,37 +433,28 @@ def test_event_store_retains_vtimezone_used_by_availability() -> None:
 
 def test_evaluate_freebusy_empty_calendar() -> None:
     """Test evaluating an empty calendar returns empty FreeBusy with requested window."""
-    dtstamp = datetime.datetime(2025, 5, 1, 0, 0, tzinfo=datetime.UTC)
-    fb = Calendar().evaluate_freebusy(
-        UTC_START,
-        UTC_END,
-        dtstamp=dtstamp,
-        uid="fb-empty",
-    )
-    assert fb.uid == "fb-empty"
-    assert fb.dtstamp == dtstamp
+    fb = Calendar().evaluate_freebusy(UTC_START, UTC_END)
+    assert fb.uid
+    assert fb.dtstamp is not None
     assert fb.dtstart == UTC_START
     assert fb.dtend == UTC_END
     assert fb.freebusy == []
 
 
 @pytest.mark.parametrize(
-    ("start", "end", "dtstamp", "match"),
+    ("start", "end", "match"),
     [
-        pytest.param(NAIVE_DT, UTC_END, None, "floating time", id="naive-start"),
-        pytest.param(UTC_START, NAIVE_DT, None, "floating time", id="naive-end"),
-        pytest.param(UTC_START, UTC_END, NAIVE_DT, "floating time", id="naive-dtstamp"),
+        pytest.param(NAIVE_DT, UTC_END, "floating time", id="naive-start"),
+        pytest.param(UTC_START, NAIVE_DT, "floating time", id="naive-end"),
         pytest.param(
             UTC_END,
             UTC_START,
-            None,
             "end must be later than start",
             id="end-before-start",
         ),
         pytest.param(
             UTC_START,
             UTC_START,
-            None,
             "end must be later than start",
             id="end-equals-start",
         ),
@@ -472,12 +463,11 @@ def test_evaluate_freebusy_empty_calendar() -> None:
 def test_evaluate_freebusy_rejects_invalid_window(
     start: datetime.datetime,
     end: datetime.datetime,
-    dtstamp: datetime.datetime | None,
     match: str,
 ) -> None:
     """Test evaluate_freebusy rejects naive datetimes and end <= start."""
     with pytest.raises(ValueError, match=match):
-        Calendar().evaluate_freebusy(start, end, dtstamp=dtstamp)
+        Calendar().evaluate_freebusy(start, end)
 
 
 def test_evaluate_freebusy_recurring_available_carves_out_working_hours() -> None:
@@ -855,6 +845,60 @@ def test_evaluate_freebusy_huge_available_span_does_not_overflow() -> None:
         datetime.datetime(2025, 5, 2, 0, 0, tzinfo=datetime.UTC),
     )
     assert fb.freebusy == []
+
+
+def test_evaluate_freebusy_all_day_event_anchors_in_start_tzinfo() -> None:
+    """Test all-day VEVENT defaults to start.tzinfo when tzinfo is not specified."""
+    tz = zoneinfo.ZoneInfo("America/Los_Angeles")
+    cal = Calendar(
+        events=[
+            Event(
+                uid="ev-ooo",
+                summary="Out of Office",
+                dtstart=datetime.date(2025, 5, 3),
+                dtend=datetime.date(2025, 5, 4),
+            )
+        ]
+    )
+    # 2025-05-03 in America/Los_Angeles (PDT, UTC-7) is 2025-05-03T07:00Z..2025-05-04T07:00Z
+    fb = cal.evaluate_freebusy(
+        datetime.datetime(2025, 5, 2, 0, 0, tzinfo=tz),
+        datetime.datetime(2025, 5, 5, 0, 0, tzinfo=tz),
+    )
+    assert fb.freebusy == [
+        Period(
+            start=datetime.datetime(2025, 5, 3, 7, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2025, 5, 4, 7, 0, tzinfo=datetime.UTC),
+            free_busy_type=FreeBusyType.BUSY,
+        )
+    ]
+
+
+def test_evaluate_freebusy_all_day_event_explicit_tzinfo() -> None:
+    """Test explicit tzinfo anchors all-day VEVENTs independently of UTC query bounds."""
+    tz = zoneinfo.ZoneInfo("America/Los_Angeles")
+    cal = Calendar(
+        events=[
+            Event(
+                uid="ev-ooo",
+                summary="Out of Office",
+                dtstart=datetime.date(2025, 5, 3),
+                dtend=datetime.date(2025, 5, 4),
+            )
+        ]
+    )
+    fb = cal.evaluate_freebusy(
+        datetime.datetime(2025, 5, 2, 0, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2025, 5, 5, 0, 0, tzinfo=datetime.UTC),
+        tzinfo=tz,
+    )
+    assert fb.freebusy == [
+        Period(
+            start=datetime.datetime(2025, 5, 3, 7, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2025, 5, 4, 7, 0, tzinfo=datetime.UTC),
+            free_busy_type=FreeBusyType.BUSY,
+        )
+    ]
 
 
 def test_evaluate_freebusy_vevent_and_vfreebusy_overlays() -> None:

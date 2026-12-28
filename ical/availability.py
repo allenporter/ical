@@ -492,12 +492,13 @@ def _collect_overlay_segments(
     calendar: Calendar,
     query_start: datetime.datetime,
     query_end: datetime.datetime,
+    viewer_tz: datetime.tzinfo,
 ) -> list[tuple[datetime.datetime, datetime.datetime, FreeBusyType]]:
     """Collect busy intervals from calendar VEVENT and VFREEBUSY components."""
     segments: list[tuple[datetime.datetime, datetime.datetime, FreeBusyType]] = []
 
     if calendar.events:
-        for event in calendar.timeline_tz(datetime.UTC).overlapping(
+        for event in calendar.timeline_tz(viewer_tz).overlapping(
             query_start, query_end
         ):
             if event.transparency and event.transparency.upper() == "TRANSPARENT":
@@ -509,7 +510,7 @@ def _collect_overlay_segments(
                 if event.status == EventStatus.TENTATIVE
                 else FreeBusyType.BUSY
             )
-            timespan = event.timespan_of(datetime.UTC)
+            timespan = event.timespan_of(viewer_tz)
             c_start = max(timespan.start.astimezone(datetime.UTC), query_start)
             c_end = min(timespan.end.astimezone(datetime.UTC), query_end)
             if c_end > c_start:
@@ -549,22 +550,24 @@ def evaluate_freebusy(
     start: datetime.datetime,
     end: datetime.datetime,
     *,
-    dtstamp: datetime.datetime | None = None,
-    uid: str | None = None,
+    tzinfo: datetime.tzinfo | None = None,
 ) -> FreeBusy:
     """Evaluate calendar availability, events, and free/busy data over `[start, end)`.
 
     Combines `VAVAILABILITY` components in `PRIORITY` order (0/omitted lowest,
     9..1 ascending), carves out recurring `AVAILABLE` windows, overlays opaque
-    non-cancelled `VEVENT`s (evaluating floating and all-day events in UTC) and
-    `VFREEBUSY` entries, and returns a privacy-safe `FreeBusy` component in UTC
-    with all user-facing metadata stripped (RFC 7953 §4, §5, and §9).
+    non-cancelled `VEVENT`s and `VFREEBUSY` entries, and returns a privacy-safe
+    `FreeBusy` component in UTC with all user-facing metadata stripped
+    (RFC 7953 §4, §5, and §9).
+
+    Floating and all-day (`VALUE=DATE`) `VEVENT`s are anchored in `tzinfo` when
+    provided, or `start.tzinfo` otherwise.
     """
     _validate_aware_datetime(start, "start")
     _validate_aware_datetime(end, "end")
-    if dtstamp is not None:
-        _validate_aware_datetime(dtstamp, "dtstamp")
+    assert start.tzinfo is not None
 
+    viewer_tz = tzinfo if tzinfo is not None else start.tzinfo
     query_start = start.astimezone(datetime.UTC)
     query_end = end.astimezone(datetime.UTC)
     if query_end <= query_start:
@@ -602,7 +605,9 @@ def evaluate_freebusy(
             boundaries.add(aw_start)
             boundaries.add(aw_end)
 
-    overlay_segments = _collect_overlay_segments(calendar, query_start, query_end)
+    overlay_segments = _collect_overlay_segments(
+        calendar, query_start, query_end, viewer_tz
+    )
     for ov_start, ov_end, _ in overlay_segments:
         boundaries.add(ov_start)
         boundaries.add(ov_end)
@@ -646,12 +651,6 @@ def evaluate_freebusy(
 
     merged = _merge_freebusy_segments(raw_segments)
     return FreeBusy(
-        uid=uid if uid is not None else uid_factory(),
-        dtstamp=(
-            dtstamp.astimezone(datetime.UTC)
-            if dtstamp is not None
-            else dtstamp_factory()
-        ),
         dtstart=query_start,
         dtend=query_end,
         freebusy=[
