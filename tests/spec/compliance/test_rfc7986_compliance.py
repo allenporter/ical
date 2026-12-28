@@ -430,6 +430,10 @@ def test_rfc7986_image_duplicate_params_and_invalid_base64_rejected(
             id="wrong-value-type",
         ),
         pytest.param(
+            "IMAGE;VALUE=URI,BINARY:https://example.com/logo.png",
+            id="multi-value-param",
+        ),
+        pytest.param(
             "IMAGE;VALUE=URI;ENCODING=8BIT:https://example.com/logo.png",
             id="encoding-8bit-with-uri",
         ),
