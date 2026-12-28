@@ -7,7 +7,7 @@ from ical.parsing.property import ParsedProperty, RE_CONTROL_CHARS
 
 from .data_types import DATA_TYPE
 
-_UNESCAPE_RE = re.compile(r"\\([\\;,Nn])")
+_UNESCAPE_RE = re.compile(r"\\(.?)", re.DOTALL)
 _UNESCAPE_MAP = {
     "\\": "\\",
     ";": ";",
@@ -23,6 +23,16 @@ ESCAPE_CHAR = {
 }
 
 
+def _unescape_match(match: re.Match[str]) -> str:
+    """Decode a valid RFC 5545 TEXT escape sequence or reject invalid ones."""
+    escaped = match.group(1)
+    if (decoded := _UNESCAPE_MAP.get(escaped)) is not None:
+        return decoded
+    if not escaped:
+        raise ValueError("Invalid trailing backslash in TEXT value")
+    raise ValueError(f"Invalid escape sequence '\\{escaped}' in TEXT value")
+
+
 @DATA_TYPE.register("TEXT")
 class TextEncoder:
     """Encode an rfc5545 TEXT value."""
@@ -33,8 +43,10 @@ class TextEncoder:
 
     @classmethod
     def __parse_property_value__(cls, prop: ParsedProperty) -> str:
-        """Parse a rfc5545 into a text value."""
-        return _UNESCAPE_RE.sub(lambda m: _UNESCAPE_MAP[m.group(1)], prop.value)
+        """Parse an RFC 5545 TEXT property value."""
+        if "\\" not in prop.value:
+            return prop.value
+        return _UNESCAPE_RE.sub(_unescape_match, prop.value)
 
     @classmethod
     def __encode_property__(cls, value: str) -> ParsedProperty:

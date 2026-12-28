@@ -1,8 +1,10 @@
 """Tests for property values."""
 
+import pytest
 from pydantic import Field
 
 from ical.component import ComponentModel
+from ical.exceptions import CalendarParseError
 from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
@@ -210,3 +212,46 @@ def test_text_parameters_copy_and_validate() -> None:
         ),
         ParsedProperty(name="contact", value="John Smith"),
     ]
+
+
+@pytest.mark.parametrize(
+    "raw_value",
+    [
+        pytest.param(r"Bad \"escaping\" here.", id="escaped-quote"),
+        pytest.param(r"Tab\there", id="escaped-tab"),
+        pytest.param(r"Unknown\xescape", id="escaped-x"),
+        pytest.param(r"Three\\\"quote", id="three-backslashes-quote"),
+        pytest.param("Trailing\\", id="trailing-backslash"),
+        pytest.param("Trailing\\\\\\", id="trailing-three-backslashes"),
+    ],
+)
+def test_text_invalid_escapes_rejected(raw_value: str) -> None:
+    """Unrecognized and dangling backslash escapes in TEXT values are rejected."""
+    component = ParsedComponent(
+        name="text-model",
+        properties=[ParsedProperty(name="text_value", value=raw_value)],
+    )
+    with pytest.raises(CalendarParseError):
+        Model.model_validate(component.as_dict())
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "expected"),
+    [
+        pytest.param("Plain text", "Plain text", id="plain"),
+        pytest.param(
+            r'Escaped \\"quote\\"', r"Escaped \"quote\"", id="backslash-quote"
+        ),
+        pytest.param(r"All \\ \; \, \n \N", "All \\ ; , \n \n", id="all-valid-escapes"),
+        pytest.param("Double\\\\", "Double\\", id="trailing-escaped-backslash"),
+        pytest.param("Quad\\\\\\\\", "Quad\\\\", id="two-escaped-backslashes"),
+    ],
+)
+def test_text_valid_escapes_accepted(raw_value: str, expected: str) -> None:
+    """Valid RFC 5545 TEXT escape sequences are decoded properly."""
+    component = ParsedComponent(
+        name="text-model",
+        properties=[ParsedProperty(name="text_value", value=raw_value)],
+    )
+    model = Model.model_validate(component.as_dict())
+    assert model.text_value == expected

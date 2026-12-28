@@ -295,6 +295,12 @@ sections:
         maturity: production_grade
         invariants:
           - I-W-004
+      - id: REQ-5545-3.3.11-2
+        summary: TEXT property values MUST reject unrecognized backslash escape sequences and dangling trailing backslashes.
+        status: implemented
+        maturity: production_grade
+        invariants:
+          - I-W-004
 
   - id: "3.4"
     covers: ["3.7.3", "3.7.4"]

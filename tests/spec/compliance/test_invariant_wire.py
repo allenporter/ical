@@ -441,6 +441,52 @@ def test_wire_invariant_text_escaping_matrix(
     assert not errors, errors
 
 
+@pytest.mark.spec_invariant("I-W-004")
+@pytest.mark.parametrize(
+    "bad_ics",
+    [
+        pytest.param(
+            _wrap_vevent([r"DESCRIPTION:Bad \"escaping\" here."]),
+            id="escaped-dquote",
+        ),
+        pytest.param(
+            _wrap_vevent([r"SUMMARY:Tab\tEscape"]),
+            id="escaped-tab",
+        ),
+        pytest.param(
+            _wrap_vevent([r"SUMMARY:Bad\xEscape"]),
+            id="escaped-x",
+        ),
+        pytest.param(
+            _wrap_vevent([r"SUMMARY:Three\\\"Quote"]),
+            id="three-backslashes-quote",
+        ),
+        pytest.param(
+            _wrap_vevent(["SUMMARY:Trailing\\"]),
+            id="trailing-backslash",
+        ),
+        pytest.param(
+            _wrap_vevent([r"CATEGORIES:Work,Bad\xCategory"]),
+            id="list-text-invalid-escape",
+        ),
+    ],
+)
+def test_wire_invariant_text_escaping_rejects_invalid_backslashes(
+    bad_ics: str,
+) -> None:
+    """I-W-004: Production ICS parser rejects invalid TEXT backslash escapes."""
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(bad_ics)
+
+
+@pytest.mark.spec_invariant("I-W-004")
+def test_wire_invariant_text_escaping_accepts_escaped_backslash_before_quote() -> None:
+    """I-W-004: Parser accepts an escaped backslash followed by a literal double quote."""
+    ics_in = _wrap_vevent([r'DESCRIPTION:Literal \\"quoted\\" text.'])
+    cal = IcsCalendarStream.calendar_from_ics(ics_in)
+    assert cal.events[0].description == r"Literal \"quoted\" text."
+
+
 @pytest.mark.spec_invariant("I-W-007")
 def test_wire_invariant_from_tzif_all_iana_zones_vtimezone_valid(
     wire_check: WireCheckFn,
