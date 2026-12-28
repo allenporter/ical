@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 import datetime
-from typing import TYPE_CHECKING, Self
+from typing import Self
 
 from pydantic import Field, field_validator, model_validator
 
@@ -32,12 +32,13 @@ from .component import (
     validate_uid_present,
     validate_until_dtstart,
 )
-from .event import EventStatus
+from .event import Event, EventStatus
 from .freebusy import FreeBusy
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty
 from .recurrence import as_rrule
 from .rrule.ruleset import between
+from .timeline import calendar_timeline
 from .types import (
     CalAddress,
     Classification,
@@ -54,9 +55,6 @@ from .types.duration import add_duration
 from .types.extra import is_valid_rfc_name
 from .types.period import FreeBusyType
 from .util import dtstamp_factory, uid_factory
-
-if TYPE_CHECKING:
-    from .calendar import Calendar
 
 __all__ = ["Availability", "Available", "BusyType", "evaluate_freebusy"]
 
@@ -495,16 +493,17 @@ def _expand_available_group(
 
 
 def _collect_overlay_segments(
-    calendar: Calendar,
+    events: Sequence[Event],
+    freebusy: Sequence[FreeBusy],
     query_start: datetime.datetime,
     query_end: datetime.datetime,
     viewer_tz: datetime.tzinfo,
 ) -> list[tuple[datetime.datetime, datetime.datetime, FreeBusyType]]:
-    """Collect busy intervals from calendar VEVENT and VFREEBUSY components."""
+    """Collect busy intervals from VEVENT and VFREEBUSY components."""
     segments: list[tuple[datetime.datetime, datetime.datetime, FreeBusyType]] = []
 
-    if calendar.events:
-        for event in calendar.timeline_tz(viewer_tz).overlapping(
+    if events:
+        for event in calendar_timeline(list(events), viewer_tz).overlapping(
             query_start, query_end
         ):
             if event.transparency and event.transparency.upper() == "TRANSPARENT":
@@ -522,7 +521,7 @@ def _collect_overlay_segments(
             if c_end > c_start:
                 segments.append((c_start, c_end, fbtype))
 
-    for fb in calendar.freebusy:
+    for fb in freebusy:
         for period in fb.freebusy:
             fbtype = period.free_busy_type or FreeBusyType.BUSY
             if fbtype == FreeBusyType.FREE:
@@ -552,13 +551,15 @@ def _merge_freebusy_segments(
 
 
 def evaluate_freebusy(
-    calendar: Calendar,
     start: datetime.datetime,
     end: datetime.datetime,
     *,
+    availability: Sequence[Availability] = (),
+    events: Sequence[Event] = (),
+    freebusy: Sequence[FreeBusy] = (),
     tzinfo: datetime.tzinfo | None = None,
 ) -> FreeBusy:
-    """Evaluate calendar availability, events, and free/busy data over `[start, end)`.
+    """Evaluate availability, events, and free/busy components over `[start, end)`.
 
     Combines `VAVAILABILITY` components in `PRIORITY` order (0/omitted lowest,
     9..1 ascending), carves out recurring `AVAILABLE` windows, overlays opaque
@@ -592,16 +593,14 @@ def evaluate_freebusy(
         ],
     ] = {}
 
-    for availability in calendar.availability:
-        win = _availability_window(availability, query_start, query_end)
+    for item in availability:
+        win = _availability_window(item, query_start, query_end)
         if win is None:
             continue
         va_start, va_end = win
-        avail_windows = _expand_available_group(
-            availability.available, va_start, va_end
-        )
-        rank = _priority_rank(availability.priority)
-        fbtype = FreeBusyType(str(availability.busytype))
+        avail_windows = _expand_available_group(item.available, va_start, va_end)
+        rank = _priority_rank(item.priority)
+        fbtype = FreeBusyType(str(item.busytype))
         vavails_by_rank.setdefault(rank, []).append(
             (fbtype, va_start, va_end, avail_windows)
         )
@@ -612,7 +611,7 @@ def evaluate_freebusy(
             boundaries.add(aw_end)
 
     overlay_segments = _collect_overlay_segments(
-        calendar, query_start, query_end, viewer_tz
+        events, freebusy, query_start, query_end, viewer_tz
     )
     for ov_start, ov_end, _ in overlay_segments:
         boundaries.add(ov_start)

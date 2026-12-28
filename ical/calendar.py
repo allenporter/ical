@@ -251,7 +251,14 @@ class Calendar(ComponentModel):
         `FreeBusy` component in UTC with all user-facing metadata stripped
         (RFC 7953 §4, §5, and §9).
         """
-        return evaluate_freebusy(self, start, end, tzinfo=tzinfo)
+        return evaluate_freebusy(
+            start,
+            end,
+            availability=self.availability,
+            events=self.events,
+            freebusy=self.freebusy,
+            tzinfo=tzinfo,
+        )
 
     @field_validator("refresh_interval", mode="after")
     @classmethod

@@ -524,7 +524,7 @@ def test_evaluate_freebusy_bounded_duration_and_out_of_window_availability() -> 
             ),
         ]
     )
-    fb = evaluate_freebusy(cal, UTC_START, UTC_END)
+    fb = evaluate_freebusy(UTC_START, UTC_END, availability=cal.availability)
     assert fb.freebusy == [
         Period(
             start=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
