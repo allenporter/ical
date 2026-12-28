@@ -1040,3 +1040,58 @@ def test_section_weighted_summary_reflects_coarse_pending_bundles(
         "Section-weighted (6 tracked sections): 16.7% Prod | 16.7% Impl | 16.7% Spec"
         in report
     )
+
+
+def test_format_report_lists_active_xfail_invariants(tmp_path: Path) -> None:
+    """format_report surfaces active xfail invariant IDs in the summary footer."""
+    doc = {
+        "rfc": "RFC 9999",
+        "title": "Sample RFC",
+        "non_applicable_sections": [
+            {"id": "1.1", "reason": "Boilerplate."},
+            {"id": "A", "reason": "Informative appendix."},
+        ],
+        "sections": [
+            {
+                "id": "2",
+                "covers": ["2.1"],
+                "title": "Core Rules",
+                "requirements": [
+                    {
+                        "id": "REQ-9999-2-1",
+                        "summary": "Basic rule with xfail.",
+                        "status": "partial",
+                        "maturity": "basic",
+                        "invariants": ["I-W-901"],
+                    }
+                ],
+            }
+        ],
+    }
+    invs = {
+        "I-W-901": {
+            "id": "I-W-901",
+            "citations": [{"doc": "rfc9999.txt", "section": "Section 2"}],
+        }
+    }
+    index_path, inv_dir = _write_multi_rfc_fixture(
+        tmp_path,
+        rfcs=[("RFC 9999", "rfc9999", _SAMPLE_RFC, doc)],
+        invariants=invs,
+    )
+    spec_tests_dir = tmp_path / "spec_tests"
+    spec_tests_dir.mkdir()
+    (spec_tests_dir / "test_demo.py").write_text(
+        "@pytest.mark.spec_invariant('I-W-901')\n"
+        "@pytest.mark.xfail(strict=True, reason='gap')\n"
+        "def test_gap():\n"
+        "    pass\n",
+        encoding="utf-8",
+    )
+
+    errors, summaries = MOD.check_rfc_coverage(
+        index_path, inv_dir, tmp_path, spec_tests_dir=spec_tests_dir
+    )
+    assert errors == []
+    report = MOD.format_report(summaries, details=False)
+    assert "Invariants with xfail tests: 1 (I-W-901)" in report
