@@ -22,10 +22,10 @@ sections:
     requirements:
       - id: REQ-9074-4-1
         summary: Support optional single-valued UID property on VALARM components following RFC 5545 Section 3.8.4.7 and RFC 7986 Section 5.3 (globally unique, privacy-safe identifier).
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants: [I-W-028]
-        details: Alarm does not model a dedicated uid field; incoming UID properties fall through to Alarm.extras without cardinality validation.
+        details: Alarm (ical/alarm.py) models optional single-valued uid, enforces max-once cardinality on parse, and round-trips UID cleanly on VEVENT and VTODO alarms.
 
   - id: "5"
     title: Alarm Related To

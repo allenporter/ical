@@ -67,6 +67,9 @@ class Alarm(ComponentModel):
     trigger: datetime.timedelta | datetime.datetime
     """May be either a relative time or absolute time."""
 
+    uid: str | None = None
+    """Optional globally unique identifier for the alarm (RFC 9074 Section 4)."""
+
     trigger_related: Related = Related.START
     """Whether a relative `trigger` is measured from the start or the end.
 

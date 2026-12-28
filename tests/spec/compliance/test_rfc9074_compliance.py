@@ -301,13 +301,12 @@ def test_rfc9074_valarm_uid_wire_roundtrip_control(
 
 
 @pytest.mark.spec_invariant("I-W-028")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-4-1: Alarm does not model a dedicated uid field",
-)
-def test_rfc9074_valarm_uid_modeled_on_alarm() -> None:
-    """RFC 9074 §4: Alarm exposes a dedicated uid attribute."""
-    ics = wrap_vevent(
+def test_rfc9074_valarm_uid_modeled_on_alarm(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9074 §4: Alarm exposes a dedicated uid attribute and round-trips cleanly."""
+    ics_before = wrap_vevent(
         [
             "BEGIN:VALARM",
             "UID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1",
@@ -317,17 +316,15 @@ def test_rfc9074_valarm_uid_modeled_on_alarm() -> None:
             "END:VALARM",
         ]
     )
-    cal = IcsCalendarStream.calendar_from_ics(ics)
+    cal, ics_after = ics_roundtrip(ics_before)
     alarm = cal.events[0].alarm[0]
-    assert hasattr(alarm, "uid")
     assert alarm.uid == "8297C37D-BA2D-4476-91AE-C1EAA364F8E1"
+    assert not alarm.extras
+    errors = wire_check("I-W-028", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-028")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-4-1: Alarm accepts duplicate UID properties into extras",
-)
 def test_rfc9074_valarm_rejects_duplicate_uid(wire_check: WireCheckFn) -> None:
     """RFC 9074 §4: VALARM with more than one UID MUST be rejected."""
     ics = wrap_vevent(
