@@ -317,3 +317,32 @@ def test_link_uid_from_timezone_to_event_succeeds() -> None:
     )
     cal = IcsCalendarStream.calendar_from_ics(ics)
     assert cal.timezones[0].link[0].value == "evt-1"
+
+
+def test_direct_parsed_property_case_insensitive_params() -> None:
+    """Direct ParsedProperty parsing handles lowercase/mixed-case VALUE and LINKREL."""
+    prop = ParsedProperty(
+        name="LINK",
+        value="https://example.com/events",
+        params=[
+            ParsedPropertyParameter(name="value", values=["uri"]),
+            ParsedPropertyParameter(name="linkrel", values=["alternate"]),
+        ],
+    )
+    lnk = Link.model_validate(Link.__parse_property_value__(prop))
+    assert lnk == Link(
+        value="https://example.com/events",
+        value_type=LinkValueType.URI,
+        linkrel="alternate",
+    )
+
+    bad_prop = ParsedProperty(
+        name="LINK",
+        value="https://example.com/events",
+        params=[
+            ParsedPropertyParameter(name="Value", values=["TEXT"]),
+            ParsedPropertyParameter(name="LinkRel", values=["alternate"]),
+        ],
+    )
+    with pytest.raises(ValueError):
+        Link.model_validate(Link.__parse_property_value__(bad_prop))

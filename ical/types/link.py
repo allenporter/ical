@@ -137,6 +137,10 @@ class Link(BaseModel):
                 "LINK requires a VALUE parameter (URI, UID, or XML-REFERENCE)"
             )
         data = dataclasses.asdict(prop)
+        # Normalize parameter names to uppercase so parse_parameter_values matches
+        # uppercase RFC aliases (e.g. VALUE) rather than lowercase field names (value).
+        for param in data.get("params") or ():
+            param["name"] = param["name"].upper()
         if raw_value_type.upper() == LinkValueType.UID:
             data["value"] = TextEncoder.__parse_property_value__(prop)
         return data

@@ -535,10 +535,9 @@ class ComponentModel(BaseModel):
         return tuple(
             name
             for name, field in cls.model_fields.items()
-            if isinstance(
-                (ann := get_field_type_info(field.annotation).annotation), type
-            )
-            and issubclass(ann, ComponentModel)
+            if (type_info := get_field_type_info(field.annotation)).is_repeated
+            and isinstance(type_info.annotation, type)
+            and issubclass(type_info.annotation, ComponentModel)
         )
 
     @classmethod
