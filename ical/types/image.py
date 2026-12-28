@@ -21,22 +21,11 @@ from ._binary_uri import encode_base64, encode_binary_or_uri, parse_binary_or_ur
 from .const import ExtensibleEnum
 from .data_types import DATA_TYPE
 from .extra import is_valid_rfc_name
+from .parsing import validate_standard_params
 from .uri import Uri, has_valid_uri_scheme
 
 # RFC 4288 / RFC 5545 §3.2.8 media-type syntax restricted to image/*.
 _IMAGE_MEDIA_TYPE_RE = re.compile(r"^image/[A-Za-z0-9!#$&^_.+-]+$", re.IGNORECASE)
-
-
-def _single_param(prop: ParsedProperty, name: str) -> str | None:
-    """Return the single uppercased value of `name` on `prop`, or raise on invalid cardinality."""
-    matches = [p for p in (prop.params or ()) if p.name.upper() == name]
-    if not matches:
-        return None
-    if len(matches) > 1:
-        raise ValueError(f"Parameter {name} must not occur more than once")
-    if len(matches[0].values) != 1:
-        raise ValueError("Unexpected repeated property parameter")
-    return matches[0].values[0].upper()
 
 
 class Display(ExtensibleEnum):
@@ -119,8 +108,11 @@ class Image(BaseModel):
     @classmethod
     def __parse_property_value__(cls, prop: ParsedProperty) -> dict[str, Any]:
         """Validate RFC 7986 §5.10 wire VALUE/ENCODING rules before model parsing."""
-        value_type = _single_param(prop, "VALUE")
-        encoding = _single_param(prop, "ENCODING")
+        validate_standard_params(prop)
+        raw_value_type = prop.get_parameter_value("VALUE")
+        raw_encoding = prop.get_parameter_value("ENCODING")
+        value_type = raw_value_type.upper() if raw_value_type is not None else None
+        encoding = raw_encoding.upper() if raw_encoding is not None else None
         if value_type == "URI":
             if encoding is not None:
                 raise ValueError("ENCODING is not allowed on IMAGE with VALUE=URI")

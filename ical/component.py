@@ -49,6 +49,7 @@ from .types.data_types import (
 )
 from .types.duration import Duration
 from .types.extra import ExtraComponent, encode_extra_component, parse_extra_component
+from .types.parsing import validate_standard_params
 from .types.period import Period
 from .util import (
     disambiguate_fall_back_end,
@@ -75,27 +76,6 @@ _LOGGER = logging.getLogger(__name__)
 
 ATTR_VALUE = "VALUE"
 ATTR_LABEL = "LABEL"
-# Standard cross-property parameters that MUST occur at most once with a single value.
-_SINGLE_VALUE_PARAMS = frozenset({ATTR_LABEL, "ALTREP", "LANGUAGE", "RELTYPE"})
-
-
-def _validate_single_value_params(props: list[ParsedProperty]) -> None:
-    """Reject duplicate or multi-valued occurrences of single-value cross-property params."""
-    for prop in props:
-        if not prop.params:
-            continue
-        seen: set[str] = set()
-        for param in prop.params:
-            param_name = param.name.upper()
-            if param_name not in _SINGLE_VALUE_PARAMS:
-                continue
-            if param_name in seen:
-                raise ValueError(
-                    f"Parameter '{param_name}' must not occur more than once"
-                )
-            if len(param.values) != 1:
-                raise ValueError(f"Parameter '{param_name}' must have a single value")
-            seen.add(param_name)
 
 
 _EMPTY_RAW_PROPERTIES: Mapping[str, tuple[ParsedProperty, ...]] = MappingProxyType({})
@@ -679,7 +659,8 @@ class ComponentModel(BaseModel):
                 and value
                 and isinstance(value[0], ParsedProperty)
             ):
-                _validate_single_value_params(value)
+                for prop in value:
+                    validate_standard_params(prop)
                 parsed_properties = cls._parse_property(field, key, value)
                 if field_name == "extras":
                     key = "extras"

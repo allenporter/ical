@@ -9,9 +9,77 @@ from typing import Any, Union, get_args, get_origin
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
+from ical.parsing.property import ParsedProperty
 from ical.types.data_types import get_field_type_info
 
 _LOGGER = logging.getLogger(__name__)
+
+# Standard RFC parameters that MUST occur at most once with a single value
+# (RFC 5545 §3.2, RFC 7986 §6, RFC 8607 §4, RFC 9073 §5, RFC 9253 §6).
+SINGLE_VALUE_STANDARD_PARAMS = frozenset(
+    {
+        "ALTREP",
+        "CN",
+        "CUTYPE",
+        "DERIVED",
+        "DIR",
+        "EMAIL",
+        "ENCODING",
+        "FBTYPE",
+        "FILENAME",
+        "FMTTYPE",
+        "GAP",
+        "LABEL",
+        "LANGUAGE",
+        "LINKREL",
+        "MANAGED-ID",
+        "ORDER",
+        "PARTSTAT",
+        "RANGE",
+        "RELATED",
+        "RELTYPE",
+        "ROLE",
+        "RSVP",
+        "SCHEMA",
+        "SENT-BY",
+        "SIZE",
+        "TZID",
+        "VALUE",
+    }
+)
+
+# Standard RFC parameters that MUST occur at most once, but accept comma-separated
+# multi-value lists within that single occurrence.
+MULTI_VALUE_STANDARD_PARAMS = frozenset(
+    {
+        "DELEGATED-FROM",
+        "DELEGATED-TO",
+        "DISPLAY",
+        "FEATURE",
+        "MEMBER",
+    }
+)
+
+
+def validate_standard_params(prop: ParsedProperty) -> None:
+    """Validate occurrence and value cardinality for standard RFC parameters.
+
+    Leaves `X-*` and unrecognized `iana-param` parameters unconstrained so
+    extension parameters may repeat per RFC 5545 §3.2.
+    """
+    if not prop.params:
+        return
+    seen: set[str] = set()
+    for param in prop.params:
+        param_name = param.name.upper()
+        is_single = param_name in SINGLE_VALUE_STANDARD_PARAMS
+        if not is_single and param_name not in MULTI_VALUE_STANDARD_PARAMS:
+            continue
+        if param_name in seen:
+            raise ValueError(f"Parameter '{param_name}' must not occur more than once")
+        if is_single and len(param.values) != 1:
+            raise ValueError(f"Parameter '{param_name}' must have a single value")
+        seen.add(param_name)
 
 
 def _all_fields(cls: type[BaseModel]) -> dict[str, FieldInfo]:

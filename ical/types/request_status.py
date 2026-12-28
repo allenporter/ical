@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
 from .data_types import DATA_TYPE, _split_unescaped
+from .parsing import validate_standard_params
 from .text import TextEncoder
 
 # RFC 5545 §3.8.8.3: ASCII digits only (`1*DIGIT 1*2("." 1*DIGIT)`).
@@ -41,11 +42,7 @@ class RequestStatus:
         parts = _split_unescaped(prop.value, ";")
         if len(parts) < 2 or len(parts) > 3:
             raise ValueError(f"Value was not valid Request Status: {prop}")
-        lang_count = sum(1 for p in (prop.params or ()) if p.name.upper() == "LANGUAGE")
-        if lang_count > 1:
-            raise ValueError(
-                f"REQUEST-STATUS must not specify LANGUAGE more than once: {prop}"
-            )
+        validate_standard_params(prop)
         statdesc = TextEncoder.__parse_property_value__(
             ParsedProperty(name=prop.name, value=parts[1])
         )
