@@ -621,6 +621,7 @@ def test_cli_passes_on_repository_registered_rfcs(
         "RFC 7529",
         "RFC 7986",
         "RFC 8536",
+        "RFC 8607",
         "RFC 8984",
         "RFC 9073",
         "RFC 9253",

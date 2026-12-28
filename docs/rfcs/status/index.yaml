@@ -29,6 +29,11 @@
   local_txt_gz: tests/spec/rfcs/rfc8536.txt.gz
   title: The Time Zone Information Format (TZif)
 
+- rfc: "RFC 8607"
+  file: rfc8607.yaml
+  local_txt_gz: tests/spec/rfcs/rfc8607.txt.gz
+  title: "Calendaring Extensions to WebDAV (CalDAV): Managed Attachments"
+
 - rfc: "RFC 8984"
   file: rfc8984.yaml
   local_txt_gz: tests/spec/rfcs/rfc8984.txt.gz

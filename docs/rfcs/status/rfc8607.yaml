@@ -1,0 +1,75 @@
+---
+rfc: "RFC 8607"
+title: "Calendaring Extensions to WebDAV (CalDAV): Managed Attachments"
+
+non_applicable_sections:
+  - id: "2"
+    reason: Boilerplate BCP 14 / RFC 2119 / RFC 8174 key words and ABNF conventions.
+  - id: "3.1"
+    reason: CalDAV server requirement for RFC 4791 calendar-access and Prefer header; HTTP/CalDAV protocol outside the scope of a local iCalendar parser/store library.
+  - id: "3.2"
+    reason: CalDAV OPTIONS DAV response header discovery (calendar-managed-attachments); HTTP/CalDAV protocol outside library scope.
+  - id: "3.3.1"
+    reason: CalDAV HTTP POST action query parameter; HTTP/CalDAV protocol outside library scope.
+  - id: "3.3.2"
+    reason: CalDAV HTTP POST rid query parameter; HTTP/CalDAV protocol outside library scope.
+  - id: "3.3.3"
+    reason: CalDAV HTTP POST managed-id query parameter; HTTP/CalDAV protocol outside library scope.
+  - id: "3.4"
+    reason: CalDAV HTTP POST workflow for adding managed attachments; HTTP/CalDAV protocol outside library scope.
+  - id: "3.5"
+    reason: CalDAV HTTP POST workflow for updating managed attachments; HTTP/CalDAV protocol outside library scope.
+  - id: "3.6"
+    reason: CalDAV HTTP POST workflow for removing managed attachments; HTTP/CalDAV protocol outside library scope.
+  - id: "3.8"
+    reason: CalDAV HTTP PUT workflow for updating managed attachments; HTTP/CalDAV protocol outside library scope.
+  - id: "3.9"
+    reason: CalDAV HTTP PUT workflow for removing managed attachments; HTTP/CalDAV protocol outside library scope.
+  - id: "3.11"
+    reason: CalDAV HTTP error handling and WebDAV preconditions; HTTP/CalDAV protocol outside library scope.
+  - id: "3.12.2"
+    reason: CalDAV server HTTP access control policy for attachment URIs; server/transport policy outside library scope.
+  - id: "3.12.6"
+    reason: CalDAV server scheduling message delivery (RFC 6638) on attachment mutations; server protocol outside library scope.
+  - id: "5.1"
+    reason: HTTP Cal-Managed-ID response header field; HTTP transport layer outside library scope.
+  - id: "6.1"
+    reason: WebDAV CALDAV:managed-attachments-server-URL XML property; WebDAV/CalDAV protocol outside library scope.
+  - id: "6.2"
+    reason: WebDAV CALDAV:max-attachment-size XML property; WebDAV/CalDAV protocol outside library scope.
+  - id: "6.3"
+    reason: WebDAV CALDAV:max-attachments-per-resource XML property; WebDAV/CalDAV protocol outside library scope.
+
+sections:
+  - id: "4.1"
+    title: SIZE Property Parameter
+    requirements:
+      - id: REQ-8607-4.1-1
+        summary: Support SIZE parameter (positive integer octet count, including values > 2147483647) on ATTACH properties and preserve it across ICS parse/serialize round-trips.
+        status: not_implemented
+        maturity: none
+        invariants:
+          - I-W-026
+        details: Attachment in ical/types/attachment.py does not model the SIZE parameter yet, so SIZE is dropped on ATTACH parse/serialize round-trips.
+
+  - id: "4.2"
+    title: FILENAME Property Parameter
+    requirements:
+      - id: REQ-8607-4.2-1
+        summary: Support FILENAME parameter on ATTACH properties and preserve it across ICS parse/serialize round-trips (consumers MUST follow RFC 6266 Section 4.3 guidelines when using the filename).
+        status: not_implemented
+        maturity: none
+        invariants:
+          - I-W-026
+        details: Attachment in ical/types/attachment.py does not model the FILENAME parameter yet, so FILENAME is dropped on ATTACH parse/serialize round-trips.
+
+  - id: "4.3"
+    title: MANAGED-ID Property Parameter
+    requirements:
+      - id: REQ-8607-4.3-1
+        summary: Support MANAGED-ID parameter on managed ATTACH properties (MUST be present on managed attachments, MUST NOT be present on unmanaged/inline attachments) and preserve it across ICS parse/serialize round-trips.
+        status: not_implemented
+        maturity: none
+        invariants:
+          - I-W-026
+        details: Attachment in ical/types/attachment.py does not model the MANAGED-ID parameter yet, so MANAGED-ID is dropped on ATTACH parse/serialize round-trips.

@@ -27,6 +27,7 @@ AVAILABLE_DOCS = {
     "rfc7529.txt": RFC_DIR / "rfc7529.txt.gz",
     "rfc7986.txt": RFC_DIR / "rfc7986.txt.gz",
     "rfc8536.txt": RFC_DIR / "rfc8536.txt.gz",
+    "rfc8607.txt": RFC_DIR / "rfc8607.txt.gz",
     "rfc8984.txt": RFC_DIR / "rfc8984.txt.gz",
     "rfc9073.txt": RFC_DIR / "rfc9073.txt.gz",
     "rfc9253.txt": RFC_DIR / "rfc9253.txt.gz",
@@ -68,6 +69,7 @@ class AuthorityLevel(StrEnum):
     )
     RFC_7986 = "RFC_7986"  # Hard requirement in RFC 7986 (new iCalendar properties)
     RFC_8536 = "RFC_8536"  # Hard requirement in RFC 8536 (TZif format)
+    RFC_8607 = "RFC_8607"  # CalDAV managed attachments iCalendar syntax (RFC 8607)
     RFC_8984_CALEXT = (
         "RFC_8984_CALEXT"  # Formal model in RFC 8984 / jscalendar-icalendar
     )
