@@ -8,12 +8,13 @@ import zoneinfo
 
 import pytest
 
-from ical.alarm import Alarm, Related
+from ical.alarm import Alarm, Proximity, Related
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.compat import enable_compat_mode
 from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.location import Location
 from ical.types import RelatedTo, RelationshipType
 
 
@@ -201,6 +202,103 @@ def test_alarm_acknowledged_requires_utc(bad_dt: datetime.datetime) -> None:
             description="Reminder",
             trigger=datetime.timedelta(minutes=-15),
             acknowledged=bad_dt,
+        )
+
+
+def test_alarm_proximity_with_vlocation_roundtrip() -> None:
+    """Test PROXIMITY and nested VLOCATION serialization and parsing (RFC 9074 §8)."""
+    cal = Calendar(
+        events=[
+            Event(
+                uid="evt-alarm-prox",
+                summary="Errand",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                alarm=[
+                    Alarm(
+                        action="DISPLAY",
+                        description="Buy milk",
+                        trigger=datetime.datetime(
+                            1976, 4, 1, 0, 55, 45, tzinfo=datetime.UTC
+                        ),
+                        proximity=Proximity.DEPART,
+                        locations=[Location(uid="loc-office", name="Office")],
+                    )
+                ],
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "PROXIMITY:DEPART" in ics
+    assert "BEGIN:VLOCATION" in ics
+    parsed = IcsCalendarStream.calendar_from_ics(ics)
+    alarm = parsed.events[0].alarm[0]
+    assert alarm.proximity == Proximity.DEPART
+    assert len(alarm.locations) == 1
+    assert alarm.locations[0].uid == "loc-office"
+    assert alarm.locations[0].name == "Office"
+
+
+@pytest.mark.parametrize(
+    "prox",
+    [
+        pytest.param(Proximity.CONNECT, id="connect"),
+        pytest.param(Proximity.DISCONNECT, id="disconnect"),
+        pytest.param(Proximity("X-BEACON"), id="x-name"),
+    ],
+)
+def test_alarm_proximity_without_vlocation(prox: Proximity) -> None:
+    """Test CONNECT, DISCONNECT, and x-name PROXIMITY without VLOCATION."""
+    alarm = Alarm(
+        action="DISPLAY",
+        description="Car reminder",
+        trigger=datetime.datetime(1976, 4, 1, 0, 55, 45, tzinfo=datetime.UTC),
+        proximity=prox,
+    )
+    assert alarm.proximity == prox
+    assert alarm.locations == []
+
+
+def test_alarm_proximity_invalid_token_rejected() -> None:
+    """Test that invalid PROXIMITY tokens are rejected (RFC 9074 §8.1)."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//example//example//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-bad-prox\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "DTEND:20250501T100000Z\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:DISPLAY\r\n"
+        "TRIGGER:-PT15M\r\n"
+        "DESCRIPTION:Reminder\r\n"
+        "PROXIMITY:ARRIVE HOME\r\n"
+        "END:VALARM\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_alarm_proximity_vlocation_pairing_errors() -> None:
+    """Test VLOCATION without PROXIMITY and ARRIVE/DEPART without VLOCATION."""
+    with pytest.raises(CalendarParseError, match="only allowed when PROXIMITY"):
+        Alarm(
+            action="DISPLAY",
+            description="Reminder",
+            trigger=datetime.timedelta(minutes=-15),
+            locations=[Location(uid="loc-1", name="Office")],
+        )
+
+    with pytest.raises(CalendarParseError, match="requires at least one VLOCATION"):
+        Alarm(
+            action="DISPLAY",
+            description="Reminder",
+            trigger=datetime.timedelta(minutes=-15),
+            proximity=Proximity.ARRIVE,
         )
 
 

@@ -65,7 +65,7 @@ sections:
     requirements:
       - id: REQ-9074-8-1
         summary: Support optional single-valued PROXIMITY property (ARRIVE, DEPART, CONNECT, DISCONNECT, iana-token, x-name) and nested VLOCATION subcomponents (allowed only when PROXIMITY is present, and required for ARRIVE/DEPART locations).
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants: [I-W-031]
-        details: Alarm does not model proximity or nested VLOCATION subcomponents.
+        details: Alarm (ical/alarm.py) models optional single-valued proximity (Proximity ExtensibleEnum) and nested locations (list[Location]), enforces PROXIMITY/VLOCATION pairing rules, and round-trips cleanly on VEVENT and VTODO alarms.
