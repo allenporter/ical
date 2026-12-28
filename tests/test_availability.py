@@ -13,20 +13,39 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 from ical.types import Frequency, Recur
 
+UTC_START = datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC)
+UTC_END = datetime.datetime(2025, 5, 1, 17, 0, tzinfo=datetime.UTC)
+NAIVE_DT = datetime.datetime(2025, 5, 1, 9, 0)
 
-def test_busytype_values_and_rejection() -> None:
-    """Test BusyType standard values, x-name extension, and FREE rejection."""
-    assert BusyType("busy") == BusyType.BUSY
-    assert BusyType("BUSY-UNAVAILABLE") == BusyType.BUSY_UNAVAILABLE
-    assert BusyType("BUSY-TENTATIVE") == BusyType.BUSY_TENTATIVE
-    assert BusyType("X-FOCUS") == "X-FOCUS"
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        pytest.param("busy", BusyType.BUSY, id="busy-lowercase"),
+        pytest.param(
+            "BUSY-UNAVAILABLE", BusyType.BUSY_UNAVAILABLE, id="busy-unavailable"
+        ),
+        pytest.param("BUSY-TENTATIVE", BusyType.BUSY_TENTATIVE, id="busy-tentative"),
+        pytest.param("X-FOCUS", "X-FOCUS", id="x-name-extension"),
+    ],
+)
+def test_busytype_valid_values(raw: str, expected: str) -> None:
+    """Test BusyType accepts standard and extension values."""
+    assert BusyType(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param("FREE", id="free-uppercase"),
+        pytest.param("free", id="free-lowercase"),
+        pytest.param("INVALID VALUE", id="invalid-token"),
+    ],
+)
+def test_busytype_rejects_invalid_values(raw: str) -> None:
+    """Test BusyType rejects FREE and malformed tokens."""
     with pytest.raises(ValueError):
-        BusyType("FREE")
-    with pytest.raises(ValueError):
-        BusyType("free")
-    with pytest.raises(ValueError):
-        BusyType("INVALID VALUE")
+        BusyType(raw)
 
 
 def test_availability_and_available_roundtrip() -> None:
@@ -81,49 +100,62 @@ def test_availability_and_available_roundtrip() -> None:
     assert va.available[0].duration == datetime.timedelta(hours=8)
 
 
-def test_availability_validation_errors() -> None:
-    """Test RFC 7953 §3.1 validation errors on Availability."""
-    utc_start = datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC)
-    utc_end = datetime.datetime(2025, 5, 1, 17, 0, tzinfo=datetime.UTC)
-    naive = datetime.datetime(2025, 5, 1, 9, 0)
-
+def test_availability_rejects_floating_dtstart() -> None:
+    """Test Availability rejects naive/floating DTSTART."""
     with pytest.raises(CalendarParseError, match="floating time"):
-        Availability(dtstart=naive)
+        Availability(dtstart=NAIVE_DT)
 
+
+def test_availability_rejects_dtend_and_duration() -> None:
+    """Test Availability rejects specifying both DTEND and DURATION."""
     with pytest.raises(CalendarParseError, match="both DTEND and DURATION"):
         Availability(
-            dtstart=utc_start, dtend=utc_end, duration=datetime.timedelta(hours=8)
+            dtstart=UTC_START, dtend=UTC_END, duration=datetime.timedelta(hours=8)
         )
 
+
+def test_availability_rejects_duration_without_dtstart() -> None:
+    """Test Availability rejects DURATION when DTSTART is omitted."""
     with pytest.raises(CalendarParseError, match="DURATION requires DTSTART"):
         Availability(duration=datetime.timedelta(hours=8))
 
+
+def test_availability_rejects_negative_duration() -> None:
+    """Test Availability rejects negative DURATION."""
     with pytest.raises(CalendarParseError, match="non-negative"):
-        Availability(dtstart=utc_start, duration=datetime.timedelta(hours=-1))
+        Availability(dtstart=UTC_START, duration=datetime.timedelta(hours=-1))
 
+
+def test_availability_rejects_dtend_before_dtstart() -> None:
+    """Test Availability rejects DTEND earlier than DTSTART."""
     with pytest.raises(CalendarParseError, match="equal to or after DTSTART"):
-        Availability(dtstart=utc_end, dtend=utc_start)
+        Availability(dtstart=UTC_END, dtend=UTC_START)
 
 
-def test_available_validation_errors() -> None:
-    """Test RFC 7953 §3.1 validation errors on Available."""
-    utc_start = datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC)
-    utc_end = datetime.datetime(2025, 5, 1, 17, 0, tzinfo=datetime.UTC)
-    naive = datetime.datetime(2025, 5, 1, 9, 0)
-
+def test_available_rejects_floating_dtstart() -> None:
+    """Test Available rejects naive/floating DTSTART."""
     with pytest.raises(CalendarParseError, match="floating time"):
-        Available(dtstart=naive)
+        Available(dtstart=NAIVE_DT)
 
+
+def test_available_rejects_dtend_and_duration() -> None:
+    """Test Available rejects specifying both DTEND and DURATION."""
     with pytest.raises(CalendarParseError, match="both DTEND and DURATION"):
         Available(
-            dtstart=utc_start, dtend=utc_end, duration=datetime.timedelta(hours=8)
+            dtstart=UTC_START, dtend=UTC_END, duration=datetime.timedelta(hours=8)
         )
 
-    with pytest.raises(CalendarParseError, match="non-negative"):
-        Available(dtstart=utc_start, duration=datetime.timedelta(hours=-1))
 
+def test_available_rejects_negative_duration() -> None:
+    """Test Available rejects negative DURATION."""
+    with pytest.raises(CalendarParseError, match="non-negative"):
+        Available(dtstart=UTC_START, duration=datetime.timedelta(hours=-1))
+
+
+def test_available_rejects_dtend_before_dtstart() -> None:
+    """Test Available rejects DTEND earlier than DTSTART."""
     with pytest.raises(CalendarParseError, match="equal to or after DTSTART"):
-        Available(dtstart=utc_end, dtend=utc_start)
+        Available(dtstart=UTC_END, dtend=UTC_START)
 
 
 @pytest.mark.parametrize(
