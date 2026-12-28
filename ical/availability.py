@@ -18,8 +18,7 @@ week) overrides a lower-priority baseline schedule.
 
 To turn these availability rules (together with events and any existing
 free/busy blocks) into a flat, privacy-safe UTC `FreeBusy` (`VFREEBUSY`)
-snapshot for a specific time window, call `evaluate_freebusy` or
-`Calendar.evaluate_freebusy`.
+snapshot for a specific time window, call `Calendar.evaluate_freebusy`.
 """
 
 from __future__ import annotations
@@ -61,7 +60,7 @@ from .types.extra import is_valid_rfc_name
 from .types.period import FreeBusyType
 from .util import dtstamp_factory, uid_factory
 
-__all__ = ["Availability", "Available", "BusyType", "evaluate_freebusy"]
+__all__ = ["Availability", "Available", "BusyType"]
 
 
 @DATA_TYPE.register("BUSYTYPE")
