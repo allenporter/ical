@@ -17,7 +17,7 @@ sections:
       - id: REQ-7986-4-1
         summary: Support RFC 7986 single-valued and multi-valued extension properties on VCALENDAR, VEVENT, VTODO, and VJOURNAL.
         status: implemented
-        maturity: basic
+        maturity: production_grade
         invariants: [I-W-015, I-W-016, I-W-017]
         details: Calendar models uid, last_modified, url, refresh_interval, source, color, name, description, categories, and image; Event and Todo model color, conference, and image; Journal models color and image.
 
@@ -26,20 +26,20 @@ sections:
     requirements:
       - id: REQ-7986-5.1-1
         summary: Support multiple NAME properties on VCALENDAR, each representing a different language, with optional single-occurrence ALTREP and LANGUAGE parameters.
-        status: partial
-        maturity: basic
+        status: implemented
+        maturity: production_grade
         invariants: [I-W-015]
-        details: Wire round-tripping preserves ALTREP/LANGUAGE parameters and Calendar enforces distinct LANGUAGE values (case-insensitively, including omitted LANGUAGE) across multiple NAME properties; programmatic Calendar.name exposes list[str] without per-entry languages, and duplicate ALTREP/LANGUAGE parameters or single-line multi-valued LANGUAGE are not yet rejected.
+        details: Wire round-tripping preserves ALTREP/LANGUAGE parameters, Calendar enforces distinct LANGUAGE values (case-insensitively, including omitted LANGUAGE) across multiple NAME properties, and ComponentModel rejects duplicate or multi-valued ALTREP and LANGUAGE parameters.
 
   - id: "5.2"
     title: DESCRIPTION Property
     requirements:
       - id: REQ-7986-5.2-1
         summary: Support multiple DESCRIPTION properties on VCALENDAR, each representing a different language.
-        status: partial
-        maturity: basic
+        status: implemented
+        maturity: production_grade
         invariants: [I-W-015]
-        details: Wire round-tripping preserves LANGUAGE parameters and Calendar enforces distinct LANGUAGE values (case-insensitively, including omitted LANGUAGE) across multiple DESCRIPTION properties; programmatic Calendar.description exposes list[str] without per-entry languages, and duplicate LANGUAGE parameters or single-line multi-valued LANGUAGE are not yet rejected.
+        details: Wire round-tripping preserves ALTREP/LANGUAGE parameters, Calendar enforces distinct LANGUAGE values (case-insensitively, including omitted LANGUAGE) across multiple DESCRIPTION properties, and ComponentModel rejects duplicate or multi-valued ALTREP and LANGUAGE parameters.
 
   - id: "5.3"
     title: UID Property
@@ -67,9 +67,9 @@ sections:
       - id: REQ-7986-5.10-1
         summary: IMAGE MUST carry a URI or inline BINARY image value with single-occurrence FMTTYPE, ALTREP, and DISPLAY parameters.
         status: implemented
-        maturity: basic
+        maturity: production_grade
         invariants: [I-W-016]
-        details: ical.types.Image enforces required VALUE=URI or VALUE=BINARY with ENCODING=BASE64 pairing, valid URI scheme syntax, image/* FMTTYPE, and single-occurrence parameters, and emits VALUE=URI or VALUE=BINARY/ENCODING=BASE64 on serialization; maturity remains basic until sibling I-W-016 requirement REQ-7986-4-1 is promoted together.
+        details: ical.types.Image enforces required VALUE=URI or VALUE=BINARY with ENCODING=BASE64 pairing, valid URI scheme syntax, image/* FMTTYPE, and single-occurrence parameters, and emits VALUE=URI or VALUE=BINARY/ENCODING=BASE64 on serialization.
 
   - id: "5.11"
     title: CONFERENCE Property
@@ -77,9 +77,9 @@ sections:
       - id: REQ-7986-5.11-1
         summary: CONFERENCE MUST specify VALUE=URI once and MAY specify single-occurrence FEATURE, LABEL, and LANGUAGE parameters.
         status: implemented
-        maturity: basic
+        maturity: production_grade
         invariants: [I-W-017]
-        details: ical.types.Conference enforces single-occurrence VALUE=URI, valid URI syntax, single-occurrence FEATURE (with iana-token/x-name validation), LABEL, and LANGUAGE parameters on Event and Todo, and emits VALUE=URI on serialization; maturity remains basic until sibling I-W-017 requirements (REQ-7986-6.4-1 and REQ-7986-4-1) are promoted together.
+        details: ical.types.Conference enforces single-occurrence VALUE=URI, valid URI syntax, single-occurrence FEATURE (with iana-token/x-name validation), LABEL, and LANGUAGE parameters on Event and Todo, and emits VALUE=URI on serialization.
 
   - id: "6.1"
     title: DISPLAY Property Parameter
@@ -87,9 +87,9 @@ sections:
       - id: REQ-7986-6.1-1
         summary: DISPLAY parameter on IMAGE defaults to BADGE when omitted and preserves unrecognized x-name/iana-token values safely.
         status: implemented
-        maturity: basic
+        maturity: production_grade
         invariants: [I-W-016]
-        details: Image.display defaults to Display.BADGE, supports single and comma-separated multi-value DISPLAY lists, preserves unknown x-name/iana-token values via ExtensibleEnum, and rejects duplicate DISPLAY parameters and non-iana-token characters; maturity remains basic until sibling I-W-016 requirement REQ-7986-4-1 is promoted together.
+        details: Image.display defaults to Display.BADGE, supports single and comma-separated multi-value DISPLAY lists, preserves unknown x-name/iana-token values via ExtensibleEnum, and rejects duplicate DISPLAY parameters and non-iana-token characters.
 
   - id: "6.4"
     title: LABEL Property Parameter
@@ -97,6 +97,6 @@ sections:
       - id: REQ-7986-6.4-1
         summary: Clients MUST expect the LABEL parameter to appear on CONFERENCE and other properties.
         status: implemented
-        maturity: basic
+        maturity: production_grade
         invariants: [I-W-017]
-        details: LABEL is modeled on Conference, preserved on ExtraProperty and non-CONFERENCE typed properties on ComponentModel, and rejects duplicate or multi-valued LABEL parameters on a single property line; maturity remains basic until sibling I-W-017 requirement REQ-7986-4-1 is promoted together.
+        details: LABEL is modeled on Conference, preserved on ExtraProperty and non-CONFERENCE typed properties on ComponentModel, and rejects duplicate or multi-valued LABEL parameters on a single property line.

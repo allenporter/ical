@@ -56,7 +56,6 @@ LEGACY_MIXED_MATURITY_INVARIANTS: frozenset[str] = frozenset(
         "I-W-002",
         "I-W-005",
         "I-W-009",
-        "I-W-015",
         "I-W-021",
     }
 )
