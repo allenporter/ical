@@ -121,10 +121,6 @@ def test_rfc9074_valarm_invalid_core_properties_rejected(
 
 
 @pytest.mark.spec_invariant("I-W-027")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-3-1: Alarm silently drops nested *alarm-subcomp (VLOCATION) on round-trip",
-)
 def test_rfc9074_valarm_preserves_nested_vlocation_subcomponent(
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
@@ -583,10 +579,6 @@ def test_rfc9074_valarm_proximity_without_vlocation_control(
         pytest.param("VTODO", "ARRIVE", id="vtodo-arrive"),
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-8-1: Alarm drops nested VLOCATION and does not model proximity",
-)
 def test_rfc9074_valarm_proximity_with_vlocation_roundtrip(
     component: str,
     proximity_val: str,
@@ -613,7 +605,12 @@ def test_rfc9074_valarm_proximity_with_vlocation_roundtrip(
         if component == "VEVENT"
         else wrap_component("VTODO", alarm_lines)
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
+    alarm = cal.events[0].alarm[0] if component == "VEVENT" else cal.todos[0].alarms[0]
+    assert alarm.proximity == proximity_val
+    assert len(alarm.locations) == 1
+    assert alarm.locations[0].uid == "123456-abcdef-98765432"
+    assert alarm.locations[0].name == "Office"
     errors = wire_check("I-W-031", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
@@ -664,10 +661,6 @@ def test_rfc9074_valarm_proximity_with_vlocation_roundtrip(
             id="duplicate-proximity",
         ),
     ],
-)
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9074-8-1: Alarm does not validate PROXIMITY cardinality or VLOCATION pairing",
 )
 def test_rfc9074_valarm_rejects_invalid_proximity_configurations(
     alarm_lines: list[str],
