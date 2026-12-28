@@ -1,5 +1,6 @@
 """Alarm information for calendar components."""
 
+from collections.abc import Sequence
 import dataclasses
 import datetime
 import logging
@@ -21,14 +22,23 @@ from .types import (
     ExtraComponent,
     ExtraProperty,
     RelatedTo,
+    RelationshipType,
 )
 from .types.cal_address import validate_no_group_scheduling_params
 from .types.data_types import DATA_TYPE
 from .types.duration import add_duration
-from .util import normalize_datetime, resolve_dst_gap, to_utc
+from .util import normalize_datetime, resolve_dst_gap, to_utc, uid_factory
 
 
-__all__ = ["Alarm", "AlarmTrigger", "Action", "Proximity", "Related"]
+__all__ = [
+    "Alarm",
+    "AlarmTrigger",
+    "Action",
+    "Proximity",
+    "Related",
+    "dismiss_alarm",
+    "snooze_alarm",
+]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -391,3 +401,133 @@ class AlarmTrigger:
 
     alarm: Alarm
     """The alarm the time was resolved from."""
+
+
+def _snooze_source_uid(alarm: Alarm) -> str | None:
+    """Return the original alarm UID referenced by RELTYPE=SNOOZE, if any."""
+    for rel in alarm.related_to:
+        if rel.reltype == RelationshipType.SNOOZE:
+            return rel.uid
+    return None
+
+
+def _find_alarm_index(alarms: Sequence[Alarm], target: Alarm) -> int:
+    """Locate `target` in `alarms` by identity first, then equality."""
+    for idx, candidate in enumerate(alarms):
+        if candidate is target:
+            return idx
+    for idx, candidate in enumerate(alarms):
+        if candidate == target:
+            return idx
+    raise ValueError("Alarm not found in alarms")
+
+
+def _require_utc(dt: datetime.datetime, name: str) -> None:
+    """Reject naive or non-UTC datetimes for RFC 9074 UTC timestamps."""
+    if dt.tzinfo != datetime.UTC:
+        raise ValueError(f"{name} must be a UTC datetime")
+
+
+def _build_snooze_alarm(
+    source: Alarm, *, source_uid: str, trigger: datetime.datetime
+) -> Alarm:
+    """Build a fresh sibling snooze VALARM referencing `source_uid`."""
+    return Alarm(
+        uid=uid_factory(),
+        action=source.action,
+        trigger=trigger,
+        description=source.description,
+        summary=source.summary,
+        attendees=list(source.attendees),
+        attach=list(source.attach),
+        related_to=[RelatedTo(uid=source_uid, reltype=RelationshipType.SNOOZE)],
+    )
+
+
+def snooze_alarm(
+    alarms: Sequence[Alarm],
+    alarm: Alarm,
+    *,
+    trigger: datetime.datetime,
+    acknowledged_at: datetime.datetime,
+) -> list[Alarm]:
+    """Return an updated alarm list after snoozing `alarm` per RFC 9074 Section 7.
+
+    Acknowledges the original alarm (assigning a `uid` if absent), removes the
+    triggered snooze alarm when re-snoozing, and appends a new sibling snooze
+    alarm linked via `RELATED-TO;RELTYPE=SNOOZE` with an absolute UTC `trigger`.
+    """
+    _require_utc(trigger, "trigger")
+    _require_utc(acknowledged_at, "acknowledged_at")
+    idx = _find_alarm_index(alarms, alarm)
+
+    if (source_uid := _snooze_source_uid(alarm)) is not None:
+        orig_idx = next(
+            (
+                i
+                for i, candidate in enumerate(alarms)
+                if i != idx and candidate.uid == source_uid
+            ),
+            None,
+        )
+        if orig_idx is None:
+            raise ValueError(
+                f"Original alarm with UID {source_uid!r} not found in alarms"
+            )
+        updated = [
+            candidate.model_copy(update={"acknowledged": acknowledged_at})
+            if i == orig_idx
+            else candidate
+            for i, candidate in enumerate(alarms)
+            if i != idx
+        ]
+        updated.append(
+            _build_snooze_alarm(
+                alarms[orig_idx], source_uid=source_uid, trigger=trigger
+            )
+        )
+        return updated
+
+    orig_uid = alarm.uid or uid_factory()
+    updated = [
+        candidate.model_copy(update={"uid": orig_uid, "acknowledged": acknowledged_at})
+        if i == idx
+        else candidate
+        for i, candidate in enumerate(alarms)
+    ]
+    updated.append(_build_snooze_alarm(alarm, source_uid=orig_uid, trigger=trigger))
+    return updated
+
+
+def dismiss_alarm(
+    alarms: Sequence[Alarm],
+    alarm: Alarm,
+    *,
+    acknowledged_at: datetime.datetime,
+    remove_snooze: bool = False,
+) -> list[Alarm]:
+    """Return an updated alarm list after dismissing `alarm` per RFC 9074 Section 7.
+
+    Sets `acknowledged` on `alarm`. When `alarm` is a snooze alarm, also updates
+    `acknowledged` on the original related alarm and either acknowledges or
+    removes the snooze alarm according to `remove_snooze`.
+    """
+    _require_utc(acknowledged_at, "acknowledged_at")
+    idx = _find_alarm_index(alarms, alarm)
+    source_uid = _snooze_source_uid(alarm)
+
+    result: list[Alarm] = []
+    for i, candidate in enumerate(alarms):
+        if i == idx:
+            if source_uid is not None and remove_snooze:
+                continue
+            result.append(
+                candidate.model_copy(update={"acknowledged": acknowledged_at})
+            )
+        elif source_uid is not None and candidate.uid == source_uid:
+            result.append(
+                candidate.model_copy(update={"acknowledged": acknowledged_at})
+            )
+        else:
+            result.append(candidate)
+    return result
