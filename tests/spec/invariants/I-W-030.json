@@ -1,0 +1,84 @@
+{
+  "id": "I-W-030",
+  "title": "RFC 9074 VALARM ACKNOWLEDGED Property",
+  "scope": "WIRE",
+  "authority": "RFC_9074",
+  "citations": [
+    {
+      "doc": "rfc9074.txt",
+      "section": "Section 6",
+      "line_start": 300,
+      "line_end": 307,
+      "verbatim_quote": "   alarmprop       =/ (\n                      ;\n                      ; the following is OPTIONAL\n                      ; but MUST NOT occur more than once\n                      ;\n                      acknowledged\n                      ;\n                      )"
+    },
+    {
+      "doc": "rfc9074.txt",
+      "section": "Section 6.1",
+      "line_start": 311,
+      "line_end": 322,
+      "verbatim_quote": "   Property Name:  ACKNOWLEDGED\n\n   Purpose:  This property specifies the UTC date and time at which the\n      corresponding alarm was last sent or acknowledged.\n\n   Value Type:  DATE-TIME\n\n   Property Parameters:  IANA and nonstandard property parameters can be\n      specified on this property.\n\n   Conformance:  This property can be specified within \"VALARM\" calendar\n      components."
+    },
+    {
+      "doc": "rfc9074.txt",
+      "section": "Section 6.1",
+      "line_start": 354,
+      "line_end": 363,
+      "verbatim_quote": "      acknowledged = \"ACKNOWLEDGED\" *acknowledgedparam \":\" datetime CRLF\n\n      acknowledgedparam  = (\n                           ;\n                           ; the following is OPTIONAL\n                           ; and MAY occur more than once\n                           ;\n                           (\";\" other-param)\n                           ;\n                           )"
+    }
+  ],
+  "statement": "ACKNOWLEDGED is allowed only on VALARM components, is optional and MUST NOT occur more than once, MUST carry a valid UTC DATE-TIME value (YYYYMMDDTHHMMSSZ without TZID), and is preserved across round-trip.",
+  "rationale": "RFC 9074 Section 6 defines ACKNOWLEDGED as a single-occurrence UTC DATE-TIME property on VALARM so clients across multiple devices can reliably compare acknowledgement timestamps against computed trigger times.",
+  "check": "wire_rfc9074_valarm_acknowledged",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valarm_acknowledged_roundtrip_vevent_and_vtodo",
+      "description": "VEVENT and VTODO VALARMs with UTC ACKNOWLEDGED (including an optional X-param) preserved across round-trip, alongside a VALARM without ACKNOWLEDGED.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-9074-6-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Meeting reminder\r\nACKNOWLEDGED;X-DEVICE=phone:20210302T151514Z\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-9074-6-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT10M\r\nDESCRIPTION:Todo reminder\r\nACKNOWLEDGED:20090604T084500Z\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-9074-6-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Meeting reminder\r\nACKNOWLEDGED;X-DEVICE=phone:20210302T151514Z\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-9074-6-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT10M\r\nDESCRIPTION:Todo reminder\r\nACKNOWLEDGED:20090604T084500Z\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "single_side_valid_acknowledged",
+      "description": "Single-side wire check with RFC 9074 Section 6.1 example ACKNOWLEDGED and explicit VALUE=DATE-TIME.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-9074-6-2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Meeting reminder\r\nACKNOWLEDGED;VALUE=DATE-TIME:20090604T084500Z\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "duplicate_acknowledged",
+      "description": "VALARM specifies ACKNOWLEDGED twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Meeting reminder\r\nACKNOWLEDGED:20210302T151514Z\r\nACKNOWLEDGED:20210302T152014Z\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "floating_acknowledged",
+      "description": "ACKNOWLEDGED omits trailing Z (floating time instead of UTC).",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Meeting reminder\r\nACKNOWLEDGED:20210302T151514\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "tzid_acknowledged",
+      "description": "ACKNOWLEDGED uses TZID parameter even with UTC-shaped value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Meeting reminder\r\nACKNOWLEDGED;TZID=America/New_York:20210302T151514Z\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "wrong_value_type_acknowledged",
+      "description": "ACKNOWLEDGED specifies VALUE=TEXT instead of DATE-TIME.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Meeting reminder\r\nACKNOWLEDGED;VALUE=TEXT:20210302T151514Z\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_calendar_date_acknowledged",
+      "description": "ACKNOWLEDGED has an impossible calendar date (Feb 30).",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Meeting reminder\r\nACKNOWLEDGED:20210230T151514Z\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "acknowledged_outside_valarm",
+      "description": "ACKNOWLEDGED placed directly on VEVENT instead of VALARM.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nACKNOWLEDGED:20210302T151514Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_acknowledged_on_roundtrip",
+      "description": "ACKNOWLEDGED on VALARM is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Meeting reminder\r\nACKNOWLEDGED:20210302T151514Z\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Meeting reminder\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

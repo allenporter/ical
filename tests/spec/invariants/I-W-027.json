@@ -1,0 +1,119 @@
+{
+  "id": "I-W-027",
+  "title": "RFC 9074 Extensible VALARM Syntax, Action Properties, and Nested Subcomponents",
+  "scope": "WIRE",
+  "authority": "RFC_9074",
+  "citations": [
+    {
+      "doc": "rfc9074.txt",
+      "section": "Section 3",
+      "line_start": 140,
+      "line_end": 162,
+      "verbatim_quote": "   alarmcext  = \"BEGIN\" \":\" \"VALARM\" CRLF\n                *alarmprop *alarm-subcomp\n                \"END\" \":\" \"VALARM\" CRLF\n\n   alarmprop  = (\n                ;\n                ; the following are REQUIRED\n                ; but MUST NOT occur more than once\n                ;\n                action / trigger /\n                ;\n                ; one set of action properties MUST be\n                ; present and MUST match the action specified\n                ; in the ACTION property\n                ;\n                actionprops /\n                ;\n                ; the following are OPTIONAL\n                ; and MAY occur more than once\n                ;\n                x-prop / iana-prop\n                ;\n                )"
+    },
+    {
+      "doc": "rfc9074.txt",
+      "section": "Section 3",
+      "line_start": 166,
+      "line_end": 228,
+      "verbatim_quote": "   audiopropext  = (\n                   ;\n                   ; 'duration' and 'repeat' are both OPTIONAL\n                   ; and MUST NOT occur more than once each,\n                   ; but if one occurs, so MUST the other\n                   ;\n                   duration / repeat /\n                   ;\n                   ; the following is OPTIONAL\n                   ; but MUST NOT occur more than once\n                   ;\n                   attach\n                   ;\n                   )\n\n   disppropext = (\n                 ;\n                 ; the following are REQUIRED\n                 ; but MUST NOT occur more than once\n                 ;\n                 description /\n                 ;\n                 ; 'duration' and 'repeat' are both OPTIONAL\n                 ; and MUST NOT occur more than once each,\n                 ; but if one occurs, so MUST the other\n                 ;\n                 duration / repeat\n                 ;\n                 )\n\n   emailpropext = (\n                  ;\n                  ; the following are all REQUIRED\n                  ; but MUST NOT occur more than once\n                  ;\n                  description / summary /\n                  ;\n                  ; the following is REQUIRED\n                  ; and MAY occur more than once\n                  ;\n                  attendee /\n                  ;\n                  ; 'duration' and 'repeat' are both OPTIONAL\n                  ; and MUST NOT occur more than once each,\n                  ; but if one occurs, so MUST the other\n                  ;\n                  duration / repeat\n                  ;\n                  ; the following is OPTIONAL\n                  ; and MAY occur more than once\n                  ;\n                  attach\n                  ;\n                  )\n\n   alarm-subcomp = (\n                   ;\n                   ; the following are OPTIONAL\n                   ; and MAY occur more than once\n                   ;\n                   x-comp / iana-comp\n                   ;\n                   )"
+    }
+  ],
+  "statement": "Every VALARM component MUST include exactly one ACTION and one TRIGGER, enforce mutual max-once DURATION and REPEAT, enforce matching action-specific properties (AUDIO max-once ATTACH and no DESCRIPTION/SUMMARY/ATTENDEE; DISPLAY required max-once DESCRIPTION and no SUMMARY/ATTENDEE/ATTACH; EMAIL required max-once DESCRIPTION/SUMMARY and at least one ATTENDEE), and preserve extension properties (*alarmprop) and nested subcomponents (*alarm-subcomp) across round-trip.",
+  "rationale": "RFC 9074 Section 3 updates RFC 5545 Section 3.6.6 to allow extension properties and nested subcomponents inside VALARM while retaining core action-specific property and DURATION/REPEAT requirements. Silently dropping nested subcomponents or accepting invalid EMAIL/AUDIO alarm structures breaks interoperability.",
+  "check": "wire_rfc9074_valarm_extensible_syntax",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "audio_display_email_and_extension_subcomp_roundtrip",
+      "description": "AUDIO (single ATTACH + DURATION/REPEAT), DISPLAY (with extension property and nested X-ALARM-META subcomponent), and EMAIL (with DESCRIPTION, SUMMARY, ATTENDEE, and multiple ATTACH) round-trip cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-9074-3-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT15M\r\nDURATION:PT5M\r\nREPEAT:2\r\nATTACH;FMTTYPE=audio/basic:ftp://example.com/pub/sounds/bell-01.aud\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT10M\r\nDESCRIPTION:Standup soon\r\nX-CUSTOM-ALARM:enabled\r\nBEGIN:X-ALARM-META\r\nX-SOURCE:mobile\r\nEND:X-ALARM-META\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nTRIGGER:-PT30M\r\nSUMMARY:Reminder\r\nDESCRIPTION:Meeting in 30 minutes\r\nATTENDEE:mailto:alice@example.com\r\nATTENDEE:mailto:bob@example.com\r\nATTACH:https://example.com/agenda.pdf\r\nATTACH:https://example.com/slides.pdf\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-9074-3-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT15M\r\nDURATION:PT5M\r\nREPEAT:2\r\nATTACH;FMTTYPE=audio/basic:ftp://example.com/pub/sounds/bell-01.aud\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT10M\r\nDESCRIPTION:Standup soon\r\nX-CUSTOM-ALARM:enabled\r\nBEGIN:X-ALARM-META\r\nX-SOURCE:mobile\r\nEND:X-ALARM-META\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nTRIGGER:-PT30M\r\nSUMMARY:Reminder\r\nDESCRIPTION:Meeting in 30 minutes\r\nATTENDEE:mailto:alice@example.com\r\nATTENDEE:mailto:bob@example.com\r\nATTACH:https://example.com/agenda.pdf\r\nATTACH:https://example.com/slides.pdf\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vtodo_valarm_with_vlocation_subcomp_roundtrip",
+      "description": "VTODO VALARM containing a nested VLOCATION subcomponent round-trips cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-9074-3-2\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Buy milk\r\nPROXIMITY:DEPART\r\nBEGIN:VLOCATION\r\nUID:123456-abcdef-98765432\r\nNAME:Office\r\nURL:geo:40.443,-79.945;u=10\r\nEND:VLOCATION\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-9074-3-2\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Buy milk\r\nPROXIMITY:DEPART\r\nBEGIN:VLOCATION\r\nUID:123456-abcdef-98765432\r\nNAME:Office\r\nURL:geo:40.443,-79.945;u=10\r\nEND:VLOCATION\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "single_side_valid_valarm",
+      "description": "Single-side wire check with minimal valid DISPLAY VALARM.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-9074-3-3\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nDESCRIPTION:Heads up\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "dropped_vlocation_subcomponent_on_roundtrip",
+      "description": "Nested VLOCATION subcomponent inside VALARM is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Buy milk\r\nPROXIMITY:DEPART\r\nBEGIN:VLOCATION\r\nUID:123456-abcdef-98765432\r\nNAME:Office\r\nURL:geo:40.443,-79.945;u=10\r\nEND:VLOCATION\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nDESCRIPTION:Buy milk\r\nPROXIMITY:DEPART\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_extension_property_on_roundtrip",
+      "description": "Extension property X-CUSTOM-ALARM on VALARM is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nDESCRIPTION:Heads up\r\nX-CUSTOM-ALARM:enabled\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nDESCRIPTION:Heads up\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "email_alarm_missing_attendee",
+      "description": "EMAIL VALARM missing required ATTENDEE property.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nTRIGGER:-PT15M\r\nSUMMARY:Reminder\r\nDESCRIPTION:Meeting soon\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "audio_alarm_duplicate_attach",
+      "description": "AUDIO VALARM specifies ATTACH twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT15M\r\nATTACH:https://example.com/a.wav\r\nATTACH:https://example.com/b.wav\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "display_alarm_missing_description",
+      "description": "DISPLAY VALARM omits required DESCRIPTION.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duration_without_repeat",
+      "description": "VALARM specifies DURATION without REPEAT.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT15M\r\nDURATION:PT5M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "missing_trigger",
+      "description": "VALARM omits required TRIGGER property.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_action",
+      "description": "VALARM specifies ACTION twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Test\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_duration",
+      "description": "VALARM specifies DURATION twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT15M\r\nDURATION:PT5M\r\nDURATION:PT10M\r\nREPEAT:2\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_repeat",
+      "description": "VALARM specifies REPEAT twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT15M\r\nDURATION:PT5M\r\nREPEAT:1\r\nREPEAT:2\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "email_alarm_missing_description",
+      "description": "EMAIL VALARM omits required DESCRIPTION.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nTRIGGER:-PT15M\r\nSUMMARY:Reminder\r\nATTENDEE:mailto:alice@example.com\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "email_alarm_missing_summary",
+      "description": "EMAIL VALARM omits required SUMMARY.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Meeting soon\r\nATTENDEE:mailto:alice@example.com\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "audio_alarm_forbidden_description",
+      "description": "AUDIO VALARM includes DESCRIPTION, which does not match audiopropext.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Not allowed on audio\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "display_alarm_forbidden_attach",
+      "description": "DISPLAY VALARM includes ATTACH, which does not match disppropext.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Heads up\r\nATTACH:https://example.com/sound.wav\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "id": "I-W-029",
+  "title": "RFC 9074 VALARM RELATED-TO Property",
+  "scope": "WIRE",
+  "authority": "RFC_9074",
+  "citations": [
+    {
+      "doc": "rfc9074.txt",
+      "section": "Section 5",
+      "line_start": 260,
+      "line_end": 276,
+      "verbatim_quote": "   This specification updates the usage of the \"RELATED-TO\" property\n   defined in Section 3.8.4.5 of [RFC5545] to enable its use with\n   \"VALARM\" components.  Specific types of relationships between\n   \"VALARM\" components can be identified by registering new values for\n   the \"RELTYPE\" property parameter defined in Section 3.2.15 of\n   [RFC5545].\n\n   The \"VALARM\" component defined in Section 3 is extended here as:\n\n   alarmprop  =/ (\n                 ;\n                 ; the following is OPTIONAL\n                 ; and MAY occur more than once\n                 ;\n                 related\n                 ;\n                 )"
+    }
+  ],
+  "statement": "Every VALARM component MAY carry zero or more RELATED-TO properties, each with a non-empty target UID value and at most one single-valued RELTYPE parameter conforming to iana-token/x-name syntax; all VALARM RELATED-TO values and RELTYPE parameters are preserved across round-trip.",
+  "rationale": "RFC 9074 Section 5 enables RELATED-TO on VALARM so alarms can reference other alarms by UID (such as RELTYPE=SNOOZE). Dropping RELATED-TO or its RELTYPE parameter breaks alarm relationship tracking.",
+  "check": "wire_rfc9074_valarm_related_to",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "valarm_multiple_related_to_roundtrip",
+      "description": "VEVENT and VTODO VALARMs with multiple RELATED-TO properties (RELTYPE=SNOOZE, omitted RELTYPE defaulting to PARENT, and X-CUSTOM) preserved across round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-9074-5-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:DE7B5C34-83FF-47FE-BE9E-FF41AE6DD097\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:20210302T152000Z\r\nDESCRIPTION:Event reminder\r\nRELATED-TO;RELTYPE=SNOOZE:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nRELATED-TO;RELTYPE=X-FOLLOWUP:11111111-2222-4333-8444-555555555555\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-9074-5-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nDESCRIPTION:Task reminder\r\nRELATED-TO:99999999-2222-4333-8444-555555555555\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-9074-5-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nUID:DE7B5C34-83FF-47FE-BE9E-FF41AE6DD097\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:20210302T152000Z\r\nDESCRIPTION:Event reminder\r\nRELATED-TO;RELTYPE=SNOOZE:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nRELATED-TO;RELTYPE=X-FOLLOWUP:11111111-2222-4333-8444-555555555555\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-9074-5-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nDESCRIPTION:Task reminder\r\nRELATED-TO;RELTYPE=PARENT:99999999-2222-4333-8444-555555555555\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "single_side_valid_related_to",
+      "description": "Single-side wire check with RELATED-TO;RELTYPE=SNOOZE on VALARM.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-9074-5-2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER;VALUE=DATE-TIME:20210302T152000Z\r\nDESCRIPTION:Event reminder\r\nRELATED-TO;RELTYPE=SNOOZE:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "empty_related_to_value",
+      "description": "RELATED-TO property has an empty value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nRELATED-TO;RELTYPE=SNOOZE:\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_reltype_parameter",
+      "description": "RELATED-TO specifies RELTYPE twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nRELATED-TO;RELTYPE=SNOOZE;RELTYPE=PARENT:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_reltype_token",
+      "description": "RELTYPE contains spaces rather than an iana-token or x-name.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nRELATED-TO;RELTYPE=\"BAD TYPE\":8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_related_to_on_roundtrip",
+      "description": "RELATED-TO on VALARM is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nRELATED-TO;RELTYPE=SNOOZE:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_reltype_param_on_roundtrip",
+      "description": "RELTYPE=SNOOZE parameter is stripped from RELATED-TO during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nRELATED-TO;RELTYPE=SNOOZE:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Event reminder\r\nRELATED-TO:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

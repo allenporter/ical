@@ -14,6 +14,7 @@ sections:
         summary: Support the extensible VALARM syntax allowing extension properties (*alarmprop) and nested subcomponents (*alarm-subcomp, such as VLOCATION, x-comp, and iana-comp) while enforcing required ACTION/TRIGGER, matching action-specific properties, and mutual DURATION/REPEAT rules.
         status: partial
         maturity: basic
+        invariants: [I-W-027]
         details: Alarm (ical/alarm.py) validates ACTION, TRIGGER, DESCRIPTION/SUMMARY for DISPLAY/EMAIL, mutual DURATION/REPEAT, and preserves unknown properties in extras, but silently drops nested *alarm-subcomp subcomponents (such as VLOCATION) on parse/serialize and does not enforce required ATTENDEE on EMAIL alarms or max-once ATTACH on AUDIO alarms.
 
   - id: "4"
@@ -23,6 +24,7 @@ sections:
         summary: Support optional single-valued UID property on VALARM components following RFC 5545 Section 3.8.4.7 and RFC 7986 Section 5.3 (globally unique, privacy-safe identifier).
         status: not_implemented
         maturity: none
+        invariants: [I-W-028]
         details: Alarm does not model a dedicated uid field; incoming UID properties fall through to Alarm.extras without cardinality validation.
 
   - id: "5"
@@ -32,6 +34,7 @@ sections:
         summary: Support optional multi-valued RELATED-TO property on VALARM components to relate alarms to other alarms by UID (e.g., RELTYPE=SNOOZE).
         status: not_implemented
         maturity: none
+        invariants: [I-W-029]
         details: Alarm does not model a dedicated related_to field; incoming RELATED-TO properties fall through to Alarm.extras without structured RelatedTo parsing.
 
   - id: "6"
@@ -42,6 +45,7 @@ sections:
         summary: Support optional single-valued ACKNOWLEDGED UTC DATE-TIME property on VALARM components indicating when the alarm was last sent or acknowledged.
         status: not_implemented
         maturity: none
+        invariants: [I-W-030]
         details: Alarm does not model a dedicated acknowledged field; incoming ACKNOWLEDGED properties fall through to Alarm.extras without UTC DATE-TIME parsing or max-once validation.
 
   - id: "7"
@@ -52,7 +56,8 @@ sections:
         summary: Support alarm snoozing semantics (setting ACKNOWLEDGED on the original alarm, creating a sibling snooze VALARM with RELATED-TO;RELTYPE=SNOOZE referencing the original alarm UID, and updating/dismissing on trigger).
         status: not_implemented
         maturity: none
-        details: RelationshipType preserves RELTYPE=SNOOZE as an extensible string, but Alarm does not model uid, related_to, or acknowledged, and no snooze workflow API exists.
+        invariants: [I-W-032]
+        details: RelationshipType preserves RELTYPE=SNOOZE as an extensible string, but Alarm does not model uid, related_to, or acknowledged, and no snooze workflow API exists. Note that I-W-032 covers the wire structure of snooze VALARM sibling linkage; full promotion also requires snooze workflow semantics.
 
   - id: "8"
     covers: ["8.1"]
@@ -62,4 +67,5 @@ sections:
         summary: Support optional single-valued PROXIMITY property (ARRIVE, DEPART, CONNECT, DISCONNECT, iana-token, x-name) and nested VLOCATION subcomponents (allowed only when PROXIMITY is present, and required for ARRIVE/DEPART locations).
         status: not_implemented
         maturity: none
+        invariants: [I-W-031]
         details: Alarm does not model proximity or nested VLOCATION subcomponents.
