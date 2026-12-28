@@ -727,8 +727,10 @@
             'dtstamp': '2007-03-13T12:34:32Z',
             'related_to': list([
               dict({
+                'gap': None,
                 'reltype': 'PARENT',
                 'uid': '20070313T123432Z-456553@example.com',
+                'value_type': None,
               }),
             ]),
             'status': 'NEEDS-ACTION',
@@ -763,8 +765,10 @@
             'dtstamp': '2007-03-13T12:34:32Z',
             'related_to': list([
               dict({
+                'gap': None,
                 'reltype': 'PARENT',
                 'uid': '20070313T123432Z-456553@example.com',
+                'value_type': None,
               }),
             ]),
             'status': 'NEEDS-ACTION',
