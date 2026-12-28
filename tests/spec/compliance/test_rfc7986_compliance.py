@@ -541,10 +541,47 @@ def test_rfc7986_label_preserved_on_non_conference_typed_property(
 ) -> None:
     """RFC 7986 §6.4: Clients MUST expect and preserve LABEL on properties beyond CONFERENCE."""
     ics_before = wrap_vevent(
-        ["URL;LABEL=Agenda:https://example.com/agenda"],
+        ['URL;LABEL="Agenda, Part 1":https://example.com/agenda'],
         uid="11111111-2222-4333-8444-555555555555",
         dtstamp="20250501T080000Z",
     )
     _, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-017", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-017")
+@pytest.mark.parametrize(
+    "prop_line",
+    [
+        pytest.param(
+            "URL;LABEL=Agenda;LABEL=Notes:https://example.com/agenda",
+            id="typed-prop-duplicate-label",
+        ),
+        pytest.param(
+            "URL;LABEL=Agenda,Notes:https://example.com/agenda",
+            id="typed-prop-multi-value-label",
+        ),
+        pytest.param(
+            "X-LINK;LABEL=First;LABEL=Second:https://example.com/notes",
+            id="extra-prop-duplicate-label",
+        ),
+        pytest.param(
+            "X-LINK;LABEL=First,Second:https://example.com/notes",
+            id="extra-prop-multi-value-label",
+        ),
+    ],
+)
+def test_rfc7986_label_invalid_cardinality_rejected(
+    prop_line: str,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 7986 §6.4: Duplicate or multi-valued LABEL on any property violates I-W-017 and is rejected."""
+    ics = wrap_vevent(
+        [prop_line],
+        uid="11111111-2222-4333-8444-555555555555",
+        dtstamp="20250501T080000Z",
+    )
+    assert wire_check("I-W-017", ics_after=ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)

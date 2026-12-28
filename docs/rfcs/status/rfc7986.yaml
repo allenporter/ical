@@ -99,4 +99,4 @@ sections:
         status: implemented
         maturity: basic
         invariants: [I-W-017]
-        details: LABEL is modeled on Conference, preserved on ExtraProperty, and preserved across non-CONFERENCE typed properties on ComponentModel; duplicate LABEL parameters on a single property line are not yet rejected.
+        details: LABEL is modeled on Conference, preserved on ExtraProperty and non-CONFERENCE typed properties on ComponentModel, and rejects duplicate or multi-valued LABEL parameters on a single property line; maturity remains basic until sibling I-W-017 requirement REQ-7986-4-1 is promoted together.
