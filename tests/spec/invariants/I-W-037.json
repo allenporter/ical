@@ -1,0 +1,58 @@
+{
+  "id": "I-W-037",
+  "title": "RFC 9253 CONCEPT Property Syntax and Round-Trip",
+  "scope": "WIRE",
+  "authority": "RFC_9253",
+  "citations": [
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 8.1",
+      "line_start": 476,
+      "line_end": 487,
+      "verbatim_quote": "Property name:  CONCEPT\n\n   Purpose:  This property defines the formal categories for a calendar\n      component.\n\n   Value type:  URI\n\n   Property Parameters:  IANA and non-standard parameters can be\n      specified on this property.\n\n   Conformance:  This property can be specified zero or more times in\n      any iCalendar component."
+    },
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 8.1",
+      "line_start": 510,
+      "line_end": 513,
+      "verbatim_quote": "concept        =  \"CONCEPT\" conceptparam \":\"\n                              uri CRLF\n\n        conceptparam = *(\";\" other-param)"
+    }
+  ],
+  "statement": "Every CONCEPT property carries a valid URI value (and if VALUE is specified, it MUST be single-valued URI); multiple CONCEPT properties may appear on any component and are preserved on round-trip.",
+  "rationale": "RFC 9253 Section 8.1 defines CONCEPT as a formal URI-typed categorization property distinct from free-text CATEGORIES.",
+  "check": "wire_rfc9253_concept",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "multiple_concepts_across_components_roundtrip",
+      "description": "VCALENDAR, VEVENT, and VTODO with multiple CONCEPT URIs round-trip cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nCONCEPT:https://example.com/calendars/work\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCONCEPT:https://example.com/event-types/arts/music\r\nCONCEPT:https://example.com/event-types/live\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nCONCEPT;VALUE=URI:https://example.com/tasks/ops\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nCONCEPT:https://example.com/calendars/work\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCONCEPT:https://example.com/event-types/arts/music\r\nCONCEPT:https://example.com/event-types/live\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nCONCEPT:https://example.com/tasks/ops\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vjournal_urn_concept_with_x_param",
+      "description": "VJOURNAL with a URN CONCEPT URI and non-standard parameter round-trips cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nUID:jour-1\r\nDTSTAMP:20250501T080000Z\r\nCONCEPT;X-SOURCE=taxonomy:urn:example:topic:engineering\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nUID:jour-1\r\nDTSTAMP:20250501T080000Z\r\nCONCEPT;X-SOURCE=taxonomy:urn:example:topic:engineering\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "non_uri_concept_value",
+      "description": "CONCEPT carries plain text instead of a URI.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCONCEPT:just-a-tag\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "wrong_value_type_on_concept",
+      "description": "CONCEPT specifies VALUE=TEXT instead of URI.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCONCEPT;VALUE=TEXT:https://example.com/event-types/music\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_concept_on_roundtrip",
+      "description": "CONCEPT property is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCONCEPT:https://example.com/event-types/arts/music\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

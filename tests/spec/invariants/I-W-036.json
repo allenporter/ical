@@ -1,0 +1,69 @@
+{
+  "id": "I-W-036",
+  "title": "RFC 9253 RELATED-TO GAP Parameter and VALUE=URI Extension",
+  "scope": "WIRE",
+  "authority": "RFC_9253",
+  "citations": [
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 6.2",
+      "line_start": 414,
+      "line_end": 424,
+      "verbatim_quote": "Format Definition:  This parameter is defined by the following\n      notation, where dur-value is defined in Section 3.3.6 of\n      [RFC5545]. :\n\n        gapparam      = \"GAP\" \"=\" dur-value\n\n   Description:  This parameter MAY be specified on the RELATED-TO\n      property and defines the duration of time between the predecessor\n      and successor in an interval.  When positive, it defines the lag\n      time between a task and its logical successor.  When negative, it\n      defines the lead time."
+    },
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 9.1",
+      "line_start": 729,
+      "line_end": 742,
+      "verbatim_quote": "related    = \"RELATED-TO\" relparam \":\"\n                                  ( text / ; for VALUE=UID\n                                    uri /  ; for VALUE=URI\n                                    text ) ; for VALUE=TEXT or default\n                       CRLF\n\n          relparam   = ; the elements herein may appear in any order,\n                       ; and the order is not significant.\n                       [\";\" \"VALUE\" \"=\" (\"UID\" /\n                                         \"URI\" /\n                                         \"TEXT\")]\n                       [\";\" reltypeparam]\n                       [\";\" gapparam]\n                       *(\";\" other-param)"
+    }
+  ],
+  "statement": "Every RELATED-TO property may carry at most one GAP parameter whose value is a valid signed RFC 5545 dur-value (positive lag or negative lead), and non-hierarchical RELATED-TO properties may specify VALUE=URI with a valid URI; GAP, VALUE=URI, and RELTYPE values are preserved on round-trip.",
+  "rationale": "RFC 9253 Sections 6.2 and 9.1 extend RELATED-TO with lead/lag GAP durations for temporal scheduling links and VALUE=URI references to external calendar entities.",
+  "check": "wire_rfc9253_related_to_gap_and_uri",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "positive_lag_and_negative_lead_gap_roundtrip",
+      "description": "Temporal RELATED-TO entries with positive lag (P1D) and negative lead (-PT2H) GAP durations round-trip across VTODO and VEVENT.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-carpet\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=FINISHTOSTART;GAP=P1D:todo-paint\r\nRELATED-TO;RELTYPE=STARTTOSTART;GAP=-PT2H:todo-electrical\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-carpet\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=FINISHTOSTART;GAP=P1D:todo-paint\r\nRELATED-TO;RELTYPE=STARTTOSTART;GAP=-PT2H:todo-electrical\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "value_uri_with_gap_and_non_hierarchical_reltype",
+      "description": "RELATED-TO with VALUE=URI, RELTYPE=FINISHTOSTART, and GAP=+P2D normalizes cleanly to GAP=P2D.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nRELATED-TO;VALUE=URI;RELTYPE=FINISHTOSTART;GAP=+P2D:https://example.com/cal/task-1.ics\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nRELATED-TO;VALUE=URI;RELTYPE=FINISHTOSTART;GAP=P2D:https://example.com/cal/task-1.ics\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "malformed_gap_duration",
+      "description": "GAP parameter value is not a valid RFC 5545 dur-value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=FINISHTOSTART;GAP=1DAY:todo-2\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_gap_parameter",
+      "description": "GAP parameter appears twice on a single RELATED-TO property.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=FINISHTOSTART;GAP=P1D;GAP=P2D:todo-2\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_gap_on_roundtrip",
+      "description": "GAP parameter is lost during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=FINISHTOSTART;GAP=P1D:todo-2\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=FINISHTOSTART:todo-2\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_value_uri_on_roundtrip",
+      "description": "VALUE=URI parameter on RELATED-TO is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;VALUE=URI;RELTYPE=DEPENDS-ON:https://example.com/task-2.ics\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;RELTYPE=DEPENDS-ON:https://example.com/task-2.ics\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_uri_for_value_uri",
+      "description": "RELATED-TO with VALUE=URI carries a non-URI value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nRELATED-TO;VALUE=URI;RELTYPE=DEPENDS-ON:not-a-uri\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

@@ -1,9 +1,11 @@
-"""Live RFC 9253 compliance tests for `I-W-021`.
+"""Live RFC 9253 compliance tests for `I-W-021` and `I-W-036`-`I-W-039`.
 
 Exercises `ical` parsing and serialization (with `EncodeOptions(crlf=True)`)
-across `VEVENT`, `VTODO`, and `VJOURNAL` for RFC 9253 §4 temporal `RELTYPE`
-values, §5 additional `RELTYPE` values, and §9.1 hierarchical `VALUE=UID`
-constraints.
+across `VEVENT`, `VTODO`, and `VJOURNAL` for RFC 9253 §4/§5/§9.1 `RELATED-TO`
+extensions (`RELTYPE`, `VALUE=URI`, `GAP`), §8.1 `CONCEPT`, §8.3 `REFID`, and
+§1.4/§2/§6.1/§7/§8.2 `LINK`, pairing passing controls with narrow
+`xfail(strict=True)` burndowns for documented `not_implemented` gaps in
+`docs/rfcs/status/rfc9253.yaml`.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from ical.journal import Journal
 from ical.todo import Todo
 from ical.types.relation import RelatedTo, RelationshipType
 
-from .builders import wrap_component, wrap_vevent
+from .builders import wrap_component, wrap_vcalendar, wrap_vevent
 from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
 
 
@@ -248,6 +250,292 @@ def test_rfc9253_hierarchical_reltype_accepts_explicit_value_uid(
     cal, ics_after = ics_roundtrip(ics_before)
     assert len(cal.todos[0].related_to) == 1
     assert cal.todos[0].related_to[0].reltype == expected_reltype
-
     errors = wire_check("I-W-021", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
+
+
+# ---------------------------------------------------------------------------
+# I-W-036: RFC 9253 §6.2 & §9.1 (RELATED-TO GAP and VALUE=URI)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.spec_invariant("I-W-036")
+@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
+def test_rfc9253_related_to_without_gap_roundtrip_control(
+    component_kind: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """Passing control: temporal RELATED-TO without GAP/URI round-trips cleanly through ical."""
+    ics_before = _component_ics(
+        component_kind, "RELATED-TO;RELTYPE=FINISHTOSTART:todo-2"
+    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-036", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-036")
+@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
+@pytest.mark.parametrize(
+    "gap_line",
+    [
+        pytest.param("RELATED-TO;RELTYPE=FINISHTOSTART;GAP=P1D:todo-2", id="lag-p1d"),
+        pytest.param(
+            "RELATED-TO;RELTYPE=FINISHTOSTART;GAP=+P2D:todo-2", id="lag-plus-p2d"
+        ),
+        pytest.param(
+            "RELATED-TO;RELTYPE=STARTTOSTART;GAP=-PT2H:todo-2", id="lead-minus-pt2h"
+        ),
+    ],
+)
+@pytest.mark.xfail(
+    strict=True,
+    reason="REQ-9253-6.2-1: RelatedTo silently drops GAP parameter on round-trip",
+)
+def test_rfc9253_related_to_gap_roundtrip(
+    component_kind: str,
+    gap_line: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9253 §6.2: RELATED-TO GAP duration round-trips cleanly across components."""
+    ics_before = _component_ics(component_kind, gap_line)
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-036", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-036")
+@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
+@pytest.mark.xfail(
+    strict=True,
+    reason="REQ-9253-9.1-2: RelatedTo does not support VALUE=URI on non-hierarchical RELTYPE yet",
+)
+def test_rfc9253_related_to_value_uri_roundtrip(
+    component_kind: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9253 §9.1: Non-hierarchical RELATED-TO with VALUE=URI round-trips cleanly."""
+    ics_before = _component_ics(
+        component_kind,
+        "RELATED-TO;VALUE=URI;RELTYPE=FINISHTOSTART:https://example.com/task-1.ics",
+    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-036", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-036")
+@pytest.mark.xfail(
+    strict=True,
+    reason="REQ-9253-6.2-1: RelatedTo does not validate GAP duration syntax yet",
+)
+def test_rfc9253_related_to_rejects_malformed_gap(wire_check: WireCheckFn) -> None:
+    """RFC 9253 §6.2: Malformed GAP dur-value MUST raise CalendarParseError."""
+    bad_ics = _component_ics(
+        "VTODO",
+        "RELATED-TO;RELTYPE=FINISHTOSTART;GAP=1DAY:todo-2",
+    )
+    assert wire_check("I-W-036", ics_after=bad_ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(bad_ics)
+
+
+# ---------------------------------------------------------------------------
+# I-W-037: RFC 9253 §8.1 (CONCEPT Property)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.spec_invariant("I-W-037")
+@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
+def test_rfc9253_concept_valid_roundtrip_control(
+    component_kind: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """Passing control: valid CONCEPT URIs round-trip through ical without loss."""
+    ics_before = _component_ics(
+        component_kind,
+        "CONCEPT:https://example.com/event-types/arts/music",
+    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-037", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-037")
+@pytest.mark.parametrize(
+    "bad_line",
+    [
+        pytest.param("CONCEPT:not-a-uri", id="non-uri"),
+        pytest.param(
+            "CONCEPT;VALUE=TEXT:https://example.com/event-types/music",
+            id="wrong-value-type",
+        ),
+    ],
+)
+@pytest.mark.xfail(
+    strict=True,
+    reason="REQ-9253-8.1-1: CONCEPT is not modeled as a typed URI property yet",
+)
+def test_rfc9253_concept_rejects_invalid_wire(
+    bad_line: str,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9253 §8.1: Invalid CONCEPT value or VALUE type MUST raise CalendarParseError."""
+    bad_ics = _component_ics("VEVENT", bad_line)
+    assert wire_check("I-W-037", ics_after=bad_ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(bad_ics)
+
+
+# ---------------------------------------------------------------------------
+# I-W-038: RFC 9253 §8.3 (REFID Property)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.spec_invariant("I-W-038")
+@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
+def test_rfc9253_refid_valid_roundtrip_control(
+    component_kind: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """Passing control: valid REFID values round-trip through ical without loss."""
+    ics_before = _component_ics(component_kind, "REFID:itinerary-2025-05-01")
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-038", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-038")
+@pytest.mark.parametrize(
+    "bad_line",
+    [
+        pytest.param("REFID:", id="empty-value"),
+        pytest.param(
+            "REFID;VALUE=URI:https://example.com/itinerary", id="wrong-value-type"
+        ),
+    ],
+)
+@pytest.mark.xfail(
+    strict=True,
+    reason="REQ-9253-8.3-1: REFID is not modeled or validated yet",
+)
+def test_rfc9253_refid_rejects_invalid_wire(
+    bad_line: str,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9253 §8.3: Empty REFID or non-TEXT VALUE type MUST raise CalendarParseError."""
+    bad_ics = _component_ics("VEVENT", bad_line)
+    assert wire_check("I-W-038", ics_after=bad_ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(bad_ics)
+
+
+# ---------------------------------------------------------------------------
+# I-W-039: RFC 9253 §1.4, §2, §6.1, §7, §8.2 (LINK Property)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.spec_invariant("I-W-039")
+@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
+def test_rfc9253_link_valid_roundtrip_control(
+    component_kind: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """Passing control: valid LINK round-trips through ical without becoming ATTACH."""
+    ics_before = _component_ics(
+        component_kind,
+        "LINK;LINKREL=SOURCE;LABEL=Venue;VALUE=URI:https://example.com/events",
+    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-039", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-039")
+def test_rfc9253_link_rich_variants_roundtrip_control(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """Passing control: LINK VALUE=UID, XML-REFERENCE, FMTTYPE/LANGUAGE, URI LINKREL, and ATTACH coexistence."""
+    ics_before = wrap_vcalendar(
+        [],
+        extra=(
+            "LINK;LINKREL=alternate;VALUE=URI:https://example.com/calendar.html\r\n"
+            "BEGIN:VEVENT\r\n"
+            "UID:evt-target\r\n"
+            "DTSTAMP:20250501T080000Z\r\n"
+            "DTSTART:20250501T090000Z\r\n"
+            "DTEND:20250501T100000Z\r\n"
+            "ATTACH:https://example.com/agenda.pdf\r\n"
+            "LINK;LINKREL=SOURCE;LABEL=Venue;FMTTYPE=text/html;LANGUAGE=en;VALUE=URI:https://example.com/events\r\n"
+            'LINK;LINKREL="https://example.com/linkrel/cost";VALUE=XML-REFERENCE:https://example.com/doc.xml#xpointer(//Cost)\r\n'
+            "END:VEVENT\r\n"
+            "BEGIN:VTODO\r\n"
+            "UID:todo-1\r\n"
+            "DTSTAMP:20250501T080000Z\r\n"
+            "LINK;LINKREL=related;VALUE=UID:evt-target\r\n"
+            "END:VTODO\r\n"
+        ),
+    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-039", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-039")
+@pytest.mark.parametrize(
+    "bad_link",
+    [
+        pytest.param(
+            "LINK;VALUE=URI:https://example.com/events",
+            id="missing-linkrel",
+        ),
+        pytest.param(
+            "LINK;LINKREL=SOURCE:https://example.com/events",
+            id="missing-value-param",
+        ),
+        pytest.param(
+            "LINK;LINKREL=SOURCE;VALUE=TEXT:plain-text",
+            id="invalid-value-text",
+        ),
+        pytest.param(
+            'LINK;LINKREL="bad linkrel!";VALUE=URI:https://example.com/events',
+            id="invalid-linkrel",
+        ),
+        pytest.param(
+            "LINK;LINKREL=SOURCE;FMTTYPE=not-a-mime;VALUE=URI:https://example.com/events",
+            id="invalid-fmttype",
+        ),
+        pytest.param(
+            "LINK;LINKREL=describedby;VALUE=XML-REFERENCE:https://example.com/doc.xml",
+            id="xml-reference-missing-fragment",
+        ),
+        pytest.param(
+            "LINK;LINKREL=related;VALUE=UID:nonexistent-uid",
+            id="dangling-uid",
+        ),
+        pytest.param(
+            "LINK;LINKREL=related;VALUE=UID:evt-9253-1",
+            id="self-uid",
+        ),
+    ],
+)
+@pytest.mark.xfail(
+    strict=True,
+    reason="REQ-9253-1.4-1 / 2-1 / 6.1-1 / 7-1 / 8.2-1: LINK is not modeled or validated yet",
+)
+def test_rfc9253_link_rejects_invalid_wire(
+    bad_link: str,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9253 §2/§6.1/§8.2: Invalid LINK properties MUST raise CalendarParseError."""
+    ics = _component_ics("VEVENT", bad_link)
+    assert wire_check("I-W-039", ics_after=ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)

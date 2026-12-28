@@ -1,0 +1,125 @@
+{
+  "id": "I-W-039",
+  "title": "RFC 9253 LINK Property, LINKREL, VALUE Types, and Non-ATTACH Separation",
+  "scope": "WIRE",
+  "authority": "RFC_9253",
+  "citations": [
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 1.4",
+      "line_start": 199,
+      "line_end": 199,
+      "verbatim_quote": "The LINK property MUST NOT be treated as just another attachment."
+    },
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 2",
+      "line_start": 237,
+      "line_end": 239,
+      "verbatim_quote": "UID:  This allows for linking within a single collection of calendar\n      components, and the value MUST refer to another component within\n      the same collection."
+    },
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 6.1",
+      "line_start": 388,
+      "line_end": 395,
+      "verbatim_quote": "linkrelparam = \"LINKREL\" \"=\"\n                      (DQUOTE uri DQUOTE\n                     / iana-token)   ; Other IANA registered type\n\n   Description:  This parameter MUST be specified on all LINK properties\n      and define the type of reference.  This allows programs consuming\n      this data to automatically scan for references they support.\n      There is no default relation type."
+    },
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 7",
+      "line_start": 463,
+      "line_end": 468,
+      "verbatim_quote": "UID:  VALUE=UID indicates that the associated value is the UID for a\n      component.\n\n   XML-REFERENCE:  VALUE=XML-REFERENCE indicates that the associated\n      value references an associated XML artifact and is a URI with an\n      XPointer anchor value."
+    },
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 8.2",
+      "line_start": 527,
+      "line_end": 532,
+      "verbatim_quote": "Value type:  URI, UID, or XML-REFERENCE\n\n   Property Parameters:  The VALUE parameter is required.  Non-standard,\n      link relation type, format type, label, and language parameters\n      can also be specified on this property.  The LABEL parameter is\n      defined in [RFC7986]."
+    }
+  ],
+  "statement": "Every LINK property MUST specify a single VALUE parameter (URI, UID, or XML-REFERENCE) and a single LINKREL parameter (iana-token or URI), at most one FMTTYPE, LABEL, and LANGUAGE parameter, a valid URI for VALUE=URI, a URI with fragment for VALUE=XML-REFERENCE, and a UID referencing another component in the same VCALENDAR for VALUE=UID; on round-trip LINK properties MUST be preserved as LINK with their parameters and MUST NOT be converted into ATTACH.",
+  "rationale": "RFC 9253 Sections 1.4, 2, 6.1, 7, and 8.2 define LINK as a typed RFC 8288 relationship property distinct from ATTACH, requiring explicit VALUE and LINKREL parameters and in-collection UID targets.",
+  "check": "wire_rfc9253_link",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "link_uri_xml_reference_and_uid_roundtrip",
+      "description": "LINK properties with VALUE=URI, VALUE=XML-REFERENCE, and VALUE=UID (pointing to another component in the same VCALENDAR) round-trip cleanly with LINKREL, FMTTYPE, LABEL, and LANGUAGE.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-target\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nLINK;LINKREL=SOURCE;LABEL=Venue;FMTTYPE=text/html;LANGUAGE=en;VALUE=URI:https://example.com/events\r\nLINK;LINKREL=\"https://example.com/linkrel/cost\";VALUE=XML-REFERENCE:https://example.com/doc.xml#xpointer(//Cost)\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nLINK;LINKREL=related;VALUE=UID:evt-target\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-target\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nLINK;LINKREL=SOURCE;LABEL=Venue;FMTTYPE=text/html;LANGUAGE=en;VALUE=URI:https://example.com/events\r\nLINK;LINKREL=\"https://example.com/linkrel/cost\";VALUE=XML-REFERENCE:https://example.com/doc.xml#xpointer(//Cost)\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nLINK;LINKREL=related;VALUE=UID:evt-target\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "link_coexisting_with_attach_and_vjournal",
+      "description": "LINK coexisting with a separate ATTACH property on VJOURNAL and VCALENDAR round-trips cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nLINK;LINKREL=alternate;VALUE=URI:https://example.com/calendar.html\r\nBEGIN:VJOURNAL\r\nUID:jour-1\r\nDTSTAMP:20250501T080000Z\r\nATTACH:https://example.com/agenda.pdf\r\nLINK;LINKREL=describedby;VALUE=URI:https://example.com/notes\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nLINK;LINKREL=alternate;VALUE=URI:https://example.com/calendar.html\r\nBEGIN:VJOURNAL\r\nUID:jour-1\r\nDTSTAMP:20250501T080000Z\r\nATTACH:https://example.com/agenda.pdf\r\nLINK;LINKREL=describedby;VALUE=URI:https://example.com/notes\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "link_missing_value_parameter",
+      "description": "LINK omits the required VALUE parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nLINK;LINKREL=SOURCE:https://example.com/events\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "link_missing_linkrel_parameter",
+      "description": "LINK omits the required LINKREL parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nLINK;VALUE=URI:https://example.com/events\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "link_invalid_value_type",
+      "description": "LINK specifies unsupported VALUE=TEXT.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nLINK;LINKREL=SOURCE;VALUE=TEXT:plain-text\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "link_invalid_linkrel_token",
+      "description": "LINK specifies a malformed LINKREL that is neither an iana-token nor a URI.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nLINK;LINKREL=\"bad linkrel!\";VALUE=URI:https://example.com/events\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "link_value_uri_invalid_uri",
+      "description": "LINK with VALUE=URI carries a non-URI value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nLINK;LINKREL=SOURCE;VALUE=URI:not-a-uri\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "link_xml_reference_missing_fragment",
+      "description": "LINK with VALUE=XML-REFERENCE omits the XPointer fragment anchor.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nLINK;LINKREL=describedby;VALUE=XML-REFERENCE:https://example.com/doc.xml\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "link_uid_dangling_target",
+      "description": "LINK with VALUE=UID references a UID that does not exist in the VCALENDAR collection.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nLINK;LINKREL=related;VALUE=UID:missing-uid\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "link_uid_self_reference",
+      "description": "LINK with VALUE=UID points to its own component UID rather than another component.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nLINK;LINKREL=related;VALUE=UID:todo-1\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "link_uid_cross_vcalendar_collection",
+      "description": "LINK with VALUE=UID references a UID from a different VCALENDAR collection.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nLINK;LINKREL=related;VALUE=UID:evt-other-cal\r\nEND:VTODO\r\nEND:VCALENDAR\r\nBEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-other-cal\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "link_invalid_fmttype",
+      "description": "LINK carries a malformed FMTTYPE that is not a valid MIME type/subtype.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nLINK;LINKREL=SOURCE;FMTTYPE=not-a-mime;VALUE=URI:https://example.com/events\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "link_dropped_on_roundtrip",
+      "description": "LINK property is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nLINK;LINKREL=SOURCE;VALUE=URI:https://example.com/events\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "link_duplicated_as_attach_on_roundtrip",
+      "description": "LINK property is also emitted as ATTACH during round-trip, violating RFC 9253 Section 1.4 MUST NOT.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nLINK;LINKREL=SOURCE;VALUE=URI:https://example.com/events\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nLINK;LINKREL=SOURCE;VALUE=URI:https://example.com/events\r\nATTACH:https://example.com/events\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
