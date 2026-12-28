@@ -25,11 +25,13 @@ AVAILABLE_DOCS = {
     "rfc5546.txt": RFC_DIR / "rfc5546.txt.gz",
     "rfc6868.txt": RFC_DIR / "rfc6868.txt.gz",
     "rfc7529.txt": RFC_DIR / "rfc7529.txt.gz",
+    "rfc7953.txt": RFC_DIR / "rfc7953.txt.gz",
     "rfc7986.txt": RFC_DIR / "rfc7986.txt.gz",
     "rfc8536.txt": RFC_DIR / "rfc8536.txt.gz",
     "rfc8607.txt": RFC_DIR / "rfc8607.txt.gz",
     "rfc8984.txt": RFC_DIR / "rfc8984.txt.gz",
     "rfc9073.txt": RFC_DIR / "rfc9073.txt.gz",
+    "rfc9074.txt": RFC_DIR / "rfc9074.txt.gz",
     "rfc9253.txt": RFC_DIR / "rfc9253.txt.gz",
     "draft-ietf-calext-jscalendar-icalendar.txt": RFC_DIR
     / "draft-ietf-calext-jscalendar-icalendar.txt.gz",
@@ -67,6 +69,7 @@ class AuthorityLevel(StrEnum):
     RFC_7529 = (
         "RFC_7529"  # Hard requirement in RFC 7529 (non-Gregorian recurrence rules)
     )
+    RFC_7953 = "RFC_7953"  # Hard requirement in RFC 7953 (calendar availability)
     RFC_7986 = "RFC_7986"  # Hard requirement in RFC 7986 (new iCalendar properties)
     RFC_8536 = "RFC_8536"  # Hard requirement in RFC 8536 (TZif format)
     RFC_8607 = "RFC_8607"  # CalDAV managed attachments iCalendar syntax (RFC 8607)
@@ -74,6 +77,7 @@ class AuthorityLevel(StrEnum):
         "RFC_8984_CALEXT"  # Formal model in RFC 8984 / jscalendar-icalendar
     )
     RFC_9073 = "RFC_9073"  # Hard requirement in RFC 9073 (event publishing extensions)
+    RFC_9074 = "RFC_9074"  # Hard requirement in RFC 9074 (VALARM extensions)
     RFC_9253 = "RFC_9253"  # Hard requirement in RFC 9253 (iCalendar relationships)
     STORE_POLICY = (
         "STORE_POLICY"  # Abstract store design contract (where RFCs are silent)

@@ -19,6 +19,11 @@
   local_txt_gz: tests/spec/rfcs/rfc7529.txt.gz
   title: Non-Gregorian Recurrence Rules in the Internet Calendaring and Scheduling Core Object Specification (iCalendar)
 
+- rfc: "RFC 7953"
+  file: rfc7953.yaml
+  local_txt_gz: tests/spec/rfcs/rfc7953.txt.gz
+  title: Calendar Availability
+
 - rfc: "RFC 7986"
   file: rfc7986.yaml
   local_txt_gz: tests/spec/rfcs/rfc7986.txt.gz
@@ -43,6 +48,11 @@
   file: rfc9073.yaml
   local_txt_gz: tests/spec/rfcs/rfc9073.txt.gz
   title: Event Publishing Extensions to iCalendar
+
+- rfc: "RFC 9074"
+  file: rfc9074.yaml
+  local_txt_gz: tests/spec/rfcs/rfc9074.txt.gz
+  title: '"VALARM" Extensions for iCalendar'
 
 - rfc: "RFC 9253"
   file: rfc9253.yaml

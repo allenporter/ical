@@ -1,0 +1,51 @@
+---
+rfc: "RFC 7953"
+title: Calendar Availability
+
+non_applicable_sections:
+  - id: "2"
+    reason: Boilerplate BCP 14 / RFC 2119 key words and XML namespace prefix conventions.
+  - id: "7.1"
+    reason: CalDAV server requirements overview (RFC 4791 / RFC 6638), outside the scope of a local iCalendar parser/store library.
+  - id: "7.2.1"
+    reason: CalDAV HTTP OPTIONS DAV response header advertisement ("calendar-availability"), outside the scope of a local iCalendar parser/store library.
+  - id: "7.2.2"
+    reason: CalDAV CALDAV:time-range XML query evaluation rules (RFC 4791), outside the scope of a local iCalendar parser/store library.
+  - id: "7.2.3"
+    reason: CalDAV CALDAV:free-busy-query REPORT server aggregation rules (RFC 4791), outside the scope of a local iCalendar parser/store library.
+  - id: "7.2.4"
+    reason: CalDAV CALDAV:calendar-availability WebDAV property definition (RFC 4791), outside the scope of a local iCalendar parser/store library.
+  - id: "7.2.5"
+    reason: CalDAV calendar-auto-schedule server iTIP free-busy request handling (RFC 6638), outside the scope of a local iCalendar parser/store library.
+  - id: "8"
+    reason: CalDAV server complexity limits and multi-user access-control/authorization policy, outside the scope of a local iCalendar parser/store library.
+
+sections:
+  - id: "3.1"
+    covers: ["3.2"]
+    title: VAVAILABILITY Component and BUSYTYPE Property
+    requirements:
+      - id: REQ-7953-3.1-1
+        summary: Parse, validate, and serialize VAVAILABILITY components and nested AVAILABLE subcomponents, enforcing required DTSTAMP/UID (plus DTSTART on AVAILABLE), mutually exclusive DTEND/DURATION (with DTEND >= DTSTART and DURATION forbidden when DTSTART is absent on VAVAILABILITY), BUSYTYPE (default BUSY-UNAVAILABLE), UTC or TZID-qualified DATE-TIME values for DTSTART/DTEND, and matching VTIMEZONE components for referenced TZIDs.
+        status: not_implemented
+        maturity: none
+        details: VAVAILABILITY and AVAILABLE are not modeled as dedicated components; incoming VAVAILABILITY components are currently treated as unsupported/unknown components.
+
+  - id: "4"
+    covers: ["5"]
+    title: Combining VAVAILABILITY Components and Calculating Free-Busy Time
+    requirements:
+      - id: REQ-7953-4-1
+        summary: Evaluate combined VAVAILABILITY components in PRIORITY order (0/omitted lowest, 9..1 ascending) with BUSY > BUSY-UNAVAILABLE > BUSY-TENTATIVE tie-breaking and carve out recurring AVAILABLE subcomponent windows when calculating free-busy time.
+        status: not_implemented
+        maturity: none
+        details: No availability combination or free-busy calculation engine is implemented.
+
+  - id: "9"
+    title: Privacy Considerations
+    requirements:
+      - id: REQ-7953-9-1
+        summary: Ensure VFREEBUSY data generated from VAVAILABILITY components MUST NOT include non-free-busy user properties such as SUMMARY, LOCATION, or DESCRIPTION.
+        status: not_implemented
+        maturity: none
+        details: VFREEBUSY generation from VAVAILABILITY is not yet implemented; multi-user access control and sharing-UI stripping requirements in this section are deployment-level concerns outside library scope.
