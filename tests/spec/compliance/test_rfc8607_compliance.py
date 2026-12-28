@@ -15,6 +15,7 @@ from ical.alarm import Action, Alarm
 from ical.calendar import Calendar
 from ical.calendar_stream import EncodeOptions, IcsCalendarStream
 from ical.event import Event
+from ical.exceptions import CalendarParseError
 from ical.journal import Journal
 from ical.todo import Todo
 from ical.types.attachment import Attachment
@@ -85,6 +86,17 @@ def _component_ics(component_kind: str, attach_line: str) -> str:
     )
 
 
+def _component_attach(cal: Calendar, component_kind: str) -> list[Attachment]:
+    """Return the parsed `attach` list for the target component in `cal`."""
+    if component_kind == "VEVENT":
+        return cal.events[0].attach
+    if component_kind == "VTODO":
+        return cal.todos[0].attach
+    if component_kind == "VJOURNAL":
+        return cal.journal[0].attach
+    return cal.events[0].alarm[0].attach
+
+
 def _roundtrip(ics: str) -> tuple[Calendar, str]:
     cal = IcsCalendarStream.calendar_from_ics(ics)
     return cal, IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
@@ -119,10 +131,13 @@ def test_rfc8607_unmanaged_attach_roundtrip_control(
 
 @pytest.mark.spec_invariant("I-W-026")
 def test_rfc8607_python_constructed_attach_control() -> None:
-    """Passing control: Python-constructed Attachments across VEVENT, VTODO, VJOURNAL, VALARM pass I-W-026."""
-    uri_attach = Attachment(
+    """Passing control: Python-constructed managed Attachments serialize valid wire under I-W-026."""
+    managed_attach = Attachment(
         uri=Uri("https://attachments.example.com/agenda.html"),
-        FMTTYPE="text/html",
+        fmttype="text/html",
+        filename="agenda.html",
+        size=5368709120,
+        managed_id="aUNhbGVuZGFy",
     )
     cal = Calendar(
         events=[
@@ -131,21 +146,21 @@ def test_rfc8607_python_constructed_attach_control() -> None:
                 summary="Review",
                 start=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
                 end=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
-                attach=[uri_attach],
-                alarms=[
+                attach=[managed_attach],
+                alarm=[
                     Alarm(
                         action=Action.EMAIL,
                         trigger=datetime.timedelta(minutes=-15),
                         summary="Reminder",
                         description="See attached",
                         attendees=[CalAddress(uri="mailto:user@example.com")],
-                        attach=[uri_attach],
+                        attach=[managed_attach],
                     )
                 ],
             )
         ],
-        todos=[Todo(uid="todo-py-8607-1", summary="Read", attach=[uri_attach])],
-        journal=[Journal(uid="jour-py-8607-1", summary="Log", attach=[uri_attach])],
+        todos=[Todo(uid="todo-py-8607-1", summary="Read", attach=[managed_attach])],
+        journal=[Journal(uid="jour-py-8607-1", summary="Log", attach=[managed_attach])],
     )
     ics_after = IcsCalendarStream.calendar_to_ics(cal, options=_CRLF)
     errors = run_wire_check(_INV_ATTACH_PARAMS, WirePair(ics_after=ics_after))
@@ -153,32 +168,37 @@ def test_rfc8607_python_constructed_attach_control() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-026")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 8607 §4.2: Attachment does not model FILENAME yet, so FILENAME is dropped on round-trip",
-)
 @pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL", "VALARM"])
 @pytest.mark.parametrize(
-    "attach_line",
+    ("attach_line", "expected_filename"),
     [
         pytest.param(
             "ATTACH;FILENAME=agenda.html:https://attachments.example.com/rt452S",
+            "agenda.html",
             id="ascii-filename",
         ),
         pytest.param(
             'ATTACH;FILENAME="meeting notes, Q1.pdf":https://attachments.example.com/q1.pdf',
+            "meeting notes, Q1.pdf",
             id="quoted-filename",
         ),
         pytest.param(
             'ATTACH;FILENAME="Fødselsdag_40.pdf":https://attachments.example.com/bday.pdf',
+            "Fødselsdag_40.pdf",
             id="unicode-filename",
         ),
     ],
 )
-def test_rfc8607_filename_roundtrip(component_kind: str, attach_line: str) -> None:
+def test_rfc8607_filename_roundtrip(
+    component_kind: str, attach_line: str, expected_filename: str
+) -> None:
     """RFC 8607 §4.2: FILENAME parameter on ATTACH MUST survive round-trip."""
     ics_before = _component_ics(component_kind, attach_line)
-    _, ics_after = _roundtrip(ics_before)
+    cal, ics_after = _roundtrip(ics_before)
+    attachments = _component_attach(cal, component_kind)
+    assert len(attachments) == 1
+    assert attachments[0].filename == expected_filename
+
     errors = run_wire_check(
         _INV_ATTACH_PARAMS, WirePair(ics_before=ics_before, ics_after=ics_after)
     )
@@ -186,28 +206,32 @@ def test_rfc8607_filename_roundtrip(component_kind: str, attach_line: str) -> No
 
 
 @pytest.mark.spec_invariant("I-W-026")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 8607 §4.1: Attachment does not model SIZE yet, so SIZE is dropped on round-trip",
-)
 @pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL", "VALARM"])
 @pytest.mark.parametrize(
-    "attach_line",
+    ("attach_line", "expected_size"),
     [
         pytest.param(
             "ATTACH;SIZE=1234:https://attachments.example.com/abcd.txt",
+            1234,
             id="small-size",
         ),
         pytest.param(
             "ATTACH;SIZE=5368709120:https://attachments.example.com/large.bin",
+            5368709120,
             id="extended-64bit-size",
         ),
     ],
 )
-def test_rfc8607_size_roundtrip(component_kind: str, attach_line: str) -> None:
+def test_rfc8607_size_roundtrip(
+    component_kind: str, attach_line: str, expected_size: int
+) -> None:
     """RFC 8607 §4.1: SIZE parameter on ATTACH (including > 2^31-1) MUST survive round-trip."""
     ics_before = _component_ics(component_kind, attach_line)
-    _, ics_after = _roundtrip(ics_before)
+    cal, ics_after = _roundtrip(ics_before)
+    attachments = _component_attach(cal, component_kind)
+    assert len(attachments) == 1
+    assert attachments[0].size == expected_size
+
     errors = run_wire_check(
         _INV_ATTACH_PARAMS, WirePair(ics_before=ics_before, ics_after=ics_after)
     )
@@ -215,30 +239,88 @@ def test_rfc8607_size_roundtrip(component_kind: str, attach_line: str) -> None:
 
 
 @pytest.mark.spec_invariant("I-W-026")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 8607 §4.3: Attachment does not model MANAGED-ID yet, so MANAGED-ID is dropped on round-trip",
-)
 @pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL", "VALARM"])
 @pytest.mark.parametrize(
-    "attach_line",
+    ("attach_line", "expected_managed_id"),
     [
         pytest.param(
             "ATTACH;MANAGED-ID=aUNhbGVuZGFy:https://attachments.example.com/abcd.txt",
+            "aUNhbGVuZGFy",
             id="managed-id-only",
         ),
         pytest.param(
             "ATTACH;MANAGED-ID=97S;FMTTYPE=text/html;SIZE=59;FILENAME=agenda.html:"
             "https://cal.example.com/attach/64/34X22R",
+            "97S",
             id="full-managed-attach",
         ),
     ],
 )
-def test_rfc8607_managed_id_roundtrip(component_kind: str, attach_line: str) -> None:
+def test_rfc8607_managed_id_roundtrip(
+    component_kind: str, attach_line: str, expected_managed_id: str
+) -> None:
     """RFC 8607 §4.3: MANAGED-ID (and combined RFC 8607 parameters) on ATTACH MUST survive round-trip."""
     ics_before = _component_ics(component_kind, attach_line)
-    _, ics_after = _roundtrip(ics_before)
+    cal, ics_after = _roundtrip(ics_before)
+    attachments = _component_attach(cal, component_kind)
+    assert len(attachments) == 1
+    assert attachments[0].managed_id == expected_managed_id
+
     errors = run_wire_check(
         _INV_ATTACH_PARAMS, WirePair(ics_before=ics_before, ics_after=ics_after)
     )
     assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-026")
+@pytest.mark.parametrize(
+    "attach_line",
+    [
+        pytest.param(
+            "ATTACH;SIZE=0:https://attachments.example.com/empty.txt",
+            id="size-zero",
+        ),
+        pytest.param(
+            "ATTACH;SIZE=-5:https://attachments.example.com/neg.txt",
+            id="size-negative",
+        ),
+        pytest.param(
+            "ATTACH;SIZE=12kb:https://attachments.example.com/non-numeric.txt",
+            id="size-non-numeric",
+        ),
+        pytest.param(
+            "ATTACH;SIZE=0123:https://attachments.example.com/leading-zero.txt",
+            id="size-leading-zero",
+        ),
+        pytest.param(
+            'ATTACH;FILENAME="":https://attachments.example.com/empty-name.pdf',
+            id="empty-filename",
+        ),
+        pytest.param(
+            'ATTACH;MANAGED-ID="":https://attachments.example.com/empty-id.pdf',
+            id="empty-managed-id",
+        ),
+        pytest.param(
+            "ATTACH;FILENAME=a.pdf;FILENAME=b.pdf:https://attachments.example.com/dup.pdf",
+            id="duplicate-filename",
+        ),
+        pytest.param(
+            "ATTACH;SIZE=10;SIZE=20:https://attachments.example.com/dup.pdf",
+            id="duplicate-size",
+        ),
+        pytest.param(
+            "ATTACH;MANAGED-ID=id1;MANAGED-ID=id2:https://attachments.example.com/dup.pdf",
+            id="duplicate-managed-id",
+        ),
+        pytest.param(
+            "ATTACH;VALUE=BINARY;ENCODING=BASE64;MANAGED-ID=abc:SGVsbG8=",
+            id="managed-id-inline-binary",
+        ),
+    ],
+)
+def test_rfc8607_invalid_attach_params_rejected(attach_line: str) -> None:
+    """RFC 8607 §§4.1-4.3: Invalid SIZE, FILENAME, or MANAGED-ID parameters violate I-W-026 and are rejected."""
+    ics = _component_ics("VEVENT", attach_line)
+    assert run_wire_check(_INV_ATTACH_PARAMS, WirePair(ics_after=ics))
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
