@@ -1,4 +1,21 @@
-"""Calendar availability components (RFC 7953 §3.1 and §3.2)."""
+"""Calendar availability components (RFC 7953).
+
+Unlike events (which mark individual occupied appointments), an ``Availability``
+component (``VAVAILABILITY``) describes when a user is generally available or
+unavailable for scheduling—for example, regular working hours, office hours, or
+a vacation block.
+
+An ``Availability`` covers an optional time range (or all time when ``dtstart``
+and ``dtend``/``duration`` are omitted). Within that range, time is treated as
+busy by default according to ``busytype`` (``BUSY-UNAVAILABLE`` unless set
+otherwise). Nested ``Available`` (``AVAILABLE``) subcomponents carve out the
+free time slots within that range, and can repeat using standard recurrence
+rules (such as Monday-Friday, 9am-5pm).
+
+Multiple ``Availability`` components can exist on a calendar with different
+``priority`` values so a higher-priority schedule (such as a holiday or travel
+week) overrides a lower-priority baseline schedule.
+"""
 
 from __future__ import annotations
 
