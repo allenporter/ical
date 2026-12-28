@@ -15,6 +15,7 @@ from .duration_dst import DURATION_DST_CHECKS
 from .rfc5545_props import RFC5545_PROPS_CHECKS
 from .rfc7529 import RFC7529_CHECKS
 from .rfc7986 import RFC7986_CHECKS
+from .rfc8607 import RFC8607_CHECKS
 from .rfc9253 import RFC9253_CHECKS
 from .schema import InvariantExample, InvariantScope, SpecInvariant
 from .timespan import ALGEBRAIC_CHECKS, ALGEBRAIC_INVARIANTS
@@ -28,6 +29,7 @@ ALL_WIRE_CHECKS = {
     **RFC5545_PROPS_CHECKS,
     **RFC7529_CHECKS,
     **RFC7986_CHECKS,
+    **RFC8607_CHECKS,
     **RFC9253_CHECKS,
     **TZIF_CHECKS,
 }
