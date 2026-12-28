@@ -1,0 +1,73 @@
+{
+  "id": "I-W-034",
+  "title": "RFC 7953 VAVAILABILITY Priority Combination and Free-Busy Evaluation",
+  "scope": "WIRE",
+  "authority": "RFC_7953",
+  "citations": [
+    {
+      "doc": "rfc7953.txt",
+      "section": "Section 4",
+      "line_start": 581,
+      "line_end": 599,
+      "verbatim_quote": "   When combining \"VAVAILABILITY\" components, an absence of a \"PRIORITY\"\n   property or a value of 0 implies the lowest level of priority.  When\n   two or more VAVAILABILITY components overlap, and they have the same\n   PRIORITY value, the overlapping busy time type is determined by the\n   following order: BUSY > BUSY-UNAVAILABLE > BUSY-TENTATIVE.  That is,\n   if one component has a BUSYTYPE set to BUSY and the other has\n   BUSYTYPE set to BUSY-UNAVAILABLE, then the effective busy time type\n   over the time range that they overlap would be BUSY.  It is up to the\n   creator of such components to ensure that combining them produces a\n   consistent and expected result.\n\n   To calculate the available time, order the intersecting\n   \"VAVAILABILITY\" components by priority (the lowest to highest\n   \"PRIORITY\" values are 0, 9, 8, 7, 6, 5, 4, 3, 2, 1).\n\n   Step through the resulting list of \"VAVAILABILITY\" components.  For\n   each, the time range covered by the \"VAVAILABILITY\" component is set\n   to busy and then portions of it defined by the \"AVAILABLE\" components\n   in the \"VAVAILABILITY\" component are set to free."
+    },
+    {
+      "doc": "rfc7953.txt",
+      "section": "Section 5",
+      "line_start": 654,
+      "line_end": 680,
+      "verbatim_quote": "   When one or more \"VAVAILABILITY\" components are present and intersect\n   the time range for the free-busy request, first the available time is\n   calculated, as outlined in Section 4.  Once that is done, regular\n   \"VEVENT\" and \"VFREEBUSY\" components can be \"overlaid\" in the usual\n   way to block out time.\n\n   An example procedure for this is as follows:\n\n   1.  Initially mark the entire period of the free-busy request as\n       free.\n\n   2.  For each \"VAVAILABILITY\" component ordered by PRIORITY (lowest to\n       highest):\n\n       A.  Determine if the \"VAVAILABILITY\" intersects the time range of\n           the free-busy request.  If not, ignore it.\n\n       B.  Determine if the \"VAVAILABILITY\" is completely overridden by\n           a higher priority component.  If so, ignore it.\n\n       C.  For the time period covered by the \"VAVAILABILITY\" component,\n           mark time in the free-busy request result set as busy, using\n           the busy time type derived from the \"BUSYTYPE\" property in\n           the \"VAVAILABILITY\" component.\n\n       D.  Append the \"VAVAILABILITY\" component to a list of components\n           for further processing in step 3, if it has not been ignored."
+    }
+  ],
+  "statement": "Evaluating VAVAILABILITY components over a UTC VFREEBUSY query window MUST apply them in PRIORITY order (0/omitted lowest, 9..1 ascending) with BUSY > BUSY-UNAVAILABLE > BUSY-TENTATIVE tie-breaking, carve out AVAILABLE windows, overlay VEVENT busy periods, and emit non-conflicting UTC FREEBUSY periods clipped to [DTSTART, DTEND].",
+  "rationale": "RFC 7953 Sections 4 and 5 specify deterministic priority ordering, busy-type tie-breaking, AVAILABLE carving, and VEVENT overlay semantics when generating VFREEBUSY results.",
+  "check": "wire_rfc7953_freebusy_evaluation",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "availability_carved_and_vevent_overlaid",
+      "description": "Default BUSY-UNAVAILABLE VAVAILABILITY with 08:00-18:00 AVAILABLE window and 12:00-14:00 VEVENT produces exact busy segments.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-base\r\nDTSTAMP:20250501T000000Z\r\nBEGIN:AVAILABLE\r\nUID:av-work\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T080000Z\r\nDTEND:20250501T180000Z\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nBEGIN:VEVENT\r\nUID:evt-lunch\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T120000Z\r\nDURATION:PT2H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-1\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T000000Z\r\nDTEND:20250502T000000Z\r\nFREEBUSY;FBTYPE=BUSY-UNAVAILABLE:20250501T000000Z/20250501T080000Z,20250501T180000Z/20250502T000000Z\r\nFREEBUSY;FBTYPE=BUSY:20250501T120000Z/PT2H\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "priority_override_and_equal_priority_tiebreak",
+      "description": "Priority 1 overrides priority 0; equal priority BUSY beats BUSY-TENTATIVE.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-low\r\nDTSTAMP:20250501T000000Z\r\nPRIORITY:0\r\nBUSYTYPE:BUSY-TENTATIVE\r\nEND:VAVAILABILITY\r\nBEGIN:VAVAILABILITY\r\nUID:va-high-a\r\nDTSTAMP:20250501T000000Z\r\nPRIORITY:1\r\nBUSYTYPE:BUSY-TENTATIVE\r\nDTSTART:20250501T100000Z\r\nDTEND:20250501T140000Z\r\nEND:VAVAILABILITY\r\nBEGIN:VAVAILABILITY\r\nUID:va-high-b\r\nDTSTAMP:20250501T000000Z\r\nPRIORITY:1\r\nBUSYTYPE:BUSY\r\nDTSTART:20250501T120000Z\r\nDTEND:20250501T140000Z\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-2\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T080000Z\r\nDTEND:20250501T160000Z\r\nFREEBUSY;FBTYPE=BUSY-TENTATIVE:20250501T080000Z/20250501T120000Z,20250501T140000Z/20250501T160000Z\r\nFREEBUSY;FBTYPE=BUSY:20250501T120000Z/20250501T140000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "missing_vfreebusy_component",
+      "description": "Output calendar contains no VFREEBUSY component.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "missing_query_window_dtend",
+      "description": "VFREEBUSY omits DTEND query window.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-1\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T000000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_freebusy_period_token",
+      "description": "FREEBUSY contains a malformed period token.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-1\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T000000Z\r\nDTEND:20250502T000000Z\r\nFREEBUSY;FBTYPE=BUSY:not-a-period\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "freebusy_period_outside_query_window",
+      "description": "FREEBUSY period extends beyond VFREEBUSY DTEND.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-1\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T080000Z\r\nDTEND:20250501T180000Z\r\nFREEBUSY;FBTYPE=BUSY:20250501T170000Z/20250501T190000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "conflicting_overlapping_fbtypes",
+      "description": "Two overlapping FREEBUSY periods report conflicting FBTYPEs.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-1\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T080000Z\r\nDTEND:20250501T180000Z\r\nFREEBUSY;FBTYPE=BUSY:20250501T100000Z/20250501T120000Z\r\nFREEBUSY;FBTYPE=BUSY-UNAVAILABLE:20250501T110000Z/20250501T130000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "wrong_evaluation_ignores_available_window",
+      "description": "Evaluated VFREEBUSY fails to carve out the AVAILABLE window.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-base\r\nDTSTAMP:20250501T000000Z\r\nBEGIN:AVAILABLE\r\nUID:av-work\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T080000Z\r\nDTEND:20250501T180000Z\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-1\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T000000Z\r\nDTEND:20250502T000000Z\r\nFREEBUSY;FBTYPE=BUSY-UNAVAILABLE:20250501T000000Z/20250502T000000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

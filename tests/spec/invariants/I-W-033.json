@@ -1,0 +1,167 @@
+{
+  "id": "I-W-033",
+  "title": "RFC 7953 VAVAILABILITY, AVAILABLE, and BUSYTYPE Wire Syntax",
+  "scope": "WIRE",
+  "authority": "RFC_7953",
+  "citations": [
+    {
+      "doc": "rfc7953.txt",
+      "section": "Section 3.1",
+      "line_start": 238,
+      "line_end": 275,
+      "verbatim_quote": "   availabilityc  = \"BEGIN\" \":\" \"VAVAILABILITY\" CRLF\n                   availabilityprop *availablec\n                   \"END\" \":\" \"VAVAILABILITY\" CRLF\n\n   availabilityprop  = *(\n                    ;\n                    ; the following are REQUIRED\n                    ; but MUST NOT occur more than once\n                    ;\n                    dtstamp / uid\n                    ;\n                    ; the following are OPTIONAL\n                    ; but MUST NOT occur more than once\n                    ;\n                    busytype / class / created / description /\n                    dtstart / last-mod / location / organizer /\n                    priority /seq / summary / url /\n                    ;\n                    ; Either 'dtend' or 'duration' MAY appear\n                    ; in an 'availableprop', but 'dtend' and\n                    ; 'duration' MUST NOT occur in the same\n                    ; 'availabilityprop'.\n                    ; 'duration' MUST NOT be present if\n                    ; 'dtstart' is not present\n                    ;\n                    dtend / duration /\n                    ;\n                    ; the following are OPTIONAL\n                    ; and MAY occur more than once\n                    ;\n                    categories / comment / contact /\n                    x-prop / iana-prop\n                    ;\n                    )\n\n   availablec  = \"BEGIN\" \":\" \"AVAILABLE\" CRLF\n                availableprop\n                \"END\" \":\" \"AVAILABLE\" CRLF"
+    },
+    {
+      "doc": "rfc7953.txt",
+      "section": "Section 3.1",
+      "line_start": 292,
+      "line_end": 318,
+      "verbatim_quote": "   availableprop  = *(\n                 ;\n                 ; the following are REQUIRED\n                 ; but MUST NOT occur more than once\n                 ;\n                 dtstamp / dtstart / uid /\n                 ;\n                 ; Either 'dtend' or 'duration' MAY appear in\n                 ; an 'availableprop', but 'dtend' and\n                 ; 'duration' MUST NOT occur in the same\n                 ; 'availableprop'.\n                 ;\n                 dtend / duration /\n                 ;\n                 ; the following are OPTIONAL\n                 ; but MUST NOT occur more than once\n                 ;\n                 created / description / last-mod /\n                 location / recurid / rrule / summary /\n                 ;\n                 ; the following are OPTIONAL\n                 ; and MAY occur more than once\n                 ;\n                 categories / comment / contact / exdate /\n                 rdate / x-prop / iana-prop\n                 ;\n                 )"
+    },
+    {
+      "doc": "rfc7953.txt",
+      "section": "Section 3.1",
+      "line_start": 349,
+      "line_end": 357,
+      "verbatim_quote": "      If specified, the \"DTSTART\" and \"DTEND\" properties in\n      \"VAVAILABILITY\" components and \"AVAILABLE\" subcomponents MUST be\n      \"DATE-TIME\" values specified as either the date with UTC time or\n      the date with local time and a time zone reference.\n\n      The iCalendar object containing the \"VAVAILABILITY\" component MUST\n      contain appropriate \"VTIMEZONE\" components corresponding to each\n      unique \"TZID\" parameter value used in any DATE-TIME properties in\n      all components, unless [RFC7809] is in effect."
+    },
+    {
+      "doc": "rfc7953.txt",
+      "section": "Section 3.2",
+      "line_start": 531,
+      "line_end": 550,
+      "verbatim_quote": "   Conformance:  This property can be specified within \"VAVAILABILITY\"\n      calendar components.\n\n   Format Definition:  This property is defined by the following\n      notation:\n\n   busytype      = \"BUSYTYPE\" busytypeparam \":\" busytypevalue CRLF\n\n   busytypeparam = *(\";\" other-param)\n\n   busytypevalue = \"BUSY\" / \"BUSY-UNAVAILABLE\" /\n                   \"BUSY-TENTATIVE\" / iana-token / x-name\n                  ; Default is \"BUSY-UNAVAILABLE\".\n\n   Description:  This property is used to specify the default busy time\n      type.  The values correspond to those used by the \"FBTYPE\"\n      parameter used on a \"FREEBUSY\" property, with the exception that\n      the \"FREE\" value is not used in this property.  If not specified\n      on a component that allows this property, the default is \"BUSY-\n      UNAVAILABLE\"."
+    }
+  ],
+  "statement": "VAVAILABILITY MUST be a direct child of VCALENDAR with required max-once DTSTAMP and UID, optional BUSYTYPE (not FREE), mutually exclusive DTEND/DURATION (with DURATION forbidden when DTSTART is absent), and UTC or TZID-qualified DATE-TIME DTSTART/DTEND (DTEND >= DTSTART) backed by matching VTIMEZONEs; AVAILABLE MUST be a direct child of VAVAILABILITY with required DTSTAMP/DTSTART/UID and mutually exclusive DTEND/DURATION; and VAVAILABILITY/AVAILABLE/BUSYTYPE survive round-trip.",
+  "rationale": "RFC 7953 Section 3.1 and Section 3.2 define VAVAILABILITY, AVAILABLE, and BUSYTYPE with strict nesting, required properties, UTC/TZID DATE-TIME rules, and mutual DTEND/DURATION exclusions.",
+  "check": "wire_rfc7953_vavailability_syntax",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "vavailability_with_vtimezone_and_available_roundtrip",
+      "description": "Bounded VAVAILABILITY with BUSYTYPE:BUSY, VTIMEZONE, and recurring AVAILABLE subcomponent round-trips cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/Montreal\r\nBEGIN:STANDARD\r\nDTSTART:20071104T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VAVAILABILITY\r\nUID:84D0F948-7FC6-4C1D-BBF3-BA9827B424B5\r\nDTSTAMP:20111005T133225Z\r\nBUSYTYPE:BUSY\r\nDTSTART;TZID=America/Montreal:20111002T000000\r\nDTEND;TZID=America/Montreal:20111202T000000\r\nBEGIN:AVAILABLE\r\nUID:7B33093A-7F98-4EED-B381-A5652530F04D\r\nDTSTAMP:20111005T133225Z\r\nSUMMARY:Monday to Friday 9-5\r\nDTSTART;TZID=America/Montreal:20111002T090000\r\nDTEND;TZID=America/Montreal:20111002T170000\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/Montreal\r\nBEGIN:STANDARD\r\nDTSTART:20071104T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VAVAILABILITY\r\nUID:84D0F948-7FC6-4C1D-BBF3-BA9827B424B5\r\nDTSTAMP:20111005T133225Z\r\nBUSYTYPE:BUSY\r\nDTSTART;TZID=America/Montreal:20111002T000000\r\nDTEND;TZID=America/Montreal:20111202T000000\r\nBEGIN:AVAILABLE\r\nUID:7B33093A-7F98-4EED-B381-A5652530F04D\r\nDTSTAMP:20111005T133225Z\r\nSUMMARY:Monday to Friday 9-5\r\nDTSTART;TZID=America/Montreal:20111002T090000\r\nDTEND;TZID=America/Montreal:20111002T170000\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unbounded_utc_vavailability_with_duration_available",
+      "description": "Unbounded VAVAILABILITY (no DTSTART/DTEND, default BUSY-UNAVAILABLE) with UTC AVAILABLE using DURATION.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:0428C7D2-688E-4D2E-AC52-CD112E2469DF\r\nDTSTAMP:20111005T133225Z\r\nBEGIN:AVAILABLE\r\nUID:34EDA59B-6BB1-4E94-A66C-64999089C0AF\r\nDTSTAMP:20111005T133225Z\r\nDTSTART:20111002T130000Z\r\nDURATION:PT8H\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "busytype_outside_vavailability",
+      "description": "BUSYTYPE placed on VEVENT instead of VAVAILABILITY.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBUSYTYPE:BUSY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_nested_inside_vevent",
+      "description": "VAVAILABILITY nested inside VEVENT instead of directly under VCALENDAR.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nEND:VAVAILABILITY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_missing_uid",
+      "description": "VAVAILABILITY omits required UID.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nDTSTAMP:20250501T080000Z\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_duplicate_busytype",
+      "description": "VAVAILABILITY specifies BUSYTYPE twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBUSYTYPE:BUSY\r\nBUSYTYPE:BUSY-TENTATIVE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_busytype_free_forbidden",
+      "description": "BUSYTYPE:FREE is forbidden per RFC 7953 Section 3.2.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBUSYTYPE:FREE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_both_dtend_and_duration",
+      "description": "VAVAILABILITY specifies both DTEND and DURATION.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T170000Z\r\nDURATION:PT8H\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_duration_without_dtstart",
+      "description": "VAVAILABILITY specifies DURATION without DTSTART.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDURATION:PT8H\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_dtend_before_dtstart",
+      "description": "VAVAILABILITY DTEND is earlier than DTSTART.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T170000Z\r\nDTEND:20250501T090000Z\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_floating_dtstart",
+      "description": "VAVAILABILITY DTSTART uses floating local time without UTC Z or TZID.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_date_only_dtstart",
+      "description": "VAVAILABILITY DTSTART uses VALUE=DATE instead of DATE-TIME.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART;VALUE=DATE:20250501\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_tzid_with_utc_z",
+      "description": "VAVAILABILITY DTSTART combines TZID with UTC Z.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART;TZID=America/Montreal:20250501T090000Z\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_missing_vtimezone_for_tzid",
+      "description": "VAVAILABILITY references TZID without a matching VTIMEZONE component.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART;TZID=America/Montreal:20250501T090000\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_invalid_utc_calendar_date",
+      "description": "VAVAILABILITY DTSTART has impossible UTC date Feb 30.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250230T090000Z\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_invalid_local_calendar_date",
+      "description": "VAVAILABILITY DTSTART has impossible TZID local date Feb 30.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/Montreal\r\nBEGIN:STANDARD\r\nDTSTART:20071104T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART;TZID=America/Montreal:20250230T090000\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vavailability_malformed_dtstart",
+      "description": "VAVAILABILITY DTSTART is not a valid DATE-TIME string.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:not-a-date\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "available_outside_vavailability",
+      "description": "AVAILABLE placed directly under VCALENDAR instead of VAVAILABILITY.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nEND:AVAILABLE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "available_missing_dtstart",
+      "description": "AVAILABLE omits required DTSTART.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "available_duplicate_summary",
+      "description": "AVAILABLE specifies SUMMARY twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nSUMMARY:A\r\nSUMMARY:B\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "available_both_dtend_and_duration",
+      "description": "AVAILABLE specifies both DTEND and DURATION.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T170000Z\r\nDURATION:PT8H\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "available_dtend_before_dtstart",
+      "description": "AVAILABLE DTEND is earlier than DTSTART.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T170000Z\r\nDTEND:20250501T090000Z\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_vavailability_on_roundtrip",
+      "description": "VAVAILABILITY is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_available_on_roundtrip",
+      "description": "Nested AVAILABLE subcomponent is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
