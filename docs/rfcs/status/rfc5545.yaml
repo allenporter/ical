@@ -165,8 +165,9 @@ sections:
         summary: Support RELTYPE parameter (PARENT, CHILD, SIBLING, and extensible tokens) on RELATED-TO.
         status: implemented
         maturity: production_grade
-        invariants:
-          - I-W-002
+        cross_rfc_invariants:
+          - id: I-W-021
+            rationale: Verifies RELTYPE default PARENT, CHILD, SIBLING, single-occurrence parameter, and extensible iana-token/x-name round-trip on RELATED-TO (extending RFC 5545 Section 3.2.15); the invariant's primary citations are RFC 9253 Sections 4, 5, and 9.1.
 
   - id: "3.2.19"
     title: Time Zone Identifier
