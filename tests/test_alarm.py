@@ -15,7 +15,14 @@ from ical.compat import enable_compat_mode
 from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.location import Location
-from ical.types import RelatedTo, RelationshipType
+from ical.types import (
+    Attachment,
+    CalAddress,
+    ExtraComponent,
+    ExtraProperty,
+    RelatedTo,
+    RelationshipType,
+)
 
 
 def test_todo() -> None:
@@ -390,15 +397,129 @@ def test_email_required_fields() -> None:
             summary="Email summary",
         )
 
+    # Missing attendees
+    with pytest.raises(
+        CalendarParseError, match="Attendee value is required for action EMAIL"
+    ):
+        Alarm(
+            action="EMAIL",
+            trigger=datetime.timedelta(minutes=-5),
+            description="Email description",
+            summary="Email summary",
+        )
+
     alarm = Alarm(
-        action="DISPLAY",
+        action="EMAIL",
         trigger=datetime.timedelta(minutes=-5),
         description="Email description",
         summary="Email summary",
+        attendees=[CalAddress(uri="mailto:user@example.com")],
     )
-    assert alarm.action == "DISPLAY"
+    assert alarm.action == "EMAIL"
     assert alarm.summary == "Email summary"
     assert alarm.description == "Email description"
+    assert len(alarm.attendees) == 1
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        pytest.param(
+            {"action": "AUDIO", "description": "Not allowed"},
+            "Description is not allowed",
+            id="audio-description",
+        ),
+        pytest.param(
+            {"action": "AUDIO", "summary": "Not allowed"},
+            "Summary is not allowed",
+            id="audio-summary",
+        ),
+        pytest.param(
+            {"action": "AUDIO", "attendees": [CalAddress(uri="mailto:a@b.com")]},
+            "Attendee is not allowed",
+            id="audio-attendee",
+        ),
+        pytest.param(
+            {
+                "action": "AUDIO",
+                "attach": [
+                    Attachment(uri="https://example.com/a.wav"),
+                    Attachment(uri="https://example.com/b.wav"),
+                ],
+            },
+            "At most one attach",
+            id="audio-multiple-attach",
+        ),
+        pytest.param(
+            {"action": "DISPLAY", "description": "Hi", "summary": "Not allowed"},
+            "Summary is not allowed",
+            id="display-summary",
+        ),
+        pytest.param(
+            {
+                "action": "DISPLAY",
+                "description": "Hi",
+                "attendees": [CalAddress(uri="mailto:a@b.com")],
+            },
+            "Attendee is not allowed",
+            id="display-attendee",
+        ),
+        pytest.param(
+            {
+                "action": "DISPLAY",
+                "description": "Hi",
+                "attach": [Attachment(uri="https://example.com/a.wav")],
+            },
+            "Attach is not allowed",
+            id="display-attach",
+        ),
+    ],
+)
+def test_alarm_mismatched_action_properties_rejected(
+    kwargs: dict[str, Any],
+    match: str,
+) -> None:
+    """Test RFC 9074 §3 rejects mismatched action-specific properties."""
+    with pytest.raises(CalendarParseError, match=match):
+        Alarm(trigger=datetime.timedelta(minutes=-5), **kwargs)
+
+
+def test_alarm_extra_components_roundtrip() -> None:
+    """Test nested extension subcomponents (*alarm-subcomp) round-trip cleanly."""
+    cal = Calendar(
+        events=[
+            Event(
+                uid="evt-alarm-subcomp",
+                summary="Meeting",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                alarm=[
+                    Alarm(
+                        action="DISPLAY",
+                        description="Reminder",
+                        trigger=datetime.timedelta(minutes=-15),
+                        extra_components=[
+                            ExtraComponent(
+                                name="x-alarm-meta",
+                                properties=[
+                                    ExtraProperty(name="x-source", value="mobile")
+                                ],
+                            )
+                        ],
+                    )
+                ],
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "BEGIN:X-ALARM-META" in ics
+    parsed = IcsCalendarStream.calendar_from_ics(ics)
+    alarm = parsed.events[0].alarm[0]
+    assert len(alarm.extra_components) == 1
+    assert alarm.extra_components[0].name == "x-alarm-meta"
+    assert alarm.extra_components[0].properties == [
+        ExtraProperty(name="x-source", value="mobile")
+    ]
 
 
 def test_absolute_trigger_emits_value_datetime() -> None:

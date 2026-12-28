@@ -12,10 +12,10 @@ sections:
     requirements:
       - id: REQ-9074-3-1
         summary: Support the extensible VALARM syntax allowing extension properties (*alarmprop) and nested subcomponents (*alarm-subcomp, such as VLOCATION, x-comp, and iana-comp) while enforcing required ACTION/TRIGGER, matching action-specific properties, and mutual DURATION/REPEAT rules.
-        status: partial
-        maturity: basic
+        status: implemented
+        maturity: production_grade
         invariants: [I-W-027]
-        details: Alarm (ical/alarm.py) validates ACTION, TRIGGER, DESCRIPTION/SUMMARY for DISPLAY/EMAIL, mutual DURATION/REPEAT, and preserves unknown properties in extras, but silently drops nested *alarm-subcomp subcomponents (such as VLOCATION) on parse/serialize and does not enforce required ATTENDEE on EMAIL alarms or max-once ATTACH on AUDIO alarms.
+        details: Alarm (ical/alarm.py) validates ACTION, TRIGGER, mutual DURATION/REPEAT, matching action-specific properties (AUDIO max-once ATTACH and no DESCRIPTION/SUMMARY/ATTENDEE; DISPLAY required DESCRIPTION and no SUMMARY/ATTENDEE/ATTACH; EMAIL required DESCRIPTION/SUMMARY/ATTENDEE), and preserves extension properties in extras and nested subcomponents in locations/extra_components.
 
   - id: "4"
     title: Alarm Unique Identifier
