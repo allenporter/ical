@@ -1331,6 +1331,58 @@ END:VCALENDAR"""
     assert "CONFERENCE;VALUE=URI:https://meet.example.com/room" in output
 
 
+@pytest.mark.parametrize(
+    "prop_line",
+    [
+        pytest.param("URL;LABEL=A;LABEL=B:https://example.com", id="duplicate-label"),
+        pytest.param(
+            "URL;label=A;LABEL=B:https://example.com",
+            id="duplicate-label-case-insensitive",
+        ),
+        pytest.param("URL;LABEL=A,B:https://example.com", id="multi-value-label"),
+        pytest.param(
+            "X-LINK;LABEL=A;LABEL=B:https://example.com", id="extra-duplicate-label"
+        ),
+    ],
+)
+def test_component_rejects_duplicate_and_multi_value_label(prop_line: str) -> None:
+    """RFC 7986 §6.4: ComponentModel rejects duplicate or multi-valued LABEL on any property."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "VERSION:2.0\n"
+        "PRODID:-//Test//EN\n"
+        "BEGIN:VEVENT\n"
+        "UID:label-err-1\n"
+        "DTSTAMP:20250501T080000Z\n"
+        "DTSTART:20250501T090000Z\n"
+        f"{prop_line}\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    with pytest.raises(CalendarParseError, match="LABEL"):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_component_allows_repeated_x_param() -> None:
+    """RFC 5545 allows X-* extension parameters to occur more than once on a property."""
+    ics = (
+        "BEGIN:VCALENDAR\n"
+        "VERSION:2.0\n"
+        "PRODID:-//Test//EN\n"
+        "BEGIN:VEVENT\n"
+        "UID:x-param-1\n"
+        "DTSTAMP:20250501T080000Z\n"
+        "DTSTART:20250501T090000Z\n"
+        "X-LINK;X-TAG=a;X-TAG=b:https://example.com\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert len(cal.events[0].extras) == 1
+    assert cal.events[0].extras[0].params is not None
+    assert len(cal.events[0].extras[0].params) == 2
+
+
 def test_property_spec_explicit_value_type_emits_once() -> None:
     """PropertySpec(explicit_value_type=...) prepends VALUE without duplicating it."""
 
