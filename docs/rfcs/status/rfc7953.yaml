@@ -29,6 +29,7 @@ sections:
         summary: Parse, validate, and serialize VAVAILABILITY components and nested AVAILABLE subcomponents, enforcing required DTSTAMP/UID (plus DTSTART on AVAILABLE), mutually exclusive DTEND/DURATION (with DTEND >= DTSTART and DURATION forbidden when DTSTART is absent on VAVAILABILITY), BUSYTYPE (default BUSY-UNAVAILABLE), UTC or TZID-qualified DATE-TIME values for DTSTART/DTEND, and matching VTIMEZONE components for referenced TZIDs.
         status: not_implemented
         maturity: none
+        invariants: [I-W-033]
         details: VAVAILABILITY and AVAILABLE are not modeled as dedicated components; incoming VAVAILABILITY components are currently treated as unsupported/unknown components.
 
   - id: "4"
@@ -39,6 +40,7 @@ sections:
         summary: Evaluate combined VAVAILABILITY components in PRIORITY order (0/omitted lowest, 9..1 ascending) with BUSY > BUSY-UNAVAILABLE > BUSY-TENTATIVE tie-breaking and carve out recurring AVAILABLE subcomponent windows when calculating free-busy time.
         status: not_implemented
         maturity: none
+        invariants: [I-W-034]
         details: No availability combination or free-busy calculation engine is implemented.
 
   - id: "9"
@@ -48,4 +50,5 @@ sections:
         summary: Ensure VFREEBUSY data generated from VAVAILABILITY components MUST NOT include non-free-busy user properties such as SUMMARY, LOCATION, or DESCRIPTION.
         status: not_implemented
         maturity: none
+        invariants: [I-W-035]
         details: VFREEBUSY generation from VAVAILABILITY is not yet implemented; multi-user access control and sharing-UI stripping requirements in this section are deployment-level concerns outside library scope.

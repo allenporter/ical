@@ -1,0 +1,56 @@
+{
+  "id": "I-W-035",
+  "title": "RFC 7953 Privacy-Safe VFREEBUSY Generation from VAVAILABILITY",
+  "scope": "WIRE",
+  "authority": "RFC_7953",
+  "citations": [
+    {
+      "doc": "rfc7953.txt",
+      "section": "Section 9",
+      "line_start": 1066,
+      "line_end": 1070,
+      "verbatim_quote": "   iCalendar \"VFREEBUSY\" information generated from \"VAVAILABILITY\"\n   components MUST NOT include information other than busy or free time\n   periods.  In particular, user specified property values such as\n   \"SUMMARY\", \"LOCATION\", and \"DESCRIPTION\" MUST NOT be copied into the\n   free-busy result data."
+    }
+  ],
+  "statement": "Every VFREEBUSY component generated from VAVAILABILITY components MUST NOT include non-free-busy user properties (such as SUMMARY, LOCATION, DESCRIPTION, COMMENT, CATEGORIES, CONTACT) or leak source SUMMARY/LOCATION/DESCRIPTION text into the free-busy result.",
+  "rationale": "RFC 7953 Section 9 forbids copying user-specified details like SUMMARY, LOCATION, or DESCRIPTION from VAVAILABILITY/AVAILABLE components into generated VFREEBUSY responses to prevent leaking user whereabouts or activities.",
+  "check": "wire_rfc7953_vfreebusy_privacy",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "privacy_safe_vfreebusy_strips_user_properties",
+      "description": "VFREEBUSY generated from VAVAILABILITY with SUMMARY/LOCATION/DESCRIPTION contains only free-busy periods and scheduling metadata.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T000000Z\r\nSUMMARY:Private medical leave\r\nLOCATION:Clinic Room 4\r\nDESCRIPTION:Confidential notes\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-1\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T000000Z\r\nDTEND:20250502T000000Z\r\nFREEBUSY;FBTYPE=BUSY-UNAVAILABLE:20250501T000000Z/20250502T000000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "single_side_clean_vfreebusy",
+      "description": "Single-side wire check on clean VFREEBUSY.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-2\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T080000Z\r\nDTEND:20250501T180000Z\r\nFREEBUSY;FBTYPE=BUSY:20250501T120000Z/20250501T140000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "missing_vfreebusy_component",
+      "description": "Output contains no VFREEBUSY component.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vfreebusy_copies_summary_and_location",
+      "description": "VFREEBUSY illegally includes SUMMARY and LOCATION from VAVAILABILITY.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-1\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T000000Z\r\nDTEND:20250502T000000Z\r\nSUMMARY:Private medical leave\r\nLOCATION:Clinic Room 4\r\nFREEBUSY;FBTYPE=BUSY-UNAVAILABLE:20250501T000000Z/20250502T000000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vfreebusy_leaks_location_into_x_prop",
+      "description": "VFREEBUSY leaks source LOCATION value via an X-* property.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T000000Z\r\nLOCATION:Clinic Room 4\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-1\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T000000Z\r\nDTEND:20250502T000000Z\r\nX-SOURCE-PLACE:Clinic Room 4\r\nFREEBUSY;FBTYPE=BUSY-UNAVAILABLE:20250501T000000Z/20250502T000000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vfreebusy_leaks_location_into_freebusy_param",
+      "description": "VFREEBUSY leaks source LOCATION value via a parameter on FREEBUSY.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T000000Z\r\nLOCATION:Clinic Room 4\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-1\r\nDTSTAMP:20250501T000000Z\r\nDTSTART:20250501T000000Z\r\nDTEND:20250502T000000Z\r\nFREEBUSY;FBTYPE=BUSY-UNAVAILABLE;X-INFO=\"Clinic Room 4\":20250501T000000Z/20250502T000000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
