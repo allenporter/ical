@@ -22,7 +22,7 @@ from ical.journal import Journal
 from ical.todo import Todo
 from ical.types.relation import RelatedTo, RelationshipType
 
-from .builders import wrap_component, wrap_vevent
+from .builders import wrap_component, wrap_vcalendar, wrap_vevent
 from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
 
 
@@ -458,6 +458,37 @@ def test_rfc9253_link_valid_roundtrip_control(
 
 
 @pytest.mark.spec_invariant("I-W-039")
+def test_rfc9253_link_rich_variants_roundtrip_control(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """Passing control: LINK VALUE=UID, XML-REFERENCE, FMTTYPE/LANGUAGE, URI LINKREL, and ATTACH coexistence."""
+    ics_before = wrap_vcalendar(
+        [],
+        extra=(
+            "LINK;LINKREL=alternate;VALUE=URI:https://example.com/calendar.html\r\n"
+            "BEGIN:VEVENT\r\n"
+            "UID:evt-target\r\n"
+            "DTSTAMP:20250501T080000Z\r\n"
+            "DTSTART:20250501T090000Z\r\n"
+            "DTEND:20250501T100000Z\r\n"
+            "ATTACH:https://example.com/agenda.pdf\r\n"
+            "LINK;LINKREL=SOURCE;LABEL=Venue;FMTTYPE=text/html;LANGUAGE=en;VALUE=URI:https://example.com/events\r\n"
+            'LINK;LINKREL="https://example.com/linkrel/cost";VALUE=XML-REFERENCE:https://example.com/doc.xml#xpointer(//Cost)\r\n'
+            "END:VEVENT\r\n"
+            "BEGIN:VTODO\r\n"
+            "UID:todo-1\r\n"
+            "DTSTAMP:20250501T080000Z\r\n"
+            "LINK;LINKREL=related;VALUE=UID:evt-target\r\n"
+            "END:VTODO\r\n"
+        ),
+    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-039", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-039")
 @pytest.mark.parametrize(
     "bad_link",
     [
@@ -476,6 +507,10 @@ def test_rfc9253_link_valid_roundtrip_control(
         pytest.param(
             'LINK;LINKREL="bad linkrel!";VALUE=URI:https://example.com/events',
             id="invalid-linkrel",
+        ),
+        pytest.param(
+            "LINK;LINKREL=SOURCE;FMTTYPE=not-a-mime;VALUE=URI:https://example.com/events",
+            id="invalid-fmttype",
         ),
         pytest.param(
             "LINK;LINKREL=describedby;VALUE=XML-REFERENCE:https://example.com/doc.xml",

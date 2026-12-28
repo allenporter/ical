@@ -40,7 +40,9 @@ def _collect_pair(
 _IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
 _URI_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:\S+$")
 _XML_REF_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s#]+#\S+$")
-_FMTTYPE_RE = re.compile(r"^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$")
+_FMTTYPE_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$"
+)
 _ALLOWED_VALUE_TYPES = frozenset({"UID", "URI", "TEXT"})
 _LINK_VALUE_TYPES = frozenset({"URI", "UID", "XML-REFERENCE"})
 _HIERARCHICAL_RELTYPES = frozenset({"PARENT", "CHILD", "SIBLING"})
@@ -350,14 +352,16 @@ def _collect_link_entries(
         params = {p.name.upper(): p.values[0] for p in prop.params if p.values}
         val_type = params.get("VALUE", "").upper()
         linkrel = params.get("LINKREL", "")
+        fmttype = params.get("FMTTYPE")
+        language = params.get("LANGUAGE")
         counts[
             (
                 comp_path,
                 val_type,
                 linkrel.lower() if _IANA_TOKEN_RE.match(linkrel) else linkrel,
-                params.get("FMTTYPE"),
+                fmttype.lower() if fmttype is not None else None,
                 params.get("LABEL"),
-                params.get("LANGUAGE"),
+                language.lower() if language is not None else None,
                 prop.value,
             )
         ] += 1
