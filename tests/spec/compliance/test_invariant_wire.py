@@ -145,6 +145,15 @@ _PARAM_MATRIX_CASES: list[tuple[str, str]] = [
             ]
         ),
     ),
+    (
+        "vevent-attach-uri-fmttype",
+        _wrap_vevent(
+            [
+                "SUMMARY:Doc",
+                "ATTACH;FMTTYPE=application/pdf:https://example.com/report.pdf",
+            ]
+        ),
+    ),
     # Structured RFC 5545 / RFC 7986 / X-* parameters
     (
         "vevent-attendee-params",
@@ -153,6 +162,27 @@ _PARAM_MATRIX_CASES: list[tuple[str, str]] = [
                 "SUMMARY:Meeting",
                 'ATTENDEE;CN="Jane Doe";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;'
                 "CUTYPE=INDIVIDUAL;RSVP=TRUE:mailto:jane@example.com",
+            ]
+        ),
+    ),
+    (
+        "vevent-attendee-delegated-member",
+        _wrap_vevent(
+            [
+                "SUMMARY:Meeting",
+                'ATTENDEE;DELEGATED-FROM="mailto:a@example.com","mailto:b@example.com";'
+                'DELEGATED-TO="mailto:c@example.com";'
+                'MEMBER="mailto:team@example.com";'
+                'SENT-BY="mailto:sec@example.com":mailto:jane@example.com',
+            ]
+        ),
+    ),
+    (
+        "vevent-attendee-unknown-tokens",
+        _wrap_vevent(
+            [
+                "SUMMARY:Meeting",
+                "ATTENDEE;CUTYPE=X-BOT;PARTSTAT=X-MAYBE;ROLE=X-LURKER:mailto:bot@example.com",
             ]
         ),
     ),
@@ -237,6 +267,87 @@ def test_wire_invariant_param_matrix_conservation(
     wire_check: WireCheckFn,
 ) -> None:
     """I-W-002: RFC 5545 / 7986 property parameters survive ICS round-trip."""
+    _cal, ics_out = ics_roundtrip(ics_in)
+    errors = wire_check("I-W-002", ics_before=ics_in, ics_after=ics_out)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-002")
+@pytest.mark.xfail(
+    strict=True,
+    reason="REQ-5545-3.2-1: typed properties drop general X-* parameters on round-trip",
+)
+@pytest.mark.parametrize(
+    "ics_in",
+    [
+        pytest.param(
+            _wrap_vevent(
+                ["SUMMARY:Meeting", "ATTENDEE;X-FOO=bar:mailto:u@example.com"]
+            ),
+            id="attendee-xparam",
+        ),
+        pytest.param(
+            _wrap_component(
+                "VEVENT",
+                ["DTSTART;X-FOO=bar:20250501T090000Z", "SUMMARY:Meeting"],
+            ),
+            id="dtstart-xparam",
+        ),
+        pytest.param(
+            _wrap_vevent(
+                [
+                    "SUMMARY:Doc",
+                    "ATTACH;FMTTYPE=text/plain;X-FOO=bar:https://example.com/a.txt",
+                ]
+            ),
+            id="attach-xparam",
+        ),
+        pytest.param(
+            _wrap_vevent(
+                ["SUMMARY:Meeting", "RELATED-TO;RELTYPE=PARENT;X-FOO=bar:other-uid"]
+            ),
+            id="related-to-xparam",
+        ),
+        pytest.param(
+            _wrap_vevent(["SUMMARY:Meeting", "STATUS;X-FOO=bar:CONFIRMED"]),
+            id="status-xparam",
+        ),
+        pytest.param(
+            _wrap_component(
+                "VFREEBUSY",
+                [
+                    "FREEBUSY;FBTYPE=BUSY;X-FOO=bar:20250501T090000Z/20250501T100000Z",
+                ],
+            ),
+            id="freebusy-xparam",
+        ),
+    ],
+)
+def test_wire_invariant_typed_property_xparam_conservation(
+    ics_in: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """I-W-002: General X-* parameters on typed properties survive ICS round-trip."""
+    _cal, ics_out = ics_roundtrip(ics_in)
+    errors = wire_check("I-W-002", ics_before=ics_in, ics_after=ics_out)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-002")
+@pytest.mark.xfail(
+    strict=True,
+    reason="REQ-5545-3.2.9-1: unknown FBTYPE values raise CalendarParseError instead of falling back per RFC 5545 §3.2.9",
+)
+def test_wire_invariant_unknown_fbtype_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """I-W-002: Unknown FBTYPE parameter tokens on FREEBUSY parse and survive round-trip."""
+    ics_in = _wrap_component(
+        "VFREEBUSY",
+        ["FREEBUSY;FBTYPE=X-CUSTOM:20250501T090000Z/20250501T100000Z"],
+    )
     _cal, ics_out = ics_roundtrip(ics_in)
     errors = wire_check("I-W-002", ics_before=ics_in, ics_after=ics_out)
     assert not errors, errors

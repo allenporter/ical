@@ -38,7 +38,6 @@ LEGACY_OVERSIZED_COVERS: Mapping[str, int] = {}
 
 LEGACY_MIXED_MATURITY_INVARIANTS: frozenset[str] = frozenset(
     {
-        "I-W-002",
         "I-W-009",
     }
 )
