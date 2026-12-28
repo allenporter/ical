@@ -9,6 +9,7 @@ from itertools import chain
 import logging
 from typing import Any, TypeVar
 
+from .availability import Availability
 from .calendar import Calendar
 from .component import adjust_recurrence_date
 from .event import Event
@@ -105,10 +106,12 @@ def _tzids_from_extras(
     return tzids
 
 
-def item_tzids(item: Event | Todo | Journal) -> set[str]:
-    """Return all TZID strings referenced by an item's date/time fields and extras."""
-    tzids = _tzids_from_extras(item.extras)
-    for dtvalue in _item_tz_datetimes(item):
+def _tzids_from_datetimes(
+    values: Sequence[datetime.date | datetime.datetime | None],
+) -> set[str]:
+    """Return all non-UTC TZID strings referenced by date/datetime values."""
+    tzids: set[str] = set()
+    for dtvalue in values:
         if (
             not isinstance(dtvalue, datetime.datetime)
             or dtvalue.tzinfo is None
@@ -116,6 +119,13 @@ def item_tzids(item: Event | Todo | Journal) -> set[str]:
         ):
             continue
         tzids.add(tzinfo_tz_id(dtvalue.tzinfo))
+    return tzids
+
+
+def item_tzids(item: Event | Todo | Journal) -> set[str]:
+    """Return all TZID strings referenced by an item's date/time fields and extras."""
+    tzids = _tzids_from_extras(item.extras)
+    tzids.update(_tzids_from_datetimes(_item_tz_datetimes(item)))
     for loc in item.locations:
         tzids.update(_tzids_from_extras(loc.extras))
     if isinstance(item, Event):
@@ -127,6 +137,28 @@ def item_tzids(item: Event | Todo | Journal) -> set[str]:
     return tzids
 
 
+def _availability_tzids(availability: Availability) -> set[str]:
+    """Return all TZID strings referenced by a VAVAILABILITY and its AVAILABLE children."""
+    tzids = _tzids_from_extras(availability.extras)
+    candidates: list[datetime.date | datetime.datetime | None] = [
+        availability.dtstart,
+        availability.dtend,
+    ]
+    for avail in availability.available:
+        tzids.update(_tzids_from_extras(avail.extras))
+        candidates.extend((avail.dtstart, avail.dtend))
+        if avail.recurrence_id is not None:
+            candidates.append(RecurrenceId.to_value(avail.recurrence_id))
+        for rd in avail.rdate:
+            if isinstance(rd, Period):
+                candidates.extend((rd.start, rd.end))
+            else:
+                candidates.append(rd)
+        candidates.extend(avail.exdate)
+    tzids.update(_tzids_from_datetimes(candidates))
+    return tzids
+
+
 def _iter_calendar_tzid_sets(calendar: Calendar) -> Generator[set[str], None, None]:
     """Lazily yield TZID sets referenced across calendar for early-exit scans."""
     if calendar.x_wr_timezone is not None:
@@ -135,6 +167,9 @@ def _iter_calendar_tzid_sets(calendar: Calendar) -> Generator[set[str], None, No
         yield cal_extra
     for item in chain(calendar.events, calendar.todos, calendar.journal):
         if tzids := item_tzids(item):
+            yield tzids
+    for avail in calendar.availability:
+        if tzids := _availability_tzids(avail):
             yield tzids
     for fb in calendar.freebusy:
         if tzids := _tzids_from_extras(fb.extras):

@@ -9,6 +9,7 @@ from typing import Annotated, Any, Self
 
 from pydantic import Field, field_validator, model_validator
 
+from .availability import Availability
 from .component import ComponentModel, validate_component_list
 from .event import Event
 from .exceptions import CalendarParseError
@@ -193,6 +194,11 @@ class Calendar(ComponentModel):
 
     freebusy: list[FreeBusy] = Field(alias="vfreebusy", default_factory=list)
     """Free/busy objects associated with this calendar."""
+
+    availability: list[Availability] = Field(
+        alias="vavailability", default_factory=list
+    )
+    """Availability components associated with this calendar (RFC 7953)."""
 
     timezones: list[Timezone] = Field(alias="vtimezone", default_factory=list)
     """Timezones associated with this calendar."""

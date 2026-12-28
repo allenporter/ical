@@ -1050,18 +1050,18 @@ _UNKNOWN_SUBCOMPONENTS_ICS = textwrap.dedent(
     BEGIN:VCALENDAR
     PRODID:-//example//1.2.3
     VERSION:2.0
-    BEGIN:VAVAILABILITY
-    UID:avail-1
+    BEGIN:VPOLL
+    UID:poll-1
     X-A:first
     X-B;LANGUAGE=en:second
     X-A:third
-    BEGIN:AVAILABLE
-    UID:slot-1
+    BEGIN:VVOTER
+    UID:voter-1
     DTSTART:20260101T090000Z
-    END:AVAILABLE
-    END:VAVAILABILITY
-    BEGIN:VPOLL
+    END:VVOTER
     END:VPOLL
+    BEGIN:VUNKNOWN
+    END:VUNKNOWN
     BEGIN:VEVENT
     UID:ev-1
     DTSTART:20260101T100000Z
@@ -1078,9 +1078,9 @@ def test_unknown_subcomponents_preserved_and_round_tripped_ics() -> None:
     assert [e.summary for e in calendar.timeline] == ["Standup"]
     assert calendar.extra_components == [
         ExtraComponent(
-            name="vavailability",
+            name="vpoll",
             properties=[
-                ExtraProperty(name="uid", value="avail-1"),
+                ExtraProperty(name="uid", value="poll-1"),
                 ExtraProperty(name="x-a", value="first"),
                 ExtraProperty(
                     name="x-b",
@@ -1091,25 +1091,25 @@ def test_unknown_subcomponents_preserved_and_round_tripped_ics() -> None:
             ],
             components=[
                 ExtraComponent(
-                    name="available",
+                    name="vvoter",
                     properties=[
-                        ExtraProperty(name="uid", value="slot-1"),
+                        ExtraProperty(name="uid", value="voter-1"),
                         ExtraProperty(name="dtstart", value="20260101T090000Z"),
                     ],
                 )
             ],
         ),
-        ExtraComponent(name="vpoll"),
+        ExtraComponent(name="vunknown"),
     ]
 
     output_ics = IcsCalendarStream.calendar_to_ics(calendar)
     reparsed = IcsCalendarStream.calendar_from_ics(output_ics)
     assert reparsed.extra_components == calendar.extra_components
     assert (
-        "BEGIN:VAVAILABILITY\nUID:avail-1\nX-A:first\nX-B;LANGUAGE=en:second\nX-A:third"
+        "BEGIN:VPOLL\nUID:poll-1\nX-A:first\nX-B;LANGUAGE=en:second\nX-A:third"
         in output_ics
     )
-    assert "BEGIN:VPOLL\nEND:VPOLL" in output_ics
+    assert "BEGIN:VUNKNOWN\nEND:VUNKNOWN" in output_ics
 
 
 def test_unknown_subcomponents_round_trip_crlf() -> None:
@@ -1118,7 +1118,7 @@ def test_unknown_subcomponents_round_trip_crlf() -> None:
     crlf_ics = IcsCalendarStream.calendar_to_ics(
         calendar, options=EncodeOptions(crlf=True)
     )
-    assert "BEGIN:VAVAILABILITY\r\nUID:avail-1\r\n" in crlf_ics
+    assert "BEGIN:VPOLL\r\nUID:poll-1\r\n" in crlf_ics
     assert "\n" not in crlf_ics.replace("\r\n", "")
     assert IcsCalendarStream.calendar_from_ics(crlf_ics).extra_components == (
         calendar.extra_components
@@ -1217,10 +1217,10 @@ def test_default_from_ics_ignores_stray_root_component() -> None:
         ),
         pytest.param(
             "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"
-            "BEGIN:VAVAILABILITY\nUID:avail-1\nEND:VAVAILABILITY\n"
+            "BEGIN:VPOLL\nUID:poll-1\nEND:VPOLL\n"
             "END:VCALENDAR\n",
-            "Unsupported component VAVAILABILITY inside VCALENDAR",
-            id="unknown-vavailability",
+            "Unsupported component VPOLL inside VCALENDAR",
+            id="unknown-vpoll",
         ),
         pytest.param(
             "BEGIN:VCALENDAR\nPRODID:-//example//1.2.3\nVERSION:2.0\n"

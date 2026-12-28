@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from ical.availability import BusyType
 from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 
@@ -71,11 +72,11 @@ def test_rfc7953_vavailability_wire_oracle_control(wire_check: WireCheckFn) -> N
 
 
 @pytest.mark.spec_invariant("I-W-033")
-def test_rfc7953_vavailability_wire_roundtrip_via_extras_control(
+def test_rfc7953_vavailability_and_available_roundtrip(
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
 ) -> None:
-    """Passing control: valid VAVAILABILITY/AVAILABLE survives raw wire round-trip via extra_components."""
+    """RFC 7953 §3.1/§3.2: VAVAILABILITY and nested AVAILABLE parse into models and round-trip."""
     ics_before = wrap_vcalendar(
         [],
         extra=(
@@ -96,7 +97,11 @@ def test_rfc7953_vavailability_wire_roundtrip_via_extras_control(
             "END:VAVAILABILITY\r\n"
         ),
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
+    assert len(cal.availability) == 1
+    assert cal.availability[0].busytype == BusyType.BUSY
+    assert len(cal.availability[0].available) == 1
+    assert not cal.extra_components
     errors = wire_check("I-W-033", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
@@ -174,10 +179,6 @@ def test_rfc7953_vavailability_wire_roundtrip_via_extras_control(
             id="available-dtend-before-dtstart",
         ),
     ],
-)
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-7953-3.1-1: Calendar does not yet model/validate VAVAILABILITY and AVAILABLE components",
 )
 def test_rfc7953_vavailability_rejects_invalid_wire_syntax(
     vavail_body: list[str],

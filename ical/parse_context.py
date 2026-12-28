@@ -31,7 +31,7 @@ class CompatOptions:
     allow_missing_alarm_description: bool | None = None
     allow_nonstandard_attendees: bool | None = None
     allow_missing_uid: bool | None = None
-    """Synthesize a random UUID when `UID` is omitted on `VEVENT`, `VTODO`, `VJOURNAL`, or `VFREEBUSY`.
+    """Synthesize a random UUID when `UID` is omitted on `VEVENT`, `VTODO`, `VJOURNAL`, `VFREEBUSY`, `VAVAILABILITY`, or `AVAILABLE`.
 
     Defaults to `True`. Set to `False` to reject missing, `None`, or blank `UID` values.
     """
