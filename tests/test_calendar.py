@@ -517,6 +517,21 @@ def test_rfc7986_calendar_properties() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "interval",
+    [
+        pytest.param(datetime.timedelta(0), id="zero"),
+        pytest.param(datetime.timedelta(minutes=-15), id="negative"),
+    ],
+)
+def test_calendar_refresh_interval_rejects_non_positive_timedelta(
+    interval: datetime.timedelta,
+) -> None:
+    """RFC 7986 §5.7: Calendar.refresh_interval rejects zero and negative durations."""
+    with pytest.raises(CalendarParseError, match="REFRESH-INTERVAL"):
+        Calendar(refresh_interval=interval)
+
+
 def test_parsing_x_wr_timezone_propagation() -> None:
     """Verify floating DATE-TIME properties are promoted to X-WR-TIMEZONE timezone."""
     ics = """BEGIN:VCALENDAR

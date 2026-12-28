@@ -114,11 +114,38 @@ def test_rfc7986_uid_factory_generates_opaque_uuid4(wire_check: WireCheckFn) -> 
 
 
 @pytest.mark.spec_invariant("I-W-015")
-def test_rfc7986_refresh_interval_parses_duration_control() -> None:
-    """Passing control: REFRESH-INTERVAL;VALUE=DURATION:P1W parses into timedelta(weeks=1)."""
-    ics = wrap_vcalendar(["REFRESH-INTERVAL;VALUE=DURATION:P1W"])
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        pytest.param(
+            "REFRESH-INTERVAL;VALUE=DURATION:P1W",
+            datetime.timedelta(weeks=1),
+            id="uppercase-value",
+        ),
+        pytest.param(
+            "REFRESH-INTERVAL;value=duration:PT30M",
+            datetime.timedelta(minutes=30),
+            id="lowercase-value",
+        ),
+        pytest.param(
+            "REFRESH-INTERVAL;VALUE=DURATION;X-CUSTOM=1:P1D",
+            datetime.timedelta(days=1),
+            id="with-x-param",
+        ),
+    ],
+)
+def test_rfc7986_refresh_interval_parses_duration_control(
+    line: str,
+    expected: datetime.timedelta,
+    wire_check: WireCheckFn,
+) -> None:
+    """Passing control: valid REFRESH-INTERVAL;VALUE=DURATION round-trips cleanly."""
+    ics = wrap_vcalendar([line])
     cal = IcsCalendarStream.calendar_from_ics(ics)
-    assert cal.refresh_interval == datetime.timedelta(weeks=1)
+    assert cal.refresh_interval == expected
+    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check("I-W-015", ics_before=ics, ics_after=ics_after)
+    assert not errors, errors
 
 
 @pytest.mark.spec_invariant("I-W-015")
@@ -130,6 +157,55 @@ def test_rfc7986_refresh_interval_serializes_value_duration(
     ics_after = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
     errors = wire_check("I-W-015", ics_after=ics_after)
     assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-015")
+@pytest.mark.parametrize(
+    "lines",
+    [
+        pytest.param(["REFRESH-INTERVAL:P1W"], id="missing-value-param"),
+        pytest.param(
+            ["REFRESH-INTERVAL;VALUE=DURATION;VALUE=DURATION:P1W"],
+            id="duplicate-value-param",
+        ),
+        pytest.param(
+            ["REFRESH-INTERVAL;VALUE=TEXT:P1W"],
+            id="wrong-value-type",
+        ),
+        pytest.param(
+            ["REFRESH-INTERVAL;VALUE=DURATION,TEXT:P1W"],
+            id="multi-value-param",
+        ),
+        pytest.param(
+            ["REFRESH-INTERVAL;VALUE=DURATION:PT0S"],
+            id="zero-time-duration",
+        ),
+        pytest.param(
+            ["REFRESH-INTERVAL;VALUE=DURATION:P0D"],
+            id="zero-day-duration",
+        ),
+        pytest.param(
+            ["REFRESH-INTERVAL;VALUE=DURATION:-PT15M"],
+            id="negative-duration",
+        ),
+        pytest.param(
+            [
+                "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+                "REFRESH-INTERVAL;VALUE=DURATION:PT2H",
+            ],
+            id="duplicate-property",
+        ),
+    ],
+)
+def test_rfc7986_refresh_interval_invalid_inputs_rejected(
+    lines: list[str],
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 7986 §5.7: Invalid REFRESH-INTERVAL inputs violate I-W-015 and are rejected."""
+    ics = wrap_vcalendar(lines)
+    assert wire_check("I-W-015", ics_after=ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
 
 
 @pytest.mark.spec_invariant("I-W-015")
