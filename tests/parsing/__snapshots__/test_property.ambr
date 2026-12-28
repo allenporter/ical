@@ -907,6 +907,12 @@
       name='image',
       params=list([
         ParsedPropertyParameter(
+          name='VALUE',
+          values=list([
+            'URI',
+          ]),
+        ),
+        ParsedPropertyParameter(
           name='DISPLAY',
           values=list([
             'BADGE',
@@ -988,6 +994,12 @@
       name='image',
       params=list([
         ParsedPropertyParameter(
+          name='VALUE',
+          values=list([
+            'URI',
+          ]),
+        ),
+        ParsedPropertyParameter(
           name='DISPLAY',
           values=list([
             'THUMBNAIL',
@@ -1005,6 +1017,12 @@
     ParsedProperty(
       name='image',
       params=list([
+        ParsedPropertyParameter(
+          name='VALUE',
+          values=list([
+            'URI',
+          ]),
+        ),
         ParsedPropertyParameter(
           name='DISPLAY',
           values=list([
@@ -1086,6 +1104,12 @@
       name='image',
       params=list([
         ParsedPropertyParameter(
+          name='VALUE',
+          values=list([
+            'URI',
+          ]),
+        ),
+        ParsedPropertyParameter(
           name='DISPLAY',
           values=list([
             'FULLSIZE',
@@ -1146,6 +1170,12 @@
     ParsedProperty(
       name='image',
       params=list([
+        ParsedPropertyParameter(
+          name='VALUE',
+          values=list([
+            'URI',
+          ]),
+        ),
         ParsedPropertyParameter(
           name='DISPLAY',
           values=list([

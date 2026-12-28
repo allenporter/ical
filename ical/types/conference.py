@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -13,9 +12,7 @@ from .const import ExtensibleEnum
 from .data_types import DATA_TYPE, encode_model_property_params
 from .extra import is_valid_rfc_name
 from .parsing import parse_parameter_values
-from .uri import Uri
-
-_URI_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:\S+$")
+from .uri import Uri, has_valid_uri_scheme
 
 
 class Feature(ExtensibleEnum):
@@ -50,7 +47,7 @@ class Conference(BaseModel):
     @classmethod
     def _validate_uri_scheme(cls, value: Uri) -> Uri:
         """Require CONFERENCE to carry a valid URI with scheme per RFC 7986 §5.11."""
-        if not _URI_RE.fullmatch(value):
+        if not has_valid_uri_scheme(value):
             raise ValueError(f"CONFERENCE requires a valid URI, got {value!r}")
         return value
 

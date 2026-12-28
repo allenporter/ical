@@ -4,8 +4,8 @@ UID:event-1
 DTSTART:20260708T150000Z
 DTEND:20260708T160000Z
 COLOR:blue
-IMAGE;DISPLAY=THUMBNAIL;FMTTYPE=image/jpeg:http://example.com/event.jpg
-IMAGE;DISPLAY=x-custom-display:http://example.com/custom.jpg
+IMAGE;VALUE=URI;DISPLAY=THUMBNAIL;FMTTYPE=image/jpeg:http://example.com/event.jpg
+IMAGE;VALUE=URI;DISPLAY=x-custom-display:http://example.com/custom.jpg
 CONFERENCE;VALUE=URI;FEATURE=AUDIO,VIDEO;LABEL="Zoom Meeting":https://zoom.us/j/123456
 CONFERENCE;VALUE=URI;FEATURE=x-custom-feature:https://custom-conf.com
 END:VEVENT
@@ -13,13 +13,13 @@ BEGIN:VTODO
 UID:todo-1
 DTSTART:20260708T150000Z
 COLOR:red
-IMAGE;DISPLAY=FULLSIZE:http://example.com/todo.jpg
+IMAGE;VALUE=URI;DISPLAY=FULLSIZE:http://example.com/todo.jpg
 CONFERENCE;VALUE=URI;FEATURE=CHAT;LABEL="Slack Channel":https://slack.com/123
 END:VTODO
 BEGIN:VJOURNAL
 UID:journal-1
 DTSTART:20260708T150000Z
 COLOR:green
-IMAGE;DISPLAY=BADGE:http://example.com/journal.jpg
+IMAGE;VALUE=URI;DISPLAY=BADGE:http://example.com/journal.jpg
 END:VJOURNAL
 END:VCALENDAR

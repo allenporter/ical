@@ -418,10 +418,6 @@ def test_rfc7986_image_duplicate_params_and_invalid_base64_rejected(
 
 
 @pytest.mark.spec_invariant("I-W-016")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 7986 §5.10: Image does not yet enforce required VALUE=URI/BINARY, ENCODING pairing, or URI scheme syntax",
-)
 @pytest.mark.parametrize(
     "image_line",
     [
@@ -434,8 +430,16 @@ def test_rfc7986_image_duplicate_params_and_invalid_base64_rejected(
             id="wrong-value-type",
         ),
         pytest.param(
+            "IMAGE;VALUE=URI,BINARY:https://example.com/logo.png",
+            id="multi-value-param",
+        ),
+        pytest.param(
             "IMAGE;VALUE=URI;ENCODING=8BIT:https://example.com/logo.png",
-            id="encoding-with-uri",
+            id="encoding-8bit-with-uri",
+        ),
+        pytest.param(
+            "IMAGE;VALUE=URI;ENCODING=BASE64:aGVsbG8=",
+            id="encoding-base64-with-uri",
         ),
         pytest.param(
             "IMAGE;VALUE=BINARY:iVBORw0KGgo=",
@@ -444,6 +448,10 @@ def test_rfc7986_image_duplicate_params_and_invalid_base64_rejected(
         pytest.param(
             "IMAGE;VALUE=BINARY;ENCODING=8BIT:iVBORw0KGgo=",
             id="binary-wrong-encoding",
+        ),
+        pytest.param(
+            "IMAGE;VALUE=BINARY;ENCODING=BASE64,8BIT:iVBORw0KGgo=",
+            id="binary-multi-value-encoding",
         ),
         pytest.param(
             "IMAGE;VALUE=URI:not-a-uri",
@@ -463,10 +471,6 @@ def test_rfc7986_image_invalid_value_encoding_or_uri_rejected(
 
 
 @pytest.mark.spec_invariant("I-W-016")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 7986 §6.1: Image.display does not yet reject non-iana-token characters in DISPLAY values",
-)
 def test_rfc7986_image_invalid_display_token_rejected(
     wire_check: WireCheckFn,
 ) -> None:

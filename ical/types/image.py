@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+from typing import Any
 
 from pydantic import (
     BaseModel,
@@ -19,16 +20,30 @@ from ical.parsing.property import ParsedProperty
 from ._binary_uri import encode_base64, encode_binary_or_uri, parse_binary_or_uri
 from .const import ExtensibleEnum
 from .data_types import DATA_TYPE
-from .uri import Uri
+from .extra import is_valid_rfc_name
+from .uri import Uri, has_valid_uri_scheme
 
 # RFC 4288 / RFC 5545 §3.2.8 media-type syntax restricted to image/*.
 _IMAGE_MEDIA_TYPE_RE = re.compile(r"^image/[A-Za-z0-9!#$&^_.+-]+$", re.IGNORECASE)
+
+
+def _single_param(prop: ParsedProperty, name: str) -> str | None:
+    """Return the single uppercased value of `name` on `prop`, or raise on invalid cardinality."""
+    matches = [p for p in (prop.params or ()) if p.name.upper() == name]
+    if not matches:
+        return None
+    if len(matches) > 1:
+        raise ValueError(f"Parameter {name} must not occur more than once")
+    if len(matches[0].values) != 1:
+        raise ValueError("Unexpected repeated property parameter")
+    return matches[0].values[0].upper()
 
 
 class Display(ExtensibleEnum):
     """The display parameter for an image."""
 
     BADGE = "BADGE"
+    GRAPHIC = "GRAPHIC"
     THUMBNAIL = "THUMBNAIL"
     FULLSIZE = "FULLSIZE"
 
@@ -64,6 +79,26 @@ class Image(BaseModel):
 
     _parse_image = model_validator(mode="before")(parse_binary_or_uri)
 
+    @field_validator("uri", mode="after")
+    @classmethod
+    def _validate_uri_scheme(cls, value: Uri | None) -> Uri | None:
+        """Require IMAGE URI values to include a valid URI scheme per RFC 7986 §5.10."""
+        if value is not None and not has_valid_uri_scheme(value):
+            raise ValueError(f"IMAGE requires a valid URI, got {value!r}")
+        return value
+
+    @field_validator("display", mode="after")
+    @classmethod
+    def _validate_display_tokens(
+        cls, value: list[Display] | Display
+    ) -> list[Display] | Display:
+        """Validate DISPLAY tokens against RFC 7986 §6.1 iana-token/x-name syntax."""
+        tokens = value if isinstance(value, list) else [value]
+        for token in tokens:
+            if not is_valid_rfc_name(str(token)):
+                raise ValueError(f"Invalid DISPLAY token: {token!r}")
+        return value
+
     @field_validator("format_type")
     @classmethod
     def _validate_format_type(cls, value: str | None) -> str | None:
@@ -81,7 +116,22 @@ class Image(BaseModel):
             return None
         return encode_base64(content)
 
-    __parse_property_value__ = dataclasses.asdict
+    @classmethod
+    def __parse_property_value__(cls, prop: ParsedProperty) -> dict[str, Any]:
+        """Validate RFC 7986 §5.10 wire VALUE/ENCODING rules before model parsing."""
+        value_type = _single_param(prop, "VALUE")
+        encoding = _single_param(prop, "ENCODING")
+        if value_type == "URI":
+            if encoding is not None:
+                raise ValueError("ENCODING is not allowed on IMAGE with VALUE=URI")
+        elif value_type == "BINARY":
+            if encoding != "BASE64":
+                raise ValueError("IMAGE with VALUE=BINARY requires ENCODING=BASE64")
+        else:
+            raise ValueError(
+                f"IMAGE must specify VALUE=URI or VALUE=BINARY, got {value_type!r}"
+            )
+        return dataclasses.asdict(prop)
 
     @classmethod
     def __encode_property__(cls, value: Image) -> ParsedProperty:

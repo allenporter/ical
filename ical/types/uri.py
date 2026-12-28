@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Self
 from urllib.parse import urlparse
 
@@ -11,6 +12,14 @@ from pydantic_core import CoreSchema, core_schema
 from ical.parsing.property import ParsedProperty, RE_CONTROL_CHARS
 
 from .data_types import DATA_TYPE
+
+# RFC 3986 §3.1 scheme followed by a non-empty, whitespace-free body.
+_URI_SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:\S+$")
+
+
+def has_valid_uri_scheme(value: str) -> bool:
+    """Return whether `value` begins with a valid RFC 3986 URI scheme and has no whitespace."""
+    return _URI_SCHEME_RE.fullmatch(value) is not None
 
 
 @DATA_TYPE.register("URI")
