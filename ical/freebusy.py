@@ -1,4 +1,16 @@
-"""A set of properties that describes a free/busy times."""
+"""Free/busy time components (`VFREEBUSY`, RFC 5545 §3.6.4).
+
+A `FreeBusy` component represents a flat, UTC-only snapshot of busy or
+unavailable intervals over a specific time window (`dtstart` to `dtend`). It is
+commonly used to publish a user's busy times or respond to scheduling queries
+without exposing private event details such as summaries or descriptions.
+
+Each interval in `freebusy` is a UTC `Period` tagged with a `FreeBusyType`
+(`BUSY`, `BUSY-UNAVAILABLE`, `BUSY-TENTATIVE`, or `FREE`). Unlike
+`Availability` (`VAVAILABILITY`), `FreeBusy` does not carry recurrence rules or
+timezones—call `Calendar.evaluate_freebusy` to compute a `FreeBusy` snapshot
+from a calendar's availability rules, events, and existing free/busy entries.
+"""
 
 from __future__ import annotations
 
