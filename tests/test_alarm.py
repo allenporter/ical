@@ -14,6 +14,7 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.compat import enable_compat_mode
 from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.types import RelatedTo, RelationshipType
 
 
 def test_todo() -> None:
@@ -71,6 +72,78 @@ def test_alarm_duplicate_uid_rejected() -> None:
         "ACTION:DISPLAY\r\n"
         "TRIGGER:-PT15M\r\n"
         "DESCRIPTION:Reminder\r\n"
+        "END:VALARM\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_alarm_related_to_roundtrip() -> None:
+    """Test multi-valued VALARM RELATED-TO serialization and parsing (RFC 9074 §5)."""
+    cal = Calendar(
+        events=[
+            Event(
+                uid="evt-alarm-related",
+                summary="Meeting",
+                dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                alarm=[
+                    Alarm(
+                        uid="DE7B5C34-83FF-47FE-BE9E-FF41AE6DD097",
+                        action="DISPLAY",
+                        description="Snoozed reminder",
+                        trigger=datetime.datetime(
+                            2025, 5, 1, 8, 50, tzinfo=datetime.UTC
+                        ),
+                        related_to=[
+                            RelatedTo(
+                                uid="8297C37D-BA2D-4476-91AE-C1EAA364F8E1",
+                                reltype=RelationshipType("SNOOZE"),
+                            ),
+                            RelatedTo(
+                                uid="11111111-2222-4333-8444-555555555555",
+                                reltype=RelationshipType.PARENT,
+                            ),
+                        ],
+                    )
+                ],
+            )
+        ]
+    )
+    ics = IcsCalendarStream.calendar_to_ics(cal)
+    assert "RELATED-TO;RELTYPE=SNOOZE:8297C37D-BA2D-4476-91AE-C1EAA364F8E1" in ics
+    parsed = IcsCalendarStream.calendar_from_ics(ics)
+    alarm = parsed.events[0].alarm[0]
+    assert len(alarm.related_to) == 2
+    assert alarm.related_to[0] == RelatedTo(
+        uid="8297C37D-BA2D-4476-91AE-C1EAA364F8E1",
+        reltype=RelationshipType("SNOOZE"),
+    )
+    assert alarm.related_to[1] == RelatedTo(
+        uid="11111111-2222-4333-8444-555555555555",
+        reltype=RelationshipType.PARENT,
+    )
+    assert not alarm.extras
+
+
+def test_alarm_related_to_duplicate_reltype_rejected() -> None:
+    """Test that duplicate RELTYPE parameters on VALARM RELATED-TO are rejected."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//example//example//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-dup-reltype\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "DTEND:20250501T100000Z\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:DISPLAY\r\n"
+        "TRIGGER:-PT15M\r\n"
+        "DESCRIPTION:Reminder\r\n"
+        "RELATED-TO;RELTYPE=SNOOZE;RELTYPE=PARENT:8297C37D-BA2D-4476-91AE-C1EAA364F8E1\r\n"
         "END:VALARM\r\n"
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"

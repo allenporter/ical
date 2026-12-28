@@ -11,7 +11,13 @@ from .component import ComponentModel
 from .parse_context import get_parse_context
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty, ParsedPropertyParameter
-from .types import Attachment, CalAddress, CaseInsensitiveEnum, ExtraProperty
+from .types import (
+    Attachment,
+    CalAddress,
+    CaseInsensitiveEnum,
+    ExtraProperty,
+    RelatedTo,
+)
 from .types.cal_address import validate_no_group_scheduling_params
 from .types.duration import add_duration
 from .util import normalize_datetime, resolve_dst_gap, to_utc
@@ -69,6 +75,9 @@ class Alarm(ComponentModel):
 
     uid: str | None = None
     """Optional globally unique identifier for the alarm (RFC 9074 Section 4)."""
+
+    related_to: list[RelatedTo] = Field(alias="related-to", default_factory=list)
+    """Relationships to other alarms by UID (RFC 9074 Section 5)."""
 
     trigger_related: Related = Related.START
     """Whether a relative `trigger` is measured from the start or the end.

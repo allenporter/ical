@@ -32,10 +32,10 @@ sections:
     requirements:
       - id: REQ-9074-5-1
         summary: Support optional multi-valued RELATED-TO property on VALARM components to relate alarms to other alarms by UID (e.g., RELTYPE=SNOOZE).
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants: [I-W-029]
-        details: Alarm does not model a dedicated related_to field; incoming RELATED-TO properties fall through to Alarm.extras without structured RelatedTo parsing.
+        details: Alarm (ical/alarm.py) models optional multi-valued related_to using RelatedTo, validates single-occurrence RELTYPE via ComponentModel._SINGLE_VALUE_PARAMS, and round-trips RELATED-TO on VEVENT and VTODO alarms.
 
   - id: "6"
     covers: ["6.1"]

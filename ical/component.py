@@ -76,7 +76,7 @@ _LOGGER = logging.getLogger(__name__)
 ATTR_VALUE = "VALUE"
 ATTR_LABEL = "LABEL"
 # Standard cross-property parameters that MUST occur at most once with a single value.
-_SINGLE_VALUE_PARAMS = frozenset({ATTR_LABEL, "ALTREP", "LANGUAGE"})
+_SINGLE_VALUE_PARAMS = frozenset({ATTR_LABEL, "ALTREP", "LANGUAGE", "RELTYPE"})
 
 
 def _validate_single_value_params(props: list[ParsedProperty]) -> None:
