@@ -1,0 +1,51 @@
+{
+  "id": "I-W-041",
+  "title": "RFC 9073 DERIVED Parameter Syntax and Round-Trip",
+  "scope": "WIRE",
+  "authority": "RFC_9073",
+  "citations": [
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 5.3",
+      "line_start": 409,
+      "line_end": 415,
+      "verbatim_quote": "derivedparam    = \"DERIVED\" \"=\" (\"TRUE\" / \"FALSE\")\n      ; Default is FALSE\n\n   Description:  This property parameter MAY be specified on any\n      property when the value is derived from some other property or\n      properties.  When present with a value of TRUE, clients MUST NOT\n      update the property."
+    }
+  ],
+  "statement": "Every DERIVED parameter MUST be single-valued with value TRUE or FALSE (case-insensitive) and DERIVED=TRUE MUST be preserved on round-trip.",
+  "rationale": "RFC 9073 Section 5.3 defines DERIVED as a boolean parameter marking machine-derived property values that clients must not overwrite.",
+  "check": "wire_rfc9073_derived_param",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "derived_true_and_false_roundtrip",
+      "description": "DERIVED=TRUE on DESCRIPTION and DERIVED=FALSE (default) round-trip cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nDESCRIPTION;DERIVED=TRUE:Plain text rendering\r\nCOMMENT;DERIVED=FALSE:Manual comment\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nDESCRIPTION;DERIVED=TRUE:Plain text rendering\r\nCOMMENT:Manual comment\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "derived_lowercase_true_normalized",
+      "description": "Lowercase DERIVED=true normalizes cleanly to DERIVED=TRUE on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nDESCRIPTION;DERIVED=true:Derived summary\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nDESCRIPTION;DERIVED=TRUE:Derived summary\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "derived_invalid_value",
+      "description": "DERIVED=YES is not TRUE or FALSE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nDESCRIPTION;DERIVED=YES:Plain text\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "derived_duplicate_parameter",
+      "description": "DERIVED appears twice on a single property.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nDESCRIPTION;DERIVED=TRUE;DERIVED=FALSE:Plain text\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "derived_true_dropped_on_roundtrip",
+      "description": "DERIVED=TRUE is silently dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nDESCRIPTION;DERIVED=TRUE:Plain text rendering\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nDESCRIPTION:Plain text rendering\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

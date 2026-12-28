@@ -1,0 +1,78 @@
+{
+  "id": "I-W-045",
+  "title": "RFC 9073 VRESOURCE Component Nesting, Required UID, and Cardinality",
+  "scope": "WIRE",
+  "authority": "RFC_9073",
+  "citations": [
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 7.3",
+      "line_start": 1017,
+      "line_end": 1019,
+      "verbatim_quote": "Conformance:  This component can be specified multiple times in a\n      \"VEVENT\", \"VTODO\", \"VJOURNAL\", \"VFREEBUSY\", or \"PARTICIPANT\"\n      calendar component."
+    },
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 7.3",
+      "line_start": 1034,
+      "line_end": 1054,
+      "verbatim_quote": "resourcec    = \"BEGIN\" \":\" \"VRESOURCE\" CRLF\n                     resprop\n                     \"END\" \":\" \"VRESOURCE\" CRLF\n\n      resprop      = *(\n                     ;\n                     ; The following are REQUIRED\n                     ; but MUST NOT occur more than once.\n                     ;\n                     uid /\n                     ;\n                     ; The following are OPTIONAL\n                     ; but MUST NOT occur more than once.\n                     ;\n                     description / geo / name / restype /\n                     ;\n                     ; The following are OPTIONAL\n                     ; and MAY occur more than once.\n                     ;\n                     sdataprop / iana-prop\n                   )"
+    }
+  ],
+  "statement": "Every VRESOURCE component MUST appear only inside VEVENT, VTODO, VJOURNAL, VFREEBUSY, or PARTICIPANT, MUST contain UID exactly once, MUST contain at most one of DESCRIPTION/GEO/NAME/RESOURCE-TYPE, and MUST be preserved on round-trip.",
+  "rationale": "RFC 9073 Section 7.3 defines VRESOURCE as a structured resource reference component mirroring VLOCATION with strict nesting and cardinality rules.",
+  "check": "wire_rfc9073_vresource",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "vresource_on_vevent_roundtrip",
+      "description": "VRESOURCE with UID, NAME, RESOURCE-TYPE, and STRUCTURED-DATA round-trips cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nNAME:The projector\r\nRESOURCE-TYPE:projector\r\nSTRUCTURED-DATA;VALUE=URI:https://dir.example.com/projectors/3d.vcf\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nNAME:The projector\r\nRESOURCE-TYPE:projector\r\nSTRUCTURED-DATA;VALUE=URI:https://dir.example.com/projectors/3d.vcf\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vresource_minimal_uid_inside_participant",
+      "description": "Minimal UID-only VRESOURCE nested inside PARTICIPANT round-trips cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:PERFORMER\r\nBEGIN:VRESOURCE\r\nUID:res-minimal\r\nEND:VRESOURCE\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:PERFORMER\r\nBEGIN:VRESOURCE\r\nUID:res-minimal\r\nEND:VRESOURCE\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "vresource_missing_uid",
+      "description": "VRESOURCE omits required UID.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nNAME:Projector\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vresource_empty_uid",
+      "description": "VRESOURCE carries an empty UID.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nUID:\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vresource_invalid_resource_type",
+      "description": "VRESOURCE specifies a non-iana-token RESOURCE-TYPE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nRESOURCE-TYPE:bad type!\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vresource_disallowed_nested_valarm",
+      "description": "VRESOURCE nests a disallowed VALARM subcomponent.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Hi\r\nEND:VALARM\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vresource_duplicate_resource_type",
+      "description": "VRESOURCE specifies RESOURCE-TYPE twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nRESOURCE-TYPE:projector\r\nRESOURCE-TYPE:room\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vresource_invalid_parent_vcalendar",
+      "description": "VRESOURCE appears directly inside VCALENDAR.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nEND:VRESOURCE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vresource_dropped_on_roundtrip",
+      "description": "VRESOURCE component is lost during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nNAME:Projector\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
