@@ -139,7 +139,7 @@ def test_rfc9253_python_constructed_related_to_serializes_valid_wire(
                 end=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
                 related_to=[
                     RelatedTo(uid="parent-1", reltype=RelationshipType.PARENT),
-                    RelatedTo(uid="next-1", reltype=RelationshipType("FINISHTOSTART")),
+                    RelatedTo(uid="next-1", reltype=RelationshipType.FINISHTOSTART),
                 ],
             )
         ],
@@ -148,7 +148,7 @@ def test_rfc9253_python_constructed_related_to_serializes_valid_wire(
                 uid="todo-py-1",
                 summary="Build",
                 related_to=[
-                    RelatedTo(uid="dep-1", reltype=RelationshipType("DEPENDS-ON")),
+                    RelatedTo(uid="dep-1", reltype=RelationshipType.DEPENDS_ON),
                 ],
             )
         ],
@@ -157,7 +157,8 @@ def test_rfc9253_python_constructed_related_to_serializes_valid_wire(
                 uid="jour-py-1",
                 summary="Notes",
                 related_to=[
-                    RelatedTo(uid="ref-1", reltype=RelationshipType("REFID")),
+                    RelatedTo(uid="ref-1", reltype=RelationshipType.REFID),
+                    RelatedTo(uid="concept-1", reltype=RelationshipType.CONCEPT),
                 ],
             )
         ],

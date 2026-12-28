@@ -33,6 +33,27 @@ class RelationshipType(ExtensibleEnum):
     NEXT = "NEXT"
     """Next component in a split recurrence chain (RFC 9253)."""
 
+    FINISHTOSTART = "FINISHTOSTART"
+    """Successor cannot start until predecessor finishes (RFC 9253)."""
+
+    FINISHTOFINISH = "FINISHTOFINISH"
+    """Successor cannot finish until predecessor finishes (RFC 9253)."""
+
+    STARTTOFINISH = "STARTTOFINISH"
+    """Predecessor start controls successor finish (RFC 9253)."""
+
+    STARTTOSTART = "STARTTOSTART"
+    """Predecessor start triggers successor start (RFC 9253)."""
+
+    DEPENDS_ON = "DEPENDS-ON"
+    """Current component depends on the referenced component (RFC 9253)."""
+
+    REFID = "REFID"
+    """References components with a matching REFID property (RFC 9253)."""
+
+    CONCEPT = "CONCEPT"
+    """References components with a matching CONCEPT property (RFC 9253)."""
+
     @classmethod
     def _missing_(cls, value: object) -> Self | None:
         """Allow non-standard relationship types while rejecting empty values."""
