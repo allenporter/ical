@@ -1,0 +1,58 @@
+{
+  "id": "I-W-038",
+  "title": "RFC 9253 REFID Property Syntax and Round-Trip",
+  "scope": "WIRE",
+  "authority": "RFC_9253",
+  "citations": [
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 8.3",
+      "line_start": 611,
+      "line_end": 622,
+      "verbatim_quote": "Property name:  REFID\n\n   Purpose:  This property value acts as a key for associated iCalendar\n      entities.\n\n   Value type:  TEXT\n\n   Property Parameters:  Non-standard parameters can be specified on\n      this property.\n\n   Conformance:  This property can be specified zero or more times in\n      any iCalendar component."
+    },
+    {
+      "doc": "rfc9253.txt",
+      "section": "Section 8.3",
+      "line_start": 634,
+      "line_end": 637,
+      "verbatim_quote": "refid      = \"REFID\" refidparam \":\" text CRLF\n\n\n        refidparam      = *(\";\" other-param)"
+    }
+  ],
+  "statement": "Every REFID property carries a non-empty TEXT value (and if VALUE is specified, it MUST be single-valued TEXT); multiple REFID properties may appear on any component and are preserved on round-trip.",
+  "rationale": "RFC 9253 Section 8.3 defines REFID as a multi-valued TEXT grouping key so related components (such as an itinerary) can be retrieved together.",
+  "check": "wire_rfc9253_refid",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "multiple_refids_roundtrip",
+      "description": "VEVENT and VTODO sharing REFID grouping keys round-trip cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nREFID:itinerary-2025-05-01\r\nREFID:trip-eu\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nREFID;VALUE=TEXT:itinerary-2025-05-01\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nREFID:itinerary-2025-05-01\r\nREFID:trip-eu\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nREFID:itinerary-2025-05-01\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vcalendar_and_vjournal_escaped_refid_with_x_param",
+      "description": "VCALENDAR and VJOURNAL with escaped TEXT REFID and X-parameter round-trip cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nREFID:proj\\,alpha\\;q2\r\nBEGIN:VJOURNAL\r\nUID:jour-1\r\nDTSTAMP:20250501T080000Z\r\nREFID;X-GROUP=travel:trip-2025\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nREFID:proj\\,alpha\\;q2\r\nBEGIN:VJOURNAL\r\nUID:jour-1\r\nDTSTAMP:20250501T080000Z\r\nREFID;X-GROUP=travel:trip-2025\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "empty_refid_value",
+      "description": "REFID carries an empty value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nREFID:\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "wrong_value_type_on_refid",
+      "description": "REFID specifies VALUE=URI instead of TEXT.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nREFID;VALUE=URI:https://example.com/itinerary\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_refid_on_roundtrip",
+      "description": "REFID property is lost during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nREFID:itinerary-2025-05-01\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
