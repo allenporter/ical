@@ -375,6 +375,110 @@ def test_rfc7986_image_multi_value_display_roundtrip(
     assert not errors, errors
 
 
+@pytest.mark.spec_invariant("I-W-016")
+@pytest.mark.parametrize(
+    "image_line",
+    [
+        pytest.param(
+            "IMAGE;VALUE=URI;VALUE=URI:https://example.com/logo.png",
+            id="duplicate-value",
+        ),
+        pytest.param(
+            "IMAGE;VALUE=URI;FMTTYPE=image/png;FMTTYPE=image/jpeg:https://example.com/logo.png",
+            id="duplicate-fmttype",
+        ),
+        pytest.param(
+            'IMAGE;VALUE=URI;ALTREP="https://a.example/1";ALTREP="https://a.example/2":'
+            "https://example.com/logo.png",
+            id="duplicate-altrep",
+        ),
+        pytest.param(
+            "IMAGE;VALUE=BINARY;ENCODING=BASE64;ENCODING=BASE64:iVBORw0KGgo=",
+            id="duplicate-encoding",
+        ),
+        pytest.param(
+            "IMAGE;VALUE=URI;DISPLAY=BADGE;DISPLAY=THUMBNAIL:https://example.com/logo.png",
+            id="duplicate-display",
+        ),
+        pytest.param(
+            "IMAGE;VALUE=BINARY;ENCODING=BASE64:not!valid!base64!!!",
+            id="binary-invalid-base64",
+        ),
+    ],
+)
+def test_rfc7986_image_duplicate_params_and_invalid_base64_rejected(
+    image_line: str,
+    wire_check: WireCheckFn,
+) -> None:
+    """Passing control: duplicate IMAGE parameters and invalid base64 violate I-W-016 and are rejected."""
+    ics = wrap_vcalendar([image_line])
+    assert wire_check("I-W-016", ics_after=ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.spec_invariant("I-W-016")
+@pytest.mark.xfail(
+    strict=True,
+    reason="RFC 7986 §5.10: Image does not yet enforce required VALUE=URI/BINARY, ENCODING pairing, or URI scheme syntax",
+)
+@pytest.mark.parametrize(
+    "image_line",
+    [
+        pytest.param(
+            "IMAGE;FMTTYPE=image/png:https://example.com/logo.png",
+            id="missing-value-param",
+        ),
+        pytest.param(
+            "IMAGE;VALUE=TEXT:https://example.com/logo.png",
+            id="wrong-value-type",
+        ),
+        pytest.param(
+            "IMAGE;VALUE=URI;ENCODING=8BIT:https://example.com/logo.png",
+            id="encoding-with-uri",
+        ),
+        pytest.param(
+            "IMAGE;VALUE=BINARY:iVBORw0KGgo=",
+            id="binary-missing-encoding",
+        ),
+        pytest.param(
+            "IMAGE;VALUE=BINARY;ENCODING=8BIT:iVBORw0KGgo=",
+            id="binary-wrong-encoding",
+        ),
+        pytest.param(
+            "IMAGE;VALUE=URI:not-a-uri",
+            id="uri-invalid-scheme",
+        ),
+    ],
+)
+def test_rfc7986_image_invalid_value_encoding_or_uri_rejected(
+    image_line: str,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 7986 §5.10: Invalid IMAGE VALUE, ENCODING, or URI inputs violate I-W-016 and MUST be rejected."""
+    ics = wrap_vcalendar([image_line])
+    assert wire_check("I-W-016", ics_after=ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.spec_invariant("I-W-016")
+@pytest.mark.xfail(
+    strict=True,
+    reason="RFC 7986 §6.1: Image.display does not yet reject non-iana-token characters in DISPLAY values",
+)
+def test_rfc7986_image_invalid_display_token_rejected(
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 7986 §6.1: DISPLAY values with non-iana-token characters violate I-W-016 and MUST be rejected."""
+    ics = wrap_vcalendar(
+        ['IMAGE;VALUE=URI;DISPLAY="BAD TOKEN":https://example.com/logo.png']
+    )
+    assert wire_check("I-W-016", ics_after=ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
 # ---------------------------------------------------------------------------
 # I-W-017: RFC 7986 §5.11 & §6.4 (CONFERENCE & LABEL Parameter)
 # ---------------------------------------------------------------------------
