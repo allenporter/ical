@@ -26,6 +26,7 @@ from .request_status import RequestStatus
 from .attachment import Attachment
 from .conference import Conference, Feature
 from .image import Image, Display
+from .link import Link, LinkValueType
 from .uri import Uri
 from .utc_offset import UtcOffset
 
@@ -45,6 +46,8 @@ __all__ = [
     "FreeBusyType",
     "Geo",
     "Image",
+    "Link",
+    "LinkValueType",
     "Period",
     "Priority",
     "Range",

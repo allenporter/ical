@@ -48,6 +48,7 @@ from .types import (
     Classification,
     ExtensibleEnum,
     ExtraProperty,
+    Link,
     Period,
     Priority,
     Recur,
@@ -172,6 +173,9 @@ class Available(ComponentModel):
         PropertySpec(allowed_value_type="TEXT"),
     ] = Field(default_factory=list)
     """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
+
+    link: list[Link] = Field(default_factory=list)
+    """Typed relationship links associated with this component (RFC 9253 Section 8.2)."""
 
     exdate: list[datetime.datetime] = Field(default_factory=list)
     """Exception date-times excluded from the recurrence set."""
@@ -321,6 +325,9 @@ class Availability(ComponentModel):
         PropertySpec(allowed_value_type="TEXT"),
     ] = Field(default_factory=list)
     """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
+
+    link: list[Link] = Field(default_factory=list)
+    """Typed relationship links associated with this component (RFC 9253 Section 8.2)."""
 
     available: list[Available] = Field(default_factory=list)
     """Nested AVAILABLE subcomponents marking free periods within this range."""

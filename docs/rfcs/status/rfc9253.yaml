@@ -12,21 +12,22 @@ sections:
     requirements:
       - id: REQ-9253-1.4-1
         summary: LINK property MUST NOT be treated as an ATTACH attachment.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-039
-        details: LINK is not yet modeled as a dedicated property; unknown properties are preserved as extras rather than mapped to ATTACH.
+        details: Components model link (list[Link]) separately from attach (list[Attachment]) and never convert LINK into ATTACH on round-trip, verified by I-W-039.
 
   - id: "2"
     title: LINK Property Reference Types
     requirements:
       - id: REQ-9253-2-1
         summary: LINK property VALUE=UID MUST refer to another component within the same collection; also support URI and XML-REFERENCE value types.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-039
+        details: Link supports LinkValueType (URI, UID, XML-REFERENCE) and Calendar validates that VALUE=UID targets another component within the same VCALENDAR, verified by I-W-039.
 
   - id: "4"
     title: New Temporal RELTYPE Parameter Values
@@ -64,10 +65,11 @@ sections:
     requirements:
       - id: REQ-9253-6.1-1
         summary: LINKREL parameter MUST be specified on all LINK properties to define the reference type.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-039
+        details: Link requires LINKREL on parse and validates iana-token or RFC 3986 URI syntax, verified by I-W-039.
 
   - id: "6.2"
     title: Gap
@@ -85,10 +87,11 @@ sections:
     requirements:
       - id: REQ-9253-7-1
         summary: Support UID and XML-REFERENCE VALUE data types.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-039
+        details: LinkValueType implements UID (non-empty TEXT UID) and XML-REFERENCE (URI with XPointer fragment) alongside URI, verified by I-W-039.
 
   - id: "8.1"
     title: Concept
@@ -106,10 +109,11 @@ sections:
     requirements:
       - id: REQ-9253-8.2-1
         summary: Support LINK property with VALUE, LINKREL, FMTTYPE, LABEL, and LANGUAGE parameters.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-039
+        details: Link models VALUE, LINKREL, FMTTYPE (RFC 4288 media type), LABEL, and LANGUAGE across all iCalendar components, verified by I-W-039.
 
   - id: "8.3"
     title: Refid

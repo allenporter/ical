@@ -21,6 +21,7 @@ from .types import (
     ExtensibleEnum,
     ExtraComponent,
     ExtraProperty,
+    Link,
     RelatedTo,
     RelationshipType,
 )
@@ -144,6 +145,9 @@ class Alarm(ComponentModel):
         PropertySpec(allowed_value_type="TEXT"),
     ] = Field(default_factory=list)
     """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
+
+    link: list[Link] = Field(default_factory=list)
+    """Typed relationship links associated with the alarm (RFC 9253 Section 8.2)."""
 
     trigger_related: Related = Related.START
     """Whether a relative `trigger` is measured from the start or the end.

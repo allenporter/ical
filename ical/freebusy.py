@@ -28,7 +28,7 @@ from .component import (
 )
 from .location import Location
 from .parse_context import get_parse_context
-from .types import CalAddress, ExtraProperty, Period, RequestStatus, Uri
+from .types import CalAddress, ExtraProperty, Link, Period, RequestStatus, Uri
 from .types.cal_address import validate_no_group_scheduling_params
 from .types.data_types import PropertySpec
 from .types.uri import StrictUri
@@ -101,6 +101,9 @@ class FreeBusy(ComponentModel):
         PropertySpec(allowed_value_type="TEXT"),
     ] = Field(default_factory=list)
     """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
+
+    link: list[Link] = Field(default_factory=list)
+    """Typed relationship links associated with the free/busy entry (RFC 9253 Section 8.2)."""
 
     # Unknown or unsupported properties
     extras: list[ExtraProperty] = Field(default_factory=list)

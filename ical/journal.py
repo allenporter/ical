@@ -30,6 +30,7 @@ from .types import (
     Classification,
     ExtraProperty,
     Image,
+    Link,
     Recur,
     RecurrenceId,
     RequestStatus,
@@ -116,6 +117,9 @@ class Journal(ComponentModel):
         PropertySpec(allowed_value_type="TEXT"),
     ] = Field(default_factory=list)
     """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
+
+    link: list[Link] = Field(default_factory=list)
+    """Typed relationship links associated with the journal entry (RFC 9253 Section 8.2)."""
 
     related: list[str] = Field(default_factory=list)
     rrule: Recur | None = None
