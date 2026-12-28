@@ -901,6 +901,65 @@ def test_evaluate_freebusy_all_day_event_explicit_tzinfo() -> None:
     ]
 
 
+def test_evaluate_freebusy_floating_datetime_event_anchors_in_tzinfo() -> None:
+    """Test floating DATE-TIME VEVENT is anchored in tzinfo."""
+    tz = zoneinfo.ZoneInfo("America/Los_Angeles")
+    cal = Calendar(
+        events=[
+            Event(
+                uid="ev-floating",
+                summary="Local Standup",
+                dtstart=datetime.datetime(2025, 5, 3, 9, 0),
+                dtend=datetime.datetime(2025, 5, 3, 10, 0),
+            )
+        ]
+    )
+    # 09:00-10:00 PDT (UTC-7) is 16:00Z-17:00Z
+    fb = cal.evaluate_freebusy(
+        datetime.datetime(2025, 5, 3, 0, 0, tzinfo=datetime.UTC),
+        datetime.datetime(2025, 5, 4, 0, 0, tzinfo=datetime.UTC),
+        tzinfo=tz,
+    )
+    assert fb.freebusy == [
+        Period(
+            start=datetime.datetime(2025, 5, 3, 16, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2025, 5, 3, 17, 0, tzinfo=datetime.UTC),
+            free_busy_type=FreeBusyType.BUSY,
+        )
+    ]
+
+
+def test_evaluate_freebusy_huge_duration_clamps_to_query_end() -> None:
+    """Test huge DURATION on Availability and Available clamps safely without OverflowError."""
+    huge = datetime.timedelta(days=3_650_000)
+    cal = Calendar(
+        availability=[
+            Availability(
+                uid="va-huge-dur",
+                dtstart=datetime.datetime(2025, 1, 1, 0, 0, tzinfo=datetime.UTC),
+                duration=huge,
+                available=[
+                    Available(
+                        uid="av-huge-dur",
+                        dtstart=datetime.datetime(
+                            2025, 5, 1, 12, 0, tzinfo=datetime.UTC
+                        ),
+                        duration=huge,
+                    )
+                ],
+            )
+        ]
+    )
+    fb = cal.evaluate_freebusy(UTC_START, UTC_END)
+    assert fb.freebusy == [
+        Period(
+            start=UTC_START,
+            end=datetime.datetime(2025, 5, 1, 12, 0, tzinfo=datetime.UTC),
+            free_busy_type=FreeBusyType.BUSY_UNAVAILABLE,
+        )
+    ]
+
+
 def test_evaluate_freebusy_vevent_and_vfreebusy_overlays() -> None:
     """Test VEVENT (TRANSP/STATUS) and VFREEBUSY (FREE ignored) overlay rules."""
     cal = Calendar(

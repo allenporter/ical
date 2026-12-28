@@ -374,9 +374,12 @@ def _availability_window(
     if availability.dtend is not None:
         va_end = availability.dtend.astimezone(datetime.UTC)
     elif availability.duration is not None and availability.dtstart is not None:
-        va_end = add_duration(availability.dtstart, availability.duration).astimezone(
-            datetime.UTC
-        )
+        try:
+            va_end = add_duration(
+                availability.dtstart, availability.duration
+            ).astimezone(datetime.UTC)
+        except OverflowError:
+            va_end = query_end
     else:
         va_end = query_end
     clip_start = max(va_start, query_start)
@@ -438,10 +441,13 @@ def _expand_available_instance(
 
         for occ in occurrences:
             occ_utc = occ.astimezone(datetime.UTC)
-            if avail.duration is not None:
-                end_utc = add_duration(occ, avail.duration).astimezone(datetime.UTC)
-            else:
-                end_utc = occ_utc + base_dur
+            try:
+                if avail.duration is not None:
+                    end_utc = add_duration(occ, avail.duration).astimezone(datetime.UTC)
+                else:
+                    end_utc = occ_utc + base_dur
+            except OverflowError:
+                end_utc = clip_end
             c_start = max(occ_utc, clip_start)
             c_end = min(end_utc, clip_end)
             if c_end > c_start:
