@@ -25,9 +25,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 import datetime
-from typing import NamedTuple, Self
+from typing import Annotated, NamedTuple, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from .component import (
     ComponentModel,
@@ -54,8 +54,9 @@ from .types import (
     RecurrenceId,
     Uri,
 )
-from .types.data_types import DATA_TYPE
+from .types.data_types import DATA_TYPE, PropertySpec
 from .types.duration import add_duration
+from .types.uri import StrictUri
 from .types.extra import is_valid_rfc_name
 from .types.period import FreeBusyType
 from .util import dtstamp_factory, uid_factory
@@ -160,6 +161,17 @@ class Available(ComponentModel):
 
     contacts: list[str] = Field(alias="contact", default_factory=list)
     """Contacts associated with this available time window."""
+
+    concept: Annotated[list[StrictUri], PropertySpec(allowed_value_type="URI")] = Field(
+        default_factory=list
+    )
+    """Formal URI categories for this available time window (RFC 9253 Section 8.1)."""
+
+    refid: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1)]],
+        PropertySpec(allowed_value_type="TEXT"),
+    ] = Field(default_factory=list)
+    """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
 
     exdate: list[datetime.datetime] = Field(default_factory=list)
     """Exception date-times excluded from the recurrence set."""
@@ -298,6 +310,17 @@ class Availability(ComponentModel):
 
     contacts: list[str] = Field(alias="contact", default_factory=list)
     """Contacts associated with the availability component."""
+
+    concept: Annotated[list[StrictUri], PropertySpec(allowed_value_type="URI")] = Field(
+        default_factory=list
+    )
+    """Formal URI categories for the availability component (RFC 9253 Section 8.1)."""
+
+    refid: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1)]],
+        PropertySpec(allowed_value_type="TEXT"),
+    ] = Field(default_factory=list)
+    """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
 
     available: list[Available] = Field(default_factory=list)
     """Nested AVAILABLE subcomponents marking free periods within this range."""

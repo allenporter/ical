@@ -24,7 +24,7 @@ from ical.parsing.component import ParsedComponent
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.recurrence import Recurrences
 from ical.todo import Todo
-from ical.types import Frequency, Period, Recur
+from ical.types import Frequency, Period, Recur, Uri
 from ical.types.data_types import PropertySpec
 
 
@@ -1409,3 +1409,102 @@ def test_property_spec_explicit_value_type_emits_once() -> None:
             params=[ParsedPropertyParameter(name="VALUE", values=["DATE"])],
         ),
     ]
+
+
+def test_concept_and_refid_roundtrip_across_components() -> None:
+    """CONCEPT and REFID parse into typed fields and round-trip on Calendar, Event, FreeBusy, and Alarm."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "CONCEPT:https://example.com/calendars/work\r\n"
+        "REFID:workspace-1\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-1\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "DTEND:20250501T100000Z\r\n"
+        "CONCEPT;X-TAXONOMY=v1:https://example.com/events/music;live,1\r\n"
+        r"REFID;X-GROUP=travel:trip\;2025\,eu"
+        "\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:DISPLAY\r\n"
+        "TRIGGER:-PT15M\r\n"
+        "DESCRIPTION:Reminder\r\n"
+        "CONCEPT:urn:example:alarm:reminder\r\n"
+        "REFID:alarm-group-1\r\n"
+        "END:VALARM\r\n"
+        "END:VEVENT\r\n"
+        "BEGIN:VFREEBUSY\r\n"
+        "UID:fb-1\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "CONCEPT:https://example.com/freebusy/work\r\n"
+        "REFID:fb-group-1\r\n"
+        "END:VFREEBUSY\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert cal.concept == ["https://example.com/calendars/work"]
+    assert cal.refid == ["workspace-1"]
+    assert cal.events[0].concept == ["https://example.com/events/music;live,1"]
+    assert cal.events[0].refid == ["trip;2025,eu"]
+    assert cal.events[0].alarm[0].concept == ["urn:example:alarm:reminder"]
+    assert cal.events[0].alarm[0].refid == ["alarm-group-1"]
+    assert cal.freebusy[0].concept == ["https://example.com/freebusy/work"]
+    assert cal.freebusy[0].refid == ["fb-group-1"]
+
+    serialized = IcsCalendarStream.calendar_to_ics(cal)
+    unfolded = serialized.replace("\r\n ", "").replace("\n ", "")
+    assert "CONCEPT;X-TAXONOMY=v1:https://example.com/events/music;live,1" in unfolded
+    assert r"REFID;X-GROUP=travel:trip\;2025\,eu" in unfolded
+    reparsed = IcsCalendarStream.calendar_from_ics(serialized)
+    assert reparsed.events[0].concept == cal.events[0].concept
+    assert reparsed.events[0].refid == cal.events[0].refid
+
+
+def test_concept_python_construction_rejects_invalid_uri() -> None:
+    """Direct Python construction rejects non-URI CONCEPT values."""
+    with pytest.raises(CalendarParseError, match="Expected a valid URI with scheme"):
+        Event(
+            uid="evt-bad-concept",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+            concept=[Uri("not-a-uri")],
+        )
+
+
+def test_refid_python_construction_rejects_empty_string() -> None:
+    """Direct Python construction rejects empty REFID values."""
+    with pytest.raises(CalendarParseError, match="at least 1 character"):
+        Event(
+            uid="evt-bad-refid",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            dtend=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+            refid=[""],
+        )
+
+
+def test_observance_concept_and_refid_roundtrip() -> None:
+    """STANDARD observance parses and round-trips CONCEPT and REFID."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VTIMEZONE\r\n"
+        "TZID:Etc/UTC\r\n"
+        "BEGIN:STANDARD\r\n"
+        "DTSTART:19700101T000000\r\n"
+        "TZOFFSETFROM:+0000\r\n"
+        "TZOFFSETTO:+0000\r\n"
+        "CONCEPT:https://example.com/tz/utc\r\n"
+        "REFID:tz-group-1\r\n"
+        "END:STANDARD\r\n"
+        "END:VTIMEZONE\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert cal.timezones[0].standard[0].concept == ["https://example.com/tz/utc"]
+    assert cal.timezones[0].standard[0].refid == ["tz-group-1"]
+    serialized = IcsCalendarStream.calendar_to_ics(cal)
+    assert "CONCEPT:https://example.com/tz/utc" in serialized
+    assert "REFID:tz-group-1" in serialized

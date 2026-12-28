@@ -15,7 +15,7 @@ import datetime
 from typing import Annotated, Any, Self
 import logging
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 from pydantic.fields import FieldInfo
 
 from ical.parse_context import get_parse_context
@@ -58,6 +58,7 @@ from .types import (
 )
 from .types.data_types import PropertySpec
 from .types.duration import add_duration
+from .types.uri import StrictUri
 from .util import (
     disambiguate_fall_back_end,
     dtstamp_factory,
@@ -173,6 +174,17 @@ class Todo(ComponentModel):
 
     related_to: list[RelatedTo] = Field(alias="related-to", default_factory=list)
     """Used to represent a relationship or reference between components."""
+
+    concept: Annotated[list[StrictUri], PropertySpec(allowed_value_type="URI")] = Field(
+        default_factory=list
+    )
+    """Formal URI categories for the todo (RFC 9253 Section 8.1)."""
+
+    refid: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1)]],
+        PropertySpec(allowed_value_type="TEXT"),
+    ] = Field(default_factory=list)
+    """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
 
     request_status: list[RequestStatus] = Field(
         alias="request-status",

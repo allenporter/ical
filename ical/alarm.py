@@ -5,9 +5,9 @@ import dataclasses
 import datetime
 import logging
 import re
-from typing import Any, Self
+from typing import Annotated, Any, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from .component import ComponentModel
 from .location import Location
@@ -25,8 +25,9 @@ from .types import (
     RelationshipType,
 )
 from .types.cal_address import validate_no_group_scheduling_params
-from .types.data_types import DATA_TYPE
+from .types.data_types import DATA_TYPE, PropertySpec
 from .types.duration import add_duration
+from .types.uri import StrictUri
 from .util import normalize_datetime, resolve_dst_gap, to_utc, uid_factory
 
 
@@ -132,6 +133,17 @@ class Alarm(ComponentModel):
 
     locations: list[Location] = Field(alias="vlocation", default_factory=list)
     """Structured locations associated with a proximity alarm (RFC 9074 Section 8)."""
+
+    concept: Annotated[list[StrictUri], PropertySpec(allowed_value_type="URI")] = Field(
+        default_factory=list
+    )
+    """Formal URI categories for the alarm (RFC 9253 Section 8.1)."""
+
+    refid: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1)]],
+        PropertySpec(allowed_value_type="TEXT"),
+    ] = Field(default_factory=list)
+    """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
 
     trigger_related: Related = Related.START
     """Whether a relative `trigger` is measured from the start or the end.

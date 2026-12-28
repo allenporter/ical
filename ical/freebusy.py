@@ -15,9 +15,9 @@ from a calendar's availability rules, events, and existing free/busy entries.
 from __future__ import annotations
 
 import datetime
-from typing import Any, Self
+from typing import Annotated, Any, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
 
 from .component import (
@@ -30,6 +30,8 @@ from .location import Location
 from .parse_context import get_parse_context
 from .types import CalAddress, ExtraProperty, Period, RequestStatus, Uri
 from .types.cal_address import validate_no_group_scheduling_params
+from .types.data_types import PropertySpec
+from .types.uri import StrictUri
 from .util import (
     dtstamp_factory,
     elapsed_duration,
@@ -88,6 +90,17 @@ class FreeBusy(ComponentModel):
 
     url: Uri | None = None
     """The URL associated with this component."""
+
+    concept: Annotated[list[StrictUri], PropertySpec(allowed_value_type="URI")] = Field(
+        default_factory=list
+    )
+    """Formal URI categories for the free/busy entry (RFC 9253 Section 8.1)."""
+
+    refid: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1)]],
+        PropertySpec(allowed_value_type="TEXT"),
+    ] = Field(default_factory=list)
+    """Grouping keys associating related calendar entities (RFC 9253 Section 8.3)."""
 
     # Unknown or unsupported properties
     extras: list[ExtraProperty] = Field(default_factory=list)

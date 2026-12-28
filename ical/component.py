@@ -51,6 +51,7 @@ from .types.duration import Duration
 from .types.extra import ExtraComponent, encode_extra_component, parse_extra_component
 from .types.parsing import validate_standard_params
 from .types.period import Period
+from .types.uri import Uri
 from .util import (
     disambiguate_fall_back_end,
     parse_date_and_datetime,
@@ -560,11 +561,11 @@ class ComponentModel(BaseModel):
     @classmethod
     @cache
     def _text_field_keys(cls) -> frozenset[str]:
-        """Return property keys whose field type is TEXT (str / list[str])."""
+        """Return property keys whose field type is TEXT or URI (str / Uri)."""
         return frozenset(
             field.alias or name
             for name, field in cls.model_fields.items()
-            if get_field_type_info(field.annotation).annotation is str
+            if get_field_type_info(field.annotation).annotation in (str, Uri)
         )
 
     @classmethod
