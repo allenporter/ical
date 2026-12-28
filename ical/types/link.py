@@ -22,20 +22,17 @@ language tag for the label).
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ical.parsing.property import (
-    RE_CONTROL_CHARS,
-    ParsedProperty,
-    ParsedPropertyParameter,
-)
+from ical.parsing.property import RE_CONTROL_CHARS, ParsedProperty
 
 from .const import CaseInsensitiveEnum
-from .data_types import DATA_TYPE
-from .parsing import validate_standard_params
+from .data_types import DATA_TYPE, encode_model_property_params
+from .parsing import parse_parameter_values, validate_standard_params
 from .text import TextEncoder
 from .uri import Uri, has_valid_uri_scheme
 
@@ -72,11 +69,11 @@ class Link(BaseModel):
     value: str
     """The target URI, component UID, or XML-REFERENCE URI with fragment."""
 
-    linkrel: str = Field(alias="LINKREL")
-    """Required link relation type: an IANA token (e.g. `alternate`, `SOURCE`) or URI."""
-
     value_type: LinkValueType = Field(alias="VALUE", default=LinkValueType.URI)
     """Required wire VALUE type: `URI`, `UID`, or `XML-REFERENCE`."""
+
+    linkrel: str = Field(alias="LINKREL")
+    """Required link relation type: an IANA token (e.g. `alternate`, `SOURCE`) or URI."""
 
     fmttype: str | None = Field(alias="FMTTYPE", default=None)
     """Optional RFC 4288 media type of the referenced resource (e.g. `text/html`)."""
@@ -86,6 +83,8 @@ class Link(BaseModel):
 
     language: str | None = Field(alias="LANGUAGE", default=None)
     """Optional RFC 5646 language tag for the link label."""
+
+    _parse_parameter_values = model_validator(mode="before")(parse_parameter_values)
 
     @field_validator("linkrel", mode="after")
     @classmethod
@@ -130,40 +129,16 @@ class Link(BaseModel):
 
     @classmethod
     def __parse_property_value__(cls, prop: ParsedProperty) -> dict[str, Any]:
-        """Parse an RFC 9253 LINK property, enforcing required VALUE and LINKREL."""
+        """Validate wire-required VALUE parameter and decode TEXT UID values."""
         validate_standard_params(prop)
         raw_value_type = prop.get_parameter_value("VALUE")
         if raw_value_type is None:
             raise ValueError(
                 "LINK requires a VALUE parameter (URI, UID, or XML-REFERENCE)"
             )
-        try:
-            value_type = LinkValueType(raw_value_type)
-        except ValueError as err:
-            raise ValueError(
-                f"LINK VALUE must be URI, UID, or XML-REFERENCE, got {raw_value_type!r}"
-            ) from err
-
-        raw_linkrel = prop.get_parameter_value("LINKREL")
-        if raw_linkrel is None:
-            raise ValueError("LINK requires a LINKREL parameter")
-
-        decoded_value = (
-            TextEncoder.__parse_property_value__(prop)
-            if value_type == LinkValueType.UID
-            else prop.value
-        )
-        data: dict[str, Any] = {
-            "value": decoded_value,
-            "value_type": value_type,
-            "linkrel": raw_linkrel,
-        }
-        if (fmttype := prop.get_parameter_value("FMTTYPE")) is not None:
-            data["fmttype"] = fmttype
-        if (label := prop.get_parameter_value("LABEL")) is not None:
-            data["label"] = label
-        if (language := prop.get_parameter_value("LANGUAGE")) is not None:
-            data["language"] = language
+        data = dataclasses.asdict(prop)
+        if raw_value_type.upper() == LinkValueType.UID:
+            data["value"] = TextEncoder.__parse_property_value__(prop)
         return data
 
     @classmethod
@@ -173,21 +148,7 @@ class Link(BaseModel):
             prop = TextEncoder.__encode_property__(value.value)
         else:
             prop = ParsedProperty(name="", value=value.value)
-        params = [
-            ParsedPropertyParameter(name="VALUE", values=[value.value_type.value]),
-            ParsedPropertyParameter(name="LINKREL", values=[value.linkrel]),
-        ]
-        if value.fmttype is not None:
-            params.append(
-                ParsedPropertyParameter(name="FMTTYPE", values=[value.fmttype])
-            )
-        if value.label is not None:
-            params.append(ParsedPropertyParameter(name="LABEL", values=[value.label]))
-        if value.language is not None:
-            params.append(
-                ParsedPropertyParameter(name="LANGUAGE", values=[value.language])
-            )
-        prop.params = params
+        prop.params = encode_model_property_params(value)
         return prop
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
