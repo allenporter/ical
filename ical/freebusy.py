@@ -28,6 +28,7 @@ from .component import (
 )
 from .location import Location
 from .parse_context import get_parse_context
+from .resource import Resource
 from .types import (
     CalAddress,
     ExtraProperty,
@@ -129,6 +130,11 @@ class FreeBusy(ComponentModel):
 
     locations: list[Location] = Field(alias="vlocation", default_factory=list)
     """Structured locations associated with the free/busy entry (RFC 9073 §7.2)."""
+
+    structured_resources: list[Resource] = Field(
+        alias="vresource", default_factory=list
+    )
+    """Structured `VRESOURCE` subcomponents associated with the free/busy entry (RFC 9073 §7.3)."""
 
     def __init__(self, **data: Any) -> None:
         """Initialize FreeBusy."""

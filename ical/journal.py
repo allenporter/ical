@@ -23,6 +23,7 @@ from .component import (
 )
 from .location import Location
 from .parsing.component import ParsedComponent
+from .resource import Resource
 from .types import (
     Attachment,
     CalAddress,
@@ -152,6 +153,11 @@ class Journal(ComponentModel):
 
     locations: list[Location] = Field(alias="vlocation", default_factory=list)
     """Structured locations associated with the journal entry (RFC 9073 §7.2)."""
+
+    structured_resources: list[Resource] = Field(
+        alias="vresource", default_factory=list
+    )
+    """Structured `VRESOURCE` subcomponents associated with the journal entry (RFC 9073 §7.3)."""
 
     def __init__(self, **data: Any) -> None:
         """Initialize Journal."""

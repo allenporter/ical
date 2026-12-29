@@ -63,7 +63,7 @@ sections:
         maturity: production_grade
         invariants:
           - I-W-043
-        details: Modeled by ical.types.structured_data.StructuredData on Event, Todo, Journal, FreeBusy, and Location with wire-required VALUE=TEXT|BINARY|URI, mandatory FMTTYPE/SCHEMA for TEXT and BINARY (optional for URI), ENCODING=BASE64 strictly for BINARY with strict base64 validation, and TEXT escaping for TEXT values (verified by I-W-043).
+        details: Modeled by ical.types.structured_data.StructuredData on Event, Todo, Journal, FreeBusy, Location, and Resource with wire-required VALUE=TEXT|BINARY|URI, mandatory FMTTYPE/SCHEMA for TEXT and BINARY (optional for URI), ENCODING=BASE64 strictly for BINARY with strict base64 validation, and TEXT escaping for TEXT values (verified by I-W-043).
 
   - id: "7.1"
     covers: ["7.1.1"]
@@ -92,7 +92,8 @@ sections:
     requirements:
       - id: REQ-9073-7.3-1
         summary: Support VRESOURCE component with required UID, optional single-valued DESCRIPTION/GEO/NAME/RESOURCE-TYPE, and multi-valued STRUCTURED-DATA/IANA properties.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-045
+        details: Modeled by ical.resource.Resource (VRESOURCE) and ResourceType (RFC 9073 §6.3) as structured_resources on Event, Todo, Journal, and FreeBusy with required non-empty UID, single-valued NAME/DESCRIPTION/GEO/RESOURCE-TYPE, multi-valued STRUCTURED-DATA/CONCEPT/REFID/LINK/extras, and strict-mode parent/child nesting validation (verified by I-W-045).

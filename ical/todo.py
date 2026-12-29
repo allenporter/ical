@@ -39,6 +39,7 @@ from .component import (
 from .location import Location
 from .exceptions import ParameterValueError
 from .recurrence import as_rrule
+from .resource import Resource
 from .timespan import Timespan
 from .types import (
     Attachment,
@@ -282,6 +283,11 @@ class Todo(ComponentModel):
 
     locations: list[Location] = Field(alias="vlocation", default_factory=list)
     """Structured locations associated with the todo (RFC 9073 §7.2)."""
+
+    structured_resources: list[Resource] = Field(
+        alias="vresource", default_factory=list
+    )
+    """Structured `VRESOURCE` subcomponents associated with the todo (RFC 9073 §7.3)."""
 
     extras: list[ExtraProperty] = Field(default_factory=list)
 

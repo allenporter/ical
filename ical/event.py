@@ -38,6 +38,7 @@ from .component import (
 )
 from .location import Location
 from .recurrence import as_rrule
+from .resource import Resource
 from .timespan import Timespan
 from .types import (
     Attachment,
@@ -324,6 +325,14 @@ class Event(ComponentModel):
 
     locations: list[Location] = Field(alias="vlocation", default_factory=list)
     """Structured locations associated with the event (RFC 9073 §7.2)."""
+
+    structured_resources: list[Resource] = Field(
+        alias="vresource", default_factory=list
+    )
+    """Structured `VRESOURCE` subcomponents associated with the event (RFC 9073 §7.3).
+
+    Distinct from the plain-text RFC 5545 `RESOURCES` property (`Event.resources`).
+    """
 
     def __init__(self, **data: Any) -> None:
         """Initialize a Calendar Event.

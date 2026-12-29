@@ -10,8 +10,11 @@ narrow `xfail(strict=True)` burndowns for documented `not_implemented` gaps in
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
+from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 
@@ -433,10 +436,6 @@ def test_rfc9073_vresource_absent_control(
 
 @pytest.mark.spec_invariant("I-W-045")
 @pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"])
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9073-7.3-1: VRESOURCE subcomponent is not modeled on components yet",
-)
 def test_rfc9073_vresource_valid_roundtrip(
     component_kind: str,
     ics_roundtrip: IcsRoundtripFn,
@@ -453,17 +452,54 @@ def test_rfc9073_vresource_valid_roundtrip(
             "END:VRESOURCE",
         ],
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-045", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 
+    components = {
+        "VEVENT": cal.events,
+        "VTODO": cal.todos,
+        "VJOURNAL": cal.journal,
+        "VFREEBUSY": cal.freebusy,
+    }[component_kind]
+    resources = components[0].structured_resources
+    assert len(resources) == 1
+    assert resources[0].uid == "res-1"
+    assert resources[0].name == "The projector"
+    assert resources[0].resource_type == "PROJECTOR"
+
 
 @pytest.mark.spec_invariant("I-W-045")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9073-7.3-1: VRESOURCE directly inside VCALENDAR falls into extra_components instead of raising",
+@pytest.mark.parametrize(
+    "vresource_lines",
+    [
+        pytest.param(["NAME:Projector"], id="missing-uid"),
+        pytest.param(["UID:"], id="empty-uid"),
+        pytest.param(["UID:res-1", "RESOURCE-TYPE:bad type!"], id="invalid-type"),
+        pytest.param(["UID:res-1", "GEO:95.0;0.0"], id="invalid-geo"),
+        pytest.param(
+            ["UID:res-1", "RESOURCE-TYPE:projector", "RESOURCE-TYPE:room"],
+            id="duplicate-resource-type",
+        ),
+    ],
 )
+def test_rfc9073_vresource_rejects_invalid_wire(
+    vresource_lines: list[str],
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9073 §7.3: Malformed VRESOURCE MUST raise CalendarParseError."""
+    bad_ics = _component_ics(
+        "VEVENT",
+        ["BEGIN:VRESOURCE", *vresource_lines, "END:VRESOURCE"],
+    )
+    assert wire_check("I-W-045", ics_after=bad_ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(bad_ics)
+
+
+@pytest.mark.spec_invariant("I-W-045")
 def test_rfc9073_vresource_disallowed_parent_rejected(
+    strict_parse: Callable[[str], Calendar],
     wire_check: WireCheckFn,
 ) -> None:
     """RFC 9073 §7.3: VRESOURCE directly inside VCALENDAR MUST raise CalendarParseError."""
@@ -477,4 +513,4 @@ def test_rfc9073_vresource_disallowed_parent_rejected(
     )
     assert wire_check("I-W-045", ics_after=bad_ics)
     with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
+        strict_parse(bad_ics)
