@@ -89,6 +89,55 @@ ATTR_DERIVED = "DERIVED"
 _EMPTY_RAW_PROPERTIES: Mapping[str, tuple[ParsedProperty, ...]] = MappingProxyType({})
 
 
+def _extract_preserved_params(
+    key: str,
+    props: list[ParsedProperty],
+    allowed: frozenset[str] | None,
+) -> list[list[ParsedPropertyParameter] | None] | None:
+    """Extract parameters to preserve for a wire property list.
+
+    When `allowed` is `None`, preserves all non-`VALUE` parameters (for TEXT/URI
+    fields). Otherwise preserves `X-*` extension parameters (RFC 5545 §3.2) and
+    names in `allowed` (cross-property parameters on non-`PropertyModel` fields).
+    """
+
+    def _keep(param: ParsedPropertyParameter) -> bool:
+        if allowed is None:
+            return param.name.upper() != ATTR_VALUE
+        return param.name.startswith(("X-", "x-")) or param.name.upper() in allowed
+
+    if not any(_keep(p) for prop in props if prop.params for p in prop.params):
+        return None
+    return [
+        [p for p in prop.params or () if _keep(p)] or None
+        for prop in expand_property_items(key, props)
+    ]
+
+
+def _drop_property_model_slots(
+    instance: ComponentModel,
+    property_params: dict[str, list[list[ParsedPropertyParameter] | None]],
+) -> dict[str, list[list[ParsedPropertyParameter] | None]]:
+    """Drop captured param slots for union items parsed as `PropertyModel`.
+
+    Union fields (e.g. `rdate: list[date | datetime | Period]`) can contain
+    `PropertyModel` items that already own their unmodeled parameters;
+    clearing those slots prevents duplicating parameters onto sibling items.
+    """
+    all_fields = type(instance)._all_fields()
+    result: dict[str, list[list[ParsedPropertyParameter] | None]] = {}
+    for key, slots in property_params.items():
+        field_val = getattr(instance, all_fields[key])
+        items = field_val if isinstance(field_val, list) else [field_val]
+        filtered = [
+            None if idx < len(items) and isinstance(items[idx], PropertyModel) else slot
+            for idx, slot in enumerate(slots)
+        ]
+        if any(filtered):
+            result[key] = filtered
+    return result
+
+
 DateOrDateTime = Annotated[
     datetime.date | datetime.datetime,
     BeforeValidator(parse_date_and_datetime),
@@ -625,70 +674,36 @@ class ComponentModel(BaseModel):
         cls, values: Any, handler: ModelWrapValidatorHandler[Self]
     ) -> Self:
         """Preserve TEXT/URI params, cross-property LABEL/ORDER/DERIVED, and X-* params."""
+        if not isinstance(values, dict):
+            return handler(values)
+
+        text_keys = cls._text_field_keys()
+        cross_capturable = cls._cross_param_capturable()
+        retain_raw = get_parse_context().retain_raw_properties
         property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = {}
-        raw_properties: dict[str, tuple[ParsedProperty, ...]] | None = None
-        if isinstance(values, dict):
-            text_keys = cls._text_field_keys()
-            cross_capturable = cls._cross_param_capturable()
-            if get_parse_context().retain_raw_properties:
-                raw_properties = {}
-            for key, value in values.items():
-                if (
-                    raw_properties is None
-                    and key not in text_keys
-                    and key not in cross_capturable
-                ):
-                    continue
-                if not (
-                    isinstance(value, list)
-                    and value
-                    and isinstance(value[0], ParsedProperty)
-                ):
-                    continue
-                if key in text_keys:
-                    params_list = [
-                        [p for p in prop.params or () if p.name.upper() != ATTR_VALUE]
-                        or None
-                        for prop in expand_property_items(key, value)
-                    ]
-                    if any(params_list):
-                        property_params[key] = params_list
-                elif (allowed := cross_capturable.get(key)) is not None and any(
-                    p.name.startswith(("X-", "x-")) or p.name.upper() in allowed
-                    for prop in value
-                    if prop.params
-                    for p in prop.params
-                ):
-                    # Preserve X-* extension params (RFC 5545 §3.2) and cross-property params
-                    # (RFC 7986 §6.4 LABEL, RFC 9073 §5.1 ORDER, §5.3 DERIVED) on
-                    # non-PropertyModel fields.
-                    property_params[key] = [
-                        [
-                            p
-                            for p in prop.params or ()
-                            if p.name.startswith(("X-", "x-"))
-                            or p.name.upper() in allowed
-                        ]
-                        or None
-                        for prop in expand_property_items(key, value)
-                    ]
-                if raw_properties is not None:
-                    raw_properties[key.lower()] = tuple(value)
+        raw_properties: dict[str, tuple[ParsedProperty, ...]] = {}
+
+        for key, value in values.items():
+            if not (
+                isinstance(value, list)
+                and value
+                and isinstance(value[0], ParsedProperty)
+            ):
+                continue
+            if retain_raw:
+                raw_properties[key.lower()] = tuple(value)
+            if key in text_keys:
+                slots = _extract_preserved_params(key, value, None)
+            elif (allowed := cross_capturable.get(key)) is not None:
+                slots = _extract_preserved_params(key, value, allowed)
+            else:
+                continue
+            if slots:
+                property_params[key] = slots
+
         instance = handler(values)
         if property_params:
-            # Union fields (e.g. `rdate: list[date | datetime | Period]`) can hold
-            # `PropertyModel` items that already own their unmodeled parameters;
-            # clear those slots so they are not duplicated onto sibling items.
-            all_fields = cls._all_fields()
-            for key in list(property_params):
-                field_val = getattr(instance, all_fields[key])
-                items = field_val if isinstance(field_val, list) else [field_val]
-                slots = property_params[key]
-                for idx, item in enumerate(items):
-                    if idx < len(slots) and isinstance(item, PropertyModel):
-                        slots[idx] = None
-                if not any(slots):
-                    del property_params[key]
+            property_params = _drop_property_model_slots(instance, property_params)
             if property_params:
                 instance._property_params = property_params
         if raw_properties:
