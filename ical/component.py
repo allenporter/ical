@@ -406,9 +406,11 @@ def _order_sort_key(prop: ParsedProperty) -> tuple[int, int]:
 def _participant_order_key(part_dict: dict[str, Any]) -> tuple[int, int]:
     """Return a sort key from a PARTICIPANT dict's PARTICIPANT-TYPE ORDER param."""
     ptypes = part_dict.get("participant-type")
-    if isinstance(ptypes, list) and len(ptypes) == 1:
-        return _order_sort_key(ptypes[0])
-    return (1, 0)
+    return (
+        _order_sort_key(ptypes[0])
+        if isinstance(ptypes, list) and len(ptypes) == 1
+        else (1, 0)
+    )
 
 
 class ComponentModel(BaseModel):

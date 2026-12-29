@@ -165,6 +165,7 @@ def test_participant_direct_construction_with_order() -> None:
 
     reparsed = IcsCalendarStream.calendar_from_ics(ics).events[0].participants[0]
     assert reparsed == part
+    assert Participant.model_validate(part) == part
     assert Participant.model_validate_json(reparsed.model_dump_json()) == reparsed
 
 
