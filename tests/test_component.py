@@ -1631,3 +1631,28 @@ def test_rdate_union_period_extra_params_do_not_leak_onto_datetime_sibling() -> 
     out = IcsCalendarStream.calendar_to_ics(cal)
     assert "RDATE:20250503T090000Z\n" in out
     assert "RDATE;LABEL=Slot;DERIVED=TRUE;VALUE=PERIOD:20250502T090000Z/PT1H\n" in out
+
+
+def test_primitive_typed_property_preserves_repeated_x_params_on_roundtrip() -> None:
+    """Primitive typed properties preserve repeated X-* params across round-trip and copy_and_validate."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-xparam-1\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART;X-TAG=a;x-tag=b:20250501T090000Z\r\n"
+        "STATUS;X-EXT=1:CONFIRMED\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    serialized = IcsCalendarStream.calendar_to_ics(cal)
+    assert "DTSTART;X-TAG=a;X-TAG=b:20250501T090000Z\n" in serialized
+    assert "STATUS;X-EXT=1:CONFIRMED\n" in serialized
+
+    updated = cal.events[0].copy_and_validate({"summary": "Renamed"})
+    updated_ics = IcsCalendarStream.calendar_to_ics(Calendar(events=[updated]))
+    assert "DTSTART;X-TAG=a;X-TAG=b:20250501T090000Z\n" in updated_ics
+    assert "STATUS;X-EXT=1:CONFIRMED\n" in updated_ics
