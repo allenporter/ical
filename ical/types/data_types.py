@@ -13,13 +13,20 @@ import dataclasses
 from typing import (
     Annotated,
     Any,
+    Self,
     TypeVar,
     Union,
     get_args,
     get_origin,
 )
 
-from pydantic import BaseModel, SerializationInfo
+from pydantic import (
+    BaseModel,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    SerializationInfo,
+    model_validator,
+)
 from pydantic.fields import FieldInfo
 
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
@@ -330,6 +337,60 @@ DATA_TYPE: Registry = Registry()
 # unrecognized future VALUE type (e.g. RFC 9073 Section 6.5 STYLED-DESCRIPTION).
 IGNORED_PROPERTY: Any = object()
 
+CROSS_PROPERTY_PARAMS = frozenset({"LABEL", "ORDER", "DERIVED"})
+
+
+class PropertyModel(BaseModel):
+    """Base class for structured iCalendar property models.
+
+    Preserves unmodeled cross-property parameters (`LABEL`, `ORDER`, `DERIVED`)
+    and `X-*` extension parameters on each property instance across round-trips
+    and list mutations.
+    """
+
+    _extra_params: list[ParsedPropertyParameter] = PrivateAttr(default_factory=list)
+
+    def __eq__(self, other: Any) -> bool:
+        """Compare modeled fields, ignoring round-trip-only `_extra_params`."""
+        if not isinstance(other, PropertyModel):
+            return super().__eq__(other)
+        return (
+            self.__class__ is other.__class__
+            and (self.__pydantic_extra__ or {}) == (other.__pydantic_extra__ or {})
+            and self.__dict__ == other.__dict__
+        )
+
+    @classmethod
+    @cache
+    def _modeled_param_names(cls) -> frozenset[str]:
+        """Return uppercase RFC parameter names modeled directly on `cls`."""
+        return frozenset(
+            (field.alias or name).upper() for name, field in cls.model_fields.items()
+        )
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _capture_extra_params(
+        cls, values: Any, handler: ModelWrapValidatorHandler[Self]
+    ) -> Self:
+        """Capture unmodeled X-* and cross-property parameters on this instance."""
+        extra: list[ParsedPropertyParameter] = []
+        if isinstance(values, dict) and (raw_params := values.get("params")):
+            modeled = cls._modeled_param_names()
+            for param in raw_params:
+                name = param["name"]
+                upper = name.upper()
+                if upper in modeled:
+                    continue
+                if name.startswith(("X-", "x-")) or upper in CROSS_PROPERTY_PARAMS:
+                    extra.append(
+                        ParsedPropertyParameter(name=name, values=list(param["values"]))
+                    )
+        instance = handler(values)
+        if extra:
+            instance._extra_params = extra
+        return instance
+
 
 def encode_model_property_params(
     model: BaseModel,
@@ -361,6 +422,13 @@ def encode_model_property_params(
                 for item in raw_values
             ]
         params.append(ParsedPropertyParameter(name=key, values=encoded_values))
+    if isinstance(model, PropertyModel) and model._extra_params:
+        existing = {p.name.upper() for p in params}
+        params.extend(
+            ParsedPropertyParameter(name=p.name, values=list(p.values))
+            for p in model._extra_params
+            if p.name.upper() not in existing
+        )
     return params or None
 
 

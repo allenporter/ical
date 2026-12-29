@@ -26,12 +26,12 @@ import dataclasses
 import re
 from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from ical.parsing.property import RE_CONTROL_CHARS, ParsedProperty
 
 from .const import CaseInsensitiveEnum
-from .data_types import DATA_TYPE, encode_model_property_params
+from .data_types import DATA_TYPE, PropertyModel, encode_model_property_params
 from .extra import is_valid_rfc_name
 from .parsing import (
     OrderParam,
@@ -63,7 +63,7 @@ class LinkValueType(CaseInsensitiveEnum):
 
 
 @DATA_TYPE.register("LINK", disable_value_param=True)
-class Link(BaseModel):
+class Link(PropertyModel):
     """An RFC 9253 LINK property associating a calendar component with a typed reference.
 
     Unlike `Attachment` (`ATTACH`), `Link` represents a typed relationship

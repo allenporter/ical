@@ -1536,3 +1536,55 @@ def test_order_and_derived_preserved_on_typed_properties() -> None:
     assert "LINK;VALUE=URI;LINKREL=alternate;ORDER=3:https://example.com/docs" in out
     assert "LABEL=Call" not in out
     assert "LABEL=Docs" not in out
+
+
+def test_ignored_styled_description_does_not_shift_extra_params_onto_sibling() -> None:
+    """Ignoring an unknown-VALUE STYLED-DESCRIPTION does not leak its X-* or LABEL onto siblings."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-sd-xparam\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "STYLED-DESCRIPTION;VALUE=X-FUTURE;DERIVED=TRUE;X-IGN=1;LABEL=Drop:opaque\r\n"
+        "STYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=text/html;X-KEPT=2;LABEL=Keep:<p>hi</p>\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    out = IcsCalendarStream.calendar_to_ics(cal)
+    assert "X-KEPT=2" in out
+    assert "LABEL=Keep" in out
+    assert "X-IGN=1" not in out
+    assert "LABEL=Drop" not in out
+
+
+def test_property_model_in_place_list_mutation_keeps_extra_params_attached() -> None:
+    """Reordering or popping PropertyModel items in place keeps each item's extra params."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-mutate-params\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "ATTENDEE;X-ROLE=first:mailto:a@example.com\r\n"
+        "ATTENDEE;X-ROLE=second:mailto:b@example.com\r\n"
+        "ATTACH;DERIVED=TRUE;X-DOC=drop:https://example.com/1.pdf\r\n"
+        "ATTACH;X-DOC=keep:https://example.com/2.pdf\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    event = cal.events[0]
+    event.attendees.reverse()
+    event.attach.pop(0)
+    out = IcsCalendarStream.calendar_to_ics(cal)
+    assert "ATTENDEE;X-ROLE=second:mailto:b@example.com" in out
+    assert "ATTENDEE;X-ROLE=first:mailto:a@example.com" in out
+    assert "ATTACH;X-DOC=keep:https://example.com/2.pdf" in out
+    assert "X-DOC=drop" not in out
+    assert "DERIVED=TRUE" not in out

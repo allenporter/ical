@@ -1,8 +1,11 @@
+import copy
 import datetime
 import pytest
 from typing import Annotated, Any, List, cast
 from pydantic import BaseModel
-from ical.types import RequestStatus
+from ical.calendar import Calendar
+from ical.calendar_stream import IcsCalendarStream
+from ical.types import Attachment, Link, LinkValueType, RequestStatus
 from ical.types.data_types import (
     DATA_TYPE,
     PropertySpec,
@@ -273,3 +276,80 @@ def test_property_spec_distinct_param_rejects_duplicates(
         match="Multiple LABELS properties must have distinct LANGUAGE values",
     ):
         DATA_TYPE.parse_field(field, "labels", props)
+
+
+def test_property_model_equality_ignores_extra_params_and_handles_other_types() -> None:
+    """PropertyModel equality compares modeled fields only and handles non-PropertyModel values."""
+    prop = ParsedProperty(
+        name="link",
+        value="https://example.com/a",
+        params=[
+            ParsedPropertyParameter(name="VALUE", values=["URI"]),
+            ParsedPropertyParameter(name="LINKREL", values=["alternate"]),
+            ParsedPropertyParameter(name="X-TAG", values=["v1"]),
+        ],
+    )
+    parsed = Link.model_validate(Link.__parse_property_value__(prop))
+    direct = Link(
+        value="https://example.com/a",
+        value_type=LinkValueType.URI,
+        linkrel="alternate",
+    )
+    assert parsed == direct
+    assert Link.model_validate_json(parsed.model_dump_json()) == parsed
+    assert parsed != "https://example.com/a"
+    assert parsed is not None
+    assert parsed != Attachment(uri="https://example.com/a")
+
+
+def test_property_model_preserves_repeated_x_params_and_drops_unknown_iana() -> None:
+    """PropertyModel preserves repeated/lowercase X-* params and drops unknown iana-params."""
+    prop = ParsedProperty(
+        name="link",
+        value="https://example.com/a",
+        params=[
+            ParsedPropertyParameter(name="VALUE", values=["URI"]),
+            ParsedPropertyParameter(name="LINKREL", values=["alternate"]),
+            ParsedPropertyParameter(name="LABEL", values=["Docs"]),
+            ParsedPropertyParameter(name="X-TAG", values=["a"]),
+            ParsedPropertyParameter(name="x-tag", values=["b"]),
+            ParsedPropertyParameter(name="UNKNOWN-IANA", values=["skip"]),
+        ],
+    )
+    parsed = Link.model_validate(Link.__parse_property_value__(prop))
+    parsed.label = None
+    encoded = Link.__encode_property__(parsed)
+    assert encoded.params is not None
+    param_pairs = [(p.name, p.values) for p in encoded.params]
+    assert ("X-TAG", ["a"]) in param_pairs
+    assert ("x-tag", ["b"]) in param_pairs
+    assert all(name.upper() != "UNKNOWN-IANA" for name, _ in param_pairs)
+    assert all(name.upper() != "LABEL" for name, _ in param_pairs)
+
+
+def test_property_model_extra_params_survive_deepcopy_and_copy_and_validate() -> None:
+    """PropertyModel extra params survive deepcopy and ComponentModel.copy_and_validate."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-copy-params\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "ATTENDEE;X-FOO=bar;DERIVED=TRUE:mailto:a@example.com\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    deep_out = IcsCalendarStream.calendar_to_ics(
+        Calendar(events=[copy.deepcopy(cal.events[0])])
+    )
+    assert "X-FOO=bar" in deep_out
+    assert "DERIVED=TRUE" in deep_out
+
+    updated_out = IcsCalendarStream.calendar_to_ics(
+        Calendar(events=[cal.events[0].copy_and_validate({"summary": "Edited"})])
+    )
+    assert "X-FOO=bar" in updated_out
+    assert "DERIVED=TRUE" in updated_out

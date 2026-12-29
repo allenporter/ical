@@ -7,7 +7,6 @@ import re
 from typing import Any, Self
 
 from pydantic import (
-    BaseModel,
     ConfigDict,
     Field,
     field_serializer,
@@ -18,7 +17,7 @@ from pydantic import (
 from ical.parsing.property import ParsedProperty
 
 from ._binary_uri import encode_base64, encode_binary_or_uri, parse_binary_or_uri
-from .data_types import DATA_TYPE
+from .data_types import DATA_TYPE, PropertyModel
 from .parsing import OrderParam
 from .uri import Uri
 
@@ -26,7 +25,7 @@ _POSITIVE_INT_RE = re.compile(r"^[1-9][0-9]*$")
 
 
 @DATA_TYPE.register("ATTACH", disable_value_param=True)
-class Attachment(BaseModel):
+class Attachment(PropertyModel):
     """A value type for a property that contains an attachment."""
 
     uri: Uri | None = None
