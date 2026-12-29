@@ -356,10 +356,6 @@ def test_rfc9073_structured_data_rejects_invalid_wire(
 
 @pytest.mark.spec_invariant("I-W-044")
 @pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"])
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9073-7.1-1: PARTICIPANT subcomponent is not modeled on components yet",
-)
 def test_rfc9073_participant_valid_roundtrip(
     component_kind: str,
     ics_roundtrip: IcsRoundtripFn,
@@ -378,9 +374,21 @@ def test_rfc9073_participant_valid_roundtrip(
             "END:PARTICIPANT",
         ],
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-044", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
+
+    components = {
+        "VEVENT": cal.events,
+        "VTODO": cal.todos,
+        "VJOURNAL": cal.journal,
+        "VFREEBUSY": cal.freebusy,
+    }[component_kind]
+    participants = components[0].participants
+    assert len(participants) == 1
+    assert participants[0].uid == "part-1"
+    assert participants[0].participant_type == "SPEAKER"
+    assert participants[0].calendar_address == "mailto:speaker@example.com"
 
 
 @pytest.mark.spec_invariant("I-W-044")
@@ -396,11 +404,56 @@ def test_rfc9073_participant_absent_control(
 
 
 @pytest.mark.spec_invariant("I-W-044")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9073-7.1-1: PARTICIPANT directly inside VCALENDAR falls into extra_components instead of raising",
+@pytest.mark.parametrize(
+    "participant_lines",
+    [
+        pytest.param(["UID:part-1"], id="missing-participant-type"),
+        pytest.param(["PARTICIPANT-TYPE:SPEAKER"], id="missing-uid"),
+        pytest.param(["UID:", "PARTICIPANT-TYPE:SPEAKER"], id="empty-uid"),
+        pytest.param(
+            ["UID:part-1", "PARTICIPANT-TYPE:SPEAKER", "PARTICIPANT-TYPE:PERFORMER"],
+            id="duplicate-participant-type",
+        ),
+        pytest.param(
+            [
+                "UID:part-1",
+                "PARTICIPANT-TYPE:SPEAKER",
+                "CALENDAR-ADDRESS:mailto:a@example.com",
+                "CALENDAR-ADDRESS:mailto:b@example.com",
+            ],
+            id="duplicate-calendar-address",
+        ),
+        pytest.param(
+            ["UID:part-1", "PARTICIPANT-TYPE:bad type!"],
+            id="invalid-participant-type",
+        ),
+        pytest.param(
+            ["UID:part-1", "PARTICIPANT-TYPE:SPEAKER", "CALENDAR-ADDRESS:not-a-uri"],
+            id="invalid-calendar-address",
+        ),
+        pytest.param(
+            ["UID:part-1", "PARTICIPANT-TYPE:SPEAKER", "GEO:95.0;0.0"],
+            id="invalid-geo",
+        ),
+    ],
 )
+def test_rfc9073_participant_rejects_invalid_wire(
+    participant_lines: list[str],
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9073 §6.2/§7.1: Malformed PARTICIPANT MUST raise CalendarParseError."""
+    bad_ics = _component_ics(
+        "VEVENT",
+        ["BEGIN:PARTICIPANT", *participant_lines, "END:PARTICIPANT"],
+    )
+    assert wire_check("I-W-044", ics_after=bad_ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(bad_ics)
+
+
+@pytest.mark.spec_invariant("I-W-044")
 def test_rfc9073_participant_disallowed_parent_rejected(
+    strict_parse: Callable[[str], Calendar],
     wire_check: WireCheckFn,
 ) -> None:
     """RFC 9073 §7.1: PARTICIPANT directly inside VCALENDAR MUST raise CalendarParseError."""
@@ -414,7 +467,7 @@ def test_rfc9073_participant_disallowed_parent_rejected(
     )
     assert wire_check("I-W-044", ics_after=bad_ics)
     with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
+        strict_parse(bad_ics)
 
 
 # ---------------------------------------------------------------------------

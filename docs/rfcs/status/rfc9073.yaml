@@ -38,10 +38,11 @@ sections:
     requirements:
       - id: REQ-9073-6.2-1
         summary: Require PARTICIPANT-TYPE exactly once within a PARTICIPANT component.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-044
+        details: Modeled by ical.participant.ParticipantType (ExtensibleEnum with all 10 RFC 9073 §6.2 values plus valid IANA tokens) as a required single-valued field on Participant, explicitly permitting the ORDER parameter per RFC 9073 §6.2 (verified by I-W-044).
 
   - id: "6.5"
     title: Styled-Description
@@ -52,7 +53,7 @@ sections:
         maturity: production_grade
         invariants:
           - I-W-042
-        details: Modeled by ical.types.styled_description.StyledDescription on Event, Todo, Journal, FreeBusy, and Alarm with wire-required VALUE=URI|TEXT, RFC 4288 FMTTYPE, ALTREP, LANGUAGE, DERIVED cardinality validation for repeated instances, and safe ignoring of unknown future VALUE types (verified by I-W-042).
+        details: Modeled by ical.types.styled_description.StyledDescription on Event, Todo, Journal, FreeBusy, Alarm, and Participant with wire-required VALUE=URI|TEXT, RFC 4288 FMTTYPE, ALTREP, LANGUAGE, DERIVED cardinality validation for repeated instances, and safe ignoring of unknown future VALUE types (verified by I-W-042).
 
   - id: "6.6"
     title: Structured-Data
@@ -63,18 +64,27 @@ sections:
         maturity: production_grade
         invariants:
           - I-W-043
-        details: Modeled by ical.types.structured_data.StructuredData on Event, Todo, Journal, FreeBusy, Location, and Resource with wire-required VALUE=TEXT|BINARY|URI, mandatory FMTTYPE/SCHEMA for TEXT and BINARY (optional for URI), ENCODING=BASE64 strictly for BINARY with strict base64 validation, and TEXT escaping for TEXT values (verified by I-W-043).
+        details: Modeled by ical.types.structured_data.StructuredData on Event, Todo, Journal, FreeBusy, Location, Resource, and Participant with wire-required VALUE=TEXT|BINARY|URI, mandatory FMTTYPE/SCHEMA for TEXT and BINARY (optional for URI), ENCODING=BASE64 strictly for BINARY with strict base64 validation, and TEXT escaping for TEXT values (verified by I-W-043).
 
   - id: "7.1"
-    covers: ["7.1.1"]
-    title: Participant and Schedulable Participant
+    title: Participant
     requirements:
       - id: REQ-9073-7.1-1
-        summary: Support PARTICIPANT component with required PARTICIPANT-TYPE and UID and ATTENDEE/CALENDAR-ADDRESS scheduling rules.
-        status: not_implemented
-        maturity: none
+        summary: Support PARTICIPANT component with required PARTICIPANT-TYPE and UID, optional metadata properties, and nested VLOCATION/VRESOURCE subcomponents.
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-044
+        details: Modeled by ical.participant.Participant (PARTICIPANT) on Event, Todo, Journal, and FreeBusy with required non-empty UID and PARTICIPANT-TYPE, optional single-valued CALENDAR-ADDRESS/CREATED/DESCRIPTION/DTSTAMP/GEO/LAST-MODIFIED/PRIORITY/SEQUENCE/STATUS/SUMMARY/URL, multi-valued properties including STYLED-DESCRIPTION/STRUCTURED-DATA/CONCEPT/REFID/LINK, nested VLOCATION/VRESOURCE subcomponents, and strict-mode parent/child nesting validation (verified by I-W-044).
+
+  - id: "7.1.1"
+    title: Schedulable Participant
+    requirements:
+      - id: REQ-9073-7.1.1-1
+        summary: Support ATTENDEE and CALENDAR-ADDRESS iTIP scheduling correlation rules for schedulable participants.
+        status: not_implemented
+        maturity: none
+        details: RFC 5546 iTIP scheduling and ATTENDEE/CALENDAR-ADDRESS schedulable-participant synchronization are not yet implemented.
 
   - id: "7.2"
     title: Location
@@ -85,7 +95,7 @@ sections:
         maturity: production_grade
         invariants:
           - I-W-012
-        details: Modeled by ical.location.Location (VLOCATION) on Event, Todo, Journal, and FreeBusy with required UID, single-valued NAME/DESCRIPTION/GEO/LOCATION-TYPE, structured_data for STRUCTURED-DATA, and extras for IANA/X-* properties; verified against I-W-012 across live wire round-trip, model-encoding, and negative-canary tests.
+        details: Modeled by ical.location.Location (VLOCATION) on Event, Todo, Journal, FreeBusy, Alarm, and Participant with required UID, single-valued NAME/DESCRIPTION/GEO/LOCATION-TYPE, structured_data for STRUCTURED-DATA, and extras for IANA/X-* properties; verified against I-W-012 across live wire round-trip, model-encoding, and negative-canary tests.
 
   - id: "7.3"
     title: Resource
@@ -96,4 +106,4 @@ sections:
         maturity: production_grade
         invariants:
           - I-W-045
-        details: Modeled by ical.resource.Resource (VRESOURCE) and ResourceType (RFC 9073 §6.3) as structured_resources on Event, Todo, Journal, and FreeBusy with required non-empty UID, single-valued NAME/DESCRIPTION/GEO/RESOURCE-TYPE, multi-valued STRUCTURED-DATA/CONCEPT/REFID/LINK/extras, and strict-mode parent/child nesting validation (verified by I-W-045).
+        details: Modeled by ical.resource.Resource (VRESOURCE) and ResourceType (RFC 9073 §6.3) as structured_resources on Event, Todo, Journal, FreeBusy, and Participant with required non-empty UID, single-valued NAME/DESCRIPTION/GEO/RESOURCE-TYPE, multi-valued STRUCTURED-DATA/CONCEPT/REFID/LINK/extras, and strict-mode parent/child nesting validation (verified by I-W-045).

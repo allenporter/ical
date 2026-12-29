@@ -686,6 +686,8 @@ class ComponentModel(BaseModel):
                     validate_standard_params(prop)
                     if (
                         not is_repeated
+                        # RFC 9073 §6.2 explicitly allows ORDER on single-instance PARTICIPANT-TYPE.
+                        and key != "participant-type"
                         and prop.get_parameter_value(ATTR_ORDER) is not None
                     ):
                         raise ValueError(

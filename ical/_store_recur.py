@@ -130,6 +130,12 @@ def item_tzids(item: Event | Todo | Journal) -> set[str]:
         tzids.update(_tzids_from_extras(loc.extras))
     for res in item.structured_resources:
         tzids.update(_tzids_from_extras(res.extras))
+    for part in item.participants:
+        tzids.update(_tzids_from_extras(part.extras))
+        for loc in part.locations:
+            tzids.update(_tzids_from_extras(loc.extras))
+        for res in part.structured_resources:
+            tzids.update(_tzids_from_extras(res.extras))
     if isinstance(item, Event):
         for alarm in item.alarm:
             tzids.update(_tzids_from_extras(alarm.extras))
@@ -182,6 +188,15 @@ def _iter_calendar_tzid_sets(calendar: Calendar) -> Generator[set[str], None, No
         for res in fb.structured_resources:
             if tzids := _tzids_from_extras(res.extras):
                 yield tzids
+        for part in fb.participants:
+            if tzids := _tzids_from_extras(part.extras):
+                yield tzids
+            for loc in part.locations:
+                if tzids := _tzids_from_extras(loc.extras):
+                    yield tzids
+            for res in part.structured_resources:
+                if tzids := _tzids_from_extras(res.extras):
+                    yield tzids
 
 
 def find_unused_timezones(
