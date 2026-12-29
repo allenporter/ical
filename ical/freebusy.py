@@ -31,6 +31,7 @@ from .parse_context import get_parse_context
 from .types import CalAddress, ExtraProperty, Link, Period, RequestStatus, Uri
 from .types.cal_address import validate_no_group_scheduling_params
 from .types.data_types import PropertySpec
+from .types.styled_description import StyledDescriptionList
 from .types.uri import StrictUri
 from .util import (
     dtstamp_factory,
@@ -104,6 +105,11 @@ class FreeBusy(ComponentModel):
 
     link: list[Link] = Field(default_factory=list)
     """Typed relationship links associated with the free/busy entry (RFC 9253 Section 8.2)."""
+
+    styled_description: StyledDescriptionList = Field(
+        alias="styled-description", default_factory=list
+    )
+    """Rich-text descriptions for the free/busy entry (RFC 9073 Section 6.5)."""
 
     # Unknown or unsupported properties
     extras: list[ExtraProperty] = Field(default_factory=list)

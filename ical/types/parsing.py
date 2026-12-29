@@ -103,13 +103,19 @@ def validate_standard_params(prop: ParsedProperty) -> None:
         seen.add(param_name)
 
 
-def _all_fields(cls: type[BaseModel]) -> dict[str, FieldInfo]:
-    all_fields: dict[str, FieldInfo] = {}
-    for name, model_field in cls.model_fields.items():
-        all_fields[name] = model_field
-        if model_field.alias is not None:
-            all_fields[model_field.alias] = model_field
-    return all_fields
+def _param_fields(cls: type[BaseModel]) -> dict[str, tuple[str, FieldInfo]]:
+    """Map uppercase RFC parameter aliases to `(alias, FieldInfo)`.
+
+    Only parameter aliases are indexed (excluding Python field names and
+    `alias="value"`, which models use for the property content itself) so
+    case-insensitive parameter lookups (e.g. lowercase `value=URI`) populate
+    the canonical alias without overwriting the property's content value.
+    """
+    return {
+        model_field.alias.upper(): (model_field.alias, model_field)
+        for model_field in cls.model_fields.values()
+        if model_field.alias is not None and model_field.alias != "value"
+    }
 
 
 def parse_parameter_values(
@@ -120,12 +126,13 @@ def parse_parameter_values(
     if not isinstance(values, dict):
         return values
     if params := values.get("params"):
-        all_fields = _all_fields(cls)
+        param_fields = _param_fields(cls)
         seen_params: set[str] = set()
         for param in params:
-            if not (field := all_fields.get(param["name"])):
-                continue
             param_name = param["name"].upper()
+            if not (entry := param_fields.get(param_name)):
+                continue
+            alias, field = entry
             if param_name in seen_params:
                 raise ValueError(
                     f"Parameter {param_name} must not occur more than once"
@@ -133,14 +140,14 @@ def parse_parameter_values(
             seen_params.add(param_name)
             type_info = get_field_type_info(field.annotation)
             if type_info.is_repeated:
-                values[param["name"]] = param["values"]
+                values[alias] = param["values"]
             elif len(param["values"]) > 1:
                 if get_origin(type_info.annotation) in (Union, UnionType) and any(
                     get_origin(arg) is list for arg in get_args(type_info.annotation)
                 ):
-                    values[param["name"]] = param["values"]
+                    values[alias] = param["values"]
                 else:
                     raise ValueError("Unexpected repeated property parameter")
             else:
-                values[param["name"]] = param["values"][0]
+                values[alias] = param["values"][0]
     return values

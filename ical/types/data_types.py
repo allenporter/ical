@@ -275,7 +275,12 @@ class Registry:
 
         items = expand_property_items(name, items)
 
-        validated = [self.parse_property(type_info.annotation, prop) for prop in items]
+        validated = [
+            parsed
+            for prop in items
+            if (parsed := self.parse_property(type_info.annotation, prop))
+            is not IGNORED_PROPERTY
+        ]
         return (
             validated
             if type_info.is_repeated
@@ -321,6 +326,9 @@ class Registry:
 
 
 DATA_TYPE: Registry = Registry()
+# Sentinel returned by a type's __parse_property_value__ to ignore an
+# unrecognized future VALUE type (e.g. RFC 9073 Section 6.5 STYLED-DESCRIPTION).
+IGNORED_PROPERTY: Any = object()
 
 
 def encode_model_property_params(

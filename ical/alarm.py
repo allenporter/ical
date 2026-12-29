@@ -28,6 +28,7 @@ from .types import (
 from .types.cal_address import validate_no_group_scheduling_params
 from .types.data_types import DATA_TYPE, PropertySpec
 from .types.duration import add_duration
+from .types.styled_description import StyledDescriptionList
 from .types.uri import StrictUri
 from .util import normalize_datetime, resolve_dst_gap, to_utc, uid_factory
 
@@ -175,6 +176,11 @@ class Alarm(ComponentModel):
 
     description: str | None = None
     """A description of the notification or email body."""
+
+    styled_description: StyledDescriptionList = Field(
+        alias="styled-description", default_factory=list
+    )
+    """Rich-text descriptions for the alarm (RFC 9073 Section 6.5)."""
 
     #
     # Properties for EMAIL actions

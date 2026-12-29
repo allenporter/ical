@@ -59,6 +59,7 @@ from .types import (
 )
 from .types.data_types import PropertySpec
 from .types.duration import add_duration
+from .types.styled_description import StyledDescriptionList
 from .types.uri import StrictUri
 from .util import (
     disambiguate_fall_back_end,
@@ -124,6 +125,11 @@ class Todo(ComponentModel):
 
     description: str | None = None
     """A more complete description of the item than provided by the summary."""
+
+    styled_description: StyledDescriptionList = Field(
+        alias="styled-description", default_factory=list
+    )
+    """Rich-text descriptions for the to-do (RFC 9073 Section 6.5)."""
 
     # Has alias of 'start'
     dtstart: DateOrDateTime | None = None

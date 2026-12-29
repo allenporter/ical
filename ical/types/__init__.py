@@ -23,6 +23,7 @@ from .recur import (
 )
 from .relation import RelatedTo, RelatedValueType, RelationshipType
 from .request_status import RequestStatus
+from .styled_description import StyledDescription, StyledDescriptionValueType
 from .attachment import Attachment
 from .conference import Conference, Feature
 from .image import Image, Display
@@ -58,6 +59,8 @@ __all__ = [
     "RelationshipType",
     "RequestStatus",
     "Skip",
+    "StyledDescription",
+    "StyledDescriptionValueType",
     "Role",
     "ParticipationStatus",
     "UtcOffset",

@@ -39,6 +39,7 @@ from .types import (
 )
 from .types.data_types import PropertySpec
 from .types.duration import add_duration
+from .types.styled_description import StyledDescriptionList
 from .types.uri import StrictUri
 from .util import (
     dtstamp_factory,
@@ -87,6 +88,10 @@ class Journal(ComponentModel):
     contacts: list[str] = Field(alias="contact", default_factory=list)
     created: datetime.datetime | None = None
     description: list[str] = Field(default_factory=list)
+    styled_description: StyledDescriptionList = Field(
+        alias="styled-description", default_factory=list
+    )
+    """Rich-text descriptions replacing or supplementing `description` (RFC 9073 Section 6.5)."""
     # Has an alias of 'start'
     dtstart: DateOrDateTime | None = Field(default=None)
     exdate: ExDateList = Field(default_factory=list)

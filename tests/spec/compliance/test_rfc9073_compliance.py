@@ -144,9 +144,20 @@ def test_rfc9073_styled_description_valid_roundtrip_control(
             "STYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=text/plain;DERIVED=TRUE:Hello",
         ],
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-042", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
+
+    components = {
+        "VEVENT": cal.events,
+        "VTODO": cal.todos,
+        "VJOURNAL": cal.journal,
+        "VFREEBUSY": cal.freebusy,
+    }[component_kind]
+    assert len(components[0].styled_description) == 2
+    assert components[0].styled_description[0].value == "<p>Hello</p>"
+    assert components[0].styled_description[0].fmttype == "text/html"
+    assert components[0].styled_description[1].derived is True
 
 
 @pytest.mark.spec_invariant("I-W-042")
@@ -166,9 +177,31 @@ def test_rfc9073_styled_description_in_valarm_control(
             "END:VALARM",
         ],
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-042", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
+    assert len(cal.events[0].alarm[0].styled_description) == 1
+    assert cal.events[0].alarm[0].styled_description[0].value == "<p>Reminder</p>"
+
+
+@pytest.mark.spec_invariant("I-W-042")
+def test_rfc9073_styled_description_unknown_value_type_ignored(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9073 §6.5: Unknown future VALUE types on STYLED-DESCRIPTION are ignored."""
+    ics_before = _component_ics(
+        "VEVENT",
+        [
+            "STYLED-DESCRIPTION;VALUE=X-FUTURE;DERIVED=TRUE:opaque",
+            "STYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=text/html:<p>Hello</p>",
+        ],
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-042", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+    assert len(cal.events[0].styled_description) == 1
+    assert cal.events[0].styled_description[0].value == "<p>Hello</p>"
 
 
 @pytest.mark.spec_invariant("I-W-042")
@@ -196,10 +229,6 @@ def test_rfc9073_styled_description_in_valarm_control(
             id="invalid-fmttype",
         ),
     ],
-)
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9073-6.5-1: STYLED-DESCRIPTION is not modeled or validated yet",
 )
 def test_rfc9073_styled_description_rejects_invalid_wire(
     bad_lines: list[str],
