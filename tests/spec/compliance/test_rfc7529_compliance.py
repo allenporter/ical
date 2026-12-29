@@ -502,7 +502,6 @@ def test_rfc7529_cldr_deprecated_alias_islamicc(
 
 
 @pytest.mark.spec_invariant("I-W-024")
-@pytest.mark.xfail(strict=True, reason=_XFAIL_REASON)
 def test_rfc7529_unsupported_rscale_rejected_with_same_uid_overrides(
     wire_check: WireCheckFn,
 ) -> None:

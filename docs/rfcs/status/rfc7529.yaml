@@ -89,10 +89,10 @@ sections:
     requirements:
       - id: REQ-7529-6-1
         summary: Reject or fail safely on unrecognized RSCALE elements or unsupported calendar system values; when rejecting a component (recommended option 2), all overridden components sharing the same UID MUST also be rejected (and if falling back to non-recurring under option 3, overridden components SHOULD be rejected).
-        status: partial
+        status: implemented
         maturity: basic
         issue: "#988"
-        details: Unexpandable RSCALE rules fall back to single-instance (dtstart) expansion on events/todos rather than silently expanding as Gregorian, reject VTIMEZONE observances, and reject store instance-level edits, but same-UID overridden components are not yet rejected (xfailed under I-W-024).
+        details: Unexpandable RSCALE rules fall back to single-instance (dtstart) expansion on standalone events/todos/journals rather than silently expanding as Gregorian, reject VTIMEZONE observances, reject store instance-level edits, and reject calendars combining an unexpandable RSCALE master with same-UID RECURRENCE-ID overrides (or drop orphaned overrides under allow_partial_parse); verified by I-W-024 (shares I-W-024 with REQ-7529-5-1 and REQ-7529-7-1).
         invariants:
           - I-W-024
 
