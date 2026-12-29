@@ -1508,3 +1508,31 @@ def test_observance_concept_and_refid_roundtrip() -> None:
     serialized = IcsCalendarStream.calendar_to_ics(cal)
     assert "CONCEPT:https://example.com/tz/utc" in serialized
     assert "REFID:tz-group-1" in serialized
+
+
+def test_order_and_derived_preserved_on_typed_properties() -> None:
+    """ORDER and DERIVED round-trip on typed properties without resurrecting cleared LABEL."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-1\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "DTEND:20250501T100000Z\r\n"
+        "ATTACH;ORDER=1;DERIVED=TRUE:https://example.com/a.pdf\r\n"
+        "CONFERENCE;VALUE=URI;ORDER=2;LABEL=Call:https://example.com/meet\r\n"
+        "LINK;VALUE=URI;LINKREL=alternate;ORDER=3;LABEL=Docs:https://example.com/docs\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    cal.events[0].conference[0].label = None
+    cal.events[0].link[0].label = None
+    out = IcsCalendarStream.calendar_to_ics(cal)
+    assert "ATTACH;ORDER=1;DERIVED=TRUE:https://example.com/a.pdf" in out
+    assert "CONFERENCE;VALUE=URI;ORDER=2:https://example.com/meet" in out
+    assert "LINK;VALUE=URI;LINKREL=alternate;ORDER=3:https://example.com/docs" in out
+    assert "LABEL=Call" not in out
+    assert "LABEL=Docs" not in out

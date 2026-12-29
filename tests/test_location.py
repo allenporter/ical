@@ -253,3 +253,10 @@ def test_programmatic_locations_on_all_components() -> None:
     assert reparsed.todos[0].locations == [loc]
     assert reparsed.journal[0].locations == [loc]
     assert reparsed.freebusy[0].locations == [loc]
+
+
+def test_location_type_rejects_order_param() -> None:
+    """ORDER on single-instance VLOCATION LOCATION-TYPE is rejected."""
+    ics = _event_with_vlocation("UID:loc-1", "LOCATION-TYPE;ORDER=1:hotel")
+    with pytest.raises(CalendarParseError, match="single-instance property"):
+        IcsCalendarStream.calendar_from_ics(ics)

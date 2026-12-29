@@ -16,20 +16,22 @@ sections:
     requirements:
       - id: REQ-9073-5.1-1
         summary: Support ORDER parameter (>= 1, default ordered last) only on multi-instance properties.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-040
+        details: validate_standard_params enforces ORDER integer >= 1 syntax, ComponentModel rejects ORDER on single-instance properties (with Location guarding LOCATION-TYPE), and cross-property parameter capture preserves ORDER on round-trip, verified by I-W-040.
 
   - id: "5.3"
     title: Derived
     requirements:
       - id: REQ-9073-5.3-1
         summary: Support DERIVED parameter and prevent client updates to properties marked DERIVED=TRUE.
-        status: not_implemented
-        maturity: none
+        status: partial
+        maturity: basic
         invariants:
           - I-W-041
+        details: validate_standard_params enforces case-insensitive DERIVED=TRUE/FALSE boolean syntax and ComponentModel preserves DERIVED across TEXT, URI, and typed properties on round-trip (verified by I-W-041); client/store read-only enforcement preventing updates to DERIVED=TRUE properties is not yet implemented.
 
   - id: "6.2"
     title: Participant Type

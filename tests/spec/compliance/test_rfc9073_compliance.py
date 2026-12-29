@@ -67,10 +67,6 @@ def test_rfc9073_order_on_comment_roundtrip_control(
         pytest.param("SUMMARY;ORDER=1:Meeting", id="order-on-single-instance"),
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9073-5.1-1: ORDER parameter syntax and single-instance rejection are not implemented yet",
-)
 def test_rfc9073_order_rejects_invalid_wire(
     bad_line: str,
     wire_check: WireCheckFn,
@@ -80,6 +76,21 @@ def test_rfc9073_order_rejects_invalid_wire(
     assert wire_check("I-W-040", ics_after=bad_ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(bad_ics)
+
+
+@pytest.mark.spec_invariant("I-W-040")
+def test_rfc9073_order_on_attach_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9073 §5.1: ORDER on non-TEXT multi-instance ATTACH round-trips cleanly."""
+    ics_before = _component_ics(
+        "VEVENT",
+        ["ATTACH;ORDER=1:https://example.com/agenda.pdf"],
+    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-040", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
 
 
 # ---------------------------------------------------------------------------
@@ -105,10 +116,6 @@ def test_rfc9073_derived_true_roundtrip_control(
 
 
 @pytest.mark.spec_invariant("I-W-041")
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9073-5.3-1: DERIVED parameter boolean validation is not implemented yet",
-)
 def test_rfc9073_derived_rejects_invalid_value(wire_check: WireCheckFn) -> None:
     """RFC 9073 §5.3: Non-boolean DERIVED parameter value MUST raise CalendarParseError."""
     bad_ics = _component_ics("VEVENT", ["DESCRIPTION;DERIVED=YES:Plain text"])

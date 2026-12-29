@@ -168,3 +168,49 @@ def test_standard_param_tables_disjoint_and_cover_modeled_aliases() -> None:
                     f"{model_cls.__name__} scalar parameter {alias!r} missing from "
                     "SINGLE_VALUE_STANDARD_PARAMS"
                 )
+
+
+@pytest.mark.parametrize("raw_order", ["1", "+1", "01", "42", "2147483647"])
+def test_order_param_accepts_positive_integers(raw_order: str) -> None:
+    """RFC 9073 §5.1 ORDER accepts integers >= 1 up to RFC 5545 32-bit max."""
+    prop = ParsedProperty(
+        name="comment",
+        value="Note",
+        params=[ParsedPropertyParameter(name="ORDER", values=[raw_order])],
+    )
+    validate_standard_params(prop)
+
+
+@pytest.mark.parametrize("raw_order", ["0", "-1", "abc", "", " 1", "1 ", "2147483648"])
+def test_order_param_rejects_invalid_values(raw_order: str) -> None:
+    """RFC 9073 §5.1 ORDER rejects 0, negative, non-integer, or out-of-range values."""
+    prop = ParsedProperty(
+        name="comment",
+        value="Note",
+        params=[ParsedPropertyParameter(name="ORDER", values=[raw_order])],
+    )
+    with pytest.raises(ValueError, match="ORDER"):
+        validate_standard_params(prop)
+
+
+@pytest.mark.parametrize("raw_derived", ["TRUE", "FALSE", "true", "false"])
+def test_derived_param_accepts_boolean_values(raw_derived: str) -> None:
+    """RFC 9073 §5.3 DERIVED accepts TRUE and FALSE case-insensitively."""
+    prop = ParsedProperty(
+        name="description",
+        value="Text",
+        params=[ParsedPropertyParameter(name="DERIVED", values=[raw_derived])],
+    )
+    validate_standard_params(prop)
+
+
+@pytest.mark.parametrize("raw_derived", ["YES", "1", "0", ""])
+def test_derived_param_rejects_invalid_values(raw_derived: str) -> None:
+    """RFC 9073 §5.3 DERIVED rejects non-boolean values."""
+    prop = ParsedProperty(
+        name="description",
+        value="Text",
+        params=[ParsedPropertyParameter(name="DERIVED", values=[raw_derived])],
+    )
+    with pytest.raises(ValueError, match="DERIVED"):
+        validate_standard_params(prop)
