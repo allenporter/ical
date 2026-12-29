@@ -38,11 +38,11 @@ from ical.parsing.property import ParsedProperty
 
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE, IGNORED_PROPERTY, encode_model_property_params
+from .extra import is_valid_rfc_name
 from .parsing import parse_parameter_values, validate_standard_params
 from .text import TextEncoder
 from .uri import StrictUri, Uri, has_valid_uri_scheme
 
-_IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
 # RFC 4288 media-type syntax (type/subtype).
 _FMTTYPE_RE = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$"
@@ -116,7 +116,7 @@ class StyledDescription(BaseModel):
             raise ValueError(
                 "STYLED-DESCRIPTION requires a VALUE parameter (URI or TEXT)"
             )
-        if not _IANA_TOKEN_RE.fullmatch(raw_value_type):
+        if not is_valid_rfc_name(raw_value_type):
             raise ValueError(
                 f"STYLED-DESCRIPTION VALUE must be a valid token, got {raw_value_type!r}"
             )
@@ -128,10 +128,6 @@ class StyledDescription(BaseModel):
             # RFC 9073 §6.5: clients MUST ignore properties with unknown value types.
             return IGNORED_PROPERTY
         data = dataclasses.asdict(prop)
-        # Normalize parameter names to uppercase so parse_parameter_values matches
-        # uppercase RFC aliases (e.g. VALUE) rather than lowercase field names (value).
-        for param in data.get("params") or ():
-            param["name"] = param["name"].upper()
         if upper_value_type == StyledDescriptionValueType.TEXT:
             data["value"] = TextEncoder.__parse_property_value__(prop)
         return data

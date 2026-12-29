@@ -607,6 +607,37 @@ class ComponentModel(BaseModel):
             result[key] = _CROSS_PROPERTY_PARAMS - modeled
         return result
 
+    @classmethod
+    def _align_captured_params(
+        cls,
+        instance: Self,
+        values: dict[str, Any],
+        property_params: dict[str, list[list[ParsedPropertyParameter] | None]],
+    ) -> None:
+        """Drop captured param slots for wire items ignored during parsing."""
+        all_fields = cls._all_fields()
+        for key in list(property_params):
+            params_list = property_params[key]
+            field_name = all_fields.get(key)
+            if field_name is None or not (field := cls.model_fields.get(field_name)):
+                continue
+            kept = getattr(instance, field_name)
+            if not isinstance(kept, list) or len(kept) == len(params_list):
+                continue
+            ann = get_field_type_info(field.annotation).annotation
+            if ann is None:
+                continue
+            raw_items = expand_property_items(key, values[key])
+            aligned = [
+                params
+                for prop, params in zip(raw_items, params_list, strict=True)
+                if DATA_TYPE.parse_property(ann, prop) is not IGNORED_PROPERTY
+            ]
+            if any(aligned):
+                property_params[key] = aligned
+            else:
+                del property_params[key]
+
     @model_validator(mode="wrap")
     @classmethod
     def _capture_property_params(
@@ -659,32 +690,7 @@ class ComponentModel(BaseModel):
                     raw_properties[key.lower()] = tuple(value)
         instance = handler(values)
         if property_params and isinstance(values, dict):
-            # If any wire items were ignored during parsing (e.g., unknown future
-            # VALUE types), drop their captured param slots so indices stay aligned.
-            all_fields = cls._all_fields()
-            for key in list(property_params):
-                params_list = property_params[key]
-                field_name = all_fields.get(key)
-                if field_name is None or not (
-                    field := cls.model_fields.get(field_name)
-                ):
-                    continue
-                kept = getattr(instance, field_name)
-                if not isinstance(kept, list) or len(kept) == len(params_list):
-                    continue
-                ann = get_field_type_info(field.annotation).annotation
-                if ann is None:
-                    continue
-                raw_items = expand_property_items(key, values[key])
-                aligned = [
-                    params
-                    for prop, params in zip(raw_items, params_list, strict=True)
-                    if DATA_TYPE.parse_property(ann, prop) is not IGNORED_PROPERTY
-                ]
-                if any(aligned):
-                    property_params[key] = aligned
-                else:
-                    del property_params[key]
+            cls._align_captured_params(instance, values, property_params)
         if property_params:
             instance._property_params = property_params
         if raw_properties:
