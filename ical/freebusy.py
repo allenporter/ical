@@ -28,14 +28,7 @@ from .component import (
 )
 from .location import Location
 from .parse_context import get_parse_context
-from .types import (
-    CalAddress,
-    ExtraProperty,
-    Link,
-    Period,
-    RequestStatus,
-    Uri,
-)
+from .types import CalAddress, ExtraProperty, Link, Period, RequestStatus, Uri
 from .types.cal_address import validate_no_group_scheduling_params
 from .types.data_types import PropertySpec
 from .types.styled_description import StyledDescriptionList

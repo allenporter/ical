@@ -614,19 +614,27 @@ class ComponentModel(BaseModel):
         values: dict[str, Any],
         property_params: dict[str, list[list[ParsedPropertyParameter] | None]],
     ) -> None:
-        """Drop captured param slots for wire items ignored during parsing."""
+        """Keep captured parameter slots aligned when wire items are ignored on parse.
+
+        `_capture_property_params` records unmodeled wire parameters (such as
+        `ORDER` or `LABEL`) by list position before field parsing runs. If a
+        property type ignores an unrecognized wire item (e.g. an unknown future
+        `VALUE` type on `STYLED-DESCRIPTION`), the parsed list is shorter than
+        the raw wire list; dropping the ignored indices prevents kept items from
+        inheriting parameters from earlier dropped lines on re-serialization.
+        """
         all_fields = cls._all_fields()
         for key in list(property_params):
             params_list = property_params[key]
-            field_name = all_fields.get(key)
-            if field_name is None or not (field := cls.model_fields.get(field_name)):
-                continue
+            field_name = all_fields[key]
             kept = getattr(instance, field_name)
-            if not isinstance(kept, list) or len(kept) == len(params_list):
+            # IGNORED_PROPERTY can only shrink `kept`; >= also avoids re-parsing
+            # properties whose parser expands one wire line into multiple items.
+            if not isinstance(kept, list) or len(kept) >= len(params_list):
                 continue
-            ann = get_field_type_info(field.annotation).annotation
-            if ann is None:
-                continue
+            ann = get_field_type_info(
+                cls.model_fields[field_name].annotation
+            ).annotation
             raw_items = expand_property_items(key, values[key])
             aligned = [
                 params

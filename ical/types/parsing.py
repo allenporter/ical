@@ -104,7 +104,13 @@ def validate_standard_params(prop: ParsedProperty) -> None:
 
 
 def _param_fields(cls: type[BaseModel]) -> dict[str, tuple[str, FieldInfo]]:
-    """Map uppercase RFC parameter aliases to `(alias, FieldInfo)`."""
+    """Map uppercase RFC parameter aliases to `(alias, FieldInfo)`.
+
+    Only parameter aliases are indexed (excluding Python field names and
+    `alias="value"`, which models use for the property content itself) so
+    case-insensitive parameter lookups (e.g. lowercase `value=URI`) populate
+    the canonical alias without overwriting the property's content value.
+    """
     return {
         model_field.alias.upper(): (model_field.alias, model_field)
         for model_field in cls.model_fields.values()
