@@ -27,24 +27,13 @@ def parse_order_param(raw: str) -> int | None:
     return None
 
 
-def _validate_order_param(value: Any) -> Any:
+def _validate_order_param(value: Any) -> int:
     """Validate an RFC 9073 §5.1 ORDER value (`1..2147483647`), rejecting bool/float."""
-    if isinstance(value, bool):
-        raise ValueError(
-            f"ORDER must be an integer in 1..{MAX_RFC5545_INT}, got {value!r}"
-        )
-    if isinstance(value, int):
-        if 1 <= value <= MAX_RFC5545_INT:
+    if not isinstance(value, bool):
+        if isinstance(value, int) and 1 <= value <= MAX_RFC5545_INT:
             return value
-        raise ValueError(
-            f"ORDER must be an integer in 1..{MAX_RFC5545_INT}, got {value!r}"
-        )
-    if isinstance(value, str):
-        if (parsed := parse_order_param(value)) is not None:
+        if isinstance(value, str) and (parsed := parse_order_param(value)) is not None:
             return parsed
-        raise ValueError(
-            f"ORDER must be an integer in 1..{MAX_RFC5545_INT}, got {value!r}"
-        )
     raise ValueError(f"ORDER must be an integer in 1..{MAX_RFC5545_INT}, got {value!r}")
 
 

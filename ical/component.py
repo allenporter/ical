@@ -403,8 +403,10 @@ def _order_sort_key(prop: ParsedProperty) -> tuple[int, int]:
     return (1, 0)
 
 
-def _participant_order_key(part_dict: dict[str, Any]) -> tuple[int, int]:
+def _participant_order_key(part_dict: Any) -> tuple[int, int]:
     """Return a sort key from a PARTICIPANT dict's PARTICIPANT-TYPE ORDER param."""
+    if not isinstance(part_dict, dict):
+        return (1, 0)
     ptypes = part_dict.get("participant-type")
     return (
         _order_sort_key(ptypes[0])
@@ -597,7 +599,8 @@ class ComponentModel(BaseModel):
             elif has_extra_components:
                 extra_components.append(parse_extra_component(subcomponent))
         if (
-            (participants := result.get("participant"))
+            "participant" in child_models
+            and (participants := result.get("participant"))
             and len(participants) > 1
             and any(_participant_order_key(p)[0] == 0 for p in participants)
         ):

@@ -183,17 +183,48 @@ def test_participant_clearing_order_omits_order_param() -> None:
 
 
 def test_participant_wire_order_property_stays_in_extras() -> None:
-    """A non-standard wire property named ORDER goes into extras, not Participant.order."""
-    ics = _event_with_participant("UID:p-1", "PARTICIPANT-TYPE:SPEAKER", "ORDER:5")
+    """A non-standard wire property named ORDER (even with params) stays in extras."""
+    ics = _event_with_participant(
+        "UID:p-1",
+        "PARTICIPANT-TYPE;ORDER=1:SPEAKER",
+        "ORDER;LABEL=custom:5",
+        "BEGIN:VLOCATION",
+        "UID:loc-1",
+        "NAME:Stage",
+        "END:VLOCATION",
+    )
     cal = IcsCalendarStream.calendar_from_ics(ics)
     part = cal.events[0].participants[0]
-    assert part.order is None
-    assert part.extras == [ExtraProperty(name="order", value="5")]
+    assert part.order == 1
+    assert part.extras == [
+        ExtraProperty(
+            name="order",
+            value="5",
+            params=[ExtraPropertyParameter(name="LABEL", values=["custom"])],
+        )
+    ]
+    assert Participant.model_validate_json(part.model_dump_json()) == part
     serialized = IcsCalendarStream.calendar_to_ics(
         cal, options=EncodeOptions(crlf=True)
     )
-    assert "ORDER:5\r\n" in serialized
-    assert "PARTICIPANT-TYPE:SPEAKER\r\n" in serialized
+    assert "ORDER;LABEL=custom:5\r\n" in serialized
+    assert "PARTICIPANT-TYPE;ORDER=1:SPEAKER\r\n" in serialized
+
+
+def test_non_component_repeated_participant_property_in_vcalendar_does_not_crash() -> (
+    None
+):
+    """Repeated non-component PARTICIPANT properties in VCALENDAR go to extras cleanly."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "PARTICIPANT:foo\r\n"
+        "PARTICIPANT:bar\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.value for e in cal.extras] == ["foo", "bar"]
 
 
 def test_participant_type_accepts_custom_iana_token() -> None:

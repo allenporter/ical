@@ -214,8 +214,9 @@ class Participant(ComponentModel):
     @classmethod
     @cache
     def _cross_param_capturable(cls) -> dict[str, frozenset[str]]:
-        """Exclude ORDER on participant-type since Participant models it via `order`."""
+        """Exclude ORDER on participant-type and synthetic `order` from param capture."""
         capturable = dict(super()._cross_param_capturable())
+        capturable.pop("order", None)
         if allowed := capturable.get("participant-type"):
             capturable["participant-type"] = allowed - {ATTR_ORDER}
         return capturable
