@@ -32,11 +32,11 @@ from ical.parsing.property import RE_CONTROL_CHARS, ParsedProperty
 
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE, encode_model_property_params
+from .extra import is_valid_rfc_name
 from .parsing import parse_parameter_values, validate_standard_params
 from .text import TextEncoder
 from .uri import Uri, has_valid_uri_scheme
 
-_IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
 # RFC 9253 Section 7: URI with an XPointer fragment anchor.
 _XML_REF_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s#]+#\S+$")
 # RFC 4288 media-type syntax (type/subtype).
@@ -91,7 +91,7 @@ class Link(BaseModel):
     def _validate_linkrel(cls, value: str) -> str:
         """Require LINKREL to be an iana-token or valid URI per RFC 9253 Section 6.1."""
         if RE_CONTROL_CHARS.search(value) or not (
-            _IANA_TOKEN_RE.fullmatch(value) or has_valid_uri_scheme(value)
+            is_valid_rfc_name(value) or has_valid_uri_scheme(value)
         ):
             raise ValueError(
                 f"LINKREL must be a valid iana-token or URI, got {value!r}"
@@ -137,10 +137,6 @@ class Link(BaseModel):
                 "LINK requires a VALUE parameter (URI, UID, or XML-REFERENCE)"
             )
         data = dataclasses.asdict(prop)
-        # Normalize parameter names to uppercase so parse_parameter_values matches
-        # uppercase RFC aliases (e.g. VALUE) rather than lowercase field names (value).
-        for param in data.get("params") or ():
-            param["name"] = param["name"].upper()
         if raw_value_type.upper() == LinkValueType.UID:
             data["value"] = TextEncoder.__parse_property_value__(prop)
         return data
