@@ -435,7 +435,16 @@ def _collect_component_uids(
             continue
         uid = next((p.value for p in node.props if p.name == "uid"), None)
         extras = tuple(
-            next((p.value for p in node.props if p.name == ep), None)
+            next(
+                (
+                    p.value.upper()
+                    if ep in ("resource-type", "participant-type")
+                    else p.value
+                    for p in node.props
+                    if p.name == ep
+                ),
+                None,
+            )
             for ep in extra_props
         )
         counts[(parent.path if parent else "", uid, extras)] += 1

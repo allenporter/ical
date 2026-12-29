@@ -128,6 +128,8 @@ def item_tzids(item: Event | Todo | Journal) -> set[str]:
     tzids.update(_tzids_from_datetimes(_item_tz_datetimes(item)))
     for loc in item.locations:
         tzids.update(_tzids_from_extras(loc.extras))
+    for res in item.structured_resources:
+        tzids.update(_tzids_from_extras(res.extras))
     if isinstance(item, Event):
         for alarm in item.alarm:
             tzids.update(_tzids_from_extras(alarm.extras))
@@ -176,6 +178,9 @@ def _iter_calendar_tzid_sets(calendar: Calendar) -> Generator[set[str], None, No
             yield tzids
         for loc in fb.locations:
             if tzids := _tzids_from_extras(loc.extras):
+                yield tzids
+        for res in fb.structured_resources:
+            if tzids := _tzids_from_extras(res.extras):
                 yield tzids
 
 
