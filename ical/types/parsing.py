@@ -16,6 +16,7 @@ from ical.types.data_types import get_field_type_info
 _LOGGER = logging.getLogger(__name__)
 
 # RFC 9073 §5.1 ORDER: positive RFC 5545 §3.3.8 32-bit signed integer (>= 1).
+ATTR_ORDER = "ORDER"
 _ORDER_INT_RE = re.compile(r"^\+?[0-9]+$")
 MAX_RFC5545_INT = 2147483647
 
@@ -38,6 +39,25 @@ def _validate_order_param(value: Any) -> int:
 
 
 OrderParam = Annotated[int, BeforeValidator(_validate_order_param)]
+
+
+def order_sort_key(prop: ParsedProperty) -> tuple[int, int]:
+    """Return a sort key for RFC 9073 §5.1 ORDER (1 first, absent last)."""
+    if (
+        (param := prop.get_parameter(ATTR_ORDER)) is not None
+        and len(param.values) == 1
+        and (order := parse_order_param(param.values[0])) is not None
+    ):
+        return (0, order)
+    return (1, 0)
+
+
+def sort_properties_by_order(props: list[ParsedProperty]) -> None:
+    """Stable-sort a repeated property list in place by RFC 9073 §5.1 ORDER."""
+    if len(props) > 1 and any(
+        prop.params and prop.get_parameter(ATTR_ORDER) is not None for prop in props
+    ):
+        props.sort(key=order_sort_key)
 
 
 # Standard RFC parameters that MUST occur at most once with a single value

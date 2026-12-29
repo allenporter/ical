@@ -49,7 +49,11 @@ from .types.data_types import (
 )
 from .types.duration import Duration
 from .types.extra import ExtraComponent, encode_extra_component, parse_extra_component
-from .types.parsing import parse_order_param, validate_standard_params
+from .types.parsing import (
+    ATTR_ORDER,
+    sort_properties_by_order,
+    validate_standard_params,
+)
 from .types.period import Period
 from .types.uri import Uri
 from .util import (
@@ -77,7 +81,6 @@ _LOGGER = logging.getLogger(__name__)
 
 ATTR_VALUE = "VALUE"
 ATTR_LABEL = "LABEL"
-ATTR_ORDER = "ORDER"
 ATTR_DERIVED = "DERIVED"
 _CROSS_PROPERTY_PARAMS = frozenset({ATTR_LABEL, ATTR_ORDER, ATTR_DERIVED})
 
@@ -392,33 +395,11 @@ def validate_component_list(
     return valid
 
 
-def _order_sort_key(prop: ParsedProperty) -> tuple[int, int]:
-    """Return a sort key for RFC 9073 §5.1 ORDER (1 first, absent last)."""
-    if (
-        (param := prop.get_parameter(ATTR_ORDER)) is not None
-        and len(param.values) == 1
-        and (order := parse_order_param(param.values[0])) is not None
-    ):
-        return (0, order)
-    return (1, 0)
-
-
-def _participant_order_key(part_dict: Any) -> tuple[int, int]:
-    """Return a sort key from a PARTICIPANT dict's PARTICIPANT-TYPE ORDER param."""
-    if not isinstance(part_dict, dict):
-        return (1, 0)
-    ptypes = part_dict.get("participant-type")
-    return (
-        _order_sort_key(ptypes[0])
-        if isinstance(ptypes, list) and len(ptypes) == 1
-        else (1, 0)
-    )
-
-
 class ComponentModel(BaseModel):
     """Abstract class for rfc5545 component model."""
 
     _eq_ignored_private_attrs: ClassVar[frozenset[str]] = frozenset({"_raw_properties"})
+    _single_instance_order_allowed: ClassVar[frozenset[str]] = frozenset()
     _property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = (
         PrivateAttr(default_factory=dict)
     )
@@ -567,6 +548,10 @@ class ComponentModel(BaseModel):
         )
 
     @classmethod
+    def _sort_parsed_components(cls, items: list[Any]) -> None:
+        """Hook for subclasses that order sibling components on parse (e.g. PARTICIPANT)."""
+
+    @classmethod
     def _component_to_dict(cls, component: ParsedComponent) -> dict[str, Any]:
         """Convert a ParsedComponent tree into a Pydantic input dict for this model."""
         strict = not get_parse_context().compat.allow_lenient_stream
@@ -579,11 +564,7 @@ class ComponentModel(BaseModel):
                 )
             result.setdefault(prop.name, []).append(prop)
         for prop_list in result.values():
-            if len(prop_list) > 1 and any(
-                prop.params and prop.get_parameter(ATTR_ORDER) is not None
-                for prop in prop_list
-            ):
-                prop_list.sort(key=_order_sort_key)
+            sort_properties_by_order(prop_list)
 
         has_extra_components = "extra_components" in cls.model_fields
         extra_components: list[ExtraComponent] = []
@@ -598,13 +579,9 @@ class ComponentModel(BaseModel):
                 )
             elif has_extra_components:
                 extra_components.append(parse_extra_component(subcomponent))
-        if (
-            "participant" in child_models
-            and (participants := result.get("participant"))
-            and len(participants) > 1
-            and any(_participant_order_key(p)[0] == 0 for p in participants)
-        ):
-            participants.sort(key=_participant_order_key)
+        for child_name, child_cls in child_models.items():
+            if (children := result.get(child_name)) and len(children) > 1:
+                child_cls._sort_parsed_components(children)
         if extra_components:
             result["extra_components"] = extra_components
         return result
@@ -722,8 +699,7 @@ class ComponentModel(BaseModel):
                     validate_standard_params(prop)
                     if (
                         not is_repeated
-                        # RFC 9073 §6.2 explicitly allows ORDER on single-instance PARTICIPANT-TYPE.
-                        and key != "participant-type"
+                        and key not in cls._single_instance_order_allowed
                         and prop.get_parameter_value(ATTR_ORDER) is not None
                     ):
                         raise ValueError(

@@ -17,11 +17,11 @@ from __future__ import annotations
 
 from functools import cache
 import datetime
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, ClassVar, Self
 
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from .component import ATTR_ORDER, ComponentModel, DateOrDateTime
+from .component import ComponentModel, DateOrDateTime
 from .location import Location
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty, ParsedPropertyParameter
@@ -39,11 +39,13 @@ from .types import (
 )
 from .types.data_types import DATA_TYPE, PropertySpec
 from .types.extra import is_valid_rfc_name
-from .types.parsing import OrderParam, parse_order_param
+from .types.parsing import ATTR_ORDER, OrderParam, order_sort_key, parse_order_param
 from .types.styled_description import StyledDescriptionList
 from .types.uri import StrictUri
 
 __all__ = ["Participant", "ParticipantType"]
+
+_PARTICIPANT_TYPE = "participant-type"
 
 
 @DATA_TYPE.register("PARTICIPANT-TYPE")
@@ -100,10 +102,15 @@ class ParticipantType(ExtensibleEnum):
 class Participant(ComponentModel):
     """A structured participant (`PARTICIPANT`) for a calendar component (RFC 9073 §7.1)."""
 
+    # RFC 9073 §6.2 explicitly permits ORDER on single-instance PARTICIPANT-TYPE.
+    _single_instance_order_allowed: ClassVar[frozenset[str]] = frozenset(
+        {_PARTICIPANT_TYPE}
+    )
+
     uid: str
     """A globally unique, non-empty identifier for the participant."""
 
-    participant_type: ParticipantType = Field(alias="participant-type")
+    participant_type: ParticipantType = Field(alias=_PARTICIPANT_TYPE)
     """Role of the participant (e.g. `SPEAKER`, `PERFORMER`, `SPONSOR`)."""
 
     order: OrderParam | None = None
@@ -212,13 +219,30 @@ class Participant(ComponentModel):
         return value
 
     @classmethod
+    def _sort_parsed_components(cls, items: list[Any]) -> None:
+        """Stable-sort sibling PARTICIPANT dicts by their PARTICIPANT-TYPE ORDER param."""
+
+        def _key(part_dict: Any) -> tuple[int, int]:
+            if not isinstance(part_dict, dict):
+                return (1, 0)
+            ptypes = part_dict.get(_PARTICIPANT_TYPE)
+            return (
+                order_sort_key(ptypes[0])
+                if isinstance(ptypes, list) and len(ptypes) == 1
+                else (1, 0)
+            )
+
+        if any(_key(item)[0] == 0 for item in items):
+            items.sort(key=_key)
+
+    @classmethod
     @cache
     def _cross_param_capturable(cls) -> dict[str, frozenset[str]]:
         """Exclude ORDER on participant-type and synthetic `order` from param capture."""
         capturable = dict(super()._cross_param_capturable())
         capturable.pop("order", None)
-        if allowed := capturable.get("participant-type"):
-            capturable["participant-type"] = allowed - {ATTR_ORDER}
+        if allowed := capturable.get(_PARTICIPANT_TYPE):
+            capturable[_PARTICIPANT_TYPE] = allowed - {ATTR_ORDER}
         return capturable
 
     @model_validator(mode="before")
@@ -241,7 +265,7 @@ class Participant(ComponentModel):
                 *(existing_extras if isinstance(existing_extras, list) else ()),
                 *raw_order_props,
             ]
-        ptypes = values.get("participant-type")
+        ptypes = values.get(_PARTICIPANT_TYPE)
         if (
             isinstance(ptypes, list)
             and len(ptypes) == 1
@@ -266,7 +290,7 @@ class Participant(ComponentModel):
                     component.properties.pop(idx)
                     break
             for prop in component.properties:
-                if prop.name == "participant-type":
+                if prop.name == _PARTICIPANT_TYPE:
                     prop.params = [
                         *(prop.params or ()),
                         ParsedPropertyParameter(
