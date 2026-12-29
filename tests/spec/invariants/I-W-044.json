@@ -1,0 +1,110 @@
+{
+  "id": "I-W-044",
+  "title": "RFC 9073 PARTICIPANT Component Nesting, Required Properties, and Cardinality",
+  "scope": "WIRE",
+  "authority": "RFC_9073",
+  "citations": [
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 6.2",
+      "line_start": 473,
+      "line_end": 474,
+      "verbatim_quote": "Conformance:  This property MUST be specified once within a\n      \"PARTICIPANT\" component."
+    },
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 7.1",
+      "line_start": 818,
+      "line_end": 819,
+      "verbatim_quote": "Conformance:  This component can be specified multiple times in a\n      \"VEVENT\", \"VTODO\", \"VJOURNAL\", or \"VFREEBUSY\" calendar component."
+    },
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 7.1",
+      "line_start": 839,
+      "line_end": 856,
+      "verbatim_quote": "participantc = \"BEGIN\" \":\" \"PARTICIPANT\" CRLF\n                     partprop *locationc *resourcec\n                     \"END\" \":\" \"PARTICIPANT\" CRLF\n\n      partprop     = *(\n                     ;\n                     ; The following are REQUIRED\n                     ; but MUST NOT occur more than once.\n                     ;\n                     participanttype / uid /\n                     ;\n                     ; The following are OPTIONAL\n                     ; but MUST NOT occur more than once.\n                     ;\n                     calendaraddress / created / description / dtstamp /\n                     geo / last-mod / priority / seq /\n                     status / summary / url /"
+    }
+  ],
+  "statement": "Every PARTICIPANT component MUST appear only inside VEVENT, VTODO, VJOURNAL, or VFREEBUSY, MUST contain UID and PARTICIPANT-TYPE (valid iana-token) each exactly once, MUST contain at most one of CALENDAR-ADDRESS/CREATED/DESCRIPTION/DTSTAMP/GEO/LAST-MODIFIED/PRIORITY/SEQUENCE/STATUS/SUMMARY/URL, MAY nest only VLOCATION/VRESOURCE subcomponents, and MUST be preserved on round-trip.",
+  "rationale": "RFC 9073 Sections 6.2, 7.1, and 7.1.1 define PARTICIPANT as a structured participant metadata component with strict required properties and nesting rules.",
+  "check": "wire_rfc9073_participant",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "participant_with_calendar_address_and_vlocation_roundtrip",
+      "description": "Schedulable PARTICIPANT with UID, PARTICIPANT-TYPE, CALENDAR-ADDRESS, and nested VLOCATION round-trips cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE:mailto:speaker@example.com\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nCALENDAR-ADDRESS:mailto:speaker@example.com\r\nSUMMARY:Keynote Speaker\r\nBEGIN:VLOCATION\r\nUID:loc-1\r\nNAME:Green Room\r\nEND:VLOCATION\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE:mailto:speaker@example.com\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nCALENDAR-ADDRESS:mailto:speaker@example.com\r\nSUMMARY:Keynote Speaker\r\nBEGIN:VLOCATION\r\nUID:loc-1\r\nNAME:Green Room\r\nEND:VLOCATION\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_in_vtodo_with_vresource_without_calendar_address",
+      "description": "Non-schedulable PARTICIPANT inside VTODO with nested VRESOURCE round-trips cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-2\r\nPARTICIPANT-TYPE:SPONSOR\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nNAME:Booth\r\nEND:VRESOURCE\r\nEND:PARTICIPANT\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-2\r\nPARTICIPANT-TYPE:SPONSOR\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nNAME:Booth\r\nEND:VRESOURCE\r\nEND:PARTICIPANT\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "participant_missing_participant_type",
+      "description": "PARTICIPANT omits required PARTICIPANT-TYPE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_missing_uid",
+      "description": "PARTICIPANT omits required UID.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nPARTICIPANT-TYPE:SPEAKER\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_empty_uid",
+      "description": "PARTICIPANT has an empty UID.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:\r\nPARTICIPANT-TYPE:SPEAKER\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_duplicate_participant_type",
+      "description": "PARTICIPANT specifies PARTICIPANT-TYPE twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nPARTICIPANT-TYPE:PERFORMER\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_duplicate_calendar_address",
+      "description": "PARTICIPANT specifies single-valued CALENDAR-ADDRESS twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nCALENDAR-ADDRESS:mailto:a@example.com\r\nCALENDAR-ADDRESS:mailto:b@example.com\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_invalid_participant_type",
+      "description": "PARTICIPANT-TYPE is not a valid iana-token.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:bad type!\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_invalid_calendar_address",
+      "description": "CALENDAR-ADDRESS is not a valid URI.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nCALENDAR-ADDRESS:not-a-uri\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_invalid_geo",
+      "description": "PARTICIPANT specifies an out-of-range GEO coordinate.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nGEO:95.0;0.0\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_type_outside_participant",
+      "description": "PARTICIPANT-TYPE appears directly inside VEVENT rather than PARTICIPANT.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nPARTICIPANT-TYPE:SPEAKER\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_invalid_parent_vcalendar",
+      "description": "PARTICIPANT appears directly inside VCALENDAR.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nEND:PARTICIPANT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_disallowed_nested_valarm",
+      "description": "PARTICIPANT nests a VALARM subcomponent.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Hi\r\nEND:VALARM\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_dropped_on_roundtrip",
+      "description": "PARTICIPANT component is lost on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

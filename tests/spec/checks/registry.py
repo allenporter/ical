@@ -17,6 +17,7 @@ from .rfc7529 import RFC7529_CHECKS
 from .rfc7953 import RFC7953_CHECKS
 from .rfc7986 import RFC7986_CHECKS
 from .rfc8607 import RFC8607_CHECKS
+from .rfc9073 import RFC9073_CHECKS
 from .rfc9074 import RFC9074_CHECKS
 from .rfc9253 import RFC9253_CHECKS
 from .schema import InvariantExample, InvariantScope, SpecInvariant
@@ -33,6 +34,7 @@ ALL_WIRE_CHECKS = {
     **RFC7953_CHECKS,
     **RFC7986_CHECKS,
     **RFC8607_CHECKS,
+    **RFC9073_CHECKS,
     **RFC9074_CHECKS,
     **RFC9253_CHECKS,
     **TZIF_CHECKS,

@@ -1,0 +1,86 @@
+{
+  "id": "I-W-042",
+  "title": "RFC 9073 STYLED-DESCRIPTION Syntax, Nesting, and DERIVED Cardinality",
+  "scope": "WIRE",
+  "authority": "RFC_9073",
+  "citations": [
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 6.5",
+      "line_start": 613,
+      "line_end": 628,
+      "verbatim_quote": "Value Type:  There is no default value type for this property.  The\n      value type can be set to URI or TEXT.  Other text-based value\n      types can be used when defined in the future.  Clients MUST ignore\n      any properties with value types they do not understand.\n\n   Property Parameters:  IANA-registered, nonstandard, id, alternate\n      text representation, format type, derived, and language property\n      parameters can be specified on this property.\n\n   Conformance:  The property can be specified multiple times in the\n      \"VEVENT\", \"VTODO\", \"VJOURNAL\", \"VFREEBUSY\", \"PARTICIPANT\", or\n      \"VALARM\" calendar components.\n\n      If it does appear more than once, there MUST be exactly one\n      instance of the property with no \"DERIVED\" parameter or\n      DERIVED=FALSE.  All others MUST have DERIVED=TRUE."
+    }
+  ],
+  "statement": "Every STYLED-DESCRIPTION property MUST appear only in VEVENT, VTODO, VJOURNAL, VFREEBUSY, PARTICIPANT, or VALARM, MUST specify a single VALUE parameter (with valid URI when VALUE=URI), MUST validate single-valued FMTTYPE/ALTREP/LANGUAGE/DERIVED parameters, and when repeated in a component MUST have exactly one non-derived instance (DERIVED absent or FALSE) with all others marked DERIVED=TRUE; known URI/TEXT instances are preserved on round-trip.",
+  "rationale": "RFC 9073 Section 6.5 defines STYLED-DESCRIPTION with mandatory VALUE, strict derived-variant cardinality, and forward-compatible ignoring of unknown value types.",
+  "check": "wire_rfc9073_styled_description",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "single_uri_and_multi_derived_text_roundtrip",
+      "description": "Single VALUE=URI on VEVENT and primary+derived TEXT variants on VTODO round-trip cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=URI;FMTTYPE=text/html:https://example.org/desc001.html\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nSTYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=text/html;LANGUAGE=en:<p>Hello</p>\r\nSTYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=text/plain;DERIVED=TRUE:Hello\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=URI;FMTTYPE=text/html:https://example.org/desc001.html\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nSTYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=text/html;LANGUAGE=en:<p>Hello</p>\r\nSTYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=text/plain;DERIVED=TRUE:Hello\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unknown_future_value_type_ignored_safely",
+      "description": "A STYLED-DESCRIPTION with an unknown future VALUE type may be ignored on round-trip without losing known instances.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=URI:https://example.org/desc.html\r\nSTYLED-DESCRIPTION;VALUE=X-FUTURE;DERIVED=TRUE:opaque\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=URI:https://example.org/desc.html\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "styled_description_missing_value",
+      "description": "STYLED-DESCRIPTION omits required VALUE parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION:<p>Hello</p>\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "styled_description_invalid_uri",
+      "description": "STYLED-DESCRIPTION with VALUE=URI carries a non-URI value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=URI:not-a-uri\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "styled_description_two_non_derived_instances",
+      "description": "Multiple STYLED-DESCRIPTION properties without DERIVED=TRUE on all but one.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=TEXT:<p>First</p>\r\nSTYLED-DESCRIPTION;VALUE=TEXT:<p>Second</p>\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "styled_description_all_derived_when_repeated",
+      "description": "Multiple STYLED-DESCRIPTION properties all marked DERIVED=TRUE (zero primary instances).",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=TEXT;DERIVED=TRUE:<p>First</p>\r\nSTYLED-DESCRIPTION;VALUE=TEXT;DERIVED=TRUE:<p>Second</p>\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "styled_description_in_disallowed_vcalendar",
+      "description": "STYLED-DESCRIPTION appears directly in VCALENDAR rather than an allowed component.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nSTYLED-DESCRIPTION;VALUE=TEXT:<p>Bad</p>\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "styled_description_invalid_fmttype",
+      "description": "STYLED-DESCRIPTION carries malformed FMTTYPE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=not-mime:<p>Hi</p>\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "styled_description_invalid_derived",
+      "description": "STYLED-DESCRIPTION carries non-boolean DERIVED parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=TEXT;DERIVED=BOGUS:<p>Hi</p>\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "styled_description_invalid_value_token",
+      "description": "STYLED-DESCRIPTION specifies a malformed VALUE token.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=\"bad value!\":<p>Hi</p>\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "styled_description_invalid_altrep_uri",
+      "description": "STYLED-DESCRIPTION specifies a non-URI ALTREP parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=TEXT;ALTREP=\"not-a-uri\":<p>Hi</p>\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "styled_description_dropped_on_roundtrip",
+      "description": "Known VALUE=URI STYLED-DESCRIPTION is dropped on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=URI:https://example.org/desc001.html\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "id": "I-W-040",
+  "title": "RFC 9073 ORDER Parameter Syntax and Multi-Instance Constraint",
+  "scope": "WIRE",
+  "authority": "RFC_9073",
+  "citations": [
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 5.1",
+      "line_start": 316,
+      "line_end": 323,
+      "verbatim_quote": "orderparam    = \"ORDER\" \"=\" integer\n                      ;           Must be greater than or equal to 1\n\n   Description:  The \"ORDER\" parameter is OPTIONAL and is used to\n      indicate the relative ordering of the corresponding instance of a\n      property.  Its value MUST be an integer greater than or equal to 1\n      that specifies the order, with 1 being the first in the ordering."
+    },
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 5.1",
+      "line_start": 337,
+      "line_end": 338,
+      "verbatim_quote": "This parameter MUST NOT be applied to a property that does not\n      allow multiple instances."
+    }
+  ],
+  "statement": "Every ORDER parameter MUST be single-valued with an integer value >= 1, MUST NOT appear on single-instance properties (such as SUMMARY, UID, DTSTART, or STATUS), and MUST be preserved on round-trip for multi-instance properties.",
+  "rationale": "RFC 9073 Section 5.1 defines ORDER as a positive integer ordering hint restricted to multi-instance properties.",
+  "check": "wire_rfc9073_order_param",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "order_on_multi_instance_properties_roundtrip",
+      "description": "ORDER>=1 on multi-instance COMMENT and ATTACH properties round-trips cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCOMMENT;ORDER=2:Second note\r\nCOMMENT;ORDER=1:First note\r\nATTACH;ORDER=1:https://example.com/agenda.pdf\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCOMMENT;ORDER=2:Second note\r\nCOMMENT;ORDER=1:First note\r\nATTACH;ORDER=1:https://example.com/agenda.pdf\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "order_with_tied_values_and_absent_default",
+      "description": "Tied ORDER values, leading '+' normalization, and PARTICIPANT-TYPE;ORDER=1 (per Section 5.1 example) are valid.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nCOMMENT;ORDER=+1:Alpha\r\nCOMMENT;ORDER=1:Beta\r\nCOMMENT:Last\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE;ORDER=1:PERFORMER\r\nEND:PARTICIPANT\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nCOMMENT;ORDER=1:Alpha\r\nCOMMENT;ORDER=1:Beta\r\nCOMMENT:Last\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE;ORDER=1:PERFORMER\r\nEND:PARTICIPANT\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "order_zero_rejected",
+      "description": "ORDER=0 violates the >= 1 requirement.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCOMMENT;ORDER=0:Zero\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "order_non_integer_rejected",
+      "description": "ORDER=first is not a valid integer.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCOMMENT;ORDER=first:Bad\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "order_on_single_instance_summary_rejected",
+      "description": "ORDER applied to single-instance SUMMARY violates Section 5.1 MUST NOT.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSUMMARY;ORDER=1:Meeting\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "order_dropped_on_roundtrip",
+      "description": "ORDER parameter is silently dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCOMMENT;ORDER=1:First note\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nCOMMENT:First note\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

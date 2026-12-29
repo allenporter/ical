@@ -1,0 +1,103 @@
+{
+  "id": "I-W-043",
+  "title": "RFC 9073 STRUCTURED-DATA Value Types, FMTTYPE, SCHEMA, and ENCODING",
+  "scope": "WIRE",
+  "authority": "RFC_9073",
+  "citations": [
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 6.6",
+      "line_start": 706,
+      "line_end": 713,
+      "verbatim_quote": "Value Type:  There is no default value type for this property.  The\n      value type can be set to TEXT, BINARY, or URI.\n\n   Property Parameters:  IANA-registered, nonstandard, inline encoding,\n      and value data type property parameters can be specified on this\n      property.  The format type and schema parameters can be specified\n      on this property and MUST be present for text or inline binary\n      encoded content information."
+    },
+    {
+      "doc": "rfc9073.txt",
+      "section": "Section 6.6",
+      "line_start": 782,
+      "line_end": 790,
+      "verbatim_quote": "sdataparam  = *(\n                       ;\n                       ; The following is OPTIONAL for a URI value,\n                       ; REQUIRED for a TEXT or BINARY value,\n                       ; and MUST NOT occur more than once.\n                       ;\n                       (\";\" fmttypeparam) /\n                       (\";\" schemaparam) /"
+    }
+  ],
+  "statement": "Every STRUCTURED-DATA property MUST specify a single VALUE parameter (TEXT, BINARY, or URI); TEXT and BINARY values MUST include single-valued valid FMTTYPE and SCHEMA URI parameters (and BINARY MUST also specify ENCODING=BASE64 with valid base64 data), while URI values MUST carry a valid URI with optional FMTTYPE/SCHEMA and no ENCODING; all instances are preserved on round-trip.",
+  "rationale": "RFC 9073 Section 6.6 requires explicit VALUE typing and mandatory FMTTYPE/SCHEMA identification for inline TEXT and BINARY structured data.",
+  "check": "wire_rfc9073_structured_data",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "structured_data_uri_text_and_binary_roundtrip",
+      "description": "STRUCTURED-DATA with VALUE=URI, VALUE=TEXT, and VALUE=BINARY round-trips cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=URI:https://dir.example.com/events/1.json\r\nSTRUCTURED-DATA;VALUE=TEXT;FMTTYPE=application/ld+json;SCHEMA=\"https://schema.org/Event\":{\\\"@type\\\":\\\"Event\\\"}\r\nSTRUCTURED-DATA;VALUE=BINARY;ENCODING=BASE64;FMTTYPE=application/ld+json;SCHEMA=\"https://schema.org/Event\":e30=\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=URI:https://dir.example.com/events/1.json\r\nSTRUCTURED-DATA;VALUE=TEXT;FMTTYPE=application/ld+json;SCHEMA=\"https://schema.org/Event\":{\\\"@type\\\":\\\"Event\\\"}\r\nSTRUCTURED-DATA;VALUE=BINARY;ENCODING=BASE64;FMTTYPE=application/ld+json;SCHEMA=\"https://schema.org/Event\":e30=\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "structured_data_uri_with_optional_fmttype_and_schema",
+      "description": "STRUCTURED-DATA with VALUE=URI and optional FMTTYPE and SCHEMA inside VLOCATION round-trips cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VLOCATION\r\nUID:loc-1\r\nSTRUCTURED-DATA;VALUE=URI;FMTTYPE=text/vcard;SCHEMA=\"https://schema.org/Place\":https://dir.example.com/venues/1.vcf\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VLOCATION\r\nUID:loc-1\r\nSTRUCTURED-DATA;VALUE=URI;FMTTYPE=text/vcard;SCHEMA=\"https://schema.org/Place\":https://dir.example.com/venues/1.vcf\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "structured_data_missing_value",
+      "description": "STRUCTURED-DATA omits required VALUE parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA:https://dir.example.com/events/1.json\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "structured_data_text_missing_fmttype",
+      "description": "STRUCTURED-DATA with VALUE=TEXT omits required FMTTYPE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=TEXT;SCHEMA=\"https://schema.org/Event\":{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "structured_data_text_missing_schema",
+      "description": "STRUCTURED-DATA with VALUE=TEXT omits required SCHEMA.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=TEXT;FMTTYPE=application/json:{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "structured_data_binary_missing_encoding",
+      "description": "STRUCTURED-DATA with VALUE=BINARY omits required ENCODING=BASE64.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=BINARY;FMTTYPE=application/json;SCHEMA=\"https://schema.org/Event\":e30=\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "structured_data_uri_invalid_uri",
+      "description": "STRUCTURED-DATA with VALUE=URI carries a non-URI value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=URI:not-a-uri\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "structured_data_uri_with_encoding",
+      "description": "STRUCTURED-DATA with VALUE=URI specifies ENCODING=BASE64.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=URI;ENCODING=BASE64:https://example.com/a.json\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "structured_data_text_with_encoding",
+      "description": "STRUCTURED-DATA with VALUE=TEXT specifies ENCODING=BASE64.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=TEXT;ENCODING=BASE64;FMTTYPE=application/json;SCHEMA=\"https://schema.org/Event\":{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "structured_data_invalid_schema_uri",
+      "description": "STRUCTURED-DATA specifies a non-URI SCHEMA parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=TEXT;FMTTYPE=application/json;SCHEMA=\"not-a-uri\":{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "structured_data_invalid_fmttype",
+      "description": "STRUCTURED-DATA specifies a malformed FMTTYPE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=TEXT;FMTTYPE=not-mime;SCHEMA=\"https://schema.org/Event\":{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "structured_data_binary_invalid_base64",
+      "description": "STRUCTURED-DATA with VALUE=BINARY carries non-base64 payload.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=BINARY;ENCODING=BASE64;FMTTYPE=application/json;SCHEMA=\"https://schema.org/Event\":not!!base64\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "structured_data_invalid_value_type",
+      "description": "STRUCTURED-DATA specifies unsupported VALUE=INTEGER.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=INTEGER:42\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "structured_data_dropped_on_roundtrip",
+      "description": "STRUCTURED-DATA is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTRUCTURED-DATA;VALUE=URI:https://dir.example.com/events/1.json\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
