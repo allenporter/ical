@@ -681,6 +681,8 @@ class ComponentModel(BaseModel):
                     or get_field_type_info(field.annotation).is_repeated
                 )
                 for prop in value:
+                    if not prop.params:
+                        continue
                     validate_standard_params(prop)
                     if (
                         not is_repeated

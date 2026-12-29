@@ -67,7 +67,7 @@ MULTI_VALUE_STANDARD_PARAMS = frozenset(
 
 
 def validate_standard_params(prop: ParsedProperty) -> None:
-    """Validate occurrence and value cardinality for standard RFC parameters.
+    """Validate occurrence, value cardinality, and value syntax for standard RFC parameters.
 
     Leaves `X-*` and unrecognized `iana-param` parameters unconstrained so
     extension parameters may repeat per RFC 5545 §3.2.
@@ -91,7 +91,8 @@ def validate_standard_params(prop: ParsedProperty) -> None:
                 or not 1 <= int(raw_order) <= _MAX_RFC5545_INT
             ):
                 raise ValueError(
-                    f"Parameter 'ORDER' must be an integer >= 1, got {raw_order!r}"
+                    f"Parameter 'ORDER' must be a 32-bit integer in 1..{_MAX_RFC5545_INT}, "
+                    f"got {raw_order!r}"
                 )
         elif param_name == "DERIVED":
             raw_derived = param.values[0]
