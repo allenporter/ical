@@ -100,6 +100,8 @@ def _extract_preserved_params(
     fields). Otherwise preserves `X-*` extension parameters (RFC 5545 §3.2) and
     names in `allowed` (cross-property parameters on non-`PropertyModel` fields).
     """
+    if not any(prop.params for prop in props):
+        return None
 
     def _keep(param: ParsedPropertyParameter) -> bool:
         if allowed is None:

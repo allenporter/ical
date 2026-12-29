@@ -1649,10 +1649,10 @@ def test_primitive_typed_property_preserves_repeated_x_params_on_roundtrip() -> 
     )
     cal = IcsCalendarStream.calendar_from_ics(ics)
     serialized = IcsCalendarStream.calendar_to_ics(cal)
-    assert "X-TAG=a;X-TAG=b" in serialized
-    assert "X-EXT=1" in serialized
+    assert "DTSTART;X-TAG=a;X-TAG=b:20250501T090000Z\n" in serialized
+    assert "STATUS;X-EXT=1:CONFIRMED\n" in serialized
 
     updated = cal.events[0].copy_and_validate({"summary": "Renamed"})
     updated_ics = IcsCalendarStream.calendar_to_ics(Calendar(events=[updated]))
-    assert "X-TAG=a;X-TAG=b" in updated_ics
-    assert "X-EXT=1" in updated_ics
+    assert "DTSTART;X-TAG=a;X-TAG=b:20250501T090000Z\n" in updated_ics
+    assert "STATUS;X-EXT=1:CONFIRMED\n" in updated_ics
