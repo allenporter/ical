@@ -41,7 +41,9 @@ from .parse_context import get_parse_context
 from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .parsing.component import ParsedComponent
 from .types.data_types import (
+    CROSS_PROPERTY_PARAMS,
     DATA_TYPE,
+    PropertyModel,
     expand_property_items,
     get_field_type_info,
     get_property_spec,
@@ -82,7 +84,6 @@ _LOGGER = logging.getLogger(__name__)
 ATTR_VALUE = "VALUE"
 ATTR_LABEL = "LABEL"
 ATTR_DERIVED = "DERIVED"
-_CROSS_PROPERTY_PARAMS = frozenset({ATTR_LABEL, ATTR_ORDER, ATTR_DERIVED})
 
 
 _EMPTY_RAW_PROPERTIES: Mapping[str, tuple[ParsedProperty, ...]] = MappingProxyType({})
@@ -476,8 +477,10 @@ class ComponentModel(BaseModel):
         # Make a deep copy since deletion may update this objects recurrence rules
         new_item_copy = self.model_copy(update=update, deep=True)
         # Create a new object using the constructor to ensure we're performing
-        # validation on the new object.
-        copied = self.__class__(**new_item_copy.model_dump())
+        # validation on the new object while preserving nested private attrs.
+        copied = self.__class__(
+            **{name: getattr(new_item_copy, name) for name in type(self).model_fields}
+        )
         # Carry forward preserved parameters for untouched fields, dropping any
         # whose value was replaced in `update` (keyed by ICS alias).
         if self._property_params or self._raw_properties:
@@ -599,7 +602,7 @@ class ComponentModel(BaseModel):
     @classmethod
     @cache
     def _cross_param_capturable(cls) -> dict[str, frozenset[str]]:
-        """Map non-TEXT model property keys to cross-property params not modeled on that field."""
+        """Map non-TEXT, non-PropertyModel keys to cross-property params to preserve."""
         excluded = (
             cls._text_field_keys()
             | cls._component_fields().keys()
@@ -611,12 +614,9 @@ class ComponentModel(BaseModel):
             if key in excluded:
                 continue
             ann = get_field_type_info(field.annotation).annotation
-            modeled: set[str] = set()
-            if isinstance(ann, type) and issubclass(ann, BaseModel):
-                modeled = {
-                    (f.alias or fname).upper() for fname, f in ann.model_fields.items()
-                }
-            result[key] = _CROSS_PROPERTY_PARAMS - modeled
+            if isinstance(ann, type) and issubclass(ann, PropertyModel):
+                continue
+            result[key] = CROSS_PROPERTY_PARAMS
         return result
 
     @model_validator(mode="wrap")
@@ -660,8 +660,7 @@ class ComponentModel(BaseModel):
                     for p in prop.params
                 ):
                     # Preserve cross-property params (RFC 7986 §6.4 LABEL, RFC 9073 §5.1 ORDER,
-                    # §5.3 DERIVED) not already modeled on the field's BaseModel so cleared
-                    # modeled fields are not resurrected on encode.
+                    # §5.3 DERIVED) on non-PropertyModel fields.
                     property_params[key] = [
                         [p for p in prop.params or () if p.name.upper() in allowed]
                         or None
@@ -671,7 +670,21 @@ class ComponentModel(BaseModel):
                     raw_properties[key.lower()] = tuple(value)
         instance = handler(values)
         if property_params:
-            instance._property_params = property_params
+            # Union fields (e.g. `rdate: list[date | datetime | Period]`) can hold
+            # `PropertyModel` items that already own their unmodeled parameters;
+            # clear those slots so they are not duplicated onto sibling items.
+            all_fields = cls._all_fields()
+            for key in list(property_params):
+                field_val = getattr(instance, all_fields[key])
+                items = field_val if isinstance(field_val, list) else [field_val]
+                slots = property_params[key]
+                for idx, item in enumerate(items):
+                    if idx < len(slots) and isinstance(item, PropertyModel):
+                        slots[idx] = None
+                if not any(slots):
+                    del property_params[key]
+            if property_params:
+                instance._property_params = property_params
         if raw_properties:
             instance._raw_properties = raw_properties
         return instance

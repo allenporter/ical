@@ -27,7 +27,6 @@ from typing import Annotated, Any, Self
 
 from pydantic import (
     AfterValidator,
-    BaseModel,
     ConfigDict,
     Field,
     field_validator,
@@ -37,7 +36,12 @@ from pydantic import (
 from ical.parsing.property import ParsedProperty
 
 from .const import CaseInsensitiveEnum
-from .data_types import DATA_TYPE, IGNORED_PROPERTY, encode_model_property_params
+from .data_types import (
+    DATA_TYPE,
+    IGNORED_PROPERTY,
+    PropertyModel,
+    encode_model_property_params,
+)
 from .extra import is_valid_rfc_name
 from .parsing import (
     OrderParam,
@@ -64,7 +68,7 @@ class StyledDescriptionValueType(CaseInsensitiveEnum):
 
 
 @DATA_TYPE.register("STYLED-DESCRIPTION", disable_value_param=True)
-class StyledDescription(BaseModel):
+class StyledDescription(PropertyModel):
     """An RFC 9073 STYLED-DESCRIPTION property carrying rich-text content or a URI."""
 
     value: str

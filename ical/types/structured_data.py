@@ -22,7 +22,6 @@ import re
 from typing import Any, Self
 
 from pydantic import (
-    BaseModel,
     ConfigDict,
     Field,
     field_serializer,
@@ -34,7 +33,7 @@ from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
 from ._binary_uri import encode_base64
 from .const import CaseInsensitiveEnum
-from .data_types import DATA_TYPE, encode_model_property_params
+from .data_types import DATA_TYPE, PropertyModel, encode_model_property_params
 from .parsing import (
     OrderParam,
     parse_parameter_values,
@@ -63,7 +62,7 @@ class StructuredDataValueType(CaseInsensitiveEnum):
 
 
 @DATA_TYPE.register("STRUCTURED-DATA", disable_value_param=True)
-class StructuredData(BaseModel):
+class StructuredData(PropertyModel):
     """An RFC 9073 STRUCTURED-DATA property carrying inline or linked structured data."""
 
     value: str | bytes

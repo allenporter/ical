@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import dataclasses
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 
 from .const import ExtensibleEnum
-from .data_types import DATA_TYPE, encode_model_property_params
+from .data_types import DATA_TYPE, PropertyModel, encode_model_property_params
 from .extra import is_valid_rfc_name
 from .parsing import OrderParam, parse_parameter_values
 from .uri import Uri, has_valid_uri_scheme
@@ -26,7 +26,7 @@ class Feature(ExtensibleEnum):
 
 
 @DATA_TYPE.register("CONFERENCE", disable_value_param=True)
-class Conference(BaseModel):
+class Conference(PropertyModel):
     """A value type for a property that contains conference information."""
 
     uri: Uri = Field(alias="value")

@@ -5,12 +5,12 @@ from __future__ import annotations
 import dataclasses
 import logging
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from ical.parsing.property import ParsedProperty
 
 from .const import CaseInsensitiveEnum
-from .data_types import DATA_TYPE, encode_model_property_params
+from .data_types import DATA_TYPE, PropertyModel, encode_model_property_params
 from .parsing import OrderParam, parse_parameter_values
 from .uri import Uri
 
@@ -52,7 +52,7 @@ class Role(CaseInsensitiveEnum):
 
 
 @DATA_TYPE.register("CAL-ADDRESS")
-class CalAddress(BaseModel):
+class CalAddress(PropertyModel):
     """A value type for a property that contains a calendar user address."""
 
     uri: Uri = Field(alias="value")

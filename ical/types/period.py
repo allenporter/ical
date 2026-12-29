@@ -7,7 +7,6 @@ import re
 from typing import Any, Self
 
 from pydantic import (
-    BaseModel,
     ConfigDict,
     Field,
     SerializationInfo,
@@ -22,7 +21,12 @@ from ical.util import (
 )
 
 from .const import ExtensibleEnum
-from .data_types import DATA_TYPE, encode_model_property_params, serialize_field
+from .data_types import (
+    DATA_TYPE,
+    PropertyModel,
+    encode_model_property_params,
+    serialize_field,
+)
 from .date_time import DateTimeEncoder, encode_datetime_property
 from .duration import DurationEncoder, add_duration
 from .parsing import parse_parameter_values
@@ -62,7 +66,7 @@ class FreeBusyType(ExtensibleEnum):
 
 
 @DATA_TYPE.register("PERIOD", parse_order=3)
-class Period(BaseModel):
+class Period(PropertyModel):
     """A value with a precise period of time."""
 
     start: datetime.datetime

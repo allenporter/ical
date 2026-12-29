@@ -7,7 +7,6 @@ import re
 from typing import Any
 
 from pydantic import (
-    BaseModel,
     ConfigDict,
     Field,
     field_serializer,
@@ -19,7 +18,7 @@ from ical.parsing.property import ParsedProperty
 
 from ._binary_uri import encode_base64, encode_binary_or_uri, parse_binary_or_uri
 from .const import ExtensibleEnum
-from .data_types import DATA_TYPE
+from .data_types import DATA_TYPE, PropertyModel
 from .extra import is_valid_rfc_name
 from .parsing import OrderParam, validate_standard_params
 from .uri import Uri, has_valid_uri_scheme
@@ -38,7 +37,7 @@ class Display(ExtensibleEnum):
 
 
 @DATA_TYPE.register("IMAGE", disable_value_param=True)
-class Image(BaseModel):
+class Image(PropertyModel):
     """A value type for a property that contains an image."""
 
     uri: Uri | None = None
