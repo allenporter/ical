@@ -624,7 +624,7 @@ class ComponentModel(BaseModel):
     def _capture_property_params(
         cls, values: Any, handler: ModelWrapValidatorHandler[Self]
     ) -> Self:
-        """Preserve TEXT/URI field parameters and cross-property LABEL/ORDER/DERIVED parameters."""
+        """Preserve TEXT/URI params, cross-property LABEL/ORDER/DERIVED, and X-* params."""
         property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = {}
         raw_properties: dict[str, tuple[ParsedProperty, ...]] | None = None
         if isinstance(values, dict):
@@ -653,16 +653,22 @@ class ComponentModel(BaseModel):
                     ]
                     if any(params_list):
                         property_params[key] = params_list
-                elif (allowed := cross_capturable.get(key)) and any(
-                    p.name.upper() in allowed
+                elif (allowed := cross_capturable.get(key)) is not None and any(
+                    p.name.startswith(("X-", "x-")) or p.name.upper() in allowed
                     for prop in value
                     if prop.params
                     for p in prop.params
                 ):
-                    # Preserve cross-property params (RFC 7986 §6.4 LABEL, RFC 9073 §5.1 ORDER,
-                    # §5.3 DERIVED) on non-PropertyModel fields.
+                    # Preserve X-* extension params (RFC 5545 §3.2) and cross-property params
+                    # (RFC 7986 §6.4 LABEL, RFC 9073 §5.1 ORDER, §5.3 DERIVED) on
+                    # non-PropertyModel fields.
                     property_params[key] = [
-                        [p for p in prop.params or () if p.name.upper() in allowed]
+                        [
+                            p
+                            for p in prop.params or ()
+                            if p.name.startswith(("X-", "x-"))
+                            or p.name.upper() in allowed
+                        ]
                         or None
                         for prop in expand_property_items(key, value)
                     ]

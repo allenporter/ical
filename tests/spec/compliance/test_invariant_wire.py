@@ -295,10 +295,6 @@ def test_wire_invariant_param_matrix_conservation(
                 ["DTSTART;X-FOO=bar:20250501T090000Z", "SUMMARY:Meeting"],
             ),
             id="dtstart-xparam",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="REQ-5545-3.2-1: primitive typed properties drop general X-* parameters on round-trip",
-            ),
         ),
         pytest.param(
             _wrap_vevent(
@@ -314,18 +310,10 @@ def test_wire_invariant_param_matrix_conservation(
                 ["SUMMARY:Meeting", "RELATED-TO;RELTYPE=PARENT;X-FOO=bar:other-uid"]
             ),
             id="related-to-xparam",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="REQ-5545-3.2-1: primitive typed properties drop general X-* parameters on round-trip",
-            ),
         ),
         pytest.param(
             _wrap_vevent(["SUMMARY:Meeting", "STATUS;X-FOO=bar:CONFIRMED"]),
             id="status-xparam",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="REQ-5545-3.2-1: primitive typed properties drop general X-* parameters on round-trip",
-            ),
         ),
         pytest.param(
             _wrap_component(

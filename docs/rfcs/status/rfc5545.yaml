@@ -59,9 +59,9 @@ sections:
     requirements:
       - id: REQ-5545-3.2-1
         summary: Preserve general, quoted, and extension (X-*) property parameters across ICS parse/serialize round-trips.
-        status: partial
+        status: implemented
         maturity: basic
-        details: I-W-002 verifies round-trip retention for covered parameter matrix cases, but some typed properties still omit general X-* parameter preservation.
+        details: Verified by I-W-002 across TEXT, URI, PropertyModel, and primitive typed properties (including ATTENDEE, DTSTART, ATTACH, RELATED-TO, STATUS, and FREEBUSY), preserving X-* extension parameters alongside modeled and cross-property parameters (shares I-W-002 with other RFC 5545 §3.2 basic REQs).
         invariants:
           - I-W-002
 
