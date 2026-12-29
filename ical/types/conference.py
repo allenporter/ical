@@ -11,7 +11,7 @@ from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from .const import ExtensibleEnum
 from .data_types import DATA_TYPE, encode_model_property_params
 from .extra import is_valid_rfc_name
-from .parsing import parse_parameter_values
+from .parsing import OrderParam, parse_parameter_values
 from .uri import Uri, has_valid_uri_scheme
 
 
@@ -40,6 +40,9 @@ class Conference(BaseModel):
 
     language: str | None = Field(alias="LANGUAGE", default=None)
     """The language parameter."""
+
+    order: OrderParam | None = Field(alias="ORDER", default=None)
+    """Optional relative display order (`>= 1`, RFC 9073 Section 5.1)."""
 
     _parse_parameter_values = model_validator(mode="before")(parse_parameter_values)
 

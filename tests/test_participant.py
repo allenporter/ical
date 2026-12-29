@@ -144,10 +144,87 @@ def test_participant_type_allows_order_param_roundtrip() -> None:
         "PARTICIPANT-TYPE;ORDER=1:SPEAKER",
     )
     calendar = IcsCalendarStream.calendar_from_ics(ics)
+    part = calendar.events[0].participants[0]
+    assert part.order == 1
     serialized = IcsCalendarStream.calendar_to_ics(
         calendar, options=EncodeOptions(crlf=True)
     )
     assert "PARTICIPANT-TYPE;ORDER=1:SPEAKER\r\n" in serialized
+    assert "\r\nORDER:" not in serialized
+
+
+def test_participant_direct_construction_with_order() -> None:
+    """Participant.order writes ORDER onto PARTICIPANT-TYPE and equals parsed equivalent."""
+    start = datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC)
+    end = datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC)
+    part = Participant(uid="p-1", participant_type=ParticipantType.SPEAKER, order=2)
+    cal = Calendar(events=[Event(dtstart=start, dtend=end, participants=[part])])
+    ics = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    assert "PARTICIPANT-TYPE;ORDER=2:SPEAKER\r\n" in ics
+    assert "\r\nORDER:" not in ics
+
+    reparsed = IcsCalendarStream.calendar_from_ics(ics).events[0].participants[0]
+    assert reparsed == part
+    assert Participant.model_validate(part) == part
+    assert Participant.model_validate_json(reparsed.model_dump_json()) == reparsed
+
+
+def test_participant_clearing_order_omits_order_param() -> None:
+    """Clearing Participant.order removes ORDER from PARTICIPANT-TYPE on serialization."""
+    ics = _event_with_participant("UID:p-1", "PARTICIPANT-TYPE;ORDER=2:SPEAKER")
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    updated = cal.events[0].participants[0].copy_and_validate({"order": None})
+    cal.events[0].participants = [updated]
+    cleared_ics = IcsCalendarStream.calendar_to_ics(
+        cal, options=EncodeOptions(crlf=True)
+    )
+    assert "PARTICIPANT-TYPE:SPEAKER\r\n" in cleared_ics
+    assert "ORDER=" not in cleared_ics
+
+
+def test_participant_wire_order_property_stays_in_extras() -> None:
+    """A non-standard wire property named ORDER (even with params) stays in extras."""
+    ics = _event_with_participant(
+        "UID:p-1",
+        "PARTICIPANT-TYPE;ORDER=1:SPEAKER",
+        "ORDER;LABEL=custom:5",
+        "BEGIN:VLOCATION",
+        "UID:loc-1",
+        "NAME:Stage",
+        "END:VLOCATION",
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    part = cal.events[0].participants[0]
+    assert part.order == 1
+    assert part.extras == [
+        ExtraProperty(
+            name="order",
+            value="5",
+            params=[ExtraPropertyParameter(name="LABEL", values=["custom"])],
+        )
+    ]
+    assert Participant.model_validate_json(part.model_dump_json()) == part
+    serialized = IcsCalendarStream.calendar_to_ics(
+        cal, options=EncodeOptions(crlf=True)
+    )
+    assert "ORDER;LABEL=custom:5\r\n" in serialized
+    assert "PARTICIPANT-TYPE;ORDER=1:SPEAKER\r\n" in serialized
+
+
+def test_non_component_repeated_participant_property_in_vcalendar_does_not_crash() -> (
+    None
+):
+    """Repeated non-component PARTICIPANT properties in VCALENDAR go to extras cleanly."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "PARTICIPANT:foo\r\n"
+        "PARTICIPANT:bar\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert [e.value for e in cal.extras] == ["foo", "bar"]
 
 
 def test_participant_type_accepts_custom_iana_token() -> None:

@@ -51,14 +51,79 @@ def test_rfc9073_order_on_comment_roundtrip_control(
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
 ) -> None:
-    """Passing control: ORDER>=1 on multi-instance COMMENT round-trips cleanly."""
+    """Passing control: ORDER>=1 on multi-instance COMMENT sorts and round-trips cleanly."""
     ics_before = _component_ics(
         component_kind,
         ["COMMENT;ORDER=2:Second note", "COMMENT;ORDER=1:First note"],
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-040", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
+
+    components = {
+        "VEVENT": cal.events,
+        "VTODO": cal.todos,
+        "VJOURNAL": cal.journal,
+    }[component_kind]
+    assert components[0].comment == ["First note", "Second note"]
+
+
+@pytest.mark.spec_invariant("I-W-040")
+def test_rfc9073_order_sorts_absent_last_and_preserves_ties(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9073 §5.1: Absent ORDER sorts last and tied ORDER values preserve wire order."""
+    ics_before = _component_ics(
+        "VEVENT",
+        [
+            "COMMENT:Unordered",
+            "COMMENT;ORDER=2:Second",
+            "COMMENT;ORDER=1:First A",
+            "COMMENT;ORDER=1:First B",
+        ],
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-040", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+    assert cal.events[0].comment == ["First A", "First B", "Second", "Unordered"]
+
+
+@pytest.mark.spec_invariant("I-W-040")
+def test_rfc9073_order_sorts_participants_by_participant_type_order(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 9073 §5.1/§6.2: PARTICIPANT-TYPE ORDER sorts PARTICIPANT components with absent last."""
+    ics_before = _component_ics(
+        "VEVENT",
+        [
+            "BEGIN:PARTICIPANT",
+            "UID:p-opener",
+            "PARTICIPANT-TYPE;ORDER=2:PERFORMER",
+            "SUMMARY:Opener",
+            "END:PARTICIPANT",
+            "BEGIN:PARTICIPANT",
+            "UID:p-sponsor",
+            "PARTICIPANT-TYPE:SPONSOR",
+            "SUMMARY:Sponsor",
+            "END:PARTICIPANT",
+            "BEGIN:PARTICIPANT",
+            "UID:p-headliner",
+            "PARTICIPANT-TYPE;ORDER=1:PERFORMER",
+            "SUMMARY:Headliner",
+            "END:PARTICIPANT",
+        ],
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-040", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+    assert [p.summary for p in cal.events[0].participants] == [
+        "Headliner",
+        "Opener",
+        "Sponsor",
+    ]
+    assert [p.order for p in cal.events[0].participants] == [1, 2, None]
 
 
 @pytest.mark.spec_invariant("I-W-040")

@@ -7,7 +7,11 @@ from typing import Union, get_args, get_origin
 
 import pytest
 
+from pydantic import ValidationError
+
+from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.types import (
@@ -16,8 +20,11 @@ from ical.types import (
     Conference,
     Image,
     Link,
+    LinkValueType,
     StructuredData,
+    StructuredDataValueType,
     StyledDescription,
+    StyledDescriptionValueType,
 )
 from ical.types.data_types import get_field_type_info
 from ical.types.parsing import (
@@ -230,3 +237,136 @@ def test_derived_param_rejects_invalid_values(raw_derived: str) -> None:
     )
     with pytest.raises(ValueError, match="DERIVED"):
         validate_standard_params(prop)
+
+
+def test_order_direct_construction_roundtrip_on_base_model_properties() -> None:
+    """Direct Python construction with `order=` emits ORDER and sorts on re-parse."""
+    event = Event(
+        summary="Ordered",
+        attach=[
+            Attachment(uri="https://example.com/b.pdf", order=2),
+            Attachment(uri="https://example.com/a.pdf", order=1),
+        ],
+        attendees=[
+            CalAddress(uri="mailto:b@example.com", order=2),
+            CalAddress(uri="mailto:a@example.com", order=1),
+        ],
+        conference=[
+            Conference(uri="https://meet.example.com/2", order=2),
+            Conference(uri="https://meet.example.com/1", order=1),
+        ],
+        image=[
+            Image(uri="https://example.com/2.png", order=2),
+            Image(uri="https://example.com/1.png", order=1),
+        ],
+        link=[
+            Link(
+                value="https://example.com/2",
+                value_type=LinkValueType.URI,
+                linkrel="alternate",
+                order=2,
+            ),
+            Link(
+                value="https://example.com/1",
+                value_type=LinkValueType.URI,
+                linkrel="alternate",
+                order=1,
+            ),
+        ],
+        styled_description=[
+            StyledDescription(
+                value="<p>Derived</p>",
+                value_type=StyledDescriptionValueType.TEXT,
+                derived=True,
+                order=2,
+            ),
+            StyledDescription(
+                value="<p>Primary</p>",
+                value_type=StyledDescriptionValueType.TEXT,
+                order=1,
+            ),
+        ],
+        structured_data=[
+            StructuredData(
+                value="https://example.com/2.json",
+                value_type=StructuredDataValueType.URI,
+                order=2,
+            ),
+            StructuredData(
+                value="https://example.com/1.json",
+                value_type=StructuredDataValueType.URI,
+                order=1,
+            ),
+        ],
+    )
+    ics = IcsCalendarStream.calendar_to_ics(Calendar(events=[event]))
+    assert "ORDER=1" in ics
+    assert "ORDER=2" in ics
+    reparsed = IcsCalendarStream.calendar_from_ics(ics).events[0]
+    assert [a.order for a in reparsed.attach] == [1, 2]
+    assert [a.order for a in reparsed.attendees] == [1, 2]
+    assert [c.order for c in reparsed.conference] == [1, 2]
+    assert [i.order for i in reparsed.image] == [1, 2]
+    assert [lnk.order for lnk in reparsed.link] == [1, 2]
+    assert [sd.order for sd in reparsed.styled_description] == [1, 2]
+    assert [s.order for s in reparsed.structured_data] == [1, 2]
+
+
+@pytest.mark.parametrize("bad_order", [0, -1, 2147483648, True, False, 1.5, "abc"])
+def test_order_direct_construction_rejects_invalid_values(bad_order: object) -> None:
+    """Direct Python construction rejects invalid, bool, float, or out-of-range ORDER values."""
+    with pytest.raises(ValidationError):
+        Attachment.model_validate(
+            {"uri": "https://example.com/a.pdf", "order": bad_order}
+        )
+
+
+def test_order_multi_valued_param_raises_calendar_parse_error() -> None:
+    """Multi-valued ORDER=1,2 on repeated properties raises CalendarParseError, not raw ValueError."""
+    bad_ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-multi-order\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "COMMENT;ORDER=1,2:First\r\n"
+        "COMMENT;ORDER=3:Second\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError, match="ORDER"):
+        IcsCalendarStream.calendar_from_ics(bad_ics)
+
+
+def test_order_on_single_instance_organizer_rejected_on_direct_construction() -> None:
+    """Direct Python construction rejects `order` on single-instance `organizer`."""
+    with pytest.raises(CalendarParseError, match="ORGANIZER"):
+        Event(
+            summary="Bad organizer",
+            organizer=CalAddress(uri="mailto:org@example.com", order=1),
+        )
+
+
+def test_styled_description_unknown_value_preserves_sibling_order() -> None:
+    """Ignoring an unknown-VALUE STYLED-DESCRIPTION keeps ORDER on the kept sibling."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-sd-order\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "STYLED-DESCRIPTION;VALUE=X-FUTURE;DERIVED=TRUE;ORDER=1:opaque\r\n"
+        "STYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=text/html;ORDER=2:<p>Keep</p>\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert len(cal.events[0].styled_description) == 1
+    assert cal.events[0].styled_description[0].order == 2
+    serialized = IcsCalendarStream.calendar_to_ics(cal)
+    assert "ORDER=2" in serialized
+    assert "ORDER=1" not in serialized

@@ -15,14 +15,16 @@ nested `locations` (`VLOCATION`) and `structured_resources` (`VRESOURCE`).
 
 from __future__ import annotations
 
+from functools import cache
 import datetime
-from typing import Annotated, Self
+from typing import Annotated, Any, ClassVar, Self
 
-from pydantic import Field, StringConstraints, field_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from .component import ComponentModel, DateOrDateTime
 from .location import Location
-from .parsing.property import ParsedProperty
+from .parsing.component import ParsedComponent
+from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .resource import Resource
 from .types import (
     Attachment,
@@ -37,10 +39,13 @@ from .types import (
 )
 from .types.data_types import DATA_TYPE, PropertySpec
 from .types.extra import is_valid_rfc_name
+from .types.parsing import ATTR_ORDER, OrderParam, order_sort_key, parse_order_param
 from .types.styled_description import StyledDescriptionList
 from .types.uri import StrictUri
 
 __all__ = ["Participant", "ParticipantType"]
+
+_PARTICIPANT_TYPE = "participant-type"
 
 
 @DATA_TYPE.register("PARTICIPANT-TYPE")
@@ -97,11 +102,19 @@ class ParticipantType(ExtensibleEnum):
 class Participant(ComponentModel):
     """A structured participant (`PARTICIPANT`) for a calendar component (RFC 9073 §7.1)."""
 
+    # RFC 9073 §6.2 explicitly permits ORDER on single-instance PARTICIPANT-TYPE.
+    _single_instance_order_allowed: ClassVar[frozenset[str]] = frozenset(
+        {_PARTICIPANT_TYPE}
+    )
+
     uid: str
     """A globally unique, non-empty identifier for the participant."""
 
-    participant_type: ParticipantType = Field(alias="participant-type")
+    participant_type: ParticipantType = Field(alias=_PARTICIPANT_TYPE)
     """Role of the participant (e.g. `SPEAKER`, `PERFORMER`, `SPONSOR`)."""
+
+    order: OrderParam | None = None
+    """Relative display order (`>= 1`) read from and written to `PARTICIPANT-TYPE`'s `ORDER` parameter."""
 
     calendar_address: StrictUri | None = Field(alias="calendar-address", default=None)
     """Calendar user address URI linking this participant to a parent `ATTENDEE`."""
@@ -204,3 +217,86 @@ class Participant(ComponentModel):
         if not value.strip():
             raise ValueError("PARTICIPANT UID must not be empty")
         return value
+
+    @classmethod
+    def _sort_parsed_components(cls, items: list[Any]) -> None:
+        """Stable-sort sibling PARTICIPANT dicts by their PARTICIPANT-TYPE ORDER param."""
+
+        def _key(part_dict: Any) -> tuple[int, int]:
+            ptypes = (
+                part_dict.get(_PARTICIPANT_TYPE)
+                if isinstance(part_dict, dict)
+                else None
+            )
+            return (
+                order_sort_key(ptypes[0])
+                if isinstance(ptypes, list) and len(ptypes) == 1
+                else (1, 0)
+            )
+
+        if any(_key(item)[0] == 0 for item in items):
+            items.sort(key=_key)
+
+    @classmethod
+    @cache
+    def _cross_param_capturable(cls) -> dict[str, frozenset[str]]:
+        """Exclude ORDER on participant-type and synthetic `order` from param capture."""
+        capturable = dict(super()._cross_param_capturable())
+        capturable.pop("order", None)
+        if allowed := capturable.get(_PARTICIPANT_TYPE):
+            capturable[_PARTICIPANT_TYPE] = allowed - {ATTR_ORDER}
+        return capturable
+
+    @model_validator(mode="before")
+    @classmethod
+    def _parse_participant_type_order(cls, values: Any) -> Any:
+        """Lift a valid ORDER parameter off PARTICIPANT-TYPE into `order`."""
+        updated: dict[str, Any] | None = None
+        if isinstance(values, dict):
+            # Do not let a non-standard wire property named ORDER hijack Participant.order.
+            raw_order_props = values.get("order")
+            if (
+                isinstance(raw_order_props, list)
+                and raw_order_props
+                and isinstance(raw_order_props[0], ParsedProperty)
+            ):
+                updated = {k: v for k, v in values.items() if k != "order"}
+                existing_extras = updated.get("extras", [])
+                updated["extras"] = [
+                    *(existing_extras if isinstance(existing_extras, list) else ()),
+                    *raw_order_props,
+                ]
+            ptypes = values.get(_PARTICIPANT_TYPE)
+            if (
+                isinstance(ptypes, list)
+                and len(ptypes) == 1
+                and isinstance(ptypes[0], ParsedProperty)
+                and (param := ptypes[0].get_parameter(ATTR_ORDER)) is not None
+                and len(param.values) == 1
+                and (order := parse_order_param(param.values[0])) is not None
+            ):
+                updated = dict(values) if updated is None else updated
+                updated["order"] = order
+        return updated if updated is not None else values
+
+    def __encode_component__(self, name: str) -> ParsedComponent:
+        """Encode PARTICIPANT, emitting `order` as an ORDER parameter on PARTICIPANT-TYPE."""
+        component = super().__encode_component__(name)
+        if self.order is not None:
+            # Drop only the synthetic property emitted for the `order` field,
+            # leaving any ExtraProperty(name="order") in `extras` intact.
+            extra_cutoff = len(component.properties) - len(self.extras)
+            for idx in range(extra_cutoff):
+                if component.properties[idx].name == "order":
+                    component.properties.pop(idx)
+                    break
+            for prop in component.properties:
+                if prop.name == _PARTICIPANT_TYPE:
+                    prop.params = [
+                        *(prop.params or ()),
+                        ParsedPropertyParameter(
+                            name=ATTR_ORDER, values=[str(self.order)]
+                        ),
+                    ]
+                    break
+        return component

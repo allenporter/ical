@@ -16,11 +16,11 @@ sections:
     requirements:
       - id: REQ-9073-5.1-1
         summary: Support ORDER parameter (>= 1, default ordered last) only on multi-instance properties.
-        status: partial
-        maturity: basic
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-040
-        details: validate_standard_params enforces ORDER integer >= 1 syntax, ComponentModel rejects ORDER on single-instance properties (with Location guarding LOCATION-TYPE), and cross-property parameter capture preserves ORDER on round-trip (verified by I-W-040); ORDER-based sorting with absent ORDER ordered last is not yet implemented.
+        details: validate_standard_params enforces ORDER integer >= 1 syntax, ComponentModel rejects ORDER on single-instance properties (with Location guarding LOCATION-TYPE and RFC 9073 §6.2 allowing PARTICIPANT-TYPE), _component_to_dict stable-sorts multi-instance properties and PARTICIPANT components by ORDER with absent ORDER ordered last, BaseModel property types and Participant expose an `order` field for direct Python construction/serialization, and cross-property parameter capture preserves ORDER on plain TEXT/URI properties (verified by I-W-040).
 
   - id: "5.3"
     title: Derived

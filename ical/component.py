@@ -49,7 +49,11 @@ from .types.data_types import (
 )
 from .types.duration import Duration
 from .types.extra import ExtraComponent, encode_extra_component, parse_extra_component
-from .types.parsing import validate_standard_params
+from .types.parsing import (
+    ATTR_ORDER,
+    sort_properties_by_order,
+    validate_standard_params,
+)
 from .types.period import Period
 from .types.uri import Uri
 from .util import (
@@ -77,7 +81,6 @@ _LOGGER = logging.getLogger(__name__)
 
 ATTR_VALUE = "VALUE"
 ATTR_LABEL = "LABEL"
-ATTR_ORDER = "ORDER"
 ATTR_DERIVED = "DERIVED"
 _CROSS_PROPERTY_PARAMS = frozenset({ATTR_LABEL, ATTR_ORDER, ATTR_DERIVED})
 
@@ -396,6 +399,7 @@ class ComponentModel(BaseModel):
     """Abstract class for rfc5545 component model."""
 
     _eq_ignored_private_attrs: ClassVar[frozenset[str]] = frozenset({"_raw_properties"})
+    _single_instance_order_allowed: ClassVar[frozenset[str]] = frozenset()
     _property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = (
         PrivateAttr(default_factory=dict)
     )
@@ -544,6 +548,10 @@ class ComponentModel(BaseModel):
         )
 
     @classmethod
+    def _sort_parsed_components(cls, items: list[Any]) -> None:
+        """Hook for subclasses that order sibling components on parse (e.g. PARTICIPANT)."""
+
+    @classmethod
     def _component_to_dict(cls, component: ParsedComponent) -> dict[str, Any]:
         """Convert a ParsedComponent tree into a Pydantic input dict for this model."""
         strict = not get_parse_context().compat.allow_lenient_stream
@@ -555,6 +563,8 @@ class ComponentModel(BaseModel):
                     f"The calendar is not valid: {prop.name.upper()} must be a component block"
                 )
             result.setdefault(prop.name, []).append(prop)
+        for prop_list in result.values():
+            sort_properties_by_order(prop_list)
 
         has_extra_components = "extra_components" in cls.model_fields
         extra_components: list[ExtraComponent] = []
@@ -569,6 +579,9 @@ class ComponentModel(BaseModel):
                 )
             elif has_extra_components:
                 extra_components.append(parse_extra_component(subcomponent))
+        for child_name, child_cls in child_models.items():
+            if (children := result.get(child_name)) and len(children) > 1:
+                child_cls._sort_parsed_components(children)
         if extra_components:
             result["extra_components"] = extra_components
         return result
@@ -686,8 +699,7 @@ class ComponentModel(BaseModel):
                     validate_standard_params(prop)
                     if (
                         not is_repeated
-                        # RFC 9073 §6.2 explicitly allows ORDER on single-instance PARTICIPANT-TYPE.
-                        and key != "participant-type"
+                        and key not in cls._single_instance_order_allowed
                         and prop.get_parameter_value(ATTR_ORDER) is not None
                     ):
                         raise ValueError(
@@ -702,6 +714,31 @@ class ComponentModel(BaseModel):
                 new_values[key] = value
 
         return new_values
+
+    @classmethod
+    @cache
+    def _single_instance_order_fields(cls) -> tuple[str, ...]:
+        """Return single-instance field names whose BaseModel type declares `order`."""
+        return tuple(
+            name
+            for name, field in cls.model_fields.items()
+            if not (type_info := get_field_type_info(field.annotation)).is_repeated
+            and isinstance(type_info.annotation, type)
+            and issubclass(type_info.annotation, BaseModel)
+            and "order" in type_info.annotation.model_fields
+        )
+
+    @model_validator(mode="after")
+    def _validate_no_order_on_single_instance_models(self) -> Self:
+        """Reject `order` on single-instance BaseModel fields (e.g. `organizer`) per RFC 9073 §5.1."""
+        for name in type(self)._single_instance_order_fields():
+            val = getattr(self, name)
+            if val is not None and val.order is not None:
+                key = (type(self).model_fields[name].alias or name).upper()
+                raise ValueError(
+                    f"Parameter 'ORDER' must not be applied to single-instance property '{key}'"
+                )
+        return self
 
     def __encode_component_root__(self) -> ParsedComponent:
         """Encode the calendar stream as an rfc5545 iCalendar content."""

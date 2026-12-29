@@ -39,7 +39,11 @@ from ical.parsing.property import ParsedProperty
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE, IGNORED_PROPERTY, encode_model_property_params
 from .extra import is_valid_rfc_name
-from .parsing import parse_parameter_values, validate_standard_params
+from .parsing import (
+    OrderParam,
+    parse_parameter_values,
+    validate_standard_params,
+)
 from .text import TextEncoder
 from .uri import StrictUri, Uri, has_valid_uri_scheme
 
@@ -82,6 +86,9 @@ class StyledDescription(BaseModel):
 
     derived: bool | None = Field(alias="DERIVED", default=None)
     """Whether this description was derived from another property (`DERIVED=TRUE`)."""
+
+    order: OrderParam | None = Field(alias="ORDER", default=None)
+    """Optional relative display order (`>= 1`, RFC 9073 Section 5.1)."""
 
     _parse_parameter_values = model_validator(mode="before")(parse_parameter_values)
 

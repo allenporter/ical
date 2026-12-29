@@ -19,6 +19,7 @@ from ical.parsing.property import ParsedProperty
 
 from ._binary_uri import encode_base64, encode_binary_or_uri, parse_binary_or_uri
 from .data_types import DATA_TYPE
+from .parsing import OrderParam
 from .uri import Uri
 
 _POSITIVE_INT_RE = re.compile(r"^[1-9][0-9]*$")
@@ -51,6 +52,9 @@ class Attachment(BaseModel):
 
     encoding: str | None = Field(alias="ENCODING", default=None)
     """The encoding parameter."""
+
+    order: OrderParam | None = Field(alias="ORDER", default=None)
+    """Optional relative display order (`>= 1`, RFC 9073 Section 5.1)."""
 
     _parse_attachment = model_validator(mode="before")(parse_binary_or_uri)
 

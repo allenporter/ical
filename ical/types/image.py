@@ -21,7 +21,7 @@ from ._binary_uri import encode_base64, encode_binary_or_uri, parse_binary_or_ur
 from .const import ExtensibleEnum
 from .data_types import DATA_TYPE
 from .extra import is_valid_rfc_name
-from .parsing import validate_standard_params
+from .parsing import OrderParam, validate_standard_params
 from .uri import Uri, has_valid_uri_scheme
 
 # RFC 4288 / RFC 5545 §3.2.8 media-type syntax restricted to image/*.
@@ -65,6 +65,9 @@ class Image(BaseModel):
 
     value_attr: str | None = Field(alias="VALUE", default=None)
     """The value parameter."""
+
+    order: OrderParam | None = Field(alias="ORDER", default=None)
+    """Optional relative display order (`>= 1`, RFC 9073 Section 5.1)."""
 
     _parse_image = model_validator(mode="before")(parse_binary_or_uri)
 

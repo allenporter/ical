@@ -11,7 +11,7 @@ from ical.parsing.property import ParsedProperty
 
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE, encode_model_property_params
-from .parsing import parse_parameter_values
+from .parsing import OrderParam, parse_parameter_values
 from .uri import Uri
 
 _LOGGER = logging.getLogger(__name__)
@@ -92,6 +92,9 @@ class CalAddress(BaseModel):
     """Specifies the calendar user is acting on behalf of another user."""
 
     language: str | None = Field(alias="LANGUAGE", default=None)
+
+    order: OrderParam | None = Field(alias="ORDER", default=None)
+    """Optional relative display order (`>= 1`, RFC 9073 Section 5.1)."""
 
     _parse_parameter_values = model_validator(mode="before")(parse_parameter_values)
 
