@@ -3,8 +3,6 @@ import datetime
 import pytest
 from typing import Annotated, Any, List, cast
 from pydantic import BaseModel
-from ical.calendar import Calendar
-from ical.calendar_stream import IcsCalendarStream
 from ical.types import Attachment, Link, LinkValueType, RequestStatus
 from ical.types.data_types import (
     DATA_TYPE,
@@ -327,29 +325,22 @@ def test_property_model_preserves_repeated_x_params_and_drops_unknown_iana() -> 
     assert all(name.upper() != "LABEL" for name, _ in param_pairs)
 
 
-def test_property_model_extra_params_survive_deepcopy_and_copy_and_validate() -> None:
-    """PropertyModel extra params survive deepcopy and ComponentModel.copy_and_validate."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Test//EN\r\n"
-        "BEGIN:VEVENT\r\n"
-        "UID:evt-copy-params\r\n"
-        "DTSTAMP:20250501T080000Z\r\n"
-        "DTSTART:20250501T090000Z\r\n"
-        "ATTENDEE;X-FOO=bar;DERIVED=TRUE:mailto:a@example.com\r\n"
-        "END:VEVENT\r\n"
-        "END:VCALENDAR\r\n"
+def test_property_model_extra_params_survive_deepcopy() -> None:
+    """PropertyModel extra params survive copy.deepcopy."""
+    prop = ParsedProperty(
+        name="link",
+        value="https://example.com/a",
+        params=[
+            ParsedPropertyParameter(name="VALUE", values=["URI"]),
+            ParsedPropertyParameter(name="LINKREL", values=["alternate"]),
+            ParsedPropertyParameter(name="X-FOO", values=["bar"]),
+            ParsedPropertyParameter(name="DERIVED", values=["TRUE"]),
+        ],
     )
-    cal = IcsCalendarStream.calendar_from_ics(ics)
-    deep_out = IcsCalendarStream.calendar_to_ics(
-        Calendar(events=[copy.deepcopy(cal.events[0])])
-    )
-    assert "X-FOO=bar" in deep_out
-    assert "DERIVED=TRUE" in deep_out
-
-    updated_out = IcsCalendarStream.calendar_to_ics(
-        Calendar(events=[cal.events[0].copy_and_validate({"summary": "Edited"})])
-    )
-    assert "X-FOO=bar" in updated_out
-    assert "DERIVED=TRUE" in updated_out
+    parsed = Link.model_validate(Link.__parse_property_value__(prop))
+    copied = copy.deepcopy(parsed)
+    encoded = Link.__encode_property__(copied)
+    assert encoded.params is not None
+    param_pairs = [(p.name, p.values) for p in encoded.params]
+    assert ("X-FOO", ["bar"]) in param_pairs
+    assert ("DERIVED", ["TRUE"]) in param_pairs

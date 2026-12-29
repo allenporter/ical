@@ -351,7 +351,7 @@ class PropertyModel(BaseModel):
     _extra_params: list[ParsedPropertyParameter] = PrivateAttr(default_factory=list)
 
     def __eq__(self, other: Any) -> bool:
-        """Compare modeled fields, ignoring round-trip-only `_extra_params`."""
+        """Compare modeled fields, ignoring preserved unmodeled parameters."""
         if not isinstance(other, PropertyModel):
             return super().__eq__(other)
         return (
@@ -423,11 +423,9 @@ def encode_model_property_params(
             ]
         params.append(ParsedPropertyParameter(name=key, values=encoded_values))
     if isinstance(model, PropertyModel) and model._extra_params:
-        existing = {p.name.upper() for p in params}
         params.extend(
             ParsedPropertyParameter(name=p.name, values=list(p.values))
             for p in model._extra_params
-            if p.name.upper() not in existing
         )
     return params or None
 

@@ -1588,3 +1588,46 @@ def test_property_model_in_place_list_mutation_keeps_extra_params_attached() -> 
     assert "ATTACH;X-DOC=keep:https://example.com/2.pdf" in out
     assert "X-DOC=drop" not in out
     assert "DERIVED=TRUE" not in out
+
+
+def test_copy_and_validate_preserves_property_model_extra_params() -> None:
+    """ComponentModel.copy_and_validate preserves PropertyModel extra params."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-copy-params\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "ATTENDEE;X-FOO=bar;DERIVED=TRUE:mailto:a@example.com\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    updated = cal.events[0].copy_and_validate({"summary": "Edited"})
+    out = IcsCalendarStream.calendar_to_ics(Calendar(events=[updated]))
+    assert "X-FOO=bar" in out
+    assert "DERIVED=TRUE" in out
+
+
+def test_rdate_union_period_extra_params_do_not_leak_onto_datetime_sibling() -> None:
+    """Period RDATE params stay on the Period item and do not leak onto datetime siblings."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:evt-rdate-union\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "RDATE;VALUE=PERIOD;LABEL=Slot;DERIVED=TRUE:20250502T090000Z/PT1H\r\n"
+        "RDATE:20250503T090000Z\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    cal.events[0].rdate.reverse()
+    out = IcsCalendarStream.calendar_to_ics(cal)
+    assert "RDATE:20250503T090000Z\n" in out
+    assert "RDATE;LABEL=Slot;DERIVED=TRUE;VALUE=PERIOD:20250502T090000Z/PT1H\n" in out

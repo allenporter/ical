@@ -670,7 +670,21 @@ class ComponentModel(BaseModel):
                     raw_properties[key.lower()] = tuple(value)
         instance = handler(values)
         if property_params:
-            instance._property_params = property_params
+            # Union fields (e.g. `rdate: list[date | datetime | Period]`) can hold
+            # `PropertyModel` items that already own their unmodeled parameters;
+            # clear those slots so they are not duplicated onto sibling items.
+            all_fields = cls._all_fields()
+            for key in list(property_params):
+                field_val = getattr(instance, all_fields[key])
+                items = field_val if isinstance(field_val, list) else [field_val]
+                slots = property_params[key]
+                for idx, item in enumerate(items):
+                    if idx < len(slots) and isinstance(item, PropertyModel):
+                        slots[idx] = None
+                if not any(slots):
+                    del property_params[key]
+            if property_params:
+                instance._property_params = property_params
         if raw_properties:
             instance._raw_properties = raw_properties
         return instance
