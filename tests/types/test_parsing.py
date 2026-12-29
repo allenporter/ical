@@ -10,7 +10,14 @@ import pytest
 from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
-from ical.types import Attachment, CalAddress, Conference, Image
+from ical.types import (
+    Attachment,
+    CalAddress,
+    Conference,
+    Image,
+    Link,
+    StyledDescription,
+)
 from ical.types.data_types import get_field_type_info
 from ical.types.parsing import (
     MULTI_VALUE_STANDARD_PARAMS,
@@ -146,7 +153,14 @@ def test_standard_param_tables_disjoint_and_cover_modeled_aliases() -> None:
     """Guard against drift between standard param tables and BaseModel parameter aliases."""
     assert SINGLE_VALUE_STANDARD_PARAMS.isdisjoint(MULTI_VALUE_STANDARD_PARAMS)
 
-    for model_cls in (Attachment, CalAddress, Conference, Image):
+    for model_cls in (
+        Attachment,
+        CalAddress,
+        Conference,
+        Image,
+        Link,
+        StyledDescription,
+    ):
         for field in model_cls.model_fields.values():
             if field.alias is None:
                 continue

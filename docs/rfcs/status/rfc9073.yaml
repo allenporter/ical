@@ -48,10 +48,11 @@ sections:
     requirements:
       - id: REQ-9073-6.5-1
         summary: Support STYLED-DESCRIPTION with required VALUE=URI|TEXT, DERIVED cardinality rules, and ignoring unknown value types.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-042
+        details: Modeled by ical.types.styled_description.StyledDescription on Event, Todo, Journal, FreeBusy, and Alarm with wire-required VALUE=URI|TEXT, RFC 4288 FMTTYPE, ALTREP, LANGUAGE, DERIVED cardinality validation for repeated instances, and safe ignoring of unknown future VALUE types (verified by I-W-042).
 
   - id: "6.6"
     title: Structured-Data

@@ -42,6 +42,7 @@ from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .parsing.component import ParsedComponent
 from .types.data_types import (
     DATA_TYPE,
+    IGNORED_PROPERTY,
     expand_property_items,
     get_field_type_info,
     get_property_spec,
@@ -657,6 +658,33 @@ class ComponentModel(BaseModel):
                 if raw_properties is not None:
                     raw_properties[key.lower()] = tuple(value)
         instance = handler(values)
+        if property_params and isinstance(values, dict):
+            # If any wire items were ignored during parsing (e.g., unknown future
+            # VALUE types), drop their captured param slots so indices stay aligned.
+            all_fields = cls._all_fields()
+            for key in list(property_params):
+                params_list = property_params[key]
+                field_name = all_fields.get(key)
+                if field_name is None or not (
+                    field := cls.model_fields.get(field_name)
+                ):
+                    continue
+                kept = getattr(instance, field_name)
+                if not isinstance(kept, list) or len(kept) == len(params_list):
+                    continue
+                ann = get_field_type_info(field.annotation).annotation
+                if ann is None:
+                    continue
+                raw_items = expand_property_items(key, values[key])
+                aligned = [
+                    params
+                    for prop, params in zip(raw_items, params_list, strict=True)
+                    if DATA_TYPE.parse_property(ann, prop) is not IGNORED_PROPERTY
+                ]
+                if any(aligned):
+                    property_params[key] = aligned
+                else:
+                    del property_params[key]
         if property_params:
             instance._property_params = property_params
         if raw_properties:

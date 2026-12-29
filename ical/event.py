@@ -59,6 +59,7 @@ from .types import (
 from . import util
 from .types.data_types import PropertySpec
 from .types.duration import add_duration
+from .types.styled_description import StyledDescriptionList
 from .types.uri import StrictUri
 from .util import (
     disambiguate_fall_back_end,
@@ -166,6 +167,11 @@ class Event(ComponentModel):
 
     description: str | None = None
     """A more complete description of the event than provided by the summary."""
+
+    styled_description: StyledDescriptionList = Field(
+        alias="styled-description", default_factory=list
+    )
+    """Rich-text descriptions for the event (RFC 9073 Section 6.5)."""
 
     geo: Geo | None = None
     """Specifies a latitude and longitude global position for the event activity."""
