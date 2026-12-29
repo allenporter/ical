@@ -66,6 +66,8 @@ class Location(ComponentModel):
         if field_type.alias == _LOCATION_TYPE:
             if len(props) > 1:
                 raise ValueError(f"Expected one value for field: {name}")
+            # RFC 9073 §5.1 / §7.2: LOCATION-TYPE is single-instance on the wire
+            # even though its comma-separated values are stored as list[str].
             if props[0].get_parameter_value(ATTR_ORDER) is not None:
                 raise ValueError(
                     "Parameter 'ORDER' must not be applied to single-instance property 'LOCATION-TYPE'"

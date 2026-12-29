@@ -646,6 +646,9 @@ class ComponentModel(BaseModel):
                     if prop.params
                     for p in prop.params
                 ):
+                    # Preserve cross-property params (RFC 7986 §6.4 LABEL, RFC 9073 §5.1 ORDER,
+                    # §5.3 DERIVED) not already modeled on the field's BaseModel so cleared
+                    # modeled fields are not resurrected on encode.
                     property_params[key] = [
                         [p for p in prop.params or () if p.name.upper() in allowed]
                         or None
