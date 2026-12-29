@@ -77,6 +77,9 @@ _LOGGER = logging.getLogger(__name__)
 
 ATTR_VALUE = "VALUE"
 ATTR_LABEL = "LABEL"
+ATTR_ORDER = "ORDER"
+ATTR_DERIVED = "DERIVED"
+_CROSS_PROPERTY_PARAMS = frozenset({ATTR_LABEL, ATTR_ORDER, ATTR_DERIVED})
 
 
 _EMPTY_RAW_PROPERTIES: Mapping[str, tuple[ParsedProperty, ...]] = MappingProxyType({})
@@ -582,49 +585,45 @@ class ComponentModel(BaseModel):
 
     @classmethod
     @cache
-    def _label_capturable_keys(cls) -> frozenset[str]:
-        """Return non-TEXT model property keys that do not already model LABEL."""
+    def _cross_param_capturable(cls) -> dict[str, frozenset[str]]:
+        """Map non-TEXT model property keys to cross-property params not modeled on that field."""
         excluded = (
             cls._text_field_keys()
             | cls._component_fields().keys()
             | {"extras", "extra_components"}
         )
-        result: set[str] = set()
+        result: dict[str, frozenset[str]] = {}
         for name, field in cls.model_fields.items():
             key = field.alias or name
             if key in excluded:
                 continue
             ann = get_field_type_info(field.annotation).annotation
-            if (
-                isinstance(ann, type)
-                and issubclass(ann, BaseModel)
-                and any(
-                    (f.alias or fname).upper() == ATTR_LABEL
-                    for fname, f in ann.model_fields.items()
-                )
-            ):
-                continue
-            result.add(key)
-        return frozenset(result)
+            modeled: set[str] = set()
+            if isinstance(ann, type) and issubclass(ann, BaseModel):
+                modeled = {
+                    (f.alias or fname).upper() for fname, f in ann.model_fields.items()
+                }
+            result[key] = _CROSS_PROPERTY_PARAMS - modeled
+        return result
 
     @model_validator(mode="wrap")
     @classmethod
     def _capture_property_params(
         cls, values: Any, handler: ModelWrapValidatorHandler[Self]
     ) -> Self:
-        """Preserve TEXT field parameters and cross-property LABEL parameters for round-tripping."""
+        """Preserve TEXT/URI field parameters and cross-property LABEL/ORDER/DERIVED parameters."""
         property_params: dict[str, list[list[ParsedPropertyParameter] | None]] = {}
         raw_properties: dict[str, tuple[ParsedProperty, ...]] | None = None
         if isinstance(values, dict):
             text_keys = cls._text_field_keys()
-            label_keys = cls._label_capturable_keys()
+            cross_capturable = cls._cross_param_capturable()
             if get_parse_context().retain_raw_properties:
                 raw_properties = {}
             for key, value in values.items():
                 if (
                     raw_properties is None
                     and key not in text_keys
-                    and key not in label_keys
+                    and key not in cross_capturable
                 ):
                     continue
                 if not (
@@ -641,12 +640,17 @@ class ComponentModel(BaseModel):
                     ]
                     if any(params_list):
                         property_params[key] = params_list
-                elif key in label_keys and any(
-                    prop.get_parameter(ATTR_LABEL) is not None for prop in value
+                elif (allowed := cross_capturable.get(key)) and any(
+                    p.name.upper() in allowed
+                    for prop in value
+                    if prop.params
+                    for p in prop.params
                 ):
-                    # RFC 7986 §6.4: preserve LABEL across non-CONFERENCE typed properties.
+                    # Preserve cross-property params (RFC 7986 §6.4 LABEL, RFC 9073 §5.1 ORDER,
+                    # §5.3 DERIVED) not already modeled on the field's BaseModel so cleared
+                    # modeled fields are not resurrected on encode.
                     property_params[key] = [
-                        [p for p in prop.params or () if p.name.upper() == ATTR_LABEL]
+                        [p for p in prop.params or () if p.name.upper() in allowed]
                         or None
                         for prop in expand_property_items(key, value)
                     ]
@@ -672,8 +676,21 @@ class ComponentModel(BaseModel):
                 and value
                 and isinstance(value[0], ParsedProperty)
             ):
+                is_repeated = (
+                    field_name == "extras"
+                    or get_field_type_info(field.annotation).is_repeated
+                )
                 for prop in value:
+                    if not prop.params:
+                        continue
                     validate_standard_params(prop)
+                    if (
+                        not is_repeated
+                        and prop.get_parameter_value(ATTR_ORDER) is not None
+                    ):
+                        raise ValueError(
+                            f"Parameter 'ORDER' must not be applied to single-instance property '{key.upper()}'"
+                        )
                 parsed_properties = cls._parse_property(field, key, value)
                 if field_name == "extras":
                     key = "extras"

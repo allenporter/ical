@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from types import UnionType
 from typing import Any, Union, get_args, get_origin
 
@@ -13,6 +14,10 @@ from ical.parsing.property import ParsedProperty
 from ical.types.data_types import get_field_type_info
 
 _LOGGER = logging.getLogger(__name__)
+
+# RFC 9073 §5.1 ORDER: positive RFC 5545 §3.3.8 32-bit signed integer (>= 1).
+_ORDER_INT_RE = re.compile(r"^\+?[0-9]+$")
+_MAX_RFC5545_INT = 2147483647
 
 # Standard RFC parameters that MUST occur at most once with a single value
 # (RFC 5545 §3.2, RFC 7986 §6, RFC 8607 §4, RFC 9073 §5, RFC 9253 §6).
@@ -62,7 +67,7 @@ MULTI_VALUE_STANDARD_PARAMS = frozenset(
 
 
 def validate_standard_params(prop: ParsedProperty) -> None:
-    """Validate occurrence and value cardinality for standard RFC parameters.
+    """Validate occurrence, value cardinality, and value syntax for standard RFC parameters.
 
     Leaves `X-*` and unrecognized `iana-param` parameters unconstrained so
     extension parameters may repeat per RFC 5545 §3.2.
@@ -79,6 +84,22 @@ def validate_standard_params(prop: ParsedProperty) -> None:
             raise ValueError(f"Parameter '{param_name}' must not occur more than once")
         if is_single and len(param.values) != 1:
             raise ValueError(f"Parameter '{param_name}' must have a single value")
+        if param_name == "ORDER":
+            raw_order = param.values[0]
+            if (
+                not _ORDER_INT_RE.fullmatch(raw_order)
+                or not 1 <= int(raw_order) <= _MAX_RFC5545_INT
+            ):
+                raise ValueError(
+                    f"Parameter 'ORDER' must be a 32-bit integer in 1..{_MAX_RFC5545_INT}, "
+                    f"got {raw_order!r}"
+                )
+        elif param_name == "DERIVED":
+            raw_derived = param.values[0]
+            if raw_derived.upper() not in ("TRUE", "FALSE"):
+                raise ValueError(
+                    f"Parameter 'DERIVED' must be TRUE or FALSE, got {raw_derived!r}"
+                )
         seen.add(param_name)
 
 
