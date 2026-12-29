@@ -92,7 +92,7 @@ sections:
         status: implemented
         maturity: basic
         issue: "#988"
-        details: Unexpandable RSCALE rules fall back to single-instance (dtstart) expansion on standalone events/todos/journals rather than silently expanding as Gregorian, reject VTIMEZONE observances, reject store instance-level edits, and reject calendars combining an unexpandable RSCALE master with same-UID RECURRENCE-ID overrides (or drop orphaned overrides under allow_partial_parse); verified by I-W-024 (shares I-W-024 with REQ-7529-5-1 and REQ-7529-7-1).
+        details: Unexpandable RSCALE rules fall back to single-instance (dtstart) expansion on standalone events/todos/journals rather than silently expanding as Gregorian, reject VTIMEZONE observances, reject store instance-level edits and conflicting override additions, and reject calendars/availability combining an unexpandable RSCALE master with same-UID RECURRENCE-ID overrides (or drop orphaned overrides with a warning under allow_partial_parse); verified by I-W-024 (shares I-W-024 with REQ-7529-5-1 and REQ-7529-7-1).
         invariants:
           - I-W-024
 

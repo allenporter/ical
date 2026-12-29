@@ -38,9 +38,14 @@ from .component import (
 )
 from .event import Event, EventStatus
 from .freebusy import FreeBusy
+from .parse_context import get_parse_context
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty
-from .recurrence import as_rrule
+from .recurrence import (
+    as_rrule,
+    filter_unsupported_rscale_overrides,
+    find_unexpandable_rscale_uids,
+)
 from .rrule.ruleset import between
 from .timeline import calendar_timeline
 from .types import (
@@ -367,6 +372,19 @@ class Availability(ComponentModel):
             and self.dtend < self.dtstart
         ):
             raise ValueError("VAVAILABILITY DTEND must be equal to or after DTSTART")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_unsupported_rscale_overrides(self) -> Self:
+        """Reject or drop RECURRENCE-ID overrides for unexpandable RSCALE AVAILABLE masters (RFC 7529 §6)."""
+        unexpandable_uids = find_unexpandable_rscale_uids(self.available)
+        if not unexpandable_uids:
+            return self
+        skip_invalid = get_parse_context().skip_invalid_components
+        # Slice-assign in place so `validate_assignment=True` does not re-enter validation.
+        self.available[:] = filter_unsupported_rscale_overrides(
+            self.available, unexpandable_uids, skip_invalid=skip_invalid
+        )
         return self
 
 

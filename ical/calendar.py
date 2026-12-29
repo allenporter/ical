@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import datetime
 from functools import cache
+import itertools
 import logging
-from typing import Annotated, Any, Self, TypeVar
+from typing import Annotated, Any, Self
 
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
@@ -26,41 +27,17 @@ from .timeline import Timeline, calendar_timeline
 from .timezone import Timezone, TimezoneModel, build_tzinfos
 from .todo import Todo
 from .util import local_timezone, prodid_factory
-from .recurrence import normalize_recurrence_ids, rule_is_expandable
+from .recurrence import (
+    filter_unsupported_rscale_overrides,
+    find_unexpandable_rscale_uids,
+    normalize_recurrence_ids,
+)
 from .tzif import timezoneinfo
 
 
 _LOGGER = logging.getLogger(__name__)
 
 _VERSION = "2.0"
-
-_RecurComponentT = TypeVar("_RecurComponentT", Event, Todo, Journal)
-
-
-def _validate_rscale_overrides(
-    items: list[_RecurComponentT], *, skip_invalid: bool
-) -> None:
-    """Reject or drop RECURRENCE-ID overrides for unexpandable RSCALE masters (RFC 7529 §6)."""
-    unexpandable_uids = {
-        comp.uid
-        for comp in items
-        if comp.uid and comp.rrule is not None and not rule_is_expandable(comp.rrule)
-    }
-    if not unexpandable_uids:
-        return
-    if skip_invalid:
-        items[:] = [
-            comp
-            for comp in items
-            if not (comp.uid in unexpandable_uids and comp.recurrence_id is not None)
-        ]
-        return
-    for comp in items:
-        if comp.uid in unexpandable_uids and comp.recurrence_id is not None:
-            raise ValueError(
-                f"Unsupported RSCALE for UID {comp.uid!r} cannot be combined "
-                "with RECURRENCE-ID overrides"
-            )
 
 
 def _validate_strict_version(properties: list[ParsedProperty]) -> None:
@@ -374,10 +351,22 @@ class Calendar(ComponentModel):
     @model_validator(mode="after")
     def _validate_unsupported_rscale_overrides(self) -> Self:
         """Reject or drop RECURRENCE-ID overrides for unexpandable RSCALE masters (RFC 7529 §6)."""
+        unexpandable_uids = find_unexpandable_rscale_uids(
+            itertools.chain(self.events, self.todos, self.journal)
+        )
+        if not unexpandable_uids:
+            return self
         skip_invalid = get_parse_context().skip_invalid_components
-        _validate_rscale_overrides(self.events, skip_invalid=skip_invalid)
-        _validate_rscale_overrides(self.todos, skip_invalid=skip_invalid)
-        _validate_rscale_overrides(self.journal, skip_invalid=skip_invalid)
+        # Slice-assign in place so `validate_assignment=True` does not re-enter validation.
+        self.events[:] = filter_unsupported_rscale_overrides(
+            self.events, unexpandable_uids, skip_invalid=skip_invalid
+        )
+        self.todos[:] = filter_unsupported_rscale_overrides(
+            self.todos, unexpandable_uids, skip_invalid=skip_invalid
+        )
+        self.journal[:] = filter_unsupported_rscale_overrides(
+            self.journal, unexpandable_uids, skip_invalid=skip_invalid
+        )
         return self
 
     @classmethod

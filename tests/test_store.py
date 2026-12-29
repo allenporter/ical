@@ -6191,6 +6191,50 @@ def test_edit_whole_series_of_unknown_rscale_keeps_exdates(
     ]
 
 
+def test_add_override_for_unknown_rscale_master_raises(store: EventStore) -> None:
+    """Adding a RECURRENCE-ID override for an unexpandable RSCALE master raises."""
+    store.add(
+        Event(
+            uid="series",
+            summary="Yearly",
+            dtstart=datetime.date(2024, 3, 24),
+            rrule=Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"),
+        )
+    )
+    with pytest.raises(EventStoreError, match="X-UNKNOWN"):
+        store.add(
+            Event(
+                uid="series",
+                summary="Moved",
+                dtstart=datetime.date(2025, 3, 25),
+                recurrence_id=datetime.date(2025, 3, 24),
+            )
+        )
+
+
+def test_add_unknown_rscale_master_when_override_exists_raises(
+    store: EventStore,
+) -> None:
+    """Adding an unexpandable RSCALE master when a same-UID override exists raises."""
+    store.add(
+        Event(
+            uid="series",
+            summary="Moved",
+            dtstart=datetime.date(2025, 3, 25),
+            recurrence_id=datetime.date(2025, 3, 24),
+        )
+    )
+    with pytest.raises(EventStoreError, match="X-UNKNOWN"):
+        store.add(
+            Event(
+                uid="series",
+                summary="Yearly",
+                dtstart=datetime.date(2024, 3, 24),
+                rrule=Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"),
+            )
+        )
+
+
 def test_journal_store_add_edit_delete(calendar: Calendar) -> None:
     """JournalStore manages add/edit/delete without synthesizing dtstart."""
     journal_store = JournalStore(calendar)

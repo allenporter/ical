@@ -1066,8 +1066,38 @@ def test_calendar_rejects_unsupported_rscale_with_same_uid_override(
         IcsCalendarStream.calendar_from_ics(ics)
 
 
-def test_calendar_partial_parse_drops_overrides_for_unsupported_rscale() -> None:
-    """Partial parse mode drops orphaned RECURRENCE-ID overrides for unexpandable RSCALE masters."""
+def test_calendar_rejects_cross_component_unsupported_rscale_override() -> None:
+    """Same-UID overrides across different component types are rejected when a master has unexpandable RSCALE."""
+    ics = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Test//EN",
+            "BEGIN:VEVENT",
+            "UID:unsup-cross-1",
+            "DTSTAMP:20250101T000000Z",
+            "DTSTART;VALUE=DATE:20250101",
+            "RRULE:RSCALE=X-UNSUPPORTED;FREQ=YEARLY;COUNT=3",
+            "SUMMARY:Master",
+            "END:VEVENT",
+            "BEGIN:VTODO",
+            "UID:unsup-cross-1",
+            "DTSTAMP:20250101T000000Z",
+            "RECURRENCE-ID;VALUE=DATE:20250101",
+            "DTSTART;VALUE=DATE:20250102",
+            "SUMMARY:Override",
+            "END:VTODO",
+            "END:VCALENDAR",
+        ]
+    )
+    with pytest.raises(CalendarParseError, match="Unsupported RSCALE"):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+def test_calendar_partial_parse_drops_overrides_for_unsupported_rscale(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Partial parse mode logs a warning and drops orphaned RECURRENCE-ID overrides."""
     ics = "\r\n".join(
         [
             "BEGIN:VCALENDAR",
@@ -1090,8 +1120,13 @@ def test_calendar_partial_parse_drops_overrides_for_unsupported_rscale() -> None
             "END:VCALENDAR",
         ]
     )
-    with allow_partial_parse():
+    with caplog.at_level(logging.WARNING), allow_partial_parse():
         cal = IcsCalendarStream.calendar_from_ics(ics)
     assert len(cal.events) == 1
     assert cal.events[0].recurrence_id is None
-    assert cal.events[0].summary == "Master"
+    assert [(e.dtstart, e.summary) for e in cal.timeline] == [
+        (datetime.date(2025, 1, 1), "Master")
+    ]
+    serialized = IcsCalendarStream.calendar_to_ics(cal)
+    assert "RECURRENCE-ID" not in serialized
+    assert "unsup-compat-1" in caplog.text
