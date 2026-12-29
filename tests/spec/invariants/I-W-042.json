@@ -67,6 +67,16 @@
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=TEXT;DERIVED=BOGUS:<p>Hi</p>\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
+      "name": "styled_description_invalid_value_token",
+      "description": "STYLED-DESCRIPTION specifies a malformed VALUE token.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=\"bad value!\":<p>Hi</p>\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "styled_description_invalid_altrep_uri",
+      "description": "STYLED-DESCRIPTION specifies a non-URI ALTREP parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=TEXT;ALTREP=\"not-a-uri\":<p>Hi</p>\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
       "name": "styled_description_dropped_on_roundtrip",
       "description": "Known VALUE=URI STYLED-DESCRIPTION is dropped on round-trip.",
       "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nSTYLED-DESCRIPTION;VALUE=URI:https://example.org/desc001.html\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",

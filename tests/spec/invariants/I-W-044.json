@@ -81,6 +81,16 @@
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nCALENDAR-ADDRESS:not-a-uri\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
+      "name": "participant_invalid_geo",
+      "description": "PARTICIPANT specifies an out-of-range GEO coordinate.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nGEO:95.0;0.0\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "participant_type_outside_participant",
+      "description": "PARTICIPANT-TYPE appears directly inside VEVENT rather than PARTICIPANT.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nPARTICIPANT-TYPE:SPEAKER\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
       "name": "participant_invalid_parent_vcalendar",
       "description": "PARTICIPANT appears directly inside VCALENDAR.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nEND:PARTICIPANT\r\nEND:VCALENDAR\r\n"

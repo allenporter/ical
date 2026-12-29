@@ -18,7 +18,7 @@ from .abnf import (
     parse_component_tree,
     walk_component_properties,
 )
-from .wire import WirePair, single_param_value as _single_param_value
+from .wire import WirePair, _is_valid_geo, single_param_value as _single_param_value
 
 _IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
 _URI_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:\S+$")
@@ -62,6 +62,13 @@ _SINGLE_INSTANCE_PROPS = frozenset(
         "calendar-address",
         "resource-type",
         "location-type",
+        "action",
+        "trigger",
+        "repeat",
+        "tzid",
+        "tzoffsetfrom",
+        "tzoffsetto",
+        "tzurl",
     }
 )
 
@@ -123,8 +130,14 @@ def wire_rfc9073_order_param(pair: WirePair) -> list[str]:
                 errors.append(
                     f"{prop_path}: ORDER must be an integer >= 1, got {raw_order!r}"
                 )
-            if prop.name in _SINGLE_INSTANCE_PROPS or (
-                prop.name == "location" and node.kind != "PARTICIPANT"
+            if (
+                prop.name in _SINGLE_INSTANCE_PROPS
+                or (prop.name == "location" and node.kind != "PARTICIPANT")
+                or (
+                    prop.name == "description"
+                    and node.kind not in ("VJOURNAL", "VCALENDAR")
+                )
+                or (prop.name == "name" and node.kind in ("VLOCATION", "VRESOURCE"))
             ):
                 errors.append(
                     f"{prop_path}: ORDER must not be applied to single-instance property"
@@ -232,20 +245,31 @@ def wire_rfc9073_styled_description(pair: WirePair) -> list[str]:
             errors.extend(fmt_errs)
             raw_derived, drv_errs = _single_param_value(prop, "DERIVED", prop_path)
             errors.extend(drv_errs)
-            for opt in ("ALTREP", "LANGUAGE"):
-                _, opt_errs = _single_param_value(prop, opt, prop_path)
-                errors.extend(opt_errs)
+            raw_altrep, alt_errs = _single_param_value(prop, "ALTREP", prop_path)
+            errors.extend(alt_errs)
+            _, lang_errs = _single_param_value(prop, "LANGUAGE", prop_path)
+            errors.extend(lang_errs)
 
             if raw_val_type is None and not val_errs:
                 errors.append(f"{prop_path}: STYLED-DESCRIPTION requires VALUE")
-            elif (
-                raw_val_type is not None
-                and not val_errs
-                and raw_val_type.upper() == "URI"
-                and not _URI_RE.match(prop.value)
+            elif raw_val_type is not None and not val_errs:
+                if not _IANA_TOKEN_RE.match(raw_val_type):
+                    errors.append(
+                        f"{prop_path}: VALUE must be a valid iana-token/x-name, "
+                        f"got {raw_val_type!r}"
+                    )
+                elif raw_val_type.upper() == "URI" and not _URI_RE.match(prop.value):
+                    errors.append(
+                        f"{prop_path}: VALUE=URI requires a valid URI, got {prop.value!r}"
+                    )
+
+            if (
+                raw_altrep is not None
+                and not alt_errs
+                and not _URI_RE.match(raw_altrep)
             ):
                 errors.append(
-                    f"{prop_path}: VALUE=URI requires a valid URI, got {prop.value!r}"
+                    f"{prop_path}: ALTREP must be a valid URI, got {raw_altrep!r}"
                 )
 
             if (
@@ -399,23 +423,22 @@ def wire_rfc9073_structured_data(pair: WirePair) -> list[str]:
 
 
 def _collect_component_uids(
-    ics: str, comp_name: str, extra_prop: str | None = None
-) -> Counter[tuple[str, str | None, str | None]]:
-    """Collect `(parent_path, uid, extra_prop_value)` for `comp_name` components."""
+    ics: str, comp_name: str, extra_props: tuple[str, ...] = ()
+) -> Counter[tuple[str, str | None, tuple[str | None, ...]]]:
+    """Collect `(parent_path, uid, extra_prop_values)` for `comp_name` components."""
     tree = parse_component_tree(ics)
     if tree.errors:
         raise ValueError("; ".join(tree.errors))
-    counts: Counter[tuple[str, str | None, str | None]] = Counter()
+    counts: Counter[tuple[str, str | None, tuple[str | None, ...]]] = Counter()
     for node, parent in iter_component_nodes(tree.roots):
         if node.kind != comp_name:
             continue
         uid = next((p.value for p in node.props if p.name == "uid"), None)
-        extra = (
-            next((p.value for p in node.props if p.name == extra_prop), None)
-            if extra_prop
-            else None
+        extras = tuple(
+            next((p.value for p in node.props if p.name == ep), None)
+            for ep in extra_props
         )
-        counts[(parent.path if parent else "", uid, extra)] += 1
+        counts[(parent.path if parent else "", uid, extras)] += 1
     return counts
 
 
@@ -425,6 +448,11 @@ def wire_rfc9073_participant(pair: WirePair) -> list[str]:
     errors = list(tree.errors)
     for node, parent in iter_component_nodes(tree.roots):
         if node.kind != "PARTICIPANT":
+            errors.extend(
+                f"{node.path}/{prop.name}: {prop.name.upper()} is only allowed inside PARTICIPANT"
+                for prop in node.props
+                if prop.name in ("participant-type", "calendar-address")
+            )
             continue
         if parent is None or parent.kind not in _PARTICIPANT_PARENTS:
             errors.append(
@@ -446,10 +474,14 @@ def wire_rfc9073_participant(pair: WirePair) -> list[str]:
                 errors.append(
                     f"{node.path}/participant-type: must be a valid iana-token, got {prop.value!r}"
                 )
-            elif prop.name == "calendar-address" and not _URI_RE.match(prop.value):
+            elif prop.name in ("calendar-address", "url") and not _URI_RE.match(
+                prop.value
+            ):
                 errors.append(
-                    f"{node.path}/calendar-address: must be a valid URI, got {prop.value!r}"
+                    f"{node.path}/{prop.name}: must be a valid URI, got {prop.value!r}"
                 )
+            elif prop.name == "geo" and not _is_valid_geo(prop.value):
+                errors.append(f"{node.path}/geo: invalid GEO coordinate {prop.value!r}")
         errors.extend(
             f"{node.path}: PARTICIPANT {single.upper()} must occur at most once, "
             f"got {prop_counts[single]}"
@@ -464,15 +496,15 @@ def wire_rfc9073_participant(pair: WirePair) -> list[str]:
 
     if pair.ics_before is not None and not errors:
         before = _collect_component_uids(
-            pair.ics_before, "PARTICIPANT", "participant-type"
+            pair.ics_before, "PARTICIPANT", ("participant-type", "calendar-address")
         )
         after = _collect_component_uids(
-            pair.ics_after, "PARTICIPANT", "participant-type"
+            pair.ics_after, "PARTICIPANT", ("participant-type", "calendar-address")
         )
-        for (parent_path, uid, ptype), count in (before - after).items():
+        for (parent_path, uid, (ptype, cal_addr)), count in (before - after).items():
             errors.append(
                 f"{parent_path}/participant: lost {count}x PARTICIPANT "
-                f"(UID={uid!r}, PARTICIPANT-TYPE={ptype!r})"
+                f"(UID={uid!r}, PARTICIPANT-TYPE={ptype!r}, CALENDAR-ADDRESS={cal_addr!r})"
             )
     return errors
 
@@ -483,6 +515,11 @@ def wire_rfc9073_vresource(pair: WirePair) -> list[str]:
     errors = list(tree.errors)
     for node, parent in iter_component_nodes(tree.roots):
         if node.kind != "VRESOURCE":
+            errors.extend(
+                f"{node.path}/resource-type: RESOURCE-TYPE is only allowed inside VRESOURCE"
+                for prop in node.props
+                if prop.name == "resource-type"
+            )
             continue
         if parent is None or parent.kind not in _VRESOURCE_PARENTS:
             errors.append(
@@ -502,6 +539,8 @@ def wire_rfc9073_vresource(pair: WirePair) -> list[str]:
                 errors.append(
                     f"{node.path}/resource-type: must be a valid iana-token, got {prop.value!r}"
                 )
+            elif prop.name == "geo" and not _is_valid_geo(prop.value):
+                errors.append(f"{node.path}/geo: invalid GEO coordinate {prop.value!r}")
         errors.extend(
             f"{node.path}: VRESOURCE {single.upper()} must occur at most once, "
             f"got {prop_counts[single]}"
@@ -514,9 +553,11 @@ def wire_rfc9073_vresource(pair: WirePair) -> list[str]:
         )
 
     if pair.ics_before is not None and not errors:
-        before = _collect_component_uids(pair.ics_before, "VRESOURCE", "resource-type")
-        after = _collect_component_uids(pair.ics_after, "VRESOURCE", "resource-type")
-        for (parent_path, uid, rtype), count in (before - after).items():
+        before = _collect_component_uids(
+            pair.ics_before, "VRESOURCE", ("resource-type",)
+        )
+        after = _collect_component_uids(pair.ics_after, "VRESOURCE", ("resource-type",))
+        for (parent_path, uid, (rtype,)), count in (before - after).items():
             errors.append(
                 f"{parent_path}/vresource: lost {count}x VRESOURCE "
                 f"(UID={uid!r}, RESOURCE-TYPE={rtype!r})"

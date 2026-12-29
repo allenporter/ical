@@ -143,6 +143,28 @@ def test_rfc9073_styled_description_valid_roundtrip_control(
 
 
 @pytest.mark.spec_invariant("I-W-042")
+def test_rfc9073_styled_description_in_valarm_control(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """Passing control: STYLED-DESCRIPTION inside VALARM round-trips without loss."""
+    ics_before = _component_ics(
+        "VEVENT",
+        [
+            "BEGIN:VALARM",
+            "ACTION:DISPLAY",
+            "TRIGGER:-PT15M",
+            "DESCRIPTION:Reminder",
+            "STYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=text/html:<p>Reminder</p>",
+            "END:VALARM",
+        ],
+    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-042", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-042")
 @pytest.mark.parametrize(
     "bad_lines",
     [
@@ -202,6 +224,27 @@ def test_rfc9073_structured_data_valid_roundtrip_control(
             "STRUCTURED-DATA;VALUE=URI:https://dir.example.com/events/1.json",
             'STRUCTURED-DATA;VALUE=TEXT;FMTTYPE=application/ld+json;SCHEMA="https://schema.org/Event":{}',
             'STRUCTURED-DATA;VALUE=BINARY;ENCODING=BASE64;FMTTYPE=application/ld+json;SCHEMA="https://schema.org/Event":e30=',
+        ],
+    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-043", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-043")
+def test_rfc9073_structured_data_in_vlocation_control(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """Passing control: STRUCTURED-DATA inside VLOCATION round-trips without loss."""
+    ics_before = _component_ics(
+        "VEVENT",
+        [
+            "BEGIN:VLOCATION",
+            "UID:loc-1",
+            "NAME:Venue",
+            "STRUCTURED-DATA;VALUE=URI:https://dir.example.com/venues/1.vcf",
+            "END:VLOCATION",
         ],
     )
     _, ics_after = ics_roundtrip(ics_before)

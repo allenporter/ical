@@ -6,6 +6,13 @@
   "citations": [
     {
       "doc": "rfc9073.txt",
+      "section": "Section 6.3",
+      "line_start": 551,
+      "line_end": 559,
+      "verbatim_quote": "restypeprop   = \"RESOURCE-TYPE\" restypeparam \":\"\n                      restypevalue CRLF\n\n      restypevalue  = (\"ROOM\"\n                     / \"PROJECTOR\"\n                     / \"REMOTE-CONFERENCE-AUDIO\"\n                     / \"REMOTE-CONFERENCE-VIDEO\"\n                     / iana-token)     ; Other IANA-registered\n                     ; values"
+    },
+    {
+      "doc": "rfc9073.txt",
       "section": "Section 7.3",
       "line_start": 1017,
       "line_end": 1019,
@@ -19,7 +26,7 @@
       "verbatim_quote": "resourcec    = \"BEGIN\" \":\" \"VRESOURCE\" CRLF\n                     resprop\n                     \"END\" \":\" \"VRESOURCE\" CRLF\n\n      resprop      = *(\n                     ;\n                     ; The following are REQUIRED\n                     ; but MUST NOT occur more than once.\n                     ;\n                     uid /\n                     ;\n                     ; The following are OPTIONAL\n                     ; but MUST NOT occur more than once.\n                     ;\n                     description / geo / name / restype /\n                     ;\n                     ; The following are OPTIONAL\n                     ; and MAY occur more than once.\n                     ;\n                     sdataprop / iana-prop\n                   )"
     }
   ],
-  "statement": "Every VRESOURCE component MUST appear only inside VEVENT, VTODO, VJOURNAL, VFREEBUSY, or PARTICIPANT, MUST contain UID exactly once, MUST contain at most one of DESCRIPTION/GEO/NAME/RESOURCE-TYPE, and MUST be preserved on round-trip.",
+  "statement": "Every VRESOURCE component MUST appear only inside VEVENT, VTODO, VJOURNAL, VFREEBUSY, or PARTICIPANT, MUST contain a non-empty UID exactly once, MUST contain at most one of DESCRIPTION/GEO (valid lat;lon)/NAME/RESOURCE-TYPE (valid iana-token, only inside VRESOURCE), MUST NOT nest subcomponents, and MUST be preserved on round-trip.",
   "rationale": "RFC 9073 Section 7.3 defines VRESOURCE as a structured resource reference component mirroring VLOCATION with strict nesting and cardinality rules.",
   "check": "wire_rfc9073_vresource",
   "applies_to_scenario_vectors": false,
@@ -52,6 +59,16 @@
       "name": "vresource_invalid_resource_type",
       "description": "VRESOURCE specifies a non-iana-token RESOURCE-TYPE.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nRESOURCE-TYPE:bad type!\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vresource_invalid_geo",
+      "description": "VRESOURCE specifies an out-of-range GEO coordinate.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nGEO:95.0;0.0\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "resource_type_outside_vresource",
+      "description": "RESOURCE-TYPE appears directly inside VEVENT rather than VRESOURCE.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nRESOURCE-TYPE:projector\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
       "name": "vresource_disallowed_nested_valarm",
