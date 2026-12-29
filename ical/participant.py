@@ -223,9 +223,11 @@ class Participant(ComponentModel):
         """Stable-sort sibling PARTICIPANT dicts by their PARTICIPANT-TYPE ORDER param."""
 
         def _key(part_dict: Any) -> tuple[int, int]:
-            if not isinstance(part_dict, dict):
-                return (1, 0)
-            ptypes = part_dict.get(_PARTICIPANT_TYPE)
+            ptypes = (
+                part_dict.get(_PARTICIPANT_TYPE)
+                if isinstance(part_dict, dict)
+                else None
+            )
             return (
                 order_sort_key(ptypes[0])
                 if isinstance(ptypes, list) and len(ptypes) == 1
@@ -249,33 +251,32 @@ class Participant(ComponentModel):
     @classmethod
     def _parse_participant_type_order(cls, values: Any) -> Any:
         """Lift a valid ORDER parameter off PARTICIPANT-TYPE into `order`."""
-        if not isinstance(values, dict):
-            return values
         updated: dict[str, Any] | None = None
-        # Do not let a non-standard wire property named ORDER hijack Participant.order.
-        raw_order_props = values.get("order")
-        if (
-            isinstance(raw_order_props, list)
-            and raw_order_props
-            and isinstance(raw_order_props[0], ParsedProperty)
-        ):
-            updated = {k: v for k, v in values.items() if k != "order"}
-            existing_extras = updated.get("extras", [])
-            updated["extras"] = [
-                *(existing_extras if isinstance(existing_extras, list) else ()),
-                *raw_order_props,
-            ]
-        ptypes = values.get(_PARTICIPANT_TYPE)
-        if (
-            isinstance(ptypes, list)
-            and len(ptypes) == 1
-            and isinstance(ptypes[0], ParsedProperty)
-            and (param := ptypes[0].get_parameter(ATTR_ORDER)) is not None
-            and len(param.values) == 1
-            and (order := parse_order_param(param.values[0])) is not None
-        ):
-            updated = dict(values) if updated is None else updated
-            updated["order"] = order
+        if isinstance(values, dict):
+            # Do not let a non-standard wire property named ORDER hijack Participant.order.
+            raw_order_props = values.get("order")
+            if (
+                isinstance(raw_order_props, list)
+                and raw_order_props
+                and isinstance(raw_order_props[0], ParsedProperty)
+            ):
+                updated = {k: v for k, v in values.items() if k != "order"}
+                existing_extras = updated.get("extras", [])
+                updated["extras"] = [
+                    *(existing_extras if isinstance(existing_extras, list) else ()),
+                    *raw_order_props,
+                ]
+            ptypes = values.get(_PARTICIPANT_TYPE)
+            if (
+                isinstance(ptypes, list)
+                and len(ptypes) == 1
+                and isinstance(ptypes[0], ParsedProperty)
+                and (param := ptypes[0].get_parameter(ATTR_ORDER)) is not None
+                and len(param.values) == 1
+                and (order := parse_order_param(param.values[0])) is not None
+            ):
+                updated = dict(values) if updated is None else updated
+                updated["order"] = order
         return updated if updated is not None else values
 
     def __encode_component__(self, name: str) -> ParsedComponent:
