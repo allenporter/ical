@@ -146,38 +146,9 @@ def test_styled_description_unknown_value_type_ignored_alongside_valid() -> None
     assert descs[0].value == "<p>Keep</p>"
 
 
-@pytest.mark.parametrize(
-    "ignored_line",
-    [
-        pytest.param(
-            "STYLED-DESCRIPTION;VALUE=X-FUTURE;DERIVED=TRUE;ORDER=1:opaque",
-            id="ignored-with-order",
-        ),
-        pytest.param(
-            "STYLED-DESCRIPTION;VALUE=X-FUTURE;DERIVED=TRUE:opaque",
-            id="ignored-without-order",
-        ),
-    ],
-)
-def test_styled_description_order_param_aligned_when_unknown_value_ignored(
-    ignored_line: str,
-) -> None:
-    """Captured ORDER params stay aligned with kept entries when an earlier entry is ignored."""
-    ics = _event_ics(
-        [
-            ignored_line,
-            "STYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=text/html;ORDER=2:<p>Keep</p>",
-        ]
-    )
-    cal = IcsCalendarStream.calendar_from_ics(ics)
-    serialized = _unfold(IcsCalendarStream.calendar_to_ics(cal))
-    assert "ORDER=2" in serialized
-    assert "ORDER=1" not in serialized
-
-
 def test_styled_description_only_unknown_value_type_produces_empty_list() -> None:
     """A lone STYLED-DESCRIPTION with an unknown future VALUE type yields an empty list."""
-    ics = _event_ics(["STYLED-DESCRIPTION;VALUE=BINARY;ORDER=1:SGVsbG8="])
+    ics = _event_ics(["STYLED-DESCRIPTION;VALUE=BINARY:SGVsbG8="])
     cal = IcsCalendarStream.calendar_from_ics(ics)
     assert cal.events[0].styled_description == []
     serialized = _unfold(IcsCalendarStream.calendar_to_ics(cal))

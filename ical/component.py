@@ -42,7 +42,6 @@ from .parsing.property import ParsedProperty, ParsedPropertyParameter
 from .parsing.component import ParsedComponent
 from .types.data_types import (
     DATA_TYPE,
-    IGNORED_PROPERTY,
     expand_property_items,
     get_field_type_info,
     get_property_spec,
@@ -607,45 +606,6 @@ class ComponentModel(BaseModel):
             result[key] = _CROSS_PROPERTY_PARAMS - modeled
         return result
 
-    @classmethod
-    def _align_captured_params(
-        cls,
-        instance: Self,
-        values: dict[str, Any],
-        property_params: dict[str, list[list[ParsedPropertyParameter] | None]],
-    ) -> None:
-        """Keep captured parameter slots aligned when wire items are ignored on parse.
-
-        `_capture_property_params` records unmodeled wire parameters (such as
-        `ORDER` or `LABEL`) by list position before field parsing runs. If a
-        property type ignores an unrecognized wire item (e.g. an unknown future
-        `VALUE` type on `STYLED-DESCRIPTION`), the parsed list is shorter than
-        the raw wire list; dropping the ignored indices prevents kept items from
-        inheriting parameters from earlier dropped lines on re-serialization.
-        """
-        all_fields = cls._all_fields()
-        for key in list(property_params):
-            params_list = property_params[key]
-            field_name = all_fields[key]
-            kept = getattr(instance, field_name)
-            # IGNORED_PROPERTY can only shrink `kept`; >= also avoids re-parsing
-            # properties whose parser expands one wire line into multiple items.
-            if not isinstance(kept, list) or len(kept) >= len(params_list):
-                continue
-            ann = get_field_type_info(
-                cls.model_fields[field_name].annotation
-            ).annotation
-            raw_items = expand_property_items(key, values[key])
-            aligned = [
-                params
-                for prop, params in zip(raw_items, params_list, strict=True)
-                if DATA_TYPE.parse_property(ann, prop) is not IGNORED_PROPERTY
-            ]
-            if any(aligned):
-                property_params[key] = aligned
-            else:
-                del property_params[key]
-
     @model_validator(mode="wrap")
     @classmethod
     def _capture_property_params(
@@ -697,8 +657,6 @@ class ComponentModel(BaseModel):
                 if raw_properties is not None:
                     raw_properties[key.lower()] = tuple(value)
         instance = handler(values)
-        if property_params and isinstance(values, dict):
-            cls._align_captured_params(instance, values, property_params)
         if property_params:
             instance._property_params = property_params
         if raw_properties:
