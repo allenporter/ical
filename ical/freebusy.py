@@ -28,6 +28,7 @@ from .component import (
 )
 from .location import Location
 from .parse_context import get_parse_context
+from .participant import Participant
 from .resource import Resource
 from .types import (
     CalAddress,
@@ -135,6 +136,9 @@ class FreeBusy(ComponentModel):
         alias="vresource", default_factory=list
     )
     """Structured `VRESOURCE` subcomponents associated with the free/busy entry (RFC 9073 §7.3)."""
+
+    participants: list[Participant] = Field(alias="participant", default_factory=list)
+    """Structured `PARTICIPANT` subcomponents associated with the free/busy entry (RFC 9073 §7.1)."""
 
     def __init__(self, **data: Any) -> None:
         """Initialize FreeBusy."""

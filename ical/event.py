@@ -37,6 +37,7 @@ from .component import (
     validate_recurrence_dates,
 )
 from .location import Location
+from .participant import Participant
 from .recurrence import as_rrule
 from .resource import Resource
 from .timespan import Timespan
@@ -333,6 +334,9 @@ class Event(ComponentModel):
 
     Distinct from the plain-text RFC 5545 `RESOURCES` property (`Event.resources`).
     """
+
+    participants: list[Participant] = Field(alias="participant", default_factory=list)
+    """Structured `PARTICIPANT` subcomponents associated with the event (RFC 9073 §7.1)."""
 
     def __init__(self, **data: Any) -> None:
         """Initialize a Calendar Event.

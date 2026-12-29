@@ -38,6 +38,7 @@ from .component import (
 )
 from .location import Location
 from .exceptions import ParameterValueError
+from .participant import Participant
 from .recurrence import as_rrule
 from .resource import Resource
 from .timespan import Timespan
@@ -288,6 +289,9 @@ class Todo(ComponentModel):
         alias="vresource", default_factory=list
     )
     """Structured `VRESOURCE` subcomponents associated with the todo (RFC 9073 §7.3)."""
+
+    participants: list[Participant] = Field(alias="participant", default_factory=list)
+    """Structured `PARTICIPANT` subcomponents associated with the todo (RFC 9073 §7.1)."""
 
     extras: list[ExtraProperty] = Field(default_factory=list)
 
