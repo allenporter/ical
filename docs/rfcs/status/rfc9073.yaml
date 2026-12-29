@@ -67,16 +67,24 @@ sections:
         details: Modeled by ical.types.structured_data.StructuredData on Event, Todo, Journal, FreeBusy, Location, Resource, and Participant with wire-required VALUE=TEXT|BINARY|URI, mandatory FMTTYPE/SCHEMA for TEXT and BINARY (optional for URI), ENCODING=BASE64 strictly for BINARY with strict base64 validation, and TEXT escaping for TEXT values (verified by I-W-043).
 
   - id: "7.1"
-    covers: ["7.1.1"]
-    title: Participant and Schedulable Participant
+    title: Participant
     requirements:
       - id: REQ-9073-7.1-1
-        summary: Support PARTICIPANT component with required PARTICIPANT-TYPE and UID and ATTENDEE/CALENDAR-ADDRESS scheduling rules.
-        status: partial
-        maturity: basic
+        summary: Support PARTICIPANT component with required PARTICIPANT-TYPE and UID, optional metadata properties, and nested VLOCATION/VRESOURCE subcomponents.
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-044
-        details: Modeled by ical.participant.Participant (PARTICIPANT) on Event, Todo, Journal, and FreeBusy with required non-empty UID and PARTICIPANT-TYPE, optional single-valued CALENDAR-ADDRESS/CREATED/DESCRIPTION/DTSTAMP/GEO/LAST-MODIFIED/PRIORITY/SEQUENCE/STATUS/SUMMARY/URL, multi-valued properties including STYLED-DESCRIPTION/STRUCTURED-DATA/CONCEPT/REFID/LINK, nested VLOCATION/VRESOURCE subcomponents, and strict-mode parent/child nesting validation (verified by I-W-044); RFC 9073 §7.1.1 iTIP ATTENDEE/CALENDAR-ADDRESS scheduling behavior is not yet implemented.
+        details: Modeled by ical.participant.Participant (PARTICIPANT) on Event, Todo, Journal, and FreeBusy with required non-empty UID and PARTICIPANT-TYPE, optional single-valued CALENDAR-ADDRESS/CREATED/DESCRIPTION/DTSTAMP/GEO/LAST-MODIFIED/PRIORITY/SEQUENCE/STATUS/SUMMARY/URL, multi-valued properties including STYLED-DESCRIPTION/STRUCTURED-DATA/CONCEPT/REFID/LINK, nested VLOCATION/VRESOURCE subcomponents, and strict-mode parent/child nesting validation (verified by I-W-044).
+
+  - id: "7.1.1"
+    title: Schedulable Participant
+    requirements:
+      - id: REQ-9073-7.1.1-1
+        summary: Support ATTENDEE and CALENDAR-ADDRESS iTIP scheduling correlation rules for schedulable participants.
+        status: not_implemented
+        maturity: none
+        details: RFC 5546 iTIP scheduling and ATTENDEE/CALENDAR-ADDRESS schedulable-participant synchronization are not yet implemented.
 
   - id: "7.2"
     title: Location
