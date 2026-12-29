@@ -247,7 +247,7 @@ def test_rfc9073_styled_description_rejects_invalid_wire(
 
 
 @pytest.mark.spec_invariant("I-W-043")
-@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL"])
+@pytest.mark.parametrize("component_kind", ["VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"])
 def test_rfc9073_structured_data_valid_roundtrip_control(
     component_kind: str,
     ics_roundtrip: IcsRoundtripFn,
@@ -262,9 +262,21 @@ def test_rfc9073_structured_data_valid_roundtrip_control(
             'STRUCTURED-DATA;VALUE=BINARY;ENCODING=BASE64;FMTTYPE=application/ld+json;SCHEMA="https://schema.org/Event":e30=',
         ],
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-043", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
+
+    components = {
+        "VEVENT": cal.events,
+        "VTODO": cal.todos,
+        "VJOURNAL": cal.journal,
+        "VFREEBUSY": cal.freebusy,
+    }[component_kind]
+    sdata = components[0].structured_data
+    assert len(sdata) == 3
+    assert sdata[0].value == "https://dir.example.com/events/1.json"
+    assert sdata[1].value == "{}"
+    assert sdata[2].value == b"{}"
 
 
 @pytest.mark.spec_invariant("I-W-043")
@@ -283,9 +295,14 @@ def test_rfc9073_structured_data_in_vlocation_control(
             "END:VLOCATION",
         ],
     )
-    _, ics_after = ics_roundtrip(ics_before)
+    cal, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-043", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
+    assert len(cal.events[0].locations[0].structured_data) == 1
+    assert (
+        cal.events[0].locations[0].structured_data[0].value
+        == "https://dir.example.com/venues/1.vcf"
+    )
 
 
 @pytest.mark.spec_invariant("I-W-043")
@@ -317,10 +334,6 @@ def test_rfc9073_structured_data_in_vlocation_control(
             id="uri-with-encoding",
         ),
     ],
-)
-@pytest.mark.xfail(
-    strict=True,
-    reason="REQ-9073-6.6-1: STRUCTURED-DATA is not modeled or validated yet",
 )
 def test_rfc9073_structured_data_rejects_invalid_wire(
     bad_line: str,

@@ -59,11 +59,11 @@ sections:
     requirements:
       - id: REQ-9073-6.6-1
         summary: Support STRUCTURED-DATA property with FMTTYPE and SCHEMA required for TEXT or BINARY values and optional for URI values.
-        status: not_implemented
-        maturity: none
+        status: implemented
+        maturity: production_grade
         invariants:
           - I-W-043
-        details: STRUCTURED-DATA is not modeled as a dedicated property; unknown properties are preserved as ExtraProperty (including on Location.extras) without validating FMTTYPE/SCHEMA.
+        details: Modeled by ical.types.structured_data.StructuredData on Event, Todo, Journal, FreeBusy, and Location with wire-required VALUE=TEXT|BINARY|URI, mandatory FMTTYPE/SCHEMA for TEXT and BINARY (optional for URI), ENCODING=BASE64 strictly for BINARY with strict base64 validation, and TEXT escaping for TEXT values (verified by I-W-043).
 
   - id: "7.1"
     covers: ["7.1.1"]
@@ -85,7 +85,7 @@ sections:
         maturity: production_grade
         invariants:
           - I-W-012
-        details: Modeled by ical.location.Location (VLOCATION) on Event, Todo, Journal, and FreeBusy with required UID, single-valued NAME/DESCRIPTION/GEO/LOCATION-TYPE, and extras for STRUCTURED-DATA and IANA properties; verified against I-W-012 across live wire round-trip, model-encoding, and negative-canary tests.
+        details: Modeled by ical.location.Location (VLOCATION) on Event, Todo, Journal, and FreeBusy with required UID, single-valued NAME/DESCRIPTION/GEO/LOCATION-TYPE, structured_data for STRUCTURED-DATA, and extras for IANA/X-* properties; verified against I-W-012 across live wire round-trip, model-encoding, and negative-canary tests.
 
   - id: "7.3"
     title: Resource
