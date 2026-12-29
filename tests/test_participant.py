@@ -144,10 +144,55 @@ def test_participant_type_allows_order_param_roundtrip() -> None:
         "PARTICIPANT-TYPE;ORDER=1:SPEAKER",
     )
     calendar = IcsCalendarStream.calendar_from_ics(ics)
+    part = calendar.events[0].participants[0]
+    assert part.order == 1
     serialized = IcsCalendarStream.calendar_to_ics(
         calendar, options=EncodeOptions(crlf=True)
     )
     assert "PARTICIPANT-TYPE;ORDER=1:SPEAKER\r\n" in serialized
+    assert "\r\nORDER:" not in serialized
+
+
+def test_participant_direct_construction_with_order() -> None:
+    """Participant.order writes ORDER onto PARTICIPANT-TYPE and equals parsed equivalent."""
+    start = datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC)
+    end = datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC)
+    part = Participant(uid="p-1", participant_type=ParticipantType.SPEAKER, order=2)
+    cal = Calendar(events=[Event(dtstart=start, dtend=end, participants=[part])])
+    ics = IcsCalendarStream.calendar_to_ics(cal, options=EncodeOptions(crlf=True))
+    assert "PARTICIPANT-TYPE;ORDER=2:SPEAKER\r\n" in ics
+    assert "\r\nORDER:" not in ics
+
+    reparsed = IcsCalendarStream.calendar_from_ics(ics).events[0].participants[0]
+    assert reparsed == part
+    assert Participant.model_validate_json(reparsed.model_dump_json()) == reparsed
+
+
+def test_participant_clearing_order_omits_order_param() -> None:
+    """Clearing Participant.order removes ORDER from PARTICIPANT-TYPE on serialization."""
+    ics = _event_with_participant("UID:p-1", "PARTICIPANT-TYPE;ORDER=2:SPEAKER")
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    updated = cal.events[0].participants[0].copy_and_validate({"order": None})
+    cal.events[0].participants = [updated]
+    cleared_ics = IcsCalendarStream.calendar_to_ics(
+        cal, options=EncodeOptions(crlf=True)
+    )
+    assert "PARTICIPANT-TYPE:SPEAKER\r\n" in cleared_ics
+    assert "ORDER=" not in cleared_ics
+
+
+def test_participant_wire_order_property_stays_in_extras() -> None:
+    """A non-standard wire property named ORDER goes into extras, not Participant.order."""
+    ics = _event_with_participant("UID:p-1", "PARTICIPANT-TYPE:SPEAKER", "ORDER:5")
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    part = cal.events[0].participants[0]
+    assert part.order is None
+    assert part.extras == [ExtraProperty(name="order", value="5")]
+    serialized = IcsCalendarStream.calendar_to_ics(
+        cal, options=EncodeOptions(crlf=True)
+    )
+    assert "ORDER:5\r\n" in serialized
+    assert "PARTICIPANT-TYPE:SPEAKER\r\n" in serialized
 
 
 def test_participant_type_accepts_custom_iana_token() -> None:

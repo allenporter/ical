@@ -35,7 +35,11 @@ from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ._binary_uri import encode_base64
 from .const import CaseInsensitiveEnum
 from .data_types import DATA_TYPE, encode_model_property_params
-from .parsing import parse_parameter_values, validate_standard_params
+from .parsing import (
+    OrderParam,
+    parse_parameter_values,
+    validate_standard_params,
+)
 from .text import TextEncoder
 from .uri import StrictUri, Uri, has_valid_uri_scheme
 
@@ -75,6 +79,9 @@ class StructuredData(BaseModel):
 
     schema_uri: StrictUri | None = Field(alias="SCHEMA", default=None)
     """Schema URI identifying the data structure (required for `TEXT` and `BINARY`)."""
+
+    order: OrderParam | None = Field(alias="ORDER", default=None)
+    """Optional relative display order (`>= 1`, RFC 9073 Section 5.1)."""
 
     _parse_parameter_values = model_validator(mode="before")(parse_parameter_values)
 

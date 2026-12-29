@@ -99,19 +99,27 @@ _VRESOURCE_SINGLE_PROPS = frozenset({"description", "geo", "name", "resource-typ
 
 
 def _collect_order_entries(ics: str) -> Counter[tuple[str, str, int, str]]:
-    """Collect `(comp_path, prop_name, order_int, prop_value)` for properties with ORDER."""
+    """Collect `(comp_id, prop_name, order_int, prop_value)` for properties with ORDER."""
+    tree = parse_component_tree(ics)
     counts: Counter[tuple[str, str, int, str]] = Counter()
-    for comp_path, prop in walk_component_properties(ics):
-        raw_order = next(
-            (
-                p.values[0]
-                for p in prop.params
-                if p.name.upper() == "ORDER" and p.values
-            ),
-            None,
+    for node, parent in iter_component_nodes(tree.roots):
+        uid = next((p.value for p in node.props if p.name == "uid"), None)
+        comp_id = (
+            f"{parent.path}/{node.kind}({uid})"
+            if node.kind == "PARTICIPANT" and parent is not None and uid is not None
+            else node.path
         )
-        if raw_order is not None and _POSITIVE_INT_RE.match(raw_order):
-            counts[(comp_path, prop.name, int(raw_order), prop.value)] += 1
+        for prop in node.props:
+            raw_order = next(
+                (
+                    p.values[0]
+                    for p in prop.params
+                    if p.name.upper() == "ORDER" and p.values
+                ),
+                None,
+            )
+            if raw_order is not None and _POSITIVE_INT_RE.match(raw_order):
+                counts[(comp_id, prop.name, int(raw_order), prop.value)] += 1
     return counts
 
 
