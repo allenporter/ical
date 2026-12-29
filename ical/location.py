@@ -10,7 +10,7 @@ from pydantic.fields import FieldInfo
 from .component import ATTR_ORDER, ComponentModel
 from .parsing.component import ParsedComponent
 from .parsing.property import ParsedProperty
-from .types import ExtraProperty, Geo, Link
+from .types import ExtraProperty, Geo, Link, StructuredData
 from .types.data_types import PropertySpec, _split_unescaped
 from .types.uri import StrictUri
 
@@ -55,8 +55,13 @@ class Location(ComponentModel):
     link: list[Link] = Field(default_factory=list)
     """Typed relationship links associated with the location (RFC 9253 Section 8.2)."""
 
+    structured_data: list[StructuredData] = Field(
+        alias="structured-data", default_factory=list
+    )
+    """Machine-readable structured data for the location (RFC 9073 Section 6.6)."""
+
     extras: list[ExtraProperty] = Field(default_factory=list)
-    """Additional properties such as `STRUCTURED-DATA`, `X-*`, or IANA extensions."""
+    """Additional properties such as `X-*` or IANA extensions."""
 
     @classmethod
     def _parse_property(

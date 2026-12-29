@@ -34,6 +34,7 @@ from .types import (
     Recur,
     RecurrenceId,
     RequestStatus,
+    StructuredData,
     Uri,
     RelatedTo,
 )
@@ -92,6 +93,11 @@ class Journal(ComponentModel):
         alias="styled-description", default_factory=list
     )
     """Rich-text descriptions replacing or supplementing `description` (RFC 9073 Section 6.5)."""
+
+    structured_data: list[StructuredData] = Field(
+        alias="structured-data", default_factory=list
+    )
+    """Machine-readable structured data for the journal entry (RFC 9073 Section 6.6)."""
     # Has an alias of 'start'
     dtstart: DateOrDateTime | None = Field(default=None)
     exdate: ExDateList = Field(default_factory=list)

@@ -16,6 +16,7 @@ from ical.types import (
     Conference,
     Image,
     Link,
+    StructuredData,
     StyledDescription,
 )
 from ical.types.data_types import get_field_type_info
@@ -159,6 +160,7 @@ def test_standard_param_tables_disjoint_and_cover_modeled_aliases() -> None:
         Conference,
         Image,
         Link,
+        StructuredData,
         StyledDescription,
     ):
         for field in model_cls.model_fields.values():

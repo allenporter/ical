@@ -28,7 +28,15 @@ from .component import (
 )
 from .location import Location
 from .parse_context import get_parse_context
-from .types import CalAddress, ExtraProperty, Link, Period, RequestStatus, Uri
+from .types import (
+    CalAddress,
+    ExtraProperty,
+    Link,
+    Period,
+    RequestStatus,
+    StructuredData,
+    Uri,
+)
 from .types.cal_address import validate_no_group_scheduling_params
 from .types.data_types import PropertySpec
 from .types.styled_description import StyledDescriptionList
@@ -110,6 +118,11 @@ class FreeBusy(ComponentModel):
         alias="styled-description", default_factory=list
     )
     """Rich-text descriptions for the free/busy entry (RFC 9073 Section 6.5)."""
+
+    structured_data: list[StructuredData] = Field(
+        alias="structured-data", default_factory=list
+    )
+    """Machine-readable structured data for the free/busy entry (RFC 9073 Section 6.6)."""
 
     # Unknown or unsupported properties
     extras: list[ExtraProperty] = Field(default_factory=list)

@@ -53,6 +53,7 @@ from .types import (
     Recur,
     RecurrenceId,
     RequestStatus,
+    StructuredData,
     Uri,
     RelatedTo,
 )
@@ -172,6 +173,11 @@ class Event(ComponentModel):
         alias="styled-description", default_factory=list
     )
     """Rich-text descriptions for the event (RFC 9073 Section 6.5)."""
+
+    structured_data: list[StructuredData] = Field(
+        alias="structured-data", default_factory=list
+    )
+    """Machine-readable structured data for the event (RFC 9073 Section 6.6)."""
 
     geo: Geo | None = None
     """Specifies a latitude and longitude global position for the event activity."""

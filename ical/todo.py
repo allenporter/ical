@@ -54,6 +54,7 @@ from .types import (
     Recur,
     RecurrenceId,
     RequestStatus,
+    StructuredData,
     Uri,
     RelatedTo,
 )
@@ -130,6 +131,11 @@ class Todo(ComponentModel):
         alias="styled-description", default_factory=list
     )
     """Rich-text descriptions for the to-do (RFC 9073 Section 6.5)."""
+
+    structured_data: list[StructuredData] = Field(
+        alias="structured-data", default_factory=list
+    )
+    """Machine-readable structured data for the to-do (RFC 9073 Section 6.6)."""
 
     # Has alias of 'start'
     dtstart: DateOrDateTime | None = None
