@@ -1,23 +1,9 @@
 {
   "id": "I-W-018",
-  "title": "RFC 5545 Separators, Multi-Value, Inline Binary, UTF-8, and Value Data Types",
+  "title": "RFC 5545 Multi-Value, Inline Binary, and Value Data Types",
   "scope": "WIRE",
   "authority": "RFC_5545",
   "citations": [
-    {
-      "doc": "rfc5545.txt",
-      "section": "Section 3.1.1",
-      "line_start": 608,
-      "line_end": 621,
-      "verbatim_quote": "Values in a\n   list of values MUST be separated by a COMMA character."
-    },
-    {
-      "doc": "rfc5545.txt",
-      "section": "Section 3.1.1",
-      "line_start": 634,
-      "line_end": 636,
-      "verbatim_quote": "Property parameters with values containing a COLON character, a\n   SEMICOLON character or a COMMA character MUST be placed in quoted\n   text."
-    },
     {
       "doc": "rfc5545.txt",
       "section": "Section 3.1.2",
@@ -31,13 +17,6 @@
       "line_start": 671,
       "line_end": 674,
       "verbatim_quote": "A property containing inline binary\n   content information MUST specify the \"ENCODING\" property parameter.\n   Binary content information placed external to the iCalendar object\n   MUST be referenced by a uniform resource identifier (URI)."
-    },
-    {
-      "doc": "rfc5545.txt",
-      "section": "Section 3.1.4",
-      "line_start": 699,
-      "line_end": 701,
-      "verbatim_quote": "There is not a property parameter to declare the charset used in a\n   property value.  The default charset for an iCalendar stream is UTF-8\n   as defined in [RFC3629]."
     },
     {
       "doc": "rfc5545.txt",
@@ -75,8 +54,8 @@
       "verbatim_quote": "Property values with this value type MUST follow the generic URI\n      syntax defined in [RFC3986].\n\n      When a property parameter value is a URI value type, the URI MUST\n      be specified as a quoted-string value."
     }
   ],
-  "statement": "iCalendar streams are valid UTF-8; URI-typed property parameters are quoted-strings with valid RFC 3986 URIs; inline binary content specifies both VALUE=BINARY and ENCODING=BASE64 with valid RFC 4648 BASE64 payload while external binary content uses a URI; multi-valued properties (CATEGORIES, RESOURCES) do not encode multiple language variants; and CAL-ADDRESS, URI, DURATION, and PERIOD (start < end or positive duration) values conform to RFC 5545 Section 3.3.",
-  "rationale": "RFC 5545 Sections 3.1.1-3.1.4 and 3.3 define the foundational wire encoding and lexical value-type rules shared across all iCalendar components; malformed inline binary parameters, unquoted URI parameters, or reversed periods break interoperability across parsers.",
+  "statement": "URI-typed property parameters are quoted-strings with valid RFC 3986 URIs; inline binary content specifies both VALUE=BINARY and ENCODING=BASE64 with valid RFC 4648 BASE64 payload while external binary content uses a URI; multi-valued properties (CATEGORIES, RESOURCES) do not encode multiple language variants; and CAL-ADDRESS, URI, DURATION, and PERIOD (start < end or positive duration) values conform to RFC 5545 Section 3.3.",
+  "rationale": "RFC 5545 Sections 3.1.2-3.1.3 and 3.3 define multi-value language, inline binary, and lexical value-type rules shared across iCalendar components; malformed inline binary parameters, unquoted URI parameters, or reversed periods break interoperability across parsers.",
   "check": "wire_rfc5545_value_types_and_separators",
   "applies_to_scenario_vectors": false,
   "positive_examples": [

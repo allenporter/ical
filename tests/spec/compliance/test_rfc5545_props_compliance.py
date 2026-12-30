@@ -1,16 +1,17 @@
-"""Live RFC 5545 compliance tests for `I-W-018`..`I-W-020` and `I-W-046`..`I-W-047`.
+"""Live RFC 5545 compliance tests for `I-W-018`..`I-W-020` and `I-W-046`..`I-W-048`.
 
 Exercises `ical` parsing and serialization (with `EncodeOptions(crlf=True)`)
 across `VCALENDAR`, `VEVENT`, `VTODO`, `VJOURNAL`, `VFREEBUSY`, `VALARM`, and
 `VTIMEZONE` for:
-- `I-W-018`: §3.1.1-§3.1.4 & §3.3 separators, multi-value, inline binary, UTF-8,
-  and value data types (`BINARY`, `CAL-ADDRESS`, `DURATION`, `PERIOD`, `URI`).
+- `I-W-018`: §3.1.2-§3.1.3 & §3.3 multi-value, inline binary, and value data
+  types (`BINARY`, `CAL-ADDRESS`, `DURATION`, `PERIOD`, `URI`).
 - `I-W-019`: §3.8.1 descriptive properties (`ATTACH`, `CATEGORIES`, `CLASS`,
   `COMMENT`, `DESCRIPTION`, `LOCATION`, `RESOURCES`, `SUMMARY`) and §3.8.4
   relationship properties (`ATTENDEE`, `CONTACT`, `ORGANIZER`, `URL`).
 - `I-W-020`: §3.8.8.3 `REQUEST-STATUS` (and RFC 5546 §3.6 cross-RFC status replies).
 - `I-W-046`: §3.8.1.6 `GEO` (semicolon-separated floats, bounds, placement, precision).
 - `I-W-047`: §3.3.14 `UTC-OFFSET` (sign, HH/MM/SS bounds, forbidding `-0000`/`-000000` and `second=60`).
+- `I-W-048`: §3.1.1 & §3.1.4 list/field/parameter separators, parameter quoting, and UTF-8.
 """
 
 from __future__ import annotations
@@ -19,8 +20,12 @@ import datetime
 
 import pytest
 
+from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.parsing.component import EncodeOptions
+from ical.types.cal_address import CalAddress
 
 from .builders import wrap_component
 from .conftest import IcsRoundtripFn, WireCheckFn
@@ -101,6 +106,155 @@ def test_rfc5545_freebusy_rejects_invalid_period(period_value: str) -> None:
         "VFREEBUSY",
         [f"FREEBUSY:{period_value}"],
         uid="fb-invalid-period",
+        dtstamp="20250501T080000Z",
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+# ---------------------------------------------------------------------------
+# I-W-048: RFC 5545 §3.1.1 & §3.1.4 Separators, Parameter Quoting, and UTF-8
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.spec_invariant("I-W-048")
+def test_rfc5545_separators_and_parameter_quoting_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 5545 §3.1.1: Comma lists, semicolon params, and quoted delimiter/UTF-8 params round-trip."""
+    ics_before = wrap_component(
+        "VEVENT",
+        [
+            "DTSTART:20250501T090000Z",
+            'SUMMARY;X-NOTE="a:b;c,d":Architecture Sync',
+            'DESCRIPTION;ALTREP="https://example.com/desc":Agenda details',
+            "CATEGORIES:WORK\\,INC,Bistro \u00fcber",
+            "RESOURCES:PROJECTOR,WHITEBOARD",
+            (
+                'ATTENDEE;RSVP=TRUE;ROLE=REQ-PARTICIPANT;CN="J\u00fcrgen, Lead; Team: Core";'
+                'MEMBER="mailto:team-a@example.com","mailto:team-b@example.com";'
+                'SENT-BY="mailto:boss@example.com":mailto:bob@example.com'
+            ),
+        ],
+        uid="sep-rt-1",
+        dtstamp="20250501T080000Z",
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    ev = cal.events[0]
+    assert ev.categories == ["WORK,INC", "Bistro \u00fcber"]
+    assert ev.resources == ["PROJECTOR", "WHITEBOARD"]
+    assert ev.attendees[0].common_name == "J\u00fcrgen, Lead; Team: Core"
+    assert ev.attendees[0].member == [
+        "mailto:team-a@example.com",
+        "mailto:team-b@example.com",
+    ]
+    assert ev.attendees[0].sent_by == "mailto:boss@example.com"
+    assert 'X-NOTE="a:b;c,d"' in ics_after
+    assert 'ALTREP="https://example.com/desc"' in ics_after
+
+    errors = wire_check("I-W-048", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-048")
+@pytest.mark.parametrize(
+    ("component", "base_lines", "attr"),
+    [
+        pytest.param("VEVENT", ["DTSTART:20250501T090000Z"], "events", id="vevent"),
+        pytest.param("VTODO", [], "todos", id="vtodo"),
+        pytest.param("VJOURNAL", [], "journal", id="vjournal"),
+    ],
+)
+def test_rfc5545_utf8_multibyte_and_folding_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+    component: str,
+    base_lines: list[str],
+    attr: str,
+) -> None:
+    """RFC 5545 §3.1.4: Multi-byte UTF-8 text survives 75-octet folding."""
+    summary = (
+        "Bistro \u00fcber \u4f1a\u8b70 \u0391\u03b8\u03ae\u03bd\u03b1 \U0001f4c5 "
+        + ("\u00fc" * 35)
+    )
+    ics_before = wrap_component(
+        component,
+        [*base_lines, f"SUMMARY:{summary}"],
+        uid=f"utf8-{component.lower()}",
+        dtstamp="20250501T080000Z",
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    assert getattr(cal, attr)[0].summary == summary
+    assert "CHARSET=" not in ics_after
+
+    errors = wire_check("I-W-048", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-048")
+def test_rfc5545_constructed_delimiter_params_are_quoted_on_wire(
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 5545 §3.1.1: Programmatically built delimiter-bearing parameters emit quoted strings."""
+    ev = Event(
+        uid="sep-constructed-1",
+        dtstamp=datetime.datetime(2025, 5, 1, 8, 0, tzinfo=datetime.UTC),
+        dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+        summary="Bistro \u00fcber \U0001f4c5",
+        categories=["WORK,INC", "ENGINEERING"],
+        attendees=[
+            CalAddress(
+                uri="mailto:bob@example.com",
+                common_name="Smith, Bob; Lead: Core",
+                sent_by="mailto:boss@example.com",
+                member=["mailto:a@example.com", "mailto:b@example.com"],
+            )
+        ],
+    )
+    ics_after = IcsCalendarStream.calendar_to_ics(
+        Calendar(events=[ev]),
+        options=EncodeOptions(crlf=True),
+    )
+    assert 'CN="Smith, Bob; Lead: Core"' in ics_after
+    assert 'SENT-BY="mailto:boss@example.com"' in ics_after
+
+    errors = wire_check("I-W-048", ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-048")
+@pytest.mark.parametrize(
+    "bad_line",
+    [
+        pytest.param(
+            "ATTENDEE;CN=Smith;Bob:mailto:bob@example.com",
+            id="unquoted-semicolon",
+        ),
+        pytest.param(
+            'ATTENDEE;CN="Smith, Bob:mailto:bob@example.com',
+            id="unclosed-quote",
+        ),
+        pytest.param(
+            "ATTENDEE;CN=Smith,Bob:mailto:bob@example.com",
+            id="unquoted-comma-cn",
+        ),
+        pytest.param(
+            "SUMMARY;LANGUAGE=en,fr:Hello",
+            id="unquoted-comma-language",
+        ),
+        pytest.param(
+            'ATTENDEE;CN=Bob "The" Smith:mailto:bob@example.com',
+            id="dquote-inside-param",
+        ),
+    ],
+)
+def test_rfc5545_separators_rejects_malformed_parameter_quoting(bad_line: str) -> None:
+    """RFC 5545 §3.1.1: Reject unquoted parameter delimiters and malformed quotes."""
+    ics = wrap_component(
+        "VEVENT",
+        ["DTSTART:20250501T090000Z", bad_line],
+        uid="sep-bad-param",
         dtstamp="20250501T080000Z",
     )
     with pytest.raises(CalendarParseError):

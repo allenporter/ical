@@ -1,0 +1,89 @@
+{
+  "id": "I-W-048",
+  "title": "RFC 5545 List/Field/Parameter Separators, Parameter Quoting, and UTF-8 Charset",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.1.1",
+      "line_start": 608,
+      "line_end": 613,
+      "verbatim_quote": "Values in a\n   list of values MUST be separated by a COMMA character.  There is no\n   significance to the order of values in a list.  For those parameter\n   values (such as those that specify URI values) that are specified in\n   quoted-strings, the individual quoted-strings are separated by a\n   COMMA character."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.1.1",
+      "line_start": 619,
+      "line_end": 621,
+      "verbatim_quote": "Some properties allow a list of parameters.  Each property parameter\n   in a list of property parameters MUST be separated by a SEMICOLON\n   character."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.1.1",
+      "line_start": 634,
+      "line_end": 636,
+      "verbatim_quote": "Property parameters with values containing a COLON character, a\n   SEMICOLON character or a COMMA character MUST be placed in quoted\n   text."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.1.4",
+      "line_start": 699,
+      "line_end": 701,
+      "verbatim_quote": "There is not a property parameter to declare the charset used in a\n   property value.  The default charset for an iCalendar stream is UTF-8\n   as defined in [RFC3629]."
+    }
+  ],
+  "statement": "iCalendar streams are valid UTF-8, property parameter lists use SEMICOLON separators, multi-value lists (including quoted parameter value lists) use COMMA separators, parameter values containing COLON, SEMICOLON, or COMMA are quoted-strings, and list items, quoted delimiter-bearing parameter values, and UTF-8 values are preserved on round-trip.",
+  "rationale": "RFC 5545 Sections 3.1.1 and 3.1.4 establish the core content-line delimiter, parameter quoting, and UTF-8 character encoding rules required for interoperable parsing and serialization.",
+  "check": "wire_rfc5545_separators_and_utf8",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "separators_quoted_params_and_utf8_roundtrip",
+      "description": "Comma list with escaped comma and UTF-8 items, semicolon-separated params, quoted delimiter-bearing CN/ALTREP/MEMBER/X-* params, and multi-byte UTF-8 round-trip cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:sep-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nSUMMARY;X-NOTE=\"a:b;c,d\":Bistro \u00fcber \u4f1a\u8b70 📅\r\nDESCRIPTION;ALTREP=\"https://example.com/desc\":Body\r\nCATEGORIES:WORK\\,INC,Bistro \u00fcber\r\nRESOURCES:PROJECTOR,WHITEBOARD\r\nATTENDEE;RSVP=TRUE;ROLE=REQ-PARTICIPANT;CN=\"Smith, Bob; Lead: Core\";MEMBER=\"mailto:team-a@example.com\",\"mailto:team-b@example.com\":mailto:bob@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:sep-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nSUMMARY;X-NOTE=\"a:b;c,d\":Bistro \u00fcber \u4f1a\u8b70 📅\r\nDESCRIPTION;ALTREP=\"https://example.com/desc\":Body\r\nCATEGORIES:WORK\\,INC\r\nCATEGORIES:Bistro \u00fcber\r\nRESOURCES:PROJECTOR\r\nRESOURCES:WHITEBOARD\r\nATTENDEE;CN=\"Smith, Bob; Lead: Core\";MEMBER=\"mailto:team-a@example.com\",\"mailto:team-b@example.com\";ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:bob@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "folded_multibyte_utf8_roundtrip",
+      "description": "Long UTF-8 SUMMARY folded across lines unfolds back to the exact original UTF-8 text.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:sep-utf8-fold\r\nDTSTAMP:20250501T080000Z\r\nSUMMARY:M\u00fcnchen \u6771\u4eac \u0391\u03b8\u03ae\u03bd\u03b1 🌍\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:sep-utf8-fold\r\nDTSTAMP:20250501T080000Z\r\nSUMMARY:M\u00fcnchen \u6771\u4eac \r\n \u0391\u03b8\u03ae\u03bd\u03b1 🌍\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "unquoted_uri_param_with_colon",
+      "description": "ALTREP parameter contains ':' without enclosing double quotes.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:sep-bad-colon\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDESCRIPTION;ALTREP=https://example.com/desc:Body\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unquoted_semicolon_in_param",
+      "description": "CN parameter contains an unquoted semicolon breaking parameter parsing.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:sep-bad-semi\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=Smith;Bob:mailto:bob@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unquoted_comma_in_single_value_cn",
+      "description": "CN parameter contains an unquoted comma splitting it into two values.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:sep-bad-comma\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=Smith,Bob:mailto:bob@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "escaped_comma_category_corrupted_on_roundtrip",
+      "description": "CATEGORIES item containing an escaped comma is split into separate items on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:sep-cat-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nCATEGORIES:WORK\\,INC,ENGINEERING\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:sep-cat-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nCATEGORIES:WORK,INC,ENGINEERING\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "quoted_delimiter_param_corrupted_on_roundtrip",
+      "description": "Quoted CN parameter containing comma and colon is lost or altered on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:sep-param-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=\"Smith, Bob: Lead\":mailto:bob@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:sep-param-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;CN=\"Smith\":mailto:bob@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "utf8_text_corrupted_on_roundtrip",
+      "description": "Non-ASCII UTF-8 SUMMARY is corrupted during round-trip serialization.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:sep-utf8-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nSUMMARY:Bistro \u00fcber \u4f1a\u8b70 📅\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:sep-utf8-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nSUMMARY:Bistro uber ?? ?\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
