@@ -262,7 +262,6 @@ def test_rfc7529_plain_gregorian_boundary_and_overrides_control(
                 datetime.date(2017, 9, 6),
             ],
             id="rfc7529-4.3.2-ethiopic-month-13",
-            marks=pytest.mark.xfail(strict=True, reason=_XFAIL_REASON),
         ),
         pytest.param(
             "golden-hebrew",

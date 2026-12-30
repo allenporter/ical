@@ -13,6 +13,7 @@ from ical.calendar import Calendar
 from ical.event import Event
 from ical.rrule import MonthValue, RuleIterable
 from ical.rrule.rscale import (
+    EthiopicCalendar,
     GregorianCalendar,
     HebrewCalendar,
     IslamicTabularCalendar,
@@ -204,6 +205,8 @@ def test_hebrew_days_in_missing_month() -> None:
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
+        ("ETHIOPIC", EthiopicCalendar),
+        ("ethiopic", EthiopicCalendar),
         ("GREGORIAN", GregorianCalendar),
         ("gregory", GregorianCalendar),
         ("Hebrew", HebrewCalendar),
@@ -212,6 +215,8 @@ def test_hebrew_days_in_missing_month() -> None:
         ("ISLAMIC-TBLA", IslamicTabularCalendar),
     ],
     ids=[
+        "ethiopic",
+        "ethiopic-lower",
         "gregorian",
         "gregory-alias",
         "hebrew-mixed-case",
@@ -325,6 +330,139 @@ def test_islamic_months_out_of_range(year: int) -> None:
     """Years outside the Gregorian date range raise CalendarRangeError."""
     with pytest.raises(CalendarRangeError):
         _CIVIL.months(year)
+
+
+_ETHIOPIC = _builtin("ETHIOPIC")
+
+
+@pytest.mark.parametrize("day", _SAMPLE_DATES, ids=str)
+def test_ethiopic_roundtrip(day: datetime.date) -> None:
+    """Ethiopic dates round-trip back to the exact Gregorian date."""
+    value = _ETHIOPIC.to_calendar(day)
+    assert _ETHIOPIC.from_calendar(value) == day
+
+
+@pytest.mark.parametrize(
+    ("gregorian", "expected"),
+    [
+        (datetime.date(8, 8, 27), CalendarDate(1, MonthValue(1), 1)),
+        (datetime.date(2013, 9, 6), CalendarDate(2005, MonthValue(13), 1)),
+        (datetime.date(2015, 9, 11), CalendarDate(2007, MonthValue(13), 6)),
+        (datetime.date(2015, 9, 12), CalendarDate(2008, MonthValue(1), 1)),
+        (datetime.date(2016, 9, 11), CalendarDate(2009, MonthValue(1), 1)),
+    ],
+    ids=[
+        "epoch",
+        "rfc7529-start",
+        "leap-pagume-6",
+        "after-leap-new-year",
+        "common-new-year",
+    ],
+)
+def test_ethiopic_known_dates(gregorian: datetime.date, expected: CalendarDate) -> None:
+    """Known Ethiopic dates match their exact Gregorian equivalents."""
+    assert _ETHIOPIC.to_calendar(gregorian) == expected
+    assert _ETHIOPIC.from_calendar(expected) == gregorian
+
+
+@pytest.mark.parametrize(
+    ("year", "lengths"),
+    [
+        (2006, [30] * 12 + [5]),
+        (2007, [30] * 12 + [6]),
+    ],
+    ids=["common", "leap"],
+)
+def test_ethiopic_month_lengths(year: int, lengths: list[int]) -> None:
+    """Months 1-12 have 30 days and Pagume (month 13) has 5 or 6 days."""
+    assert [
+        _ETHIOPIC.days_in_month(year, month) for month in _ETHIOPIC.months(year)
+    ] == lengths
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        CalendarDate(2006, MonthValue(13), 6),
+        CalendarDate(2007, MonthValue(13), 7),
+        CalendarDate(2007, MonthValue(1), 31),
+        CalendarDate(2007, MonthValue(1, leap=True), 1),
+        CalendarDate(2007, MonthValue(14), 1),
+    ],
+    ids=[
+        "day-6-of-common-pagume",
+        "day-7-of-leap-pagume",
+        "day-31",
+        "leap-month",
+        "month-past-year-end",
+    ],
+)
+def test_ethiopic_missing_date(value: CalendarDate) -> None:
+    """Dates that don't exist in the Ethiopic calendar convert to None."""
+    assert _ETHIOPIC.from_calendar(value) is None
+
+
+def test_ethiopic_days_in_missing_month() -> None:
+    """A month that is not in the Ethiopic year raises ValueError."""
+    with pytest.raises(ValueError):
+        _ETHIOPIC.days_in_month(2007, MonthValue(14))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        CalendarDate(10000, MonthValue(1), 1),
+        CalendarDate(9992, MonthValue(13), 1),
+        CalendarDate(-2000, MonthValue(1), 1),
+    ],
+    ids=["after", "last-month-past-date-max", "before"],
+)
+def test_ethiopic_out_of_range(value: CalendarDate) -> None:
+    """Ethiopic dates outside the Gregorian date range raise CalendarRangeError."""
+    with pytest.raises(CalendarRangeError):
+        _ETHIOPIC.from_calendar(value)
+
+
+@pytest.mark.parametrize("year", [-2000, 10000], ids=["before", "after"])
+def test_ethiopic_months_out_of_range(year: int) -> None:
+    """Ethiopic years outside the Gregorian date range raise CalendarRangeError."""
+    with pytest.raises(CalendarRangeError):
+        _ETHIOPIC.months(year)
+
+
+@pytest.mark.parametrize(
+    ("rrule", "expected"),
+    [
+        (
+            "RSCALE=ETHIOPIC;FREQ=YEARLY;BYMONTH=13;BYMONTHDAY=6;SKIP=OMIT;COUNT=2",
+            [datetime.date(2015, 9, 11), datetime.date(2019, 9, 11)],
+        ),
+        (
+            "RSCALE=ETHIOPIC;FREQ=YEARLY;BYMONTH=13;BYMONTHDAY=6;SKIP=BACKWARD;COUNT=3",
+            [
+                datetime.date(2015, 9, 11),
+                datetime.date(2016, 9, 10),
+                datetime.date(2017, 9, 10),
+            ],
+        ),
+        (
+            "RSCALE=ETHIOPIC;FREQ=YEARLY;BYMONTH=13;BYMONTHDAY=6;SKIP=FORWARD;COUNT=3",
+            [
+                datetime.date(2015, 9, 11),
+                datetime.date(2016, 9, 11),
+                datetime.date(2017, 9, 11),
+            ],
+        ),
+    ],
+    ids=["pagume-6-omit", "pagume-6-backward", "pagume-6-forward"],
+)
+def test_ethiopic_pagume_skip_modes(rrule: str, expected: list[datetime.date]) -> None:
+    """SKIP=OMIT/BACKWARD/FORWARD resolve Ethiopic leap day Pagume 6 across common years."""
+    event = Event(
+        dtstart=datetime.date(2015, 9, 11),
+        rrule=Recur.from_rrule(rrule),
+    )
+    assert [ev.start for ev in Calendar(events=[event]).timeline] == expected
 
 
 def iter_occurrences(
