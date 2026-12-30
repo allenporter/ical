@@ -1,11 +1,11 @@
-"""Clean-room RFC 5545 wire-format invariant predicates (`I-W-018`..`I-W-020`, `I-W-046`).
+"""Clean-room RFC 5545 wire-format invariant predicates (`I-W-018`..`I-W-020`, `I-W-046`..`I-W-047`).
 
 Covers RFC 5545 §3.1.1-§3.1.4 & §3.3 (separators, multi-value, inline binary,
-UTF-8, and value data types), §3.8.1 & §3.8.4 (descriptive and relationship
-component properties), §3.8.1.6 (`GEO`), and §3.8.8.3 (`REQUEST-STATUS`). All
-predicates operate exclusively on raw ICS strings via the standalone ABNF
-grammar oracle in `checks/abnf.py` (zero imports from the implementation
-package).
+UTF-8, and value data types), §3.3.14 (`UTC-OFFSET`), §3.8.1 & §3.8.4
+(descriptive and relationship component properties), §3.8.1.6 (`GEO`), and
+§3.8.8.3 (`REQUEST-STATUS`). All predicates operate exclusively on raw ICS
+strings via the standalone ABNF grammar oracle in `checks/abnf.py` (zero imports
+from the implementation package).
 """
 
 from __future__ import annotations
@@ -83,6 +83,7 @@ _ORGANIZER_SINGLE_VALUE_PARAMS = ("CN", "DIR", "SENT-BY", "LANGUAGE")
 _REQUEST_STATUS_COMPONENTS = frozenset({"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"})
 _GEO_COMPONENTS = frozenset({"VEVENT", "VTODO"})
 _GEO_PRECISION_TOLERANCE = 1e-6
+_UTC_OFFSET_PROPS = frozenset({"tzoffsetfrom", "tzoffsetto"})
 _ROUNDTRIP_TRACKED_PROPS = frozenset(
     {"attach", "class", "url", "organizer", "attendee", "contact"}
 )
@@ -299,17 +300,59 @@ def _check_period_list(prop: AbnfProperty, prop_path: str) -> list[str]:
     return errors
 
 
-def _check_utc_offset(prop: AbnfProperty, prop_path: str) -> list[str]:
-    """Check RFC 5545 §3.3.14 UTC-OFFSET syntax and forbidden -0000/-000000."""
-    raw = prop.value
+def _parse_utc_offset(raw: str) -> int:
+    """Parse an RFC 5545 §3.3.14 UTC-OFFSET into signed seconds, raising `ValueError` if invalid."""
     if raw in {"-0000", "-000000"}:
-        return [f"{prop_path}: UTC-OFFSET value {raw!r} is forbidden by RFC 5545"]
-    if not _UTC_OFFSET_RE.fullmatch(raw):
-        return [
-            f"{prop_path}: invalid UTC-OFFSET {raw!r} "
-            f"(must be +/-HHMM[SS] with seconds < 60)"
-        ]
-    return []
+        raise ValueError(f"UTC-OFFSET value {raw!r} is forbidden by RFC 5545")
+    match = _UTC_OFFSET_RE.fullmatch(raw)
+    if match is None:
+        raise ValueError(
+            f"invalid UTC-OFFSET {raw!r} (must be +/-HHMM[SS] with seconds < 60)"
+        )
+    sign = -1 if match.group(1) == "-" else 1
+    hours = int(match.group(2))
+    minutes = int(match.group(3))
+    seconds = int(match.group(4) or 0)
+    return sign * (hours * 3600 + minutes * 60 + seconds)
+
+
+def wire_rfc5545_utc_offset(pair: WirePair) -> list[str]:
+    """I-W-047: RFC 5545 §3.3.14 UTC-OFFSET sign, bounds, forbidden -0000, and round-trip."""
+    tree = parse_component_tree(pair.ics_after)
+    errors: list[str] = list(tree.errors)
+    after_counts: Counter[tuple[str, str, int]] = Counter()
+
+    for node, _ in iter_component_nodes(tree.roots):
+        for prop in node.props:
+            if prop.name not in _UTC_OFFSET_PROPS:
+                continue
+            try:
+                offset_secs = _parse_utc_offset(prop.value)
+            except ValueError as err:
+                errors.append(f"{node.path}/{prop.name}: {err}")
+            else:
+                after_counts[(node.path, prop.name, offset_secs)] += 1
+
+    if pair.ics_before is not None:
+        before_tree = parse_component_tree(pair.ics_before)
+        errors.extend(before_tree.errors)
+        before_counts: Counter[tuple[str, str, int]] = Counter()
+        for node, _ in iter_component_nodes(before_tree.roots):
+            for prop in node.props:
+                if prop.name not in _UTC_OFFSET_PROPS:
+                    continue
+                try:
+                    offset_secs = _parse_utc_offset(prop.value)
+                except ValueError:
+                    continue
+                before_counts[(node.path, prop.name, offset_secs)] += 1
+        for (path, pname, secs), missing in (before_counts - after_counts).items():
+            errors.append(
+                f"{path}/{pname}: lost or altered {missing}x {pname.upper()} "
+                f"(expected {secs}s) on round-trip"
+            )
+
+    return errors
 
 
 def wire_rfc5545_value_types_and_separators(pair: WirePair) -> list[str]:
@@ -384,10 +427,6 @@ def wire_rfc5545_value_types_and_separators(pair: WirePair) -> list[str]:
                 prop.name == "rdate" and val_upper == "PERIOD"
             ):
                 errors.extend(_check_period_list(prop, prop_path))
-
-            # UTC-OFFSET property values.
-            if prop.name in {"tzoffsetfrom", "tzoffsetto"}:
-                errors.extend(_check_utc_offset(prop, prop_path))
 
             # Multi-value language rule (§3.1.2): CATEGORIES/RESOURCES MUST NOT
             # encode multiple language variants of the same property.
@@ -844,6 +883,7 @@ def wire_rfc5545_request_status(pair: WirePair) -> list[str]:
 
 RFC5545_PROPS_CHECKS: dict[str, Callable[[WirePair], list[str]]] = {
     "wire_rfc5545_value_types_and_separators": wire_rfc5545_value_types_and_separators,
+    "wire_rfc5545_utc_offset": wire_rfc5545_utc_offset,
     "wire_rfc5545_descriptive_and_relationship_props": wire_rfc5545_descriptive_and_relationship_props,
     "wire_rfc5545_geo": wire_rfc5545_geo,
     "wire_rfc5545_request_status": wire_rfc5545_request_status,
