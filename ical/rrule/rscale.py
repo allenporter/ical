@@ -232,6 +232,57 @@ class IslamicTabularCalendar:
         return 30 if month.month % 2 == 1 else 29
 
 
+# Ethiopic calendar arithmetic from Dershowitz and Reingold, "Calendrical
+# Calculations". Year 1 begins on 29 August 8 CE (Julian), which is
+# 27 August 8 CE in the proleptic Gregorian calendar.
+_ETHIOPIC_EPOCH = datetime.date(8, 8, 27).toordinal()
+_ETHIOPIC_MONTHS = tuple(MonthValue(month) for month in range(1, 14))
+
+
+class EthiopicCalendar:
+    """The arithmetic Ethiopic calendar (twelve 30-day months plus Pagume)."""
+
+    def _year_start(self, year: int) -> int:
+        """Return the fixed day number of 1 Meskerem of a year."""
+        start = _ETHIOPIC_EPOCH + 365 * (year - 1) + year // 4
+        if not 1 <= start <= datetime.date.max.toordinal():
+            raise CalendarRangeError(f"Ethiopic year {year} is out of range")
+        return start
+
+    def to_calendar(self, day: datetime.date) -> CalendarDate:
+        """Return the Ethiopic date for a Gregorian date."""
+        fixed = day.toordinal()
+        year = (4 * (fixed - _ETHIOPIC_EPOCH) + 1463) // 1461
+        remaining = fixed - self._year_start(year)
+        month, day_offset = divmod(remaining, 30)
+        return CalendarDate(year, MonthValue(month + 1), day_offset + 1)
+
+    def from_calendar(self, value: CalendarDate) -> datetime.date | None:
+        """Return the Gregorian date, or None if the date does not exist."""
+        month = value.month
+        if month.leap or not 1 <= month.month <= 13:
+            return None
+        if not 1 <= value.day <= self.days_in_month(value.year, month):
+            return None
+        fixed = self._year_start(value.year) + 30 * (month.month - 1) + value.day - 1
+        if not 1 <= fixed <= datetime.date.max.toordinal():
+            raise CalendarRangeError(f"{value} is out of range")
+        return datetime.date.fromordinal(fixed)
+
+    def months(self, year: int) -> Sequence[MonthValue]:
+        """Return the thirteen months of a year."""
+        self._year_start(year)
+        return _ETHIOPIC_MONTHS
+
+    def days_in_month(self, year: int, month: MonthValue) -> int:
+        """Return the number of days in a month of a year."""
+        if month.leap or not 1 <= month.month <= 13:
+            raise ValueError(f"Month {month} is not in year {year}")
+        if month.month == 13:
+            return 6 if year % 4 == 3 else 5
+        return 30
+
+
 # The built-in systems and aliases are fixed: nothing adds to or replaces them,
 # so every timeline sees the same systems and recurrence caches stay valid.
 
@@ -239,6 +290,7 @@ class IslamicTabularCalendar:
 _ALIASES = {"GREGORY": "GREGORIAN", "ISLAMICC": "ISLAMIC-CIVIL"}
 
 _SYSTEMS: dict[str, CalendarSystem] = {
+    "ETHIOPIC": EthiopicCalendar(),
     "GREGORIAN": GregorianCalendar(),
     "HEBREW": HebrewCalendar(),
     # The epochs are 16 July 622 (civil) and 15 July 622 (astronomical) in the

@@ -37,7 +37,7 @@ sections:
         status: partial
         maturity: basic
         issue: "#988"
-        details: Native ical.rrule engine converts DTSTART into built-in GREGORIAN, HEBREW, ISLAMIC-CIVIL, and ISLAMIC-TBLA calendars and converts expanded occurrences back to Gregorian while keeping wire properties in Gregorian. Other CLDR calendars (e.g., CHINESE and ETHIOPIC, xfailed under I-W-023), custom calendar registration (#1076), and BYYEARDAY/BYWEEKNO/sub-daily BY* parts under non-Gregorian RSCALE are not yet supported.
+        details: Native ical.rrule engine converts DTSTART into built-in ETHIOPIC, GREGORIAN, HEBREW, ISLAMIC-CIVIL, and ISLAMIC-TBLA calendars and converts expanded occurrences back to Gregorian while keeping wire properties in Gregorian. Other CLDR calendars (e.g., CHINESE, xfailed under I-W-023), custom calendar registration (#1076), and BYYEARDAY/BYWEEKNO/sub-daily BY* parts under non-Gregorian RSCALE are not yet supported.
         invariants:
           - I-W-023
 
@@ -49,7 +49,7 @@ sections:
         status: partial
         maturity: basic
         issue: "#988"
-        details: SKIP=OMIT, SKIP=BACKWARD, and SKIP=FORWARD invalid-month and invalid-day resolution are implemented in ical.rrule.engine for built-in GREGORIAN, HEBREW, ISLAMIC-CIVIL, and ISLAMIC-TBLA calendars and verified by passing I-W-023 golden vectors; unsupported CLDR calendars (CHINESE, ETHIOPIC) remain xfailed under I-W-023.
+        details: SKIP=OMIT, SKIP=BACKWARD, and SKIP=FORWARD invalid-month and invalid-day resolution are implemented in ical.rrule.engine for built-in ETHIOPIC, GREGORIAN, HEBREW, ISLAMIC-CIVIL, and ISLAMIC-TBLA calendars and verified by passing I-W-023 golden vectors; unsupported CLDR calendars (e.g., CHINESE) remain xfailed under I-W-023.
         invariants:
           - I-W-023
       - id: REQ-7529-4.1-2
