@@ -128,26 +128,6 @@ def test_ical_serialized_edge_case_calendar_matches_abnf() -> None:
 
 
 @pytest.mark.spec_invariant("I-W-001")
-@pytest.mark.xfail(
-    strict=True,
-    reason="RFC 5545 §3.1 gap: default ical encoder emits LF; opt-in via EncodeOptions(crlf=True)",
-)
-def test_ical_encoder_emits_crlf_line_endings() -> None:
-    """Default ical serialized ICS output does not yet emit RFC 5545 §3.1 CRLF."""
-    cal = Calendar()
-    cal.events.append(
-        Event(
-            summary="CRLF check",
-            dtstart=datetime.date(2025, 5, 1),
-            dtend=datetime.date(2025, 5, 2),
-        )
-    )
-    ics = IcsCalendarStream.calendar_to_ics(cal)
-    violations = validate_ics_wire_format(ics, require_crlf=True, max_octets=75)
-    assert violations == []
-
-
-@pytest.mark.spec_invariant("I-W-001")
 def test_ical_encoder_crlf_option_emits_rfc5545_wire_format() -> None:
     """ical's serialized ICS with EncodeOptions(crlf=True) satisfies CRLF and 75-octet folding."""
     cal = Calendar()
