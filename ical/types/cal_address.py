@@ -93,6 +93,18 @@ class CalAddress(PropertyModel):
 
     language: str | None = Field(alias="LANGUAGE", default=None)
 
+    email: str | None = Field(alias="EMAIL", default=None)
+    """An email address to identify or contact the calendar user, which may differ from `uri` (RFC 7986 Section 6.2)."""
+
+    schedule_agent: str | None = Field(alias="SCHEDULE-AGENT", default=None)
+    """Who delivers scheduling messages to the calendar user: `SERVER` (the default when absent), `CLIENT`, or `NONE` (RFC 6638 Section 7.1)."""
+
+    schedule_force_send: str | None = Field(alias="SCHEDULE-FORCE-SEND", default=None)
+    """Asks the server to send a `REQUEST` or `REPLY` it would otherwise skip (RFC 6638 Section 7.2)."""
+
+    schedule_status: str | None = Field(alias="SCHEDULE-STATUS", default=None)
+    """Comma-separated status codes of the last scheduling message (RFC 6638 Section 7.3)."""
+
     order: OrderParam | None = Field(alias="ORDER", default=None)
     """Optional relative display order (`>= 1`, RFC 9073 Section 5.1)."""
 
