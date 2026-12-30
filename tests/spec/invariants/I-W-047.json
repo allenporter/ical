@@ -1,0 +1,108 @@
+{
+  "id": "I-W-047",
+  "title": "RFC 5545 UTC-OFFSET Sign, Bounds, Forbidden Negative Zero, and Round-Trip",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.14",
+      "line_start": 2783,
+      "line_end": 2785,
+      "verbatim_quote": "utc-offset = time-numzone\n\n       time-numzone = (\"+\" / \"-\") time-hour time-minute [time-second]"
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.14",
+      "line_start": 2787,
+      "line_end": 2789,
+      "verbatim_quote": "The PLUS SIGN character MUST be specified for positive\n      UTC offsets (i.e., ahead of UTC).  The HYPHEN-MINUS character MUST\n      be specified for negative UTC offsets (i.e., behind of UTC)."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.3.14",
+      "line_start": 2800,
+      "line_end": 2801,
+      "verbatim_quote": "value of \"-0000\" and \"-000000\" are not allowed.  The time-second,\n      if present, MUST NOT be 60; if absent, it defaults to zero."
+    }
+  ],
+  "statement": "Every UTC-OFFSET value (TZOFFSETFROM, TZOFFSETTO, or VALUE=UTC-OFFSET) MUST begin with '+' or '-', specify valid time-hour (00-23), time-minute (00-59), and optional time-second (00-59, never 60), MUST NOT be '-0000' or '-000000', and MUST preserve its exact signed offset in seconds on round-trip.",
+  "rationale": "RFC 5545 Section 3.3.14 defines UTC-OFFSET with mandatory leading sign, strict HH/MM/SS ranges excluding leap second 60, and an explicit ban on negative zero offsets.",
+  "check": "wire_rfc5545_utc_offset",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "standard_and_daylight_offsets_roundtrip",
+      "description": "VTIMEZONE with STANDARD and DAYLIGHT observances preserves negative and positive HHMM offsets.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/New_York\r\nBEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:19700308T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/New_York\r\nBEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:19700308T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "zero_seconds_normalization_and_extreme_bounds",
+      "description": "UTC+000000 normalizes cleanly to +0000 while HHMMSS offsets (+053030, +235959, -235959) round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Extreme\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+000000\r\nTZOFFSETTO:+053030\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:19700601T000000\r\nTZOFFSETFROM:+235959\r\nTZOFFSETTO:-235959\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Extreme\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+053030\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:19700601T000000\r\nTZOFFSETFROM:+235959\r\nTZOFFSETTO:-235959\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "subminute_positive_and_negative_offsets",
+      "description": "Non-zero sub-minute offsets (+000059 and -000059) are valid and round-trip cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Subminute\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+000059\r\nTZOFFSETTO:-000059\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Subminute\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+000059\r\nTZOFFSETTO:-000059\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "utc_offset_forbidden_negative_zero_4digit",
+      "description": "TZOFFSETTO uses -0000 which is explicitly forbidden by RFC 5545 Section 3.3.14.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Bad\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:-0000\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "utc_offset_forbidden_negative_zero_6digit",
+      "description": "TZOFFSETTO uses -000000 which is explicitly forbidden by RFC 5545 Section 3.3.14.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Bad6\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:-000000\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "utc_offset_missing_sign",
+      "description": "TZOFFSETFROM omits mandatory '+' or '-' sign.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/NoSign\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:0500\r\nTZOFFSETTO:+0500\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "utc_offset_hour_24",
+      "description": "TZOFFSETTO specifies hour 24 outside 00-23.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/BadHour\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+2400\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "utc_offset_minute_60",
+      "description": "TZOFFSETTO specifies minute 60 outside 00-59.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/BadMin\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0560\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "utc_offset_second_60",
+      "description": "TZOFFSETTO specifies second 60, explicitly forbidden by RFC 5545 Section 3.3.14.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/BadSec\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+053060\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "utc_offset_malformed_colon",
+      "description": "TZOFFSETTO includes an ISO-style colon separator not permitted in RFC 5545 UTC-OFFSET.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Colon\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+05:30\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "utc_offset_dropped_on_roundtrip",
+      "description": "TZOFFSETTO present in input ICS is dropped during round-trip serialization.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Drop\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Drop\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "utc_offset_sign_flipped_on_roundtrip",
+      "description": "TZOFFSETTO flips sign from -0500 to +0500 on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Flip\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Flip\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0500\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "utc_offset_seconds_dropped_on_roundtrip",
+      "description": "TZOFFSETTO drops non-zero seconds (+053030 -> +0530) on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/SecDrop\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+053030\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/SecDrop\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0530\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

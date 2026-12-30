@@ -247,10 +247,9 @@ sections:
       - id: REQ-5545-3.3.14-1
         summary: Parse and serialize UTC-OFFSET values requiring an explicit sign, valid bounds, and rejecting -0000/-000000.
         status: implemented
-        maturity: basic
-        details: Sign, bounds, and forbidden -0000/-000000 rules are enforced and verified by I-W-018; awaiting split of umbrella invariant I-W-018 before production_grade promotion.
+        maturity: production_grade
         invariants:
-          - I-W-018
+          - I-W-047
 
   - id: "3.3.5"
     title: Date-Time

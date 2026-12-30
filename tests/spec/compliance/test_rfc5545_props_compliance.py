@@ -1,19 +1,21 @@
-"""Live RFC 5545 compliance tests for `I-W-018`..`I-W-020` and `I-W-046`.
+"""Live RFC 5545 compliance tests for `I-W-018`..`I-W-020` and `I-W-046`..`I-W-047`.
 
 Exercises `ical` parsing and serialization (with `EncodeOptions(crlf=True)`)
 across `VCALENDAR`, `VEVENT`, `VTODO`, `VJOURNAL`, `VFREEBUSY`, `VALARM`, and
 `VTIMEZONE` for:
 - `I-W-018`: §3.1.1-§3.1.4 & §3.3 separators, multi-value, inline binary, UTF-8,
-  and value data types (`BINARY`, `CAL-ADDRESS`, `DURATION`, `PERIOD`, `URI`,
-  `UTC-OFFSET`).
+  and value data types (`BINARY`, `CAL-ADDRESS`, `DURATION`, `PERIOD`, `URI`).
 - `I-W-019`: §3.8.1 descriptive properties (`ATTACH`, `CATEGORIES`, `CLASS`,
   `COMMENT`, `DESCRIPTION`, `LOCATION`, `RESOURCES`, `SUMMARY`) and §3.8.4
   relationship properties (`ATTENDEE`, `CONTACT`, `ORGANIZER`, `URL`).
 - `I-W-020`: §3.8.8.3 `REQUEST-STATUS` (and RFC 5546 §3.6 cross-RFC status replies).
 - `I-W-046`: §3.8.1.6 `GEO` (semicolon-separated floats, bounds, placement, precision).
+- `I-W-047`: §3.3.14 `UTC-OFFSET` (sign, HH/MM/SS bounds, forbidding `-0000`/`-000000` and `second=60`).
 """
 
 from __future__ import annotations
+
+import datetime
 
 import pytest
 
@@ -105,19 +107,154 @@ def test_rfc5545_freebusy_rejects_invalid_period(period_value: str) -> None:
         IcsCalendarStream.calendar_from_ics(ics)
 
 
-@pytest.mark.spec_invariant("I-W-018")
+# ---------------------------------------------------------------------------
+# I-W-047: RFC 5545 §3.3.14 UTC-OFFSET
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.spec_invariant("I-W-047")
+def test_rfc5545_utc_offset_roundtrip_standard_and_daylight(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 5545 §3.3.14: STANDARD and DAYLIGHT TZOFFSETFROM/TZOFFSETTO round-trip cleanly."""
+    ics_before = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Spec//EN\r\n"
+        "BEGIN:VTIMEZONE\r\n"
+        "TZID:America/New_York\r\n"
+        "BEGIN:STANDARD\r\n"
+        "DTSTART:19701101T020000\r\n"
+        "TZOFFSETFROM:-0400\r\n"
+        "TZOFFSETTO:-0500\r\n"
+        "END:STANDARD\r\n"
+        "BEGIN:DAYLIGHT\r\n"
+        "DTSTART:19700308T020000\r\n"
+        "TZOFFSETFROM:-0500\r\n"
+        "TZOFFSETTO:-0400\r\n"
+        "END:DAYLIGHT\r\n"
+        "END:VTIMEZONE\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    tz = cal.timezones[0]
+    assert tz.standard[0].tz_offset_from.offset == datetime.timedelta(hours=-4)
+    assert tz.standard[0].tz_offset_to.offset == datetime.timedelta(hours=-5)
+    assert tz.daylight[0].tz_offset_from.offset == datetime.timedelta(hours=-5)
+    assert tz.daylight[0].tz_offset_to.offset == datetime.timedelta(hours=-4)
+
+    errors = wire_check("I-W-047", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-047")
+@pytest.mark.parametrize(
+    ("raw_offset", "expected_delta", "expected_wire"),
+    [
+        pytest.param("+0000", datetime.timedelta(0), "+0000", id="zero-4digit"),
+        pytest.param(
+            "+000000", datetime.timedelta(0), "+0000", id="zero-6digit-normalizes"
+        ),
+        pytest.param(
+            "+053030",
+            datetime.timedelta(hours=5, minutes=30, seconds=30),
+            "+053030",
+            id="positive-hhmmss",
+        ),
+        pytest.param(
+            "-033045",
+            -datetime.timedelta(hours=3, minutes=30, seconds=45),
+            "-033045",
+            id="negative-hhmmss",
+        ),
+        pytest.param(
+            "+235959",
+            datetime.timedelta(hours=23, minutes=59, seconds=59),
+            "+235959",
+            id="max-positive-235959",
+        ),
+        pytest.param(
+            "-235959",
+            -datetime.timedelta(hours=23, minutes=59, seconds=59),
+            "-235959",
+            id="max-negative-235959",
+        ),
+        pytest.param(
+            "+000059",
+            datetime.timedelta(seconds=59),
+            "+000059",
+            id="subminute-positive",
+        ),
+        pytest.param(
+            "-000059",
+            -datetime.timedelta(seconds=59),
+            "-000059",
+            id="subminute-negative",
+        ),
+    ],
+)
+def test_rfc5545_utc_offset_bounds_and_seconds_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+    raw_offset: str,
+    expected_delta: datetime.timedelta,
+    expected_wire: str,
+) -> None:
+    """RFC 5545 §3.3.14: Valid HHMM/HHMMSS bounds and zero-second normalization round-trip."""
+    ics_before = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Spec//EN\r\n"
+        "BEGIN:VTIMEZONE\r\n"
+        "TZID:Etc/Bounds\r\n"
+        "BEGIN:STANDARD\r\n"
+        "DTSTART:19700101T000000\r\n"
+        "TZOFFSETFROM:+0000\r\n"
+        f"TZOFFSETTO:{raw_offset}\r\n"
+        "END:STANDARD\r\n"
+        "END:VTIMEZONE\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    assert cal.timezones[0].standard[0].tz_offset_to.offset == expected_delta
+    assert f"TZOFFSETTO:{expected_wire}\r\n" in ics_after
+
+    errors = wire_check("I-W-047", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-047")
 @pytest.mark.parametrize(
     "bad_offset",
     [
         pytest.param("-0000", id="negative-zero-4digit"),
         pytest.param("-000000", id="negative-zero-6digit"),
         pytest.param("0500", id="missing-sign"),
+        pytest.param("+2400", id="hour-24"),
+        pytest.param("-2400", id="negative-hour-24"),
+        pytest.param("+0560", id="minute-60"),
+        pytest.param("+053060", id="second-60"),
+        pytest.param("-053060", id="negative-second-60"),
+        pytest.param("+05", id="truncated-hh"),
+        pytest.param("+05300", id="five-digits"),
+        pytest.param("+05:30", id="iso-colon"),
+        pytest.param("Z", id="utc-z-designator"),
     ],
 )
-def test_rfc5545_utc_offset_rejects_forbidden_and_unsigned_values(
+@pytest.mark.parametrize(
+    ("offset_from_tpl", "offset_to_tpl"),
+    [
+        pytest.param("+0000", "{bad}", id="tzoffsetto"),
+        pytest.param("{bad}", "+0000", id="tzoffsetfrom"),
+    ],
+)
+def test_rfc5545_utc_offset_rejects_invalid_values(
     bad_offset: str,
+    offset_from_tpl: str,
+    offset_to_tpl: str,
 ) -> None:
-    """RFC 5545 §3.3.14: UTC-OFFSET MUST reject -0000, -000000, and unsigned offsets."""
+    """RFC 5545 §3.3.14: UTC-OFFSET MUST reject -0000/-000000, second=60, unsigned, and out-of-range values."""
     ics = (
         "BEGIN:VCALENDAR\r\n"
         "VERSION:2.0\r\n"
@@ -126,8 +263,8 @@ def test_rfc5545_utc_offset_rejects_forbidden_and_unsigned_values(
         "TZID:Etc/InvalidOffset\r\n"
         "BEGIN:STANDARD\r\n"
         "DTSTART:19700101T000000\r\n"
-        "TZOFFSETFROM:+0000\r\n"
-        f"TZOFFSETTO:{bad_offset}\r\n"
+        f"TZOFFSETFROM:{offset_from_tpl.format(bad=bad_offset)}\r\n"
+        f"TZOFFSETTO:{offset_to_tpl.format(bad=bad_offset)}\r\n"
         "END:STANDARD\r\n"
         "END:VTIMEZONE\r\n"
         "END:VCALENDAR\r\n"
