@@ -1,10 +1,11 @@
-"""Clean-room RFC 5545 wire-format invariant predicates (`I-W-018` through `I-W-020`).
+"""Clean-room RFC 5545 wire-format invariant predicates (`I-W-018`..`I-W-020`, `I-W-046`).
 
 Covers RFC 5545 §3.1.1-§3.1.4 & §3.3 (separators, multi-value, inline binary,
 UTF-8, and value data types), §3.8.1 & §3.8.4 (descriptive and relationship
-component properties), and §3.8.8.3 (REQUEST-STATUS). All predicates operate
-exclusively on raw ICS strings via the standalone ABNF grammar oracle in
-`checks/abnf.py` (zero imports from the implementation package).
+component properties), §3.8.1.6 (`GEO`), and §3.8.8.3 (`REQUEST-STATUS`). All
+predicates operate exclusively on raw ICS strings via the standalone ABNF
+grammar oracle in `checks/abnf.py` (zero imports from the implementation
+package).
 """
 
 from __future__ import annotations
@@ -80,8 +81,10 @@ _ATTENDEE_MULTI_VALUE_PARAMS = ("MEMBER", "DELEGATED-TO", "DELEGATED-FROM")
 _ORGANIZER_SINGLE_VALUE_PARAMS = ("CN", "DIR", "SENT-BY", "LANGUAGE")
 
 _REQUEST_STATUS_COMPONENTS = frozenset({"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"})
+_GEO_COMPONENTS = frozenset({"VEVENT", "VTODO"})
+_GEO_PRECISION_TOLERANCE = 1e-6
 _ROUNDTRIP_TRACKED_PROPS = frozenset(
-    {"attach", "class", "geo", "url", "organizer", "attendee", "contact"}
+    {"attach", "class", "url", "organizer", "attendee", "contact"}
 )
 
 
@@ -430,18 +433,20 @@ def _check_single_occurrence(
     return errors
 
 
-def _check_geo(prop: AbnfProperty, prop_path: str) -> list[str]:
-    """Check RFC 5545 §3.8.1.6 GEO two semicolon-separated floats within lat/lon bounds."""
-    parts = _split_unescaped(prop.value, ";")
+def _parse_geo(
+    raw: str, prop_path: str
+) -> tuple[tuple[float, float] | None, list[str]]:
+    """Parse and validate an RFC 5545 §3.8.1.6 GEO lat;lon float pair."""
+    parts = raw.split(";")
     if len(parts) != 2:
-        return [
+        return None, [
             f"{prop_path}: GEO must be two semicolon-separated FLOAT values, "
-            f"got {prop.value!r}"
+            f"got {raw!r}"
         ]
     if not _FLOAT_RE.fullmatch(parts[0]) or not _FLOAT_RE.fullmatch(parts[1]):
-        return [
+        return None, [
             f"{prop_path}: GEO coordinates must be valid RFC 5545 FLOAT values, "
-            f"got {prop.value!r}"
+            f"got {raw!r}"
         ]
     lat = float(parts[0])
     lon = float(parts[1])
@@ -450,6 +455,52 @@ def _check_geo(prop: AbnfProperty, prop_path: str) -> list[str]:
         errors.append(f"{prop_path}: GEO latitude {lat} out of range [-90, 90]")
     if not (-180.0 <= lon <= 180.0):
         errors.append(f"{prop_path}: GEO longitude {lon} out of range [-180, 180]")
+    if errors:
+        return None, errors
+    return (lat, lon), []
+
+
+def wire_rfc5545_geo(pair: WirePair) -> list[str]:
+    """I-W-046: RFC 5545 §3.8.1.6 GEO syntax, bounds, placement, and 6-decimal round-trip."""
+    tree = parse_component_tree(pair.ics_after)
+    errors: list[str] = list(tree.errors)
+    after_coords: dict[str, tuple[float, float]] = {}
+
+    for node, _ in iter_component_nodes(tree.roots):
+        grouped = _props_by_name(node)
+        geo_props = grouped.get("geo", [])
+        if not geo_props:
+            continue
+        errors.extend(_check_single_occurrence(node, grouped, "geo", _GEO_COMPONENTS))
+        for prop in geo_props:
+            coords, geo_errs = _parse_geo(prop.value, f"{node.path}/geo")
+            errors.extend(geo_errs)
+            if coords is not None and len(geo_props) == 1:
+                after_coords[node.path] = coords
+
+    if pair.ics_before is not None:
+        before_tree = parse_component_tree(pair.ics_before)
+        errors.extend(before_tree.errors)
+        for node, _ in iter_component_nodes(before_tree.roots):
+            for prop in _props_by_name(node).get("geo", ()):
+                before_coords, _ = _parse_geo(prop.value, f"{node.path}/geo")
+                if before_coords is None:
+                    continue
+                after_coord = after_coords.get(node.path)
+                if after_coord is None:
+                    errors.append(f"{node.path}/geo: lost GEO property on round-trip")
+                    continue
+                lat_diff = abs(before_coords[0] - after_coord[0])
+                lon_diff = abs(before_coords[1] - after_coord[1])
+                if (
+                    lat_diff > _GEO_PRECISION_TOLERANCE
+                    or lon_diff > _GEO_PRECISION_TOLERANCE
+                ):
+                    errors.append(
+                        f"{node.path}/geo: GEO coordinates drifted on round-trip "
+                        f"(before={before_coords}, after={after_coord})"
+                    )
+
     return errors
 
 
@@ -599,18 +650,6 @@ def wire_rfc5545_descriptive_and_relationship_props(pair: WirePair) -> list[str]
             for pname in ("ALTREP", "LANGUAGE"):
                 _, perrs = _single_param_value(prop, pname, f"{node.path}/description")
                 errors.extend(perrs)
-
-        # GEO (§3.8.1.6)
-        errors.extend(
-            _check_single_occurrence(
-                node,
-                grouped,
-                "geo",
-                frozenset({"VEVENT", "VTODO"}),
-            )
-        )
-        for prop in grouped.get("geo", ()):
-            errors.extend(_check_geo(prop, f"{node.path}/geo"))
 
         # LOCATION (§3.8.1.7)
         errors.extend(
@@ -806,5 +845,6 @@ def wire_rfc5545_request_status(pair: WirePair) -> list[str]:
 RFC5545_PROPS_CHECKS: dict[str, Callable[[WirePair], list[str]]] = {
     "wire_rfc5545_value_types_and_separators": wire_rfc5545_value_types_and_separators,
     "wire_rfc5545_descriptive_and_relationship_props": wire_rfc5545_descriptive_and_relationship_props,
+    "wire_rfc5545_geo": wire_rfc5545_geo,
     "wire_rfc5545_request_status": wire_rfc5545_request_status,
 }

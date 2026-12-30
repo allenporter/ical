@@ -20,13 +20,6 @@
     },
     {
       "doc": "rfc5545.txt",
-      "section": "Section 3.8.1.6",
-      "line_start": 4852,
-      "line_end": 4853,
-      "verbatim_quote": "Value Type:  FLOAT.  The value MUST be two SEMICOLON-separated FLOAT\n      values."
-    },
-    {
-      "doc": "rfc5545.txt",
       "section": "Section 3.8.4.1",
       "line_start": 6064,
       "line_end": 6069,
@@ -54,8 +47,8 @@
       "verbatim_quote": "Conformance:  This property can be specified once in the \"VEVENT\",\n      \"VTODO\", \"VJOURNAL\", or \"VFREEBUSY\" calendar components."
     }
   ],
-  "statement": "Descriptive properties (ATTACH, CATEGORIES, CLASS, COMMENT, DESCRIPTION, GEO, LOCATION, RESOURCES, SUMMARY) and relationship properties (ATTENDEE, CONTACT, ORGANIZER, URL) obey RFC 5545 component placement, per-component cardinality, single-occurrence parameter rules, GEO latitude/longitude float pair bounds, CLASS token syntax, URI/CAL-ADDRESS syntax, ATTENDEE METHOD:PUBLISH and VFREEBUSY/VALARM parameter prohibitions, and round-trip retention.",
-  "rationale": "RFC 5545 Sections 3.8.1 and 3.8.4 constrain which components may carry each descriptive or relationship property, how many times each may appear, which parameters are permitted per component, and how structured values like GEO are formatted.",
+  "statement": "Descriptive properties (ATTACH, CATEGORIES, CLASS, COMMENT, DESCRIPTION, LOCATION, RESOURCES, SUMMARY) and relationship properties (ATTENDEE, CONTACT, ORGANIZER, URL) obey RFC 5545 component placement, per-component cardinality, single-occurrence parameter rules, CLASS token syntax, URI/CAL-ADDRESS syntax, ATTENDEE METHOD:PUBLISH and VFREEBUSY/VALARM parameter prohibitions, and round-trip retention.",
+  "rationale": "RFC 5545 Sections 3.8.1 and 3.8.4 constrain which components may carry each descriptive or relationship property, how many times each may appear, and which parameters are permitted per component.",
   "check": "wire_rfc5545_descriptive_and_relationship_props",
   "applies_to_scenario_vectors": false,
   "positive_examples": [
@@ -92,11 +85,6 @@
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/UTC\r\nORGANIZER:mailto:alice@example.com\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0000\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
     },
     {
-      "name": "geo_out_of_bounds_latitude",
-      "description": "GEO specifies latitude 95.5 outside [-90, 90].",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-bad\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:95.5;-122.0\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
       "name": "audio_valarm_multiple_attach",
       "description": "AUDIO VALARM specifies two ATTACH properties, violating Section 3.8.1.1 single-occurrence rule.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:aud-bad\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT5M\r\nATTACH:https://example.com/a.wav\r\nATTACH:https://example.com/b.wav\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
@@ -107,30 +95,15 @@
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VFREEBUSY\r\nUID:fb-bad-contact\r\nDTSTAMP:20250501T080000Z\r\nCONTACT:Desk A\r\nCONTACT:Desk B\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
     },
     {
-      "name": "dropped_geo_on_roundtrip",
-      "description": "GEO property present in input ICS is dropped during round-trip serialization.",
-      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rt-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.386;-122.082\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "name": "dropped_url_on_roundtrip",
+      "description": "URL property present in input ICS is dropped during round-trip serialization.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rt-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nURL:https://example.com/events/1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:rt-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
       "name": "attendee_duplicate_member_param",
       "description": "ATTENDEE specifies the MEMBER parameter twice instead of a comma-separated list.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:att-dup-mem\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;MEMBER=\"mailto:a@example.com\";MEMBER=\"mailto:b@example.com\":mailto:c@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "geo_missing_longitude",
-      "description": "GEO specifies only a single value instead of two semicolon-separated floats.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-one\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.386013\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "geo_non_float_coordinates",
-      "description": "GEO carries non-numeric text instead of RFC 5545 FLOAT coordinates.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-nan\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:north;west\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "geo_out_of_bounds_longitude",
-      "description": "GEO specifies longitude 190.0 outside [-180, 180].",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-lon\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.0;190.0\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
       "name": "attendee_inside_vtimezone",
