@@ -61,7 +61,7 @@ def sort_properties_by_order(props: list[ParsedProperty]) -> None:
 
 
 # Standard RFC parameters that MUST occur at most once with a single value
-# (RFC 5545 §3.2, RFC 7986 §6, RFC 8607 §4, RFC 9073 §5, RFC 9253 §6).
+# (RFC 5545 §3.2, RFC 6638 §7, RFC 7986 §6, RFC 8607 §4, RFC 9073 §5, RFC 9253 §6).
 SINGLE_VALUE_STANDARD_PARAMS = frozenset(
     {
         "ALTREP",
@@ -86,6 +86,9 @@ SINGLE_VALUE_STANDARD_PARAMS = frozenset(
         "RELTYPE",
         "ROLE",
         "RSVP",
+        "SCHEDULE-AGENT",
+        "SCHEDULE-FORCE-SEND",
+        "SCHEDULE-STATUS",
         "SCHEMA",
         "SENT-BY",
         "SIZE",

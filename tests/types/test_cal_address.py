@@ -1,5 +1,8 @@
 """Tests for RELATED-TO data types."""
 
+import pytest
+
+from ical.calendar_stream import IcsCalendarStream
 from ical.component import ComponentModel
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.types import CalAddress, CalendarUserType, ParticipationStatus, Role, Uri
@@ -85,3 +88,50 @@ def test_encode_caladdress_rsvp_false_and_repeated_uri_params() -> None:
     ]
     assert addr.delegator is not None
     assert encoded.params[0].values is not addr.delegator
+
+
+@pytest.mark.parametrize(
+    ("line", "field", "value"),
+    [
+        (
+            "ATTENDEE;EMAIL=user@example.com:urn:uuid:1",
+            "email",
+            "user@example.com",
+        ),
+        (
+            "ATTENDEE;SCHEDULE-AGENT=CLIENT:mailto:user@example.com",
+            "schedule_agent",
+            "CLIENT",
+        ),
+        (
+            "ATTENDEE;SCHEDULE-FORCE-SEND=REQUEST:mailto:user@example.com",
+            "schedule_force_send",
+            "REQUEST",
+        ),
+        (
+            'ATTENDEE;SCHEDULE-STATUS="2.0,2.4":mailto:user@example.com',
+            "schedule_status",
+            "2.0,2.4",
+        ),
+    ],
+    ids=["email", "schedule-agent", "schedule-force-send", "schedule-status"],
+)
+def test_caladdress_contact_and_scheduling_params_round_trip(
+    line: str, field: str, value: str
+) -> None:
+    """RFC 7986 `EMAIL` and RFC 6638 `SCHEDULE-*` parameters are readable and survive encoding."""
+    calendar = IcsCalendarStream.calendar_from_ics(
+        "BEGIN:VCALENDAR\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "VERSION:2.0\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:scheduling-params\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        f"{line}\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+
+    assert getattr(calendar.events[0].attendees[0], field) == value
+    assert line in IcsCalendarStream.calendar_to_ics(calendar).splitlines()
