@@ -134,6 +134,7 @@ def _common_wire_checks(
         ("I-W-010", WirePair(ics_after=ics1)),
         ("I-W-011", WirePair(ics_after=ics1)),
         ("I-W-012", WirePair(ics_after=ics1)),
+        ("I-W-050", WirePair(ics_after=ics1)),
     ]
 
 
@@ -215,6 +216,7 @@ def test_wire_invariant_golden_fixtures_preserve_parameters(
     "I-W-010",
     "I-W-011",
     "I-W-012",
+    "I-W-050",
 )
 @pytest.mark.parametrize(
     "fixture_path",
@@ -262,6 +264,7 @@ def test_wire_invariant_golden_fixtures_valarm_valid(
     "I-W-010",
     "I-W-011",
     "I-W-012",
+    "I-W-050",
 )
 @pytest.mark.parametrize(
     "fixture_path",

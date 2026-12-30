@@ -22,8 +22,10 @@ import pytest
 
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
+from ical.compat import CompatOptions, with_compat_options
 from ical.exceptions import CalendarParseError
 from ical.timezone import Timezone
+from ical.todo import Todo
 
 from .builders import (
     wrap_component as _wrap_component,
@@ -427,6 +429,143 @@ def test_rfc5545_property_parameters_rejects_raw_dquote(bad_line: str) -> None:
     """RFC 5545 §3.2: Property parameter values MUST NOT contain raw DQUOTE characters."""
     ics_in = _wrap_vevent([bad_line])
     with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics_in)
+
+
+@pytest.mark.spec_invariant("I-W-050")
+def test_rfc5545_vtodo_programmatic_emits_required_utc_dtstamp(
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 5545 §3.6.2: Programmatically created VTODO always emits one UTC DTSTAMP."""
+    cal = Calendar(todos=[Todo(summary="Buy milk")])
+    ics_out = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check("I-W-050", ics_after=ics_out)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-050")
+@pytest.mark.parametrize(
+    "ics_in",
+    [
+        pytest.param(
+            _wrap_component("VTODO", ["SUMMARY:Minimal"]),
+            id="minimal-vtodo",
+        ),
+        pytest.param(
+            _wrap_component(
+                "VTODO",
+                [
+                    "DTSTART:20250501T090000Z",
+                    "DUE:20250502T170000Z",
+                    "SUMMARY:Full todo",
+                    "STATUS:IN-PROCESS",
+                ],
+                extra=(
+                    "BEGIN:VALARM\r\n"
+                    "ACTION:DISPLAY\r\n"
+                    "TRIGGER:-PT15M\r\n"
+                    "DESCRIPTION:Due soon\r\n"
+                    "END:VALARM\r\n"
+                ),
+            ),
+            id="full-vtodo-with-valarm",
+        ),
+        pytest.param(
+            (
+                "BEGIN:VCALENDAR\r\n"
+                "VERSION:2.0\r\n"
+                "PRODID:-//Spec//EN\r\n"
+                "BEGIN:VTODO\r\n"
+                "UID:todo-missing-dtstamp\r\n"
+                "SUMMARY:Legacy todo without DTSTAMP\r\n"
+                "END:VTODO\r\n"
+                "END:VCALENDAR\r\n"
+            ),
+            id="missing-dtstamp-populated-on-roundtrip",
+        ),
+    ],
+)
+def test_rfc5545_vtodo_roundtrip_emits_required_utc_dtstamp(
+    ics_in: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 5545 §3.6.2: Round-tripped VTODO always emits exactly one UTC DTSTAMP."""
+    _cal, ics_out = ics_roundtrip(ics_in)
+    errors = wire_check("I-W-050", ics_after=ics_out)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-050")
+def test_rfc5545_vtodo_rejects_duplicate_dtstamp() -> None:
+    """RFC 5545 §3.6.2: VTODO MUST NOT contain more than one DTSTAMP."""
+    ics_in = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Spec//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:todo-dup-dtstamp\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTAMP:20250502T080000Z\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics_in)
+
+
+@pytest.mark.spec_invariant("I-W-050")
+@pytest.mark.xfail(
+    strict=True,
+    reason="Todo.dtstamp accepts non-UTC floating, TZID, and VALUE=DATE values without rejecting or normalizing to UTC",
+)
+@pytest.mark.parametrize(
+    "dtstamp_line",
+    [
+        pytest.param("DTSTAMP:20250501T080000", id="floating-dtstamp"),
+        pytest.param(
+            "DTSTAMP;TZID=America/New_York:20250501T080000", id="tzid-dtstamp"
+        ),
+        pytest.param("DTSTAMP;VALUE=DATE:20250501", id="value-date-dtstamp"),
+    ],
+)
+def test_rfc5545_vtodo_rejects_non_utc_dtstamp(dtstamp_line: str) -> None:
+    """RFC 5545 §3.6.2 / §3.8.7.2: VTODO DTSTAMP MUST be a UTC DATE-TIME without TZID."""
+    ics_in = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Spec//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:todo-non-utc-dtstamp\r\n"
+        f"{dtstamp_line}\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics_in)
+
+
+@pytest.mark.spec_invariant("I-W-050")
+@pytest.mark.xfail(
+    strict=True,
+    reason="Todo.dtstamp synthesizes a default DTSTAMP even under CompatOptions.strict()",
+)
+def test_rfc5545_vtodo_strict_rejects_missing_dtstamp() -> None:
+    """RFC 5545 §3.6.2: Strict parsing rejects VTODO missing required DTSTAMP."""
+    ics_in = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Spec//EN\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:todo-missing-dtstamp\r\n"
+        "SUMMARY:No timestamp\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with (
+        with_compat_options(CompatOptions.strict()),
+        pytest.raises(CalendarParseError),
+    ):
         IcsCalendarStream.calendar_from_ics(ics_in)
 
 
