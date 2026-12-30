@@ -177,15 +177,15 @@
   list([
     tuple(
       '2024-01-09',
-      '20240109',
       None,
+      Recur(freq=<Frequency.DAILY: 'DAILY'>, until=None, count=10, interval=1, by_weekday=[], by_month_day=[], by_month=[], by_setpos=[], by_hour=[], by_minute=[], by_second=[], by_year_day=[], by_week_no=[], wkst=None, rscale=None, skip=None),
       list([
       ]),
     ),
     tuple(
       '2024-01-09',
+      '20240109',
       None,
-      Recur(freq=<Frequency.DAILY: 'DAILY'>, until=None, count=10, interval=1, by_weekday=[], by_month_day=[], by_month=[], by_setpos=[], by_hour=[], by_minute=[], by_second=[], by_year_day=[], by_week_no=[], wkst=None, rscale=None, skip=None),
       list([
       ]),
     ),
@@ -195,17 +195,17 @@
   list([
     tuple(
       '2024-01-09',
-      '20240109',
-      None,
-      list([
-      ]),
-    ),
-    tuple(
-      '2024-01-09',
       None,
       Recur(freq=<Frequency.DAILY: 'DAILY'>, until=None, count=10, interval=1, by_weekday=[], by_month_day=[], by_month=[], by_setpos=[], by_hour=[], by_minute=[], by_second=[], by_year_day=[], by_week_no=[], wkst=None, rscale=None, skip=None),
       list([
         FakeDate(2024, 1, 10),
+      ]),
+    ),
+    tuple(
+      '2024-01-09',
+      '20240109',
+      None,
+      list([
       ]),
     ),
   ])
@@ -1180,19 +1180,6 @@
   PRODID:-//example//1.2.3
   VERSION:2.0
   BEGIN:VTODO
-  DTSTAMP:20240109T100005Z
-  UID:mock-uid-1
-  COMPLETED:20240109T100005Z
-  CREATED:20240109T100005Z
-  DTSTART;VALUE=DATE:20240109
-  DUE;VALUE=DATE:20240110
-  LAST-MODIFIED:20240109T100005Z
-  RECURRENCE-ID;VALUE=DATE:20240109
-  SEQUENCE:1
-  STATUS:COMPLETED
-  SUMMARY:Walk dog
-  END:VTODO
-  BEGIN:VTODO
   DTSTAMP:20240110T100000Z
   UID:mock-uid-1
   CREATED:20240109T100005Z
@@ -1205,6 +1192,19 @@
   STATUS:NEEDS-ACTION
   SUMMARY:Walk dog
   END:VTODO
+  BEGIN:VTODO
+  DTSTAMP:20240109T100005Z
+  UID:mock-uid-1
+  COMPLETED:20240109T100005Z
+  CREATED:20240109T100005Z
+  DTSTART;VALUE=DATE:20240109
+  DUE;VALUE=DATE:20240110
+  LAST-MODIFIED:20240109T100005Z
+  RECURRENCE-ID;VALUE=DATE:20240109
+  SEQUENCE:1
+  STATUS:COMPLETED
+  SUMMARY:Walk dog
+  END:VTODO
   END:VCALENDAR
   '''
 # ---
@@ -1213,6 +1213,17 @@
   BEGIN:VCALENDAR
   PRODID:-//example//1.2.3
   VERSION:2.0
+  BEGIN:VTODO
+  DTSTAMP:20240109T100005Z
+  UID:mock-uid-1
+  CREATED:20240109T100005Z
+  DTSTART;VALUE=DATE:20240109
+  DUE;VALUE=DATE:20240110
+  RRULE:FREQ=DAILY;COUNT=10
+  SEQUENCE:0
+  STATUS:NEEDS-ACTION
+  SUMMARY:Walk dog
+  END:VTODO
   BEGIN:VTODO
   DTSTAMP:20240109T100005Z
   UID:mock-uid-1
@@ -1239,6 +1250,14 @@
   STATUS:COMPLETED
   SUMMARY:Walk dog
   END:VTODO
+  END:VCALENDAR
+  '''
+# ---
+# name: test_recurring_todo_item_edit_single[result_ics_modified]
+  '''
+  BEGIN:VCALENDAR
+  PRODID:-//example//1.2.3
+  VERSION:2.0
   BEGIN:VTODO
   DTSTAMP:20240109T100005Z
   UID:mock-uid-1
@@ -1250,14 +1269,6 @@
   STATUS:NEEDS-ACTION
   SUMMARY:Walk dog
   END:VTODO
-  END:VCALENDAR
-  '''
-# ---
-# name: test_recurring_todo_item_edit_single[result_ics_modified]
-  '''
-  BEGIN:VCALENDAR
-  PRODID:-//example//1.2.3
-  VERSION:2.0
   BEGIN:VTODO
   DTSTAMP:20240109T100005Z
   UID:mock-uid-1
@@ -1283,17 +1294,6 @@
   SEQUENCE:2
   STATUS:COMPLETED
   SUMMARY:Walk cat
-  END:VTODO
-  BEGIN:VTODO
-  DTSTAMP:20240109T100005Z
-  UID:mock-uid-1
-  CREATED:20240109T100005Z
-  DTSTART;VALUE=DATE:20240109
-  DUE;VALUE=DATE:20240110
-  RRULE:FREQ=DAILY;COUNT=10
-  SEQUENCE:0
-  STATUS:NEEDS-ACTION
-  SUMMARY:Walk dog
   END:VTODO
   END:VCALENDAR
   '''

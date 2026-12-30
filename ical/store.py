@@ -1008,7 +1008,6 @@ class GenericStore(Generic[_T]):
         # (UID, RECURRENCE-ID) (RFC 5545 / I-K-001).
         if target.taf_at_boundary is not None and target.slot is not None:
             return self._plan_advance_this_and_future_override(
-                store_index,
                 store_item,
                 target.taf_at_boundary,
                 target.taf_shift_fn,
@@ -1023,14 +1022,15 @@ class GenericStore(Generic[_T]):
                 new_timezones=new_timezones,
             )
         # Forking from a recurring master uses RFC_OVERRIDE_ONLY (no EXDATE).
+        # Append so the master stays first: sabre/dav takes the start and RRULE of
+        # a series from its first component.
         return _StoreMutation(
-            insert=(store_index, new_item),
+            insert=(len(self._items), new_item),
             new_timezones=new_timezones,
         )
 
     def _plan_advance_this_and_future_override(
         self,
-        store_index: int,
         store_item: _T,
         taf_override: _T,
         taf_shift_fn: ShiftFn | None,
@@ -1081,7 +1081,7 @@ class GenericStore(Generic[_T]):
         )
         return _StoreMutation(
             replacements={taf_idx: advanced_taf},
-            insert=(store_index, new_item),
+            insert=(len(self._items), new_item),
             new_timezones=[*new_timezones, *adv_timezones],
         )
 

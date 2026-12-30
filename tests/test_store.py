@@ -2948,6 +2948,32 @@ def test_single_instance_edit_uses_override_only_and_re_edits_in_place(
     assert override.sequence == 2
 
 
+def test_single_instance_edits_follow_master_in_edit_order(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Forked overrides are encoded after their master, in the order they were edited."""
+    store.add(
+        Event(
+            uid="series-order",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+
+    store.edit("series-order", Event(summary="Day 2"), recurrence_id="20250502T090000")
+    store.edit("series-order", Event(summary="Day 3"), recurrence_id="20250503T090000")
+
+    summaries = [
+        line
+        for line in IcsCalendarStream.calendar_to_ics(calendar).splitlines()
+        if line.startswith("SUMMARY")
+    ]
+    assert summaries == ["SUMMARY:Standup", "SUMMARY:Day 2", "SUMMARY:Day 3"]
+
+
 def test_delete_single_instance_on_rdate_only_event(
     calendar: Calendar,
     store: EventStore,
@@ -3561,13 +3587,14 @@ def test_this_and_future_delete_is_atomic_on_validation_error(
         recurrence_id="20250501T090000",
         recurrence_range=Range.NONE,
     )
-    # Inserted before master so a non-atomic delete removes it before failing.
     store.edit(
         "atomic-del",
         Event(summary="Override Day 2", dtstart=datetime.datetime(2025, 5, 2, 11, 0)),
         recurrence_id="20250502T090000",
         recurrence_range=Range.NONE,
     )
+    # Overrides first so a non-atomic delete removes one before the master fails.
+    calendar.events.reverse()
     master_idx = next(
         idx for idx, ev in enumerate(calendar.events) if ev.recurrence_id is None
     )
@@ -4805,6 +4832,8 @@ def test_single_edit_and_delete_preserve_this_and_future_override(
         (3, "Future Series"),
         (4, "Future Series"),
     ]
+
+    assert calendar.events[0].recurrence_id is None
 
     store.delete(
         "taf-store",
