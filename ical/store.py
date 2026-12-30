@@ -415,6 +415,7 @@ class GenericStore(Generic[_T]):
         ):
             update["completed"] = item.dtstamp
         new_item = item.copy_and_validate(update=update)
+        self._check_rscale_override_conflict(new_item)
 
         _LOGGER.debug("Adding item: %s", new_item)
         new_timezones = collect_missing_timezones(
@@ -525,6 +526,33 @@ class GenericStore(Generic[_T]):
             for idx, store_item, update in pending_updates
         ]
         return updated_removes, updated_pending
+
+    def _check_rscale_override_conflict(self, new_item: _T) -> None:
+        """Reject pairing an unexpandable RSCALE master with a same-UID override (RFC 7529 §6)."""
+        if new_item.recurrence_id is not None and new_item.uid:
+            master = self._find_master(new_item.uid)
+            if (
+                master is not None
+                and (rule := master.rrule) is not None
+                and not rule_is_expandable(rule)
+            ):
+                raise self._exc(
+                    f"Cannot add override for {new_item.uid!r}: cannot expand its "
+                    f"RSCALE={rule.rscale} rule"
+                )
+        if (
+            new_item.uid
+            and (rule := new_item.rrule) is not None
+            and not rule_is_expandable(rule)
+            and any(
+                other.uid == new_item.uid and other.recurrence_id is not None
+                for other in self._items
+            )
+        ):
+            raise self._exc(
+                f"Cannot add unexpandable RSCALE={rule.rscale} master for "
+                f"{new_item.uid!r} while RECURRENCE-ID overrides exist"
+            )
 
     def _check_instances_editable(self, uid: str, recurrence_id: str | None) -> None:
         """Reject instance-level changes to a series that can't be expanded."""

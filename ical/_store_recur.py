@@ -488,15 +488,9 @@ def is_override_valid_for_master(
     override: Event | Todo | Journal,
     master: Event | Todo | Journal,
 ) -> bool:
-    """Return True if a standalone override still matches an occurrence of master.
-
-    A master whose rule cannot be expanded has no occurrences to judge the
-    override against, so it is kept.
-    """
+    """Return True if a standalone override still matches an occurrence of master."""
     if not override.recurrence_id or not master.dtstart or not master.recurring:
         return False
-    if master.rrule is not None and not rule_is_expandable(master.rrule):
-        return True
     raw_rid_val = RecurrenceId.to_value(override.recurrence_id)
     if temporal_class(raw_rid_val) != temporal_class(master.dtstart):
         return False

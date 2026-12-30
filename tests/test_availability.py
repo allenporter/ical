@@ -1074,3 +1074,23 @@ def test_evaluate_freebusy_strips_all_user_metadata() -> None:
         "CATEGORIES",
     ):
         assert secret not in ics
+
+
+def test_availability_rejects_unsupported_rscale_available_override() -> None:
+    """VAVAILABILITY rejects AVAILABLE overrides paired with an unexpandable RSCALE master."""
+    master = Available(
+        uid="av-unsup-1",
+        dtstart=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 1, 17, 0, tzinfo=datetime.UTC),
+        rrule=Recur(freq=Frequency.YEARLY, rscale="X-UNSUP"),
+    )
+    override = Available(
+        uid="av-unsup-1",
+        dtstart=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+        dtend=datetime.datetime(2025, 5, 1, 16, 0, tzinfo=datetime.UTC),
+        recurrence_id=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+    )
+    with pytest.raises(CalendarParseError, match="Unsupported RSCALE"):
+        Availability(uid="va-unsup", available=[master, override])
+    standalone = Availability(uid="va-unsup", available=[master])
+    assert len(standalone.available) == 1

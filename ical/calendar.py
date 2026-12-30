@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 from functools import cache
+import itertools
 import logging
 from typing import Annotated, Any, Self
 
@@ -26,7 +27,11 @@ from .timeline import Timeline, calendar_timeline
 from .timezone import Timezone, TimezoneModel, build_tzinfos
 from .todo import Todo
 from .util import local_timezone, prodid_factory
-from .recurrence import normalize_recurrence_ids
+from .recurrence import (
+    filter_unsupported_rscale_overrides,
+    find_unexpandable_rscale_uids,
+    normalize_recurrence_ids,
+)
 from .tzif import timezoneinfo
 
 
@@ -341,6 +346,27 @@ class Calendar(ComponentModel):
                 raise ValueError(
                     f"LINK with VALUE=UID references unknown UID {target_uid!r} not in this calendar"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_unsupported_rscale_overrides(self) -> Self:
+        """Reject or drop RECURRENCE-ID overrides for unexpandable RSCALE masters (RFC 7529 §6)."""
+        unexpandable_uids = find_unexpandable_rscale_uids(
+            itertools.chain(self.events, self.todos, self.journal)
+        )
+        if not unexpandable_uids:
+            return self
+        skip_invalid = get_parse_context().skip_invalid_components
+        # Slice-assign in place so `validate_assignment=True` does not re-enter validation.
+        self.events[:] = filter_unsupported_rscale_overrides(
+            self.events, unexpandable_uids, skip_invalid=skip_invalid
+        )
+        self.todos[:] = filter_unsupported_rscale_overrides(
+            self.todos, unexpandable_uids, skip_invalid=skip_invalid
+        )
+        self.journal[:] = filter_unsupported_rscale_overrides(
+            self.journal, unexpandable_uids, skip_invalid=skip_invalid
+        )
         return self
 
     @classmethod

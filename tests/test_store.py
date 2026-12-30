@@ -6158,7 +6158,7 @@ def test_edit_later_instance_this_and_future_of_unknown_rscale_raises(
         )
 
 
-UNKNOWN_RSCALE_WITH_OVERRIDE_ICS = """BEGIN:VCALENDAR
+UNKNOWN_RSCALE_WITH_EXDATE_ICS = """BEGIN:VCALENDAR
 VERSION:2.0
 PRODID:-//test//test//EN
 BEGIN:VEVENT
@@ -6169,54 +6169,70 @@ DTSTART;VALUE=DATE:20240324
 RRULE:RSCALE=X-UNKNOWN;FREQ=YEARLY
 EXDATE;VALUE=DATE:20250324
 END:VEVENT
-BEGIN:VEVENT
-UID:series
-DTSTAMP:20240101T000000Z
-SUMMARY:Moved
-DTSTART;VALUE=DATE:20260325
-RECURRENCE-ID;VALUE=DATE:20260324
-END:VEVENT
 END:VCALENDAR
 """
 
 
 @pytest.mark.parametrize(
     "calendar",
-    [IcsCalendarStream.calendar_from_ics(UNKNOWN_RSCALE_WITH_OVERRIDE_ICS)],
+    [IcsCalendarStream.calendar_from_ics(UNKNOWN_RSCALE_WITH_EXDATE_ICS)],
 )
-def test_edit_whole_series_of_unknown_rscale_keeps_exdates_and_overrides(
+def test_edit_whole_series_of_unknown_rscale_keeps_exdates(
     calendar: Calendar, store: EventStore
 ) -> None:
-    """A series that can't be expanded keeps what the store can't judge."""
+    """A series that can't be expanded keeps EXDATE values the store can't judge."""
     store.edit("series", Event(summary="Renamed"))
     ics = IcsCalendarStream.calendar_to_ics(calendar)
     assert "RRULE:FREQ=YEARLY;RSCALE=X-UNKNOWN" in ics
     assert "EXDATE;VALUE=DATE:20250324" in ics
-    assert "RECURRENCE-ID;VALUE=DATE:20260324" in ics
-    assert len(calendar.events) == 2
+    assert len(calendar.events) == 1
     assert [(e.dtstart, e.summary) for e in calendar.timeline] == [
         (datetime.date(2024, 3, 24), "Renamed")
     ]
 
 
-@pytest.mark.parametrize(
-    "calendar",
-    [IcsCalendarStream.calendar_from_ics(UNKNOWN_RSCALE_WITH_OVERRIDE_ICS)],
-)
-def test_edit_first_instance_this_and_future_of_unknown_rscale_drops_overrides(
-    calendar: Calendar, store: EventStore
-) -> None:
-    """Editing from the first instance onward discards standalone overrides."""
-    store.edit(
-        "series",
-        Event(summary="Renamed"),
-        recurrence_id="20240324",
-        recurrence_range=Range.THIS_AND_FUTURE,
+def test_add_override_for_unknown_rscale_master_raises(store: EventStore) -> None:
+    """Adding a RECURRENCE-ID override for an unexpandable RSCALE master raises."""
+    store.add(
+        Event(
+            uid="series",
+            summary="Yearly",
+            dtstart=datetime.date(2024, 3, 24),
+            rrule=Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"),
+        )
     )
-    ics = IcsCalendarStream.calendar_to_ics(calendar)
-    assert ics.count("BEGIN:VEVENT") == 1
-    assert "RRULE:FREQ=YEARLY;RSCALE=X-UNKNOWN" in ics
-    assert "SUMMARY:Renamed" in ics
+    with pytest.raises(EventStoreError, match="X-UNKNOWN"):
+        store.add(
+            Event(
+                uid="series",
+                summary="Moved",
+                dtstart=datetime.date(2025, 3, 25),
+                recurrence_id=datetime.date(2025, 3, 24),
+            )
+        )
+
+
+def test_add_unknown_rscale_master_when_override_exists_raises(
+    store: EventStore,
+) -> None:
+    """Adding an unexpandable RSCALE master when a same-UID override exists raises."""
+    store.add(
+        Event(
+            uid="series",
+            summary="Moved",
+            dtstart=datetime.date(2025, 3, 25),
+            recurrence_id=datetime.date(2025, 3, 24),
+        )
+    )
+    with pytest.raises(EventStoreError, match="X-UNKNOWN"):
+        store.add(
+            Event(
+                uid="series",
+                summary="Yearly",
+                dtstart=datetime.date(2024, 3, 24),
+                rrule=Recur.from_rrule("RSCALE=X-UNKNOWN;FREQ=YEARLY"),
+            )
+        )
 
 
 def test_journal_store_add_edit_delete(calendar: Calendar) -> None:

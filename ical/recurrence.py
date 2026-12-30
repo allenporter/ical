@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import datetime
 import logging
-from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING, Self
+from collections.abc import Collection, Iterable, Sequence
+from typing import TYPE_CHECKING, Any, Protocol, Self, TypeVar
 
 from pydantic import ConfigDict, Field, model_validator
 
@@ -49,6 +49,56 @@ def rule_is_expandable(rule: Recur) -> bool:
     """Return True if the rule produces more than its first occurrence."""
     expandable, _ = rule.resolve_rscale()
     return expandable
+
+
+class _RecurringComponent(Protocol):
+    @property
+    def uid(self) -> str | None: ...
+
+    @property
+    def rrule(self) -> Recur | None: ...
+
+    @property
+    def recurrence_id(self) -> Any: ...
+
+
+_CompT = TypeVar("_CompT", bound=_RecurringComponent)
+
+
+def find_unexpandable_rscale_uids(
+    items: Iterable[_RecurringComponent],
+) -> set[str]:
+    """Return UIDs of components whose RRULE uses an unexpandable RSCALE."""
+    return {
+        comp.uid
+        for comp in items
+        if comp.uid and comp.rrule is not None and not rule_is_expandable(comp.rrule)
+    }
+
+
+def filter_unsupported_rscale_overrides(
+    items: list[_CompT],
+    unexpandable_uids: Collection[str],
+    *,
+    skip_invalid: bool,
+) -> list[_CompT]:
+    """Reject or drop RECURRENCE-ID overrides whose UID has an unexpandable RSCALE (RFC 7529 §6)."""
+    kept: list[_CompT] = []
+    for comp in items:
+        if comp.uid in unexpandable_uids and comp.recurrence_id is not None:
+            if skip_invalid:
+                _LOGGER.warning(
+                    "Skipping %s override for UID %r with unsupported RSCALE",
+                    type(comp).__name__,
+                    comp.uid,
+                )
+                continue
+            raise ValueError(
+                f"Unsupported RSCALE for UID {comp.uid!r} cannot be combined "
+                "with RECURRENCE-ID overrides"
+            )
+        kept.append(comp)
+    return kept
 
 
 def build_rrule(
