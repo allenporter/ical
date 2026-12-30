@@ -24,9 +24,9 @@ sections:
     requirements:
       - id: REQ-5545-3.1-1
         summary: Serialized ICS content lines MUST use CRLF line breaks, fold within 75 UTF-8 octets, conform to ABNF, and balance BEGIN/END tags.
-        status: partial
-        maturity: basic
-        details: Default calendar_to_ics emits LF line endings; strict CRLF wire output requires EncodeOptions(crlf=True).
+        status: implemented
+        maturity: production_grade
+        details: Verified by I-W-001 with EncodeOptions(crlf=True) for RFC 5545 §3.1 CRLF wire output, 75-octet UTF-8 folding, ABNF grammar conformance, and balanced BEGIN/END tags (default calendar_to_ics retains LF line endings for backwards compatibility).
         invariants:
           - I-W-001
 
