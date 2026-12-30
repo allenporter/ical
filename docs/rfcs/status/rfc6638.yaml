@@ -1,0 +1,127 @@
+---
+rfc: "RFC 6638"
+title: Scheduling Extensions to CalDAV
+
+non_applicable_sections:
+  - id: "1.2"
+    reason: Boilerplate BCP 14 / RFC 2119 key words and XML/ABNF notational conventions.
+  - id: "2"
+    reason: CalDAV server OPTIONS DAV calendar-auto-schedule header discovery; HTTP/CalDAV protocol outside the scope of a local iCalendar parser/store library.
+  - id: "2.1"
+    reason: CalDAV Scheduling Outbox WebDAV collection requirements; server protocol outside library scope.
+  - id: "2.2"
+    reason: CalDAV Scheduling Inbox WebDAV collection requirements; server protocol outside library scope.
+  - id: "2.3"
+    reason: CalDAV WebDAV REPORT extensions on scheduling collections; server protocol outside library scope.
+  - id: "2.4.1"
+    reason: WebDAV CALDAV:calendar-user-address-set principal property; server protocol outside library scope.
+  - id: "3.2.1"
+    reason: CalDAV server Organizer scheduling object resource operations; server protocol outside library scope.
+  - id: "3.2.1.1"
+    reason: CalDAV server handling of Organizer scheduling object resource creation; server protocol outside library scope.
+  - id: "3.2.1.2"
+    reason: CalDAV server handling of Organizer scheduling object resource modification; server protocol outside library scope.
+  - id: "3.2.1.3"
+    reason: CalDAV server handling of Organizer scheduling object resource removal; server protocol outside library scope.
+  - id: "3.2.2.1"
+    reason: CalDAV server enforcement of allowed Attendee changes on scheduling object resources; server protocol outside library scope.
+  - id: "3.2.2.2"
+    reason: CalDAV server handling of Attendee scheduling object resource creation; server protocol outside library scope.
+  - id: "3.2.2.3"
+    reason: CalDAV server handling of Attendee scheduling object resource modification; server protocol outside library scope.
+  - id: "3.2.3.1"
+    reason: CalDAV HTTP PUT scheduling behavior; HTTP/CalDAV protocol outside library scope.
+  - id: "3.2.3.2"
+    reason: CalDAV HTTP DELETE scheduling behavior; HTTP/CalDAV protocol outside library scope.
+  - id: "3.2.3.3"
+    reason: CalDAV WebDAV COPY scheduling behavior; HTTP/CalDAV protocol outside library scope.
+  - id: "3.2.3.4"
+    reason: CalDAV WebDAV MOVE scheduling behavior; HTTP/CalDAV protocol outside library scope.
+  - id: "3.2.4.2"
+    reason: CalDAV WebDAV CALDAV:same-organizer-in-all-components precondition; server protocol outside library scope.
+  - id: "3.2.5"
+    reason: CalDAV server DTSTAMP/SEQUENCE manipulation during scheduling operations; server protocol outside library scope.
+  - id: "3.2.6"
+    reason: CalDAV server filtering of recurrence instances sent to Attendees; server protocol outside library scope.
+  - id: "3.2.8"
+    reason: CalDAV server Attendee PARTSTAT updates during scheduling delivery; server protocol outside library scope.
+  - id: "3.2.9"
+    reason: CalDAV server scheduling status delivery code generation; server protocol outside library scope.
+  - id: "3.2.10"
+    reason: CalDAV server conflict-avoidance protocol for scheduling object resources; server protocol outside library scope.
+  - id: "3.2.10.1"
+    reason: CalDAV HTTP PUT If-Schedule-Tag-Match conflict handling; HTTP/CalDAV protocol outside library scope.
+  - id: "3.2.10.2"
+    reason: CalDAV HTTP DELETE/COPY/MOVE conflict handling; HTTP/CalDAV protocol outside library scope.
+  - id: "4"
+    reason: CalDAV server processing of incoming scheduling messages; server protocol outside library scope.
+  - id: "4.1"
+    reason: CalDAV server processing of incoming Organizer requests, additions, and cancellations; server protocol outside library scope.
+  - id: "4.2"
+    reason: CalDAV server processing of incoming Attendee replies; server protocol outside library scope.
+  - id: "4.3"
+    reason: CalDAV CALDAV:schedule-default-calendar-URL WebDAV property; server protocol outside library scope.
+  - id: "5"
+    reason: CalDAV HTTP POST free-busy time query requests on Outbox; HTTP/CalDAV protocol outside library scope.
+  - id: "5.2.1"
+    reason: CalDAV WebDAV CALDAV:valid-scheduling-message precondition; server protocol outside library scope.
+  - id: "5.2.2"
+    reason: CalDAV WebDAV CALDAV:valid-organizer precondition; server protocol outside library scope.
+  - id: "6"
+    reason: WebDAV ACL scheduling privileges; server protocol outside library scope.
+  - id: "6.3"
+    reason: WebDAV ACL aggregation of scheduling privileges; server protocol outside library scope.
+  - id: "8.1"
+    reason: HTTP Schedule-Reply request header; HTTP transport layer outside library scope.
+  - id: "8.2"
+    reason: HTTP Schedule-Tag response header; HTTP transport layer outside library scope.
+  - id: "8.3"
+    reason: HTTP If-Schedule-Tag-Match request header; HTTP transport layer outside library scope.
+  - id: "9.1"
+    reason: WebDAV CALDAV:schedule-calendar-transp property; server protocol outside library scope.
+  - id: "9.3"
+    reason: WebDAV CALDAV:schedule-tag property; server protocol outside library scope.
+  - id: "11"
+    reason: CalDAV server security considerations overview; server/transport policy outside library scope.
+  - id: "11.1"
+    reason: CalDAV server DoS prevention guidance; server/transport policy outside library scope.
+  - id: "11.2"
+    reason: CalDAV server scheduling operation authorization guidance; server/transport policy outside library scope.
+  - id: "11.3"
+    reason: CalDAV server busy-time query authorization guidance; server/transport policy outside library scope.
+  - id: "11.4"
+    reason: CalDAV server privacy guidance for scheduling headers and properties; server/transport policy outside library scope.
+
+sections:
+  - id: "7.1"
+    title: Schedule Agent Parameter
+    requirements:
+      - id: REQ-6638-7.1-1
+        summary: Support single-occurrence SCHEDULE-AGENT parameter (SERVER, CLIENT, NONE, x-name, or iana-token) on ATTENDEE and ORGANIZER properties and preserve it across ICS parse/serialize round-trips.
+        status: partial
+        maturity: basic
+        invariants:
+          - I-W-052
+        details: CalAddress.schedule_agent (alias SCHEDULE-AGENT) models and round-trips SCHEDULE-AGENT on ATTENDEE and ORGANIZER with single-occurrence and single-value enforcement via SINGLE_VALUE_STANDARD_PARAMS; iana-token/x-name value syntax is not yet validated on parse. Cross-component scheduling-object-resource consistency and outbound scheduling-message stripping are CalDAV/iTIP protocol rules outside local ICS parse/serialize scope.
+
+  - id: "7.2"
+    title: Schedule Force Send Parameter
+    requirements:
+      - id: REQ-6638-7.2-1
+        summary: Support single-occurrence SCHEDULE-FORCE-SEND parameter (REQUEST, REPLY, or iana-token) on ATTENDEE and ORGANIZER properties and preserve it across ICS parse/serialize round-trips.
+        status: partial
+        maturity: basic
+        invariants:
+          - I-W-052
+        details: CalAddress.schedule_force_send (alias SCHEDULE-FORCE-SEND) models and round-trips SCHEDULE-FORCE-SEND on ATTENDEE and ORGANIZER with single-occurrence and single-value enforcement via SINGLE_VALUE_STANDARD_PARAMS; iana-token value syntax is not yet validated on parse.
+
+  - id: "7.3"
+    title: Schedule Status Parameter
+    requirements:
+      - id: REQ-6638-7.3-1
+        summary: Support single-occurrence SCHEDULE-STATUS parameter (single statcode or quoted comma-separated statcode list) on ATTENDEE and ORGANIZER properties and preserve it across ICS parse/serialize round-trips.
+        status: partial
+        maturity: basic
+        invariants:
+          - I-W-052
+        details: CalAddress.schedule_status (alias SCHEDULE-STATUS) models and round-trips both single unquoted and quoted comma-separated SCHEDULE-STATUS values on ATTENDEE and ORGANIZER, rejecting duplicate and unquoted multi-value lists via SINGLE_VALUE_STANDARD_PARAMS; statcode syntax is not yet validated on parse.

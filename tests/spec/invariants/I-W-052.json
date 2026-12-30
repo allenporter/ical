@@ -1,0 +1,102 @@
+{
+  "id": "I-W-052",
+  "title": "RFC 6638 Scheduling Parameters (SCHEDULE-AGENT, SCHEDULE-FORCE-SEND, SCHEDULE-STATUS)",
+  "scope": "WIRE",
+  "authority": "RFC_6638",
+  "citations": [
+    {
+      "doc": "rfc6638.txt",
+      "section": "Section 7.1",
+      "line_start": 2401,
+      "line_end": 2418,
+      "verbatim_quote": "Format Definition:  This property parameter is defined by the\n      following notation:\n\n     scheduleagentparam = \"SCHEDULE-AGENT\" \"=\"\n                      (\"SERVER\"      ; The server handles scheduling\n                     / \"CLIENT\"      ; The client handles scheduling\n                     / \"NONE\"        ; No scheduling\n                     / x-name        ; Experimental type\n                     / iana-token)   ; Other IANA-registered type\n     ;\n     ; If the parameter is not present, its value defaults to SERVER.\n     ; \"x-name\" and \"iana-token\" are defined in Section 3.1 of\n     ; [RFC5545].\n\n   Description:  This property parameter MAY be specified on \"ORGANIZER\"\n      or \"ATTENDEE\" iCalendar properties.  In the absence of this\n      parameter, the value \"SERVER\" MUST be used for the default\n      behavior."
+    },
+    {
+      "doc": "rfc6638.txt",
+      "section": "Section 7.2",
+      "line_start": 2465,
+      "line_end": 2479,
+      "verbatim_quote": "Format Definition:  This property parameter is defined by the\n      following notation:\n\n     scheduleforcesendparam = \"SCHEDULE-FORCE-SEND\" \"=\"\n                            (\"REQUEST\"    ; Force a \"REQUEST\"\n                           / \"REPLY\"      ; Force a \"REPLY\"\n                           / iana-token)\n     ;\n     ; \"iana-token\" is defined in Section 3.1 of [RFC5545].  Its value\n     ; MUST be an IANA-registered iCalendar \"METHOD\" property value.\n\n   Description:  This property parameter MAY be specified on \"ATTENDEE\"\n      and \"ORGANIZER\" properties on which the \"SCHEDULE-AGENT\" property\n      parameter is set to the value \"SERVER\" or is not specified."
+    },
+    {
+      "doc": "rfc6638.txt",
+      "section": "Section 7.3",
+      "line_start": 2528,
+      "line_end": 2541,
+      "verbatim_quote": "Format Definition:  This property parameter is defined by the\n      following notation:\n\n     schedulestatusparam = \"SCHEDULE-STATUS\" \"=\"\n                         ( statcode\n                        / DQUOTE statcode *(\",\" statcode) DQUOTE)\n     ;\n     ; \"statcode\" is defined in Section 3.8.8.3 of [RFC5545].  The\n     ; value is a single \"statcode\" or a comma-separated list of\n     ; \"statcode\" values.\n\n   Description:  This property parameter MAY be specified on the\n      \"ATTENDEE\" and \"ORGANIZER\" properties."
+    }
+  ],
+  "statement": "Every ATTENDEE and ORGANIZER property carries at most one single-valued SCHEDULE-AGENT (iana-token or x-name), SCHEDULE-FORCE-SEND (iana-token), and SCHEDULE-STATUS (single statcode or quoted comma-separated statcode list) parameter, and all three parameters are preserved across round-trip serialization.",
+  "rationale": "RFC 6638 Section 7 defines SCHEDULE-AGENT, SCHEDULE-FORCE-SEND, and SCHEDULE-STATUS on ORGANIZER and ATTENDEE for CalDAV scheduling. Dropping SCHEDULE-AGENT=CLIENT causes CalDAV servers to default to SERVER and send unintended invitations; dropping SCHEDULE-STATUS violates Section 7.3 client guidance.",
+  "check": "wire_rfc6638_schedule_params",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "attendee_and_organizer_schedule_params_roundtrip",
+      "description": "SCHEDULE-AGENT (SERVER/CLIENT/NONE/X-CUSTOM), SCHEDULE-FORCE-SEND (REQUEST/REPLY), and SCHEDULE-STATUS (single and quoted comma-separated) preserved across round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-6638-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nORGANIZER;SCHEDULE-AGENT=SERVER;SCHEDULE-FORCE-SEND=REPLY;SCHEDULE-STATUS=2.0:mailto:org@example.com\r\nATTENDEE;SCHEDULE-AGENT=CLIENT;SCHEDULE-STATUS=\"2.0,2.4\":mailto:alice@example.com\r\nATTENDEE;SCHEDULE-AGENT=NONE:mailto:bob@example.com\r\nATTENDEE;SCHEDULE-AGENT=X-CUSTOM:mailto:carol@example.com\r\nATTENDEE;SCHEDULE-FORCE-SEND=REQUEST:mailto:dave@example.com\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-6638-1\r\nDTSTAMP:20250501T080000Z\r\nORGANIZER;SCHEDULE-AGENT=CLIENT;SCHEDULE-STATUS=2.0:mailto:org@example.com\r\nATTENDEE;SCHEDULE-STATUS=\"2.0,3.7\":mailto:dev@example.com\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-6638-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nORGANIZER;SCHEDULE-AGENT=SERVER;SCHEDULE-FORCE-SEND=REPLY;SCHEDULE-STATUS=2.0:mailto:org@example.com\r\nATTENDEE;SCHEDULE-AGENT=CLIENT;SCHEDULE-STATUS=\"2.0,2.4\":mailto:alice@example.com\r\nATTENDEE;SCHEDULE-AGENT=NONE:mailto:bob@example.com\r\nATTENDEE;SCHEDULE-AGENT=X-CUSTOM:mailto:carol@example.com\r\nATTENDEE;SCHEDULE-FORCE-SEND=REQUEST:mailto:dave@example.com\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-6638-1\r\nDTSTAMP:20250501T080000Z\r\nORGANIZER;SCHEDULE-AGENT=CLIENT;SCHEDULE-STATUS=2.0:mailto:org@example.com\r\nATTENDEE;SCHEDULE-STATUS=\"2.0,3.7\":mailto:dev@example.com\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "single_side_valid_schedule_params",
+      "description": "Single-side wire check (no ics_before) on valid SCHEDULE-* parameters.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-6638-2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE;SCHEDULE-AGENT=CLIENT;SCHEDULE-STATUS=\"2.0.1,2.4\":mailto:alice@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "dropped_schedule_agent_on_roundtrip",
+      "description": "SCHEDULE-AGENT parameter on ATTENDEE is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE;SCHEDULE-AGENT=CLIENT:mailto:alice@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE:mailto:alice@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_schedule_force_send_on_roundtrip",
+      "description": "SCHEDULE-FORCE-SEND parameter on ORGANIZER is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nORGANIZER;SCHEDULE-FORCE-SEND=REPLY:mailto:org@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nORGANIZER:mailto:org@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_schedule_status_on_roundtrip",
+      "description": "SCHEDULE-STATUS parameter on ATTENDEE is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE;SCHEDULE-STATUS=\"2.0,2.4\":mailto:alice@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE:mailto:alice@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_schedule_agent",
+      "description": "ATTENDEE specifies SCHEDULE-AGENT twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE;SCHEDULE-AGENT=CLIENT;SCHEDULE-AGENT=SERVER:mailto:alice@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_schedule_force_send",
+      "description": "ATTENDEE specifies SCHEDULE-FORCE-SEND twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE;SCHEDULE-FORCE-SEND=REQUEST;SCHEDULE-FORCE-SEND=REPLY:mailto:alice@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unquoted_multi_value_schedule_status",
+      "description": "Unquoted comma-separated SCHEDULE-STATUS=2.0,2.4 violates RFC 6638 Section 7.3.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE;SCHEDULE-STATUS=2.0,2.4:mailto:alice@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_schedule_agent_token",
+      "description": "SCHEDULE-AGENT value containing spaces violates iana-token/x-name ABNF.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE;SCHEDULE-AGENT=\"bad value\":mailto:alice@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_schedule_force_send_token",
+      "description": "SCHEDULE-FORCE-SEND value containing spaces violates iana-token ABNF.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE;SCHEDULE-FORCE-SEND=\"bad value\":mailto:alice@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "invalid_schedule_status_statcode",
+      "description": "SCHEDULE-STATUS value is not a valid RFC 5545 statcode.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE;SCHEDULE-STATUS=not-a-code:mailto:alice@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "malformed_ics_before_abnf",
+      "description": "Input ICS before round-trip contains a syntactically malformed content line.",
+      "ics_before": "NOT-A-CONTENTLINE\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

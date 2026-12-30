@@ -1,4 +1,4 @@
-"""Clean-room RFC 7986 wire-format invariant predicates (`I-W-015` through `I-W-017`).
+"""Clean-room RFC 7986 wire-format invariant predicates (`I-W-015` through `I-W-017`, `I-W-051`).
 
 All predicates operate exclusively on raw ICS strings via the standalone ABNF
 grammar oracle in `checks/abnf.py` (zero imports from the implementation
@@ -338,8 +338,57 @@ def wire_rfc7986_conference_and_label(pair: WirePair) -> list[str]:
     return errors
 
 
+def _collect_email_params(
+    ics: str,
+) -> tuple[Counter[tuple[str, str, str, str | None]], list[str]]:
+    """Collect `(comp_path, prop_name, value, email)` for ATTENDEE and ORGANIZER."""
+    counts: Counter[tuple[str, str, str, str | None]] = Counter()
+    tree = parse_component_tree(ics)
+    for node, _ in iter_component_nodes(tree.roots):
+        for prop in node.props:
+            if prop.name not in ("attendee", "organizer"):
+                continue
+            email = next(
+                (
+                    p.values[0]
+                    for p in prop.params
+                    if p.name.upper() == "EMAIL" and p.values
+                ),
+                None,
+            )
+            counts[(node.path, prop.name, prop.value, email)] += 1
+    return counts, list(tree.errors)
+
+
+def wire_rfc7986_email_param(pair: WirePair) -> list[str]:
+    """I-W-051: RFC 7986 §6.2 EMAIL parameter cardinality and round-trip preservation."""
+    tree = parse_component_tree(pair.ics_after)
+    errors = list(tree.errors)
+    for node, _ in iter_component_nodes(tree.roots):
+        for prop in node.props:
+            if prop.name not in ("attendee", "organizer"):
+                continue
+            _, email_errs = _single_param_value(
+                prop, "EMAIL", f"{node.path}/{prop.name}"
+            )
+            errors.extend(email_errs)
+
+    if pair.ics_before is not None:
+        before_entries, before_errors = _collect_email_params(pair.ics_before)
+        errors.extend(before_errors)
+        after_entries, _ = _collect_email_params(pair.ics_after)
+        for key, count in (before_entries - after_entries).items():
+            comp_path, prop_name, value, email = key
+            errors.append(
+                f"{comp_path}/{prop_name}: lost {count}x "
+                f"(EMAIL={email!r}, value={value!r})"
+            )
+    return errors
+
+
 RFC7986_CHECKS: dict[str, Callable[[WirePair], list[str]]] = {
     "wire_rfc7986_calendar_metadata_and_refresh": wire_rfc7986_calendar_metadata_and_refresh,
     "wire_rfc7986_image_and_display": wire_rfc7986_image_and_display,
     "wire_rfc7986_conference_and_label": wire_rfc7986_conference_and_label,
+    "wire_rfc7986_email_param": wire_rfc7986_email_param,
 }
