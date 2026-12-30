@@ -1,11 +1,12 @@
-"""Clean-room RFC 5545 wire-format invariant predicates (`I-W-018`..`I-W-020`, `I-W-046`..`I-W-047`).
+"""Clean-room RFC 5545 wire-format invariant predicates (`I-W-018`..`I-W-020`, `I-W-046`..`I-W-048`).
 
-Covers RFC 5545 §3.1.1-§3.1.4 & §3.3 (separators, multi-value, inline binary,
-UTF-8, and value data types), §3.3.14 (`UTC-OFFSET`), §3.8.1 & §3.8.4
-(descriptive and relationship component properties), §3.8.1.6 (`GEO`), and
-§3.8.8.3 (`REQUEST-STATUS`). All predicates operate exclusively on raw ICS
-strings via the standalone ABNF grammar oracle in `checks/abnf.py` (zero imports
-from the implementation package).
+Covers RFC 5545 §3.1.1 & §3.1.4 (separators, parameter quoting, UTF-8),
+§3.1.2-§3.1.3 & §3.3 (multi-value, inline binary, and value data types),
+§3.3.14 (`UTC-OFFSET`), §3.8.1 & §3.8.4 (descriptive and relationship
+component properties), §3.8.1.6 (`GEO`), and §3.8.8.3 (`REQUEST-STATUS`). All
+predicates operate exclusively on raw ICS strings via the standalone ABNF
+grammar oracle in `checks/abnf.py` (zero imports from the implementation
+package).
 """
 
 from __future__ import annotations
@@ -52,6 +53,24 @@ _CAL_ADDRESS_PROPS = frozenset({"attendee", "organizer"})
 _URI_PROPS = frozenset({"url", "source", "conference"})
 _BINARY_CAPABLE_PROPS = frozenset({"attach", "image"})
 _MULTI_VALUE_TEXT_PROPS = frozenset({"categories", "resources"})
+_SINGLE_VALUE_PARAMS = frozenset(
+    {
+        "CN",
+        "CUTYPE",
+        "ENCODING",
+        "FBTYPE",
+        "FMTTYPE",
+        "LANGUAGE",
+        "PARTSTAT",
+        "RANGE",
+        "RELATED",
+        "RELTYPE",
+        "ROLE",
+        "RSVP",
+        "TZID",
+        "VALUE",
+    }
+)
 
 _ATTENDEE_FORBIDDEN_IN_FB_ALARM = frozenset(
     {
@@ -355,13 +374,84 @@ def wire_rfc5545_utc_offset(pair: WirePair) -> list[str]:
     return errors
 
 
-def wire_rfc5545_value_types_and_separators(pair: WirePair) -> list[str]:
-    """I-W-018: RFC 5545 §3.1.1-§3.1.4 & §3.3 separators, multi-value, binary, UTF-8, data types."""
+def _collect_separators_snapshot(
+    roots: list[ComponentNode],
+) -> tuple[
+    Counter[tuple[str, str, str]],
+    Counter[tuple[str, str, str, str]],
+    Counter[tuple[str, str, str]],
+]:
+    """Collect comma-list items, delimiter/UTF-8 params, and scalar UTF-8 values."""
+    list_items: Counter[tuple[str, str, str]] = Counter()
+    tracked_params: Counter[tuple[str, str, str, str]] = Counter()
+    utf8_values: Counter[tuple[str, str, str]] = Counter()
+
+    for node, _ in iter_component_nodes(roots):
+        for prop in node.props:
+            if prop.name in _MULTI_VALUE_TEXT_PROPS:
+                for item in _split_unescaped(prop.value, ","):
+                    list_items[(node.path, prop.name, item)] += 1
+            elif any(ord(ch) > 127 for ch in prop.value):
+                utf8_values[(node.path, prop.name, prop.value)] += 1
+            for param in prop.params:
+                pname = param.name.upper()
+                for val in param.values:
+                    if any(ch in val for ch in (":", ";", ",")) or any(
+                        ord(ch) > 127 for ch in val
+                    ):
+                        tracked_params[(node.path, prop.name, pname, val)] += 1
+
+    return list_items, tracked_params, utf8_values
+
+
+def wire_rfc5545_separators_and_utf8(pair: WirePair) -> list[str]:
+    """I-W-048: RFC 5545 §3.1.1 & §3.1.4 separators, parameter quoting, and UTF-8."""
     try:
         pair.ics_after.encode("utf-8")
     except UnicodeEncodeError as err:
         return [f"ICS output is not valid UTF-8: {err}"]
 
+    errors = _check_raw_uri_param_quoting(pair.ics_after)
+    tree = parse_component_tree(pair.ics_after)
+    errors.extend(tree.errors)
+
+    for node, _ in iter_component_nodes(tree.roots):
+        for prop in node.props:
+            prop_path = f"{node.path}/{prop.name}"
+            for param in prop.params:
+                pname = param.name.upper()
+                if pname in _SINGLE_VALUE_PARAMS and len(param.values) > 1:
+                    errors.append(
+                        f"{prop_path}: {pname} parameter value containing ',' must be quoted"
+                    )
+
+    if pair.ics_before is not None:
+        before_tree = parse_component_tree(pair.ics_before)
+        errors.extend(before_tree.errors)
+        before_lists, before_params, before_utf8 = _collect_separators_snapshot(
+            before_tree.roots
+        )
+        after_lists, after_params, after_utf8 = _collect_separators_snapshot(tree.roots)
+        for (path, pname, item), missing in (before_lists - after_lists).items():
+            errors.append(
+                f"{path}/{pname}: lost {missing}x list item {item!r} on round-trip"
+            )
+        for (path, pname, param_name, val), missing in (
+            before_params - after_params
+        ).items():
+            errors.append(
+                f"{path}/{pname}: lost {missing}x quoted {param_name}={val!r} on round-trip"
+            )
+        for (path, pname, val), missing in (before_utf8 - after_utf8).items():
+            errors.append(
+                f"{path}/{pname}: lost or corrupted {missing}x UTF-8 value {val!r} on round-trip"
+            )
+
+    return errors
+
+
+def wire_rfc5545_value_types_and_separators(pair: WirePair) -> list[str]:
+    """I-W-018: RFC 5545 §3.1.2-§3.1.3 & §3.3 multi-value, inline binary, and value data types."""
     errors = _check_raw_uri_param_quoting(pair.ics_after)
     tree = parse_component_tree(pair.ics_after)
     if tree.errors:
@@ -883,6 +973,7 @@ def wire_rfc5545_request_status(pair: WirePair) -> list[str]:
 
 RFC5545_PROPS_CHECKS: dict[str, Callable[[WirePair], list[str]]] = {
     "wire_rfc5545_value_types_and_separators": wire_rfc5545_value_types_and_separators,
+    "wire_rfc5545_separators_and_utf8": wire_rfc5545_separators_and_utf8,
     "wire_rfc5545_utc_offset": wire_rfc5545_utc_offset,
     "wire_rfc5545_descriptive_and_relationship_props": wire_rfc5545_descriptive_and_relationship_props,
     "wire_rfc5545_geo": wire_rfc5545_geo,

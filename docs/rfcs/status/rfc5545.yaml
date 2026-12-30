@@ -37,10 +37,9 @@ sections:
       - id: REQ-5545-3.1.1-1
         summary: Enforce comma list separators, semicolon field/parameter separators, parameter quoting for delimiter characters, and UTF-8 character encoding.
         status: implemented
-        maturity: basic
-        details: Verified by I-W-018 for list/field/parameter separators, quoting, and UTF-8 encoding; awaiting split of umbrella invariant I-W-018 before production_grade promotion.
+        maturity: production_grade
         invariants:
-          - I-W-018
+          - I-W-048
 
   - id: "3.1.2"
     covers: ["3.1.3"]
