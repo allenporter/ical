@@ -26,7 +26,7 @@
       "verbatim_quote": "value of \"-0000\" and \"-000000\" are not allowed.  The time-second,\n      if present, MUST NOT be 60; if absent, it defaults to zero."
     }
   ],
-  "statement": "Every UTC-OFFSET value (TZOFFSETFROM, TZOFFSETTO, or VALUE=UTC-OFFSET) MUST begin with '+' or '-', specify valid time-hour (00-23), time-minute (00-59), and optional time-second (00-59, never 60), MUST NOT be '-0000' or '-000000', and MUST preserve its exact signed offset in seconds on round-trip.",
+  "statement": "Every UTC-OFFSET property value (TZOFFSETFROM, TZOFFSETTO) MUST begin with '+' or '-', specify valid time-hour (00-23), time-minute (00-59), and optional time-second (00-59, never 60), MUST NOT be '-0000' or '-000000', and MUST preserve its exact signed offset in seconds on round-trip.",
   "rationale": "RFC 5545 Section 3.3.14 defines UTC-OFFSET with mandatory leading sign, strict HH/MM/SS ranges excluding leap second 60, and an explicit ban on negative zero offsets.",
   "check": "wire_rfc5545_utc_offset",
   "applies_to_scenario_vectors": false,

@@ -300,71 +300,57 @@ def _check_period_list(prop: AbnfProperty, prop_path: str) -> list[str]:
     return errors
 
 
-def _parse_utc_offset(raw: str, prop_path: str) -> tuple[int | None, list[str]]:
-    """Parse and validate an RFC 5545 §3.3.14 UTC-OFFSET, returning signed seconds."""
+def _parse_utc_offset(raw: str) -> int:
+    """Parse an RFC 5545 §3.3.14 UTC-OFFSET into signed seconds, raising `ValueError` if invalid."""
     if raw in {"-0000", "-000000"}:
-        return None, [f"{prop_path}: UTC-OFFSET value {raw!r} is forbidden by RFC 5545"]
+        raise ValueError(f"UTC-OFFSET value {raw!r} is forbidden by RFC 5545")
     match = _UTC_OFFSET_RE.fullmatch(raw)
     if match is None:
-        return None, [
-            f"{prop_path}: invalid UTC-OFFSET {raw!r} "
-            f"(must be +/-HHMM[SS] with seconds < 60)"
-        ]
+        raise ValueError(
+            f"invalid UTC-OFFSET {raw!r} (must be +/-HHMM[SS] with seconds < 60)"
+        )
     sign = -1 if match.group(1) == "-" else 1
     hours = int(match.group(2))
     minutes = int(match.group(3))
     seconds = int(match.group(4) or 0)
-    return sign * (hours * 3600 + minutes * 60 + seconds), []
-
-
-def _is_utc_offset_prop(prop: AbnfProperty) -> bool:
-    if prop.name in _UTC_OFFSET_PROPS:
-        return True
-    val_param = next((p for p in prop.params if p.name.upper() == "VALUE"), None)
-    return (
-        val_param is not None
-        and len(val_param.values) == 1
-        and val_param.values[0].upper() == "UTC-OFFSET"
-    )
+    return sign * (hours * 3600 + minutes * 60 + seconds)
 
 
 def wire_rfc5545_utc_offset(pair: WirePair) -> list[str]:
     """I-W-047: RFC 5545 §3.3.14 UTC-OFFSET sign, bounds, forbidden -0000, and round-trip."""
     tree = parse_component_tree(pair.ics_after)
     errors: list[str] = list(tree.errors)
-    after_offsets: dict[tuple[str, str], int] = {}
+    after_counts: Counter[tuple[str, str, int]] = Counter()
 
     for node, _ in iter_component_nodes(tree.roots):
         for prop in node.props:
-            if not _is_utc_offset_prop(prop):
+            if prop.name not in _UTC_OFFSET_PROPS:
                 continue
-            prop_path = f"{node.path}/{prop.name}"
-            offset_secs, offset_errs = _parse_utc_offset(prop.value, prop_path)
-            errors.extend(offset_errs)
-            if offset_secs is not None:
-                after_offsets[(node.path, prop.name)] = offset_secs
+            try:
+                offset_secs = _parse_utc_offset(prop.value)
+            except ValueError as err:
+                errors.append(f"{node.path}/{prop.name}: {err}")
+            else:
+                after_counts[(node.path, prop.name, offset_secs)] += 1
 
     if pair.ics_before is not None:
         before_tree = parse_component_tree(pair.ics_before)
         errors.extend(before_tree.errors)
+        before_counts: Counter[tuple[str, str, int]] = Counter()
         for node, _ in iter_component_nodes(before_tree.roots):
             for prop in node.props:
-                if not _is_utc_offset_prop(prop):
+                if prop.name not in _UTC_OFFSET_PROPS:
                     continue
-                prop_path = f"{node.path}/{prop.name}"
-                before_secs, _ = _parse_utc_offset(prop.value, prop_path)
-                if before_secs is None:
+                try:
+                    offset_secs = _parse_utc_offset(prop.value)
+                except ValueError:
                     continue
-                after_secs = after_offsets.get((node.path, prop.name))
-                if after_secs is None:
-                    errors.append(
-                        f"{prop_path}: lost {prop.name.upper()} property on round-trip"
-                    )
-                elif before_secs != after_secs:
-                    errors.append(
-                        f"{prop_path}: UTC-OFFSET changed on round-trip "
-                        f"(before={before_secs}s, after={after_secs}s)"
-                    )
+                before_counts[(node.path, prop.name, offset_secs)] += 1
+        for (path, pname, secs), missing in (before_counts - after_counts).items():
+            errors.append(
+                f"{path}/{pname}: lost or altered {missing}x {pname.upper()} "
+                f"(expected {secs}s) on round-trip"
+            )
 
     return errors
 

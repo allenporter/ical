@@ -28,7 +28,7 @@ from .conftest import IcsRoundtripFn, WireCheckFn
 
 # ---------------------------------------------------------------------------
 # I-W-018: RFC 5545 §3.1.1-§3.1.4 & §3.3 (Separators, Multi-Value, Inline
-# BINARY/BASE64, UTF-8, CAL-ADDRESS, DURATION, PERIOD, URI, UTC-OFFSET)
+# BINARY/BASE64, UTF-8, CAL-ADDRESS, DURATION, PERIOD, URI)
 # ---------------------------------------------------------------------------
 
 
@@ -37,7 +37,7 @@ def test_rfc5545_value_types_and_separators_roundtrip(
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
 ) -> None:
-    """UTF-8, inline BASE64 BINARY, external URI, CAL-ADDRESS, DURATION, PERIOD, and UTC-OFFSET round-trip."""
+    """UTF-8, inline BASE64 BINARY, external URI, CAL-ADDRESS, DURATION, and PERIOD round-trip."""
     ics_before = (
         "BEGIN:VCALENDAR\r\n"
         "VERSION:2.0\r\n"
@@ -110,6 +110,27 @@ def test_rfc5545_freebusy_rejects_invalid_period(period_value: str) -> None:
 # ---------------------------------------------------------------------------
 # I-W-047: RFC 5545 §3.3.14 UTC-OFFSET
 # ---------------------------------------------------------------------------
+
+
+def _vtimezone_ics(
+    tzoffsetfrom: str,
+    tzoffsetto: str,
+    tzid: str = "Etc/Test",
+) -> str:
+    return (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Spec//EN\r\n"
+        "BEGIN:VTIMEZONE\r\n"
+        f"TZID:{tzid}\r\n"
+        "BEGIN:STANDARD\r\n"
+        "DTSTART:19700101T000000\r\n"
+        f"TZOFFSETFROM:{tzoffsetfrom}\r\n"
+        f"TZOFFSETTO:{tzoffsetto}\r\n"
+        "END:STANDARD\r\n"
+        "END:VTIMEZONE\r\n"
+        "END:VCALENDAR\r\n"
+    )
 
 
 @pytest.mark.spec_invariant("I-W-047")
@@ -202,20 +223,7 @@ def test_rfc5545_utc_offset_bounds_and_seconds_roundtrip(
     expected_wire: str,
 ) -> None:
     """RFC 5545 §3.3.14: Valid HHMM/HHMMSS bounds and zero-second normalization round-trip."""
-    ics_before = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VTIMEZONE\r\n"
-        "TZID:Etc/Bounds\r\n"
-        "BEGIN:STANDARD\r\n"
-        "DTSTART:19700101T000000\r\n"
-        "TZOFFSETFROM:+0000\r\n"
-        f"TZOFFSETTO:{raw_offset}\r\n"
-        "END:STANDARD\r\n"
-        "END:VTIMEZONE\r\n"
-        "END:VCALENDAR\r\n"
-    )
+    ics_before = _vtimezone_ics("+0000", raw_offset, tzid="Etc/Bounds")
     cal, ics_after = ics_roundtrip(ics_before)
     assert cal.timezones[0].standard[0].tz_offset_to.offset == expected_delta
     assert f"TZOFFSETTO:{expected_wire}\r\n" in ics_after
@@ -226,49 +234,30 @@ def test_rfc5545_utc_offset_bounds_and_seconds_roundtrip(
 
 @pytest.mark.spec_invariant("I-W-047")
 @pytest.mark.parametrize(
-    "bad_offset",
+    ("offset_from", "offset_to"),
     [
-        pytest.param("-0000", id="negative-zero-4digit"),
-        pytest.param("-000000", id="negative-zero-6digit"),
-        pytest.param("0500", id="missing-sign"),
-        pytest.param("+2400", id="hour-24"),
-        pytest.param("-2400", id="negative-hour-24"),
-        pytest.param("+0560", id="minute-60"),
-        pytest.param("+053060", id="second-60"),
-        pytest.param("-053060", id="negative-second-60"),
-        pytest.param("+05", id="truncated-hh"),
-        pytest.param("+05300", id="five-digits"),
-        pytest.param("+05:30", id="iso-colon"),
-        pytest.param("Z", id="utc-z-designator"),
-    ],
-)
-@pytest.mark.parametrize(
-    ("offset_from_tpl", "offset_to_tpl"),
-    [
-        pytest.param("+0000", "{bad}", id="tzoffsetto"),
-        pytest.param("{bad}", "+0000", id="tzoffsetfrom"),
+        pytest.param("+0000", "-0000", id="to-negative-zero-4digit"),
+        pytest.param("+0000", "-000000", id="to-negative-zero-6digit"),
+        pytest.param("+0000", "0500", id="to-missing-sign"),
+        pytest.param("+0000", "+2400", id="to-hour-24"),
+        pytest.param("+0000", "-2400", id="to-negative-hour-24"),
+        pytest.param("+0000", "+0560", id="to-minute-60"),
+        pytest.param("+0000", "+053060", id="to-second-60"),
+        pytest.param("+0000", "-053060", id="to-negative-second-60"),
+        pytest.param("+0000", "+05", id="to-truncated-hh"),
+        pytest.param("+0000", "+05300", id="to-five-digits"),
+        pytest.param("+0000", "+05:30", id="to-iso-colon"),
+        pytest.param("+0000", "Z", id="to-utc-z-designator"),
+        pytest.param("-0000", "+0000", id="from-negative-zero-4digit"),
+        pytest.param("0500", "+0000", id="from-missing-sign"),
     ],
 )
 def test_rfc5545_utc_offset_rejects_invalid_values(
-    bad_offset: str,
-    offset_from_tpl: str,
-    offset_to_tpl: str,
+    offset_from: str,
+    offset_to: str,
 ) -> None:
     """RFC 5545 §3.3.14: UTC-OFFSET MUST reject -0000/-000000, second=60, unsigned, and out-of-range values."""
-    ics = (
-        "BEGIN:VCALENDAR\r\n"
-        "VERSION:2.0\r\n"
-        "PRODID:-//Spec//EN\r\n"
-        "BEGIN:VTIMEZONE\r\n"
-        "TZID:Etc/InvalidOffset\r\n"
-        "BEGIN:STANDARD\r\n"
-        "DTSTART:19700101T000000\r\n"
-        f"TZOFFSETFROM:{offset_from_tpl.format(bad=bad_offset)}\r\n"
-        f"TZOFFSETTO:{offset_to_tpl.format(bad=bad_offset)}\r\n"
-        "END:STANDARD\r\n"
-        "END:VTIMEZONE\r\n"
-        "END:VCALENDAR\r\n"
-    )
+    ics = _vtimezone_ics(offset_from, offset_to, tzid="Etc/InvalidOffset")
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)
 

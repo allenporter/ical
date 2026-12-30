@@ -82,12 +82,12 @@
   "positive_examples": [
     {
       "name": "all_value_types_and_separators_valid",
-      "description": "Valid UTF-8, inline BASE64 BINARY and external URI ATTACH, quoted URI params, CAL-ADDRESS, DURATION, PERIOD (start/end and start/duration), and UTC-OFFSET.",
+      "description": "Valid UTF-8, inline BASE64 BINARY and external URI ATTACH, quoted URI params, CAL-ADDRESS, DURATION, and PERIOD (start/end and start/duration).",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:America/New_York\r\nBEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:19700308T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:val-types-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDURATION:PT1H30M\r\nSUMMARY:Bistro \u00fcber \u4f1a\u8b70\r\nCATEGORIES:MEETING,ENGINEERING\r\nURL:https://example.com/events/1\r\nORGANIZER;CN=\"Alice\";SENT-BY=\"mailto:boss@example.com\":mailto:alice@example.com\r\nATTENDEE;MEMBER=\"mailto:team-a@example.com\",\"mailto:team-b@example.com\":mailto:bob@example.com\r\nATTACH;FMTTYPE=text/plain;ENCODING=BASE64;VALUE=BINARY:SGVsbG8gd29ybGQ=\r\nATTACH;FMTTYPE=application/pdf:https://example.com/agenda.pdf\r\nRDATE;VALUE=PERIOD:20250502T090000Z/20250502T103000Z,20250503T090000Z/PT1H\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
-      "name": "vfreebusy_periods_and_positive_zero_offset_with_seconds",
-      "description": "VFREEBUSY with comma-separated start/end and start/duration periods, plus UTC+000000 and +053030 offsets.",
+      "name": "vfreebusy_periods_valid",
+      "description": "VFREEBUSY with comma-separated start/end and start/duration periods.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Etc/Custom\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+000000\r\nTZOFFSETTO:+053030\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VFREEBUSY\r\nUID:fb-1\r\nDTSTAMP:20250501T080000Z\r\nORGANIZER:mailto:alice@example.com\r\nFREEBUSY;FBTYPE=BUSY:20250501T090000Z/20250501T100000Z,20250501T110000Z/PT45M\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
     }
   ],
