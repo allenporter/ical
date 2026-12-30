@@ -279,7 +279,7 @@ def test_wire_invariant_param_matrix_conservation(
     assert not errors, errors
 
 
-@pytest.mark.spec_invariant("I-W-002")
+@pytest.mark.spec_invariant("I-W-002", "I-W-049")
 @pytest.mark.parametrize(
     "ics_in",
     [
@@ -324,6 +324,38 @@ def test_wire_invariant_param_matrix_conservation(
             ),
             id="freebusy-xparam",
         ),
+        pytest.param(
+            _wrap_vevent(
+                [
+                    'SUMMARY;LANGUAGE=en-US;X-QUOTED="a:b;c,d";X-LIST=one,two:Meeting',
+                    "GEO;X-ACCURACY=1M:37.386013;-122.082932",
+                ]
+            ),
+            id="quoted-list-and-xparam",
+        ),
+        pytest.param(
+            _wrap_component(
+                "VTODO",
+                [
+                    'LOCATION;ALTREP="https://example.com/room";LANGUAGE=fr-FR;X-FLOOR=3:Salle 1',
+                ],
+                extra=(
+                    "BEGIN:VALARM\r\n"
+                    "ACTION:DISPLAY\r\n"
+                    "DESCRIPTION:Wrap up\r\n"
+                    "TRIGGER;RELATED=END;X-SNOOZE=5M:PT15M\r\n"
+                    "END:VALARM\r\n"
+                ),
+            ),
+            id="vtodo-valarm-general-and-xparam",
+        ),
+        pytest.param(
+            _wrap_component(
+                "VJOURNAL",
+                ['SUMMARY;LANGUAGE=en;X-TOPIC="notes:q2":Quarterly Log'],
+            ),
+            id="vjournal-xparam",
+        ),
     ],
 )
 def test_wire_invariant_typed_property_xparam_conservation(
@@ -331,10 +363,71 @@ def test_wire_invariant_typed_property_xparam_conservation(
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
 ) -> None:
-    """I-W-002: General X-* parameters on typed properties survive ICS round-trip."""
+    """I-W-002 / I-W-049: General, quoted, and X-* parameters survive ICS round-trip."""
     _cal, ics_out = ics_roundtrip(ics_in)
-    errors = wire_check("I-W-002", ics_before=ics_in, ics_after=ics_out)
+    for inv_id in ("I-W-002", "I-W-049"):
+        errors = wire_check(inv_id, ics_before=ics_in, ics_after=ics_out)
+        assert not errors, f"{inv_id}: {errors}"
+
+
+@pytest.mark.spec_invariant("I-W-049")
+def test_rfc5545_property_parameters_case_insensitive_unquoted_values(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 5545 §3.2: Unquoted parameter names and values are parsed case-insensitively."""
+    ics_in = _wrap_vevent(
+        [
+            "SUMMARY;language=en-us:Meeting",
+            "ATTENDEE;role=req-participant;rsvp=true:mailto:bob@example.com",
+        ]
+    )
+    cal, ics_out = ics_roundtrip(ics_in)
+    assert cal.events[0].attendees[0].rsvp is True
+    assert cal.events[0].attendees[0].role is not None
+    assert cal.events[0].attendees[0].role.upper() == "REQ-PARTICIPANT"
+    assert "LANGUAGE=en-us" in ics_out
+
+    errors = wire_check("I-W-049", ics_before=ics_in, ics_after=ics_out)
     assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-049")
+@pytest.mark.parametrize(
+    "prop_line",
+    [
+        pytest.param("SUMMARY;CUSTOMPARAM=val:Meeting", id="text-unknown-iana"),
+        pytest.param(
+            "DTSTART;CUSTOMPARAM=val:20250501T090000Z", id="dtstart-unknown-iana"
+        ),
+        pytest.param(
+            "ATTENDEE;CUSTOMPARAM=val:mailto:bob@example.com",
+            id="attendee-unknown-iana",
+        ),
+    ],
+)
+def test_rfc5545_property_parameters_ignores_unrecognized_iana_params(
+    prop_line: str,
+) -> None:
+    """RFC 5545 §3.2: Applications MUST ignore unrecognized iana-param values without error."""
+    ics_in = _wrap_component("VEVENT", [prop_line])
+    cal = IcsCalendarStream.calendar_from_ics(ics_in)
+    assert len(cal.events) == 1
+
+
+@pytest.mark.spec_invariant("I-W-049")
+@pytest.mark.parametrize(
+    "bad_line",
+    [
+        pytest.param('SUMMARY;X-FOO="bad"quote":Meeting', id="quoted-inner-dquote"),
+        pytest.param('SUMMARY;X-FOO=bad"quote:Meeting', id="unquoted-dquote"),
+    ],
+)
+def test_rfc5545_property_parameters_rejects_raw_dquote(bad_line: str) -> None:
+    """RFC 5545 §3.2: Property parameter values MUST NOT contain raw DQUOTE characters."""
+    ics_in = _wrap_vevent([bad_line])
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics_in)
 
 
 @pytest.mark.spec_invariant("I-W-003")

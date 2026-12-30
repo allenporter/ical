@@ -1,0 +1,78 @@
+{
+  "id": "I-W-049",
+  "title": "RFC 5545 General, Quoted, and Extension (X-*) Property Parameter Preservation",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.2",
+      "line_start": 715,
+      "line_end": 719,
+      "verbatim_quote": "Property parameter values that contain the COLON, SEMICOLON, or COMMA\n   character separators MUST be specified as quoted-string text values.\n   Property parameter values MUST NOT contain the DQUOTE character.  The\n   DQUOTE character is used as a delimiter for parameter values that\n   contain restricted characters or URI text."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.2",
+      "line_start": 724,
+      "line_end": 725,
+      "verbatim_quote": "Property parameter values that are not in quoted-strings are case-\n   insensitive."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.2",
+      "line_start": 770,
+      "line_end": 779,
+      "verbatim_quote": "other-param   = (iana-param / x-param)\n\n     iana-param  = iana-token \"=\" param-value *(\",\" param-value)\n     ; Some other IANA-registered iCalendar parameter.\n\n     x-param     = x-name \"=\" param-value *(\",\" param-value)\n     ; A non-standard, experimental parameter.\n\n   Applications MUST ignore x-param and iana-param values they don't\n   recognize."
+    }
+  ],
+  "statement": "General, quoted delimiter-bearing, multi-value, and X-* property parameters MUST NOT contain raw DQUOTE characters inside parameter values, MUST preserve case-sensitive quoted values and case-insensitive unquoted values across round-trip serialization, and unrecognized x-param/iana-param parameters MUST NOT cause parse failure.",
+  "rationale": "RFC 5545 Section 3.2 defines general property parameter quoting, DQUOTE prohibition, case-insensitivity of unquoted values, and extensibility via iana-param and x-param.",
+  "check": "wire_rfc5545_property_parameters",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "general_quoted_and_xparams_preserved_reordered",
+      "description": "General, quoted delimiter-bearing, multi-value, and X-* parameters survive round-trip even when reordered.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART;X-FOO=bar:20250501T090000Z\r\nSUMMARY;LANGUAGE=en-US;X-QUOTED=\"a:b;c,d\";X-LIST=one,two:Meeting\r\nATTENDEE;CN=\"Smith, Bob; Lead: Core\";X-FOO=bar:mailto:bob@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART;X-FOO=bar:20250501T090000Z\r\nSUMMARY;LANGUAGE=en-US;X-LIST=one,two;X-QUOTED=\"a:b;c,d\":Meeting\r\nATTENDEE;CN=\"Smith, Bob; Lead: Core\";X-FOO=bar:mailto:bob@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unquoted_case_insensitive_and_typed_xparams",
+      "description": "Unquoted parameter values normalize case-insensitively (rsvp=true -> RSVP=TRUE) while typed properties preserve X-* parameters.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p-2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;role=req-participant;rsvp=true:mailto:bob@example.com\r\nATTACH;FMTTYPE=text/plain;X-FOO=bar:https://example.com/a.txt\r\nRELATED-TO;RELTYPE=PARENT;X-FOO=bar:other-uid\r\nSTATUS;X-FOO=bar:CONFIRMED\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Wrap up\r\nTRIGGER;RELATED=END:PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p-2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:bob@example.com\r\nATTACH;FMTTYPE=text/plain;X-FOO=bar:https://example.com/a.txt\r\nRELATED-TO;RELTYPE=PARENT;X-FOO=bar:other-uid\r\nSTATUS;X-FOO=bar:CONFIRMED\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Wrap up\r\nTRIGGER;RELATED=END:PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "dropped_xparam_on_typed_property",
+      "description": "X-FOO parameter on DTSTART is dropped on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p-drop-x\r\nDTSTAMP:20250501T080000Z\r\nDTSTART;X-FOO=bar:20250501T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p-drop-x\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "unquoted_colon_mangles_quoted_param",
+      "description": "Quoted ALTREP URI loses quotes on round-trip, truncating the parameter at ':'.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p-unquote\r\nDTSTAMP:20250501T080000Z\r\nDESCRIPTION;ALTREP=\"https://example.com/desc\":Body\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p-unquote\r\nDTSTAMP:20250501T080000Z\r\nDESCRIPTION;ALTREP=https://example.com/desc:Body\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "raw_dquote_in_param_value",
+      "description": "Parameter value contains an illegal raw DQUOTE character.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p-dq\r\nDTSTAMP:20250501T080000Z\r\nSUMMARY;X-FOO=ok:Meeting\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p-dq\r\nDTSTAMP:20250501T080000Z\r\nSUMMARY;X-FOO=\"bad\"quote\":Meeting\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "quoted_value_case_changed",
+      "description": "Quoted CN parameter value changes case on round-trip (quoted values are case-sensitive).",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p-case\r\nDTSTAMP:20250501T080000Z\r\nATTENDEE;CN=\"Smith, Bob\":mailto:bob@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:p-case\r\nDTSTAMP:20250501T080000Z\r\nATTENDEE;CN=\"SMITH, BOB\":mailto:bob@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "missing_ics_before",
+      "description": "Parameter preservation check rejects an example missing ics_before.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
