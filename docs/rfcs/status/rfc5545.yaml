@@ -487,10 +487,9 @@ sections:
       - id: REQ-5545-3.8.1.6-1
         summary: Parse and serialize GEO as two semicolon-separated RFC 5545 floats within valid latitude/longitude bounds.
         status: implemented
-        maturity: basic
-        details: Coordinate bounds and RFC 5545 float syntax are enforced and verified by I-W-019; awaiting split of umbrella invariant I-W-019 before production_grade promotion.
+        maturity: production_grade
         invariants:
-          - I-W-019
+          - I-W-046
 
   - id: "3.8.1.11"
     title: Status

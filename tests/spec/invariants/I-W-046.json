@@ -1,0 +1,130 @@
+{
+  "id": "I-W-046",
+  "title": "RFC 5545 GEO Geographic Position Syntax, Bounds, Placement, and Precision",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.1.6",
+      "line_start": 4852,
+      "line_end": 4853,
+      "verbatim_quote": "Value Type:  FLOAT.  The value MUST be two SEMICOLON-separated FLOAT\n      values."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.1.6",
+      "line_start": 4858,
+      "line_end": 4859,
+      "verbatim_quote": "Conformance:  This property can be specified in \"VEVENT\" or \"VTODO\"\n      calendar components."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.1.6",
+      "line_start": 4861,
+      "line_end": 4868,
+      "verbatim_quote": "Description:  This property value specifies latitude and longitude,\n      in that order (i.e., \"LAT LON\" ordering).  The longitude\n      represents the location east or west of the prime meridian as a\n      positive or negative real number, respectively.  The longitude and\n      latitude values MAY be specified up to six decimal places, which\n      will allow for accuracy to within one meter of geographical\n      position.  Receiving applications MUST accept values of this\n      precision and MAY truncate values of greater precision."
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.1.6",
+      "line_start": 4870,
+      "line_end": 4876,
+      "verbatim_quote": "Values for latitude and longitude shall be expressed as decimal\n      fractions of degrees.  Whole degrees of latitude shall be\n      represented by a two-digit decimal number ranging from 0 through\n      90.  Whole degrees of longitude shall be represented by a decimal\n      number ranging from 0 through 180.  When a decimal fraction of a\n      degree is specified, it shall be separated from the whole number\n      of degrees by a decimal point."
+    }
+  ],
+  "statement": "GEO MUST occur at most once in VEVENT or VTODO components, MUST carry exactly two semicolon-separated RFC 5545 FLOAT values in latitude;longitude order with latitude in [-90, 90] and longitude in [-180, 180], and MUST preserve both coordinates to at least six decimal places on round-trip.",
+  "rationale": "RFC 5545 Section 3.8.1.6 defines GEO as a structured pair of decimal-degree FLOAT coordinates with strict latitude/longitude bounds, LAT;LON ordering, and 6-decimal-place precision acceptance.",
+  "check": "wire_rfc5545_geo",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "vevent_and_vtodo_six_decimal_roundtrip",
+      "description": "VEVENT and VTODO carry 6-decimal-place GEO coordinates that round-trip cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.386013;-122.082932\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:geo-todo-1\r\nDTSTAMP:20250501T080000Z\r\nGEO:-33.868820;151.209290\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.386013;-122.082932\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:geo-todo-1\r\nDTSTAMP:20250501T080000Z\r\nGEO:-33.86882;151.20929\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "poles_meridians_and_plus_sign",
+      "description": "North/South Poles, Equator/Prime Meridian, +/-180th meridian, leading plus sign, and X-* parameter round-trip cleanly.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-north-pole\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO;X-ACCURACY=1M:+90.0;+180.0\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:geo-south-pole\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T100000Z\r\nGEO:-90;-180\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:geo-origin\r\nDTSTAMP:20250501T080000Z\r\nGEO:0;0\r\nEND:VTODO\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-north-pole\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO;X-ACCURACY=1M:90.0;180.0\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:geo-south-pole\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T100000Z\r\nGEO:-90.0;-180.0\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:geo-origin\r\nDTSTAMP:20250501T080000Z\r\nGEO:0.0;0.0\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "greater_than_six_decimal_truncation_allowed",
+      "description": "Values with more than 6 decimal places MAY be truncated to 6 decimal places per RFC 5545 Section 3.8.1.6.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-high-prec\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.3860131234;-122.0829325678\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-high-prec\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.386013;-122.082932\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "geo_missing_longitude",
+      "description": "GEO specifies only a single value instead of two semicolon-separated floats.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-one\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.386013\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_too_many_parts",
+      "description": "GEO specifies three semicolon-separated values instead of two.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-three\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.386013;-122.082932;10.0\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_non_float_coordinates",
+      "description": "GEO carries non-numeric text instead of RFC 5545 FLOAT coordinates.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-nan\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:north;west\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_scientific_notation_rejected",
+      "description": "GEO uses scientific notation, which is not a valid RFC 5545 FLOAT.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-sci\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:1e-6;-122.0\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_latitude_above_90",
+      "description": "GEO specifies latitude above 90 degrees.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-lat-hi\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:90.000001;-122.0\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_latitude_below_neg90",
+      "description": "GEO specifies latitude below -90 degrees.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-lat-lo\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:-90.000001;-122.0\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_longitude_above_180",
+      "description": "GEO specifies longitude above 180 degrees.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-lon-hi\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.0;180.000001\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_longitude_below_neg180",
+      "description": "GEO specifies longitude below -180 degrees.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-lon-lo\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.0;-180.000001\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_disallowed_in_vjournal",
+      "description": "GEO appears inside VJOURNAL, where RFC 5545 Section 3.8.1.6 does not permit it.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VJOURNAL\r\nUID:geo-jour\r\nDTSTAMP:20250501T080000Z\r\nGEO:37.386013;-122.082932\r\nEND:VJOURNAL\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_duplicate_in_vevent",
+      "description": "VEVENT specifies two GEO properties, violating single-occurrence cardinality.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-dup\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.386013;-122.082932\r\nGEO:40.712776;-74.005974\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_dropped_on_roundtrip",
+      "description": "GEO property present in input ICS is dropped during round-trip serialization.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.386013;-122.082932\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-drop\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_swapped_lat_lon_on_roundtrip",
+      "description": "GEO latitude and longitude are swapped on round-trip, violating LAT;LON ordering.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-swap\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.386013;-122.082932\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-swap\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:-122.082932;37.386013\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "geo_truncated_below_six_decimals_on_roundtrip",
+      "description": "GEO loses precision below 6 decimal places on round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-trunc\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.386013;-122.082932\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:geo-trunc\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nGEO:37.38;-122.08\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

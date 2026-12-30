@@ -1,4 +1,4 @@
-"""Live RFC 5545 compliance tests for `I-W-018`, `I-W-019`, and `I-W-020`.
+"""Live RFC 5545 compliance tests for `I-W-018`..`I-W-020` and `I-W-046`.
 
 Exercises `ical` parsing and serialization (with `EncodeOptions(crlf=True)`)
 across `VCALENDAR`, `VEVENT`, `VTODO`, `VJOURNAL`, `VFREEBUSY`, `VALARM`, and
@@ -7,9 +7,10 @@ across `VCALENDAR`, `VEVENT`, `VTODO`, `VJOURNAL`, `VFREEBUSY`, `VALARM`, and
   and value data types (`BINARY`, `CAL-ADDRESS`, `DURATION`, `PERIOD`, `URI`,
   `UTC-OFFSET`).
 - `I-W-019`: §3.8.1 descriptive properties (`ATTACH`, `CATEGORIES`, `CLASS`,
-  `COMMENT`, `DESCRIPTION`, `GEO`, `LOCATION`, `RESOURCES`, `SUMMARY`) and §3.8.4
+  `COMMENT`, `DESCRIPTION`, `LOCATION`, `RESOURCES`, `SUMMARY`) and §3.8.4
   relationship properties (`ATTENDEE`, `CONTACT`, `ORGANIZER`, `URL`).
 - `I-W-020`: §3.8.8.3 `REQUEST-STATUS` (and RFC 5546 §3.6 cross-RFC status replies).
+- `I-W-046`: §3.8.1.6 `GEO` (semicolon-separated floats, bounds, placement, precision).
 """
 
 from __future__ import annotations
@@ -249,13 +250,148 @@ def test_rfc5545_vjournal_multiple_description_roundtrip(
     assert not errors, errors
 
 
-@pytest.mark.spec_invariant("I-W-019")
-def test_rfc5545_geo_rejects_out_of_range_coordinates() -> None:
-    """RFC 5545 §3.8.1.6: GEO rejects out-of-range latitude/longitude coordinates."""
-    ics = wrap_component(
+# ---------------------------------------------------------------------------
+# I-W-046: RFC 5545 §3.8.1.6 GEO (Geographic Position)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.spec_invariant("I-W-046")
+def test_rfc5545_geo_roundtrip_vevent_and_vtodo(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 5545 §3.8.1.6: GEO with 6-decimal precision and X-* params round-trips on VEVENT and VTODO."""
+    ics_before = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Spec//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:geo-evt-1\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "GEO;X-ACCURACY=1M:37.386013;-122.082932\r\n"
+        "END:VEVENT\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:geo-todo-1\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "GEO:-33.868820;151.209290\r\n"
+        "END:VTODO\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    assert cal.events[0].geo is not None
+    assert cal.events[0].geo.lat == pytest.approx(37.386013)
+    assert cal.events[0].geo.lng == pytest.approx(-122.082932)
+    assert cal.todos[0].geo is not None
+    assert cal.todos[0].geo.lat == pytest.approx(-33.86882)
+    assert cal.todos[0].geo.lng == pytest.approx(151.20929)
+    assert "GEO;X-ACCURACY=1M:37.386013;-122.082932\r\n" in ics_after
+
+    errors = wire_check("I-W-046", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-046")
+@pytest.mark.parametrize(
+    ("raw_geo", "expected_lat", "expected_lng"),
+    [
+        pytest.param("+90.0;+180.0", 90.0, 180.0, id="north-pole-plus-180"),
+        pytest.param("-90;-180", -90.0, -180.0, id="south-pole-minus-180"),
+        pytest.param("0;0", 0.0, 0.0, id="equator-prime-meridian"),
+        pytest.param(
+            "0.000001;-0.000001",
+            0.000001,
+            -0.000001,
+            id="small-decimal-no-scientific-notation",
+        ),
+        pytest.param(
+            "37.3860131234;-122.0829325678",
+            37.3860131234,
+            -122.0829325678,
+            id="greater-than-six-decimals",
+        ),
+    ],
+)
+def test_rfc5545_geo_boundaries_and_precision_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+    raw_geo: str,
+    expected_lat: float,
+    expected_lng: float,
+) -> None:
+    """RFC 5545 §3.8.1.6: Poles, meridians, plus sign, and >=6 decimal precision round-trip."""
+    ics_before = wrap_component(
         "VEVENT",
-        ["DTSTART:20250501T090000Z", "GEO:95.5;-122.0"],
-        uid="geo-oob",
+        ["DTSTART:20250501T090000Z", f"GEO:{raw_geo}"],
+        uid="geo-boundary",
+        dtstamp="20250501T080000Z",
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    assert cal.events[0].geo is not None
+    assert cal.events[0].geo.lat == pytest.approx(expected_lat)
+    assert cal.events[0].geo.lng == pytest.approx(expected_lng)
+
+    errors = wire_check("I-W-046", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-046")
+@pytest.mark.parametrize(
+    "bad_geo",
+    [
+        pytest.param("90.000001;0.0", id="lat-above-90"),
+        pytest.param("-90.000001;0.0", id="lat-below-neg90"),
+        pytest.param("0.0;180.000001", id="lon-above-180"),
+        pytest.param("0.0;-180.000001", id="lon-below-neg180"),
+        pytest.param("37.386013", id="missing-longitude"),
+        pytest.param("37.386013;-122.082932;0.0", id="too-many-parts"),
+        pytest.param("north;west", id="non-float"),
+        pytest.param("37.386\\;-122.082", id="escaped-semicolon"),
+        pytest.param("1e2;0", id="scientific-notation"),
+        pytest.param("NaN;0", id="nan-value"),
+        pytest.param(";0", id="empty-latitude"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("component", "base_lines"),
+    [
+        pytest.param("VEVENT", ["DTSTART:20250501T090000Z"], id="vevent"),
+        pytest.param("VTODO", [], id="vtodo"),
+    ],
+)
+def test_rfc5545_geo_rejects_out_of_range_and_malformed(
+    component: str,
+    base_lines: list[str],
+    bad_geo: str,
+) -> None:
+    """RFC 5545 §3.8.1.6: GEO rejects out-of-range and malformed coordinate values."""
+    ics = wrap_component(
+        component,
+        [*base_lines, f"GEO:{bad_geo}"],
+        uid="geo-invalid",
+        dtstamp="20250501T080000Z",
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+@pytest.mark.spec_invariant("I-W-046")
+@pytest.mark.parametrize(
+    ("component", "base_lines"),
+    [
+        pytest.param("VEVENT", ["DTSTART:20250501T090000Z"], id="vevent"),
+        pytest.param("VTODO", [], id="vtodo"),
+    ],
+)
+def test_rfc5545_geo_rejects_duplicate(
+    component: str,
+    base_lines: list[str],
+) -> None:
+    """RFC 5545 §3.8.1.6 / §3.6.1 / §3.6.2: GEO MUST NOT occur more than once."""
+    ics = wrap_component(
+        component,
+        [*base_lines, "GEO:37.386013;-122.082932", "GEO:40.712776;-74.005974"],
+        uid="geo-dup",
         dtstamp="20250501T080000Z",
     )
     with pytest.raises(CalendarParseError):
