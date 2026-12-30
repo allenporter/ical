@@ -1,0 +1,70 @@
+{
+  "id": "I-W-050",
+  "title": "VTODO Components Carry Exactly One Required UTC DTSTAMP",
+  "scope": "WIRE",
+  "authority": "RFC_5545",
+  "citations": [
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.6.2",
+      "line_start": 3149,
+      "line_end": 3154,
+      "verbatim_quote": "todoprop   = *(\n           ;\n           ; The following are REQUIRED,\n           ; but MUST NOT occur more than once.\n           ;\n           dtstamp / uid /"
+    },
+    {
+      "doc": "rfc5545.txt",
+      "section": "Section 3.8.7.2",
+      "line_start": 7776,
+      "line_end": 7779,
+      "verbatim_quote": "Conformance:  This property MUST be included in the \"VEVENT\",\n      \"VTODO\", \"VJOURNAL\", or \"VFREEBUSY\" calendar components.\n\n   Description:  The value MUST be specified in the UTC time format."
+    }
+  ],
+  "statement": "Every VTODO component in serialized ICS output MUST carry exactly one DTSTAMP property, and that DTSTAMP MUST be a valid UTC DATE-TIME without a TZID parameter.",
+  "rationale": "RFC 5545 Section 3.6.2 requires DTSTAMP exactly once on every VTODO component; omitting or duplicating DTSTAMP breaks iCalendar interoperability and change-tracking.",
+  "check": "wire_vtodo_required_dtstamp",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "minimal_vtodo_with_utc_dtstamp",
+      "description": "Minimal VTODO with UID and single UTC DTSTAMP.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-1\r\nDTSTAMP:20250501T080000Z\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "full_vtodo_with_valarm_and_sibling_vevent",
+      "description": "VTODO with DTSTART, DUE, STATUS, and VALARM alongside a sibling VEVENT.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDUE:20250502T170000Z\r\nSUMMARY:Ship spec\r\nSTATUS:IN-PROCESS\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Due soon\r\nEND:VALARM\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "vtodo_missing_dtstamp",
+      "description": "VTODO omits required DTSTAMP property.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-missing\r\nSUMMARY:No timestamp\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vtodo_duplicate_dtstamp",
+      "description": "VTODO specifies DTSTAMP twice, violating single-occurrence cardinality.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-dup\r\nDTSTAMP:20250501T080000Z\r\nDTSTAMP:20250502T080000Z\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vtodo_floating_dtstamp",
+      "description": "VTODO specifies floating local DTSTAMP instead of UTC.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-float\r\nDTSTAMP:20250501T080000\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vtodo_dtstamp_with_tzid",
+      "description": "VTODO DTSTAMP carries a forbidden TZID parameter.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-tzid\r\nDTSTAMP;TZID=America/New_York:20250501T080000Z\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vtodo_dtstamp_value_date",
+      "description": "VTODO specifies DTSTAMP with VALUE=DATE parameter instead of DATE-TIME.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-date\r\nDTSTAMP;VALUE=DATE:20250501T080000Z\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "vtodo_invalid_dtstamp_syntax",
+      "description": "VTODO specifies an unparsable DTSTAMP value.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VTODO\r\nUID:todo-bad\r\nDTSTAMP:not-a-timestamp\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}

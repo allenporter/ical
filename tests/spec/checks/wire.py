@@ -724,6 +724,29 @@ def _parse_utc_dt_instant(raw: str) -> datetime.datetime | None:
     return datetime.datetime(y, mo, d, hh, mm, min(ss, 59))
 
 
+def _check_dtstamp(
+    node: ComponentNode, props: dict[str, list[AbnfProperty]]
+) -> list[str]:
+    """Validate that a component carries exactly one UTC DATE-TIME DTSTAMP without TZID."""
+    dtstamps = props.get("dtstamp", [])
+    if len(dtstamps) != 1:
+        return [f"{node.path}: must have exactly one DTSTAMP, got {len(dtstamps)}"]
+    prop = dtstamps[0]
+    prop_path = f"{node.path}/dtstamp"
+    errors: list[str] = []
+    if _has_param(prop, "TZID"):
+        errors.append(f"{prop_path}: DTSTAMP must not carry TZID")
+    val_type, val_errs = single_param_value(prop, "VALUE", prop_path)
+    errors.extend(val_errs)
+    if val_type is not None and val_type.upper() != "DATE-TIME":
+        errors.append(
+            f"{prop_path}: DTSTAMP VALUE parameter must be DATE-TIME, got {val_type!r}"
+        )
+    if not _is_valid_ical_datetime(prop.value, require_utc=True):
+        errors.append(f"{prop_path}: must be UTC DATE-TIME, got {prop.value!r}")
+    return errors
+
+
 def _check_uid_and_dtstamp(
     node: ComponentNode, props: dict[str, list[AbnfProperty]]
 ) -> list[str]:
@@ -734,11 +757,7 @@ def _check_uid_and_dtstamp(
         errors.append(
             f"{node.path}: must have exactly one non-empty UID, got {len(uids)}"
         )
-    dtstamps = props.get("dtstamp", [])
-    if len(dtstamps) != 1 or not _is_valid_ical_datetime(
-        dtstamps[0].value, require_utc=True
-    ):
-        errors.append(f"{node.path}: must have exactly one UTC DTSTAMP")
+    errors.extend(_check_dtstamp(node, props))
     return errors
 
 
@@ -1005,10 +1024,21 @@ def wire_vlocation_structural_validity(pair: WirePair) -> list[str]:
     return errors
 
 
+def wire_vtodo_required_dtstamp(pair: WirePair) -> list[str]:
+    """I-W-050: Every VTODO carries exactly one UTC DTSTAMP without TZID (RFC 5545 §3.6.2)."""
+    tree = parse_component_tree(pair.ics_after)
+    errors = list(tree.errors)
+    for node, _ in iter_component_nodes(tree.roots):
+        if node.kind == "VTODO":
+            errors.extend(_check_dtstamp(node, props_by_name(node)))
+    return errors
+
+
 WIRE_CHECKS: dict[str, Callable[[WirePair], list[str]]] = {
     "wire_abnf_and_structure": wire_abnf_and_structure,
     "wire_parameters_preserved": wire_parameters_preserved,
     "wire_rfc5545_property_parameters": wire_rfc5545_property_parameters,
+    "wire_vtodo_required_dtstamp": wire_vtodo_required_dtstamp,
     "wire_roundtrip_idempotent": wire_roundtrip_idempotent,
     "wire_text_escaping_preserved": wire_text_escaping_preserved,
     "wire_calendar_structure_and_nesting": wire_calendar_structure_and_nesting,

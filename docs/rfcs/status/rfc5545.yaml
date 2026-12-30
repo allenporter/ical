@@ -355,9 +355,11 @@ sections:
           - I-C-003
       - id: REQ-5545-3.6.2-2
         summary: VTODO requires DTSTAMP.
-        status: implemented
+        status: partial
         maturity: basic
-        details: Todo assigns a default DTSTAMP, but no spec invariant currently verifies mandatory DTSTAMP presence on VTODO.
+        details: Todo emits a default UTC DTSTAMP and rejects duplicate DTSTAMP under I-W-050, but accepts and re-emits floating, TZID, and VALUE=DATE DTSTAMP values and does not reject missing DTSTAMP under CompatOptions.strict().
+        invariants:
+          - I-W-050
 
   - id: "3.6.3"
     title: Journal Component
