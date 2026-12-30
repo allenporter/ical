@@ -381,26 +381,47 @@ def adjust_first_instance_patch(
     patch: dict[str, Any],
     pt_old_start: ParsedTemporal | None,
     normalized_from_first_instance: bool,
-) -> dict[str, Any]:
-    """Re-anchor a first-instance THIS_AND_FUTURE dtstart shift when earliest slot is an RDATE < DTSTART."""
+) -> tuple[dict[str, Any], ParsedTemporal | None]:
+    """Return the patch and the old slot its dtstart shift is measured from.
+
+    Re-anchors a first-instance THIS_AND_FUTURE shift when the earliest slot is an RDATE.
+    """
     if (
         not normalized_from_first_instance
         or pt_old_start is None
         or "dtstart" not in patch
         or patch["dtstart"] is None
-        or "rrule" in patch
     ):
-        return patch
+        return patch, pt_old_start
     cands = expand_component_candidates(master_comp, include_exdates=True)
-    if not cands or cands[0][1].dt_utc_or_naive == pt_old_start.dt_utc_or_naive:
-        return patch
+    if not cands:
+        return patch, pt_old_start
+    pt_first = cands[0][1]
+    rrule_cands = expand_component_candidates(
+        {**master_comp, "rdate": []}, include_exdates=True
+    )
+    pt_rrule_start = rrule_cands[0][1] if rrule_cands else pt_old_start
+    if "rrule" in patch or pt_first.dt_utc_or_naive == pt_rrule_start.dt_utc_or_naive:
+        return patch, pt_first
     canon_p = canonical_temporal_str(patch["dtstart"], "dtstart")
     assert canon_p is not None
     pt_patch_s = parse_temporal(canon_p, "dtstart")
     if temporal_class(pt_patch_s) != temporal_class(pt_old_start):
-        return patch
-    delta = compute_wall_clock_delta(cands[0][1], pt_patch_s)
+        return patch, pt_first
+    delta = compute_wall_clock_delta(pt_first, pt_patch_s)
     shifted_master = format_temporal_like(
         shift_wall_clock(pt_old_start.value, delta), pt_patch_s
     )
-    return {**patch, "dtstart": shifted_master}
+    adjusted = {**patch, "dtstart": shifted_master}
+    pt_new_s = parse_temporal(shifted_master, "dtstart")
+    for end_key in ("dtend", "due"):
+        canon_e = canonical_temporal_str(patch.get(end_key), end_key)
+        if canon_e is None:
+            continue
+        pt_patch_e = parse_temporal(canon_e, end_key)
+        if temporal_class(pt_patch_e) == temporal_class(pt_patch_s):
+            duration = compute_temporal_duration(pt_patch_s, pt_patch_e)
+            adjusted[end_key] = format_temporal_like(
+                add_temporal_duration(pt_new_s.value, duration), pt_new_s
+            )
+    return adjusted, pt_old_start

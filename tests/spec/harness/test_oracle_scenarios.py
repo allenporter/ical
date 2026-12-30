@@ -20,8 +20,8 @@ def test_scenario_count() -> None:
     """Ensure all layer scenario files and ICAL_POLICY-executable scenarios are discovered."""
     scenario_files = sorted(SCENARIOS_DIR.glob("*.json"))
     assert len(scenario_files) == 5
-    assert len(ALL_SCENARIOS) == 81
-    assert len(ICAL_SCENARIOS) == 73
+    assert len(ALL_SCENARIOS) == 84
+    assert len(ICAL_SCENARIOS) == 76
 
 
 def test_reference_store_rejects_unsupported_policy() -> None:

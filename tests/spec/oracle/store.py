@@ -898,7 +898,7 @@ class ReferenceStore:
             if master_comp.get("dtstart")
             else None
         )
-        eff_patch = adjust_first_instance_patch(
+        eff_patch, pt_old_slot = adjust_first_instance_patch(
             master_comp, patch, pt_old_start, normalized_from_first_instance
         )
         apply_patch_fields_in_place(master_comp, eff_patch)
@@ -907,7 +907,7 @@ class ReferenceStore:
                 master_comp,
                 standalone_overrides,
                 eff_patch,
-                pt_old_start,
+                pt_old_slot,
                 orig_dur,
                 normalized_from_first_instance,
                 eff_now,
@@ -920,12 +920,16 @@ class ReferenceStore:
             for ov in standalone_overrides:
                 if ov in self.components:
                     self.components.remove(ov)
-        elif normalized_from_first_instance and pt_old_start is not None:
+        elif (
+            normalized_from_first_instance
+            and pt_old_start is not None
+            and pt_old_slot is not None
+        ):
             self._apply_split_override_policy(
                 master_comp,
                 [(ov, pt_old_start) for ov in standalone_overrides],
                 eff_patch,
-                pt_old_start,
+                pt_old_slot,
                 pt_old_start,
             )
             self._propagate_whole_series_patch(
