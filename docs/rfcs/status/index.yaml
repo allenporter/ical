@@ -9,6 +9,11 @@
   local_txt_gz: tests/spec/rfcs/rfc5546.txt.gz
   title: iCalendar Transport-Independent Interoperability Protocol (iTIP)
 
+- rfc: "RFC 6638"
+  file: rfc6638.yaml
+  local_txt_gz: tests/spec/rfcs/rfc6638.txt.gz
+  title: Scheduling Extensions to CalDAV
+
 - rfc: "RFC 6868"
   file: rfc6868.yaml
   local_txt_gz: tests/spec/rfcs/rfc6868.txt.gz

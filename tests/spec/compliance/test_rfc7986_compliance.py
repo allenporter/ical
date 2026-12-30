@@ -1,4 +1,4 @@
-"""Live RFC 7986 compliance tests for `I-W-015`, `I-W-016`, and `I-W-017`.
+"""Live RFC 7986 compliance tests for `I-W-015`, `I-W-016`, `I-W-017`, and `I-W-051`.
 
 Exercises `ical` parsing and serialization (with `EncodeOptions(crlf=True)`)
 across `VCALENDAR`, `VEVENT`, `VTODO`, and `VJOURNAL` for RFC 7986 properties
@@ -19,7 +19,7 @@ from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.journal import Journal
 from ical.todo import Todo
-from ical.types import Conference, Display, Feature, Image
+from ical.types import CalAddress, Conference, Display, Feature, Image, Uri
 from ical.util import uid_factory
 
 from .builders import wrap_vcalendar, wrap_vevent
@@ -736,5 +736,191 @@ def test_rfc7986_label_invalid_cardinality_rejected(
         dtstamp="20250501T080000Z",
     )
     assert wire_check("I-W-017", ics_after=ics)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
+# ---------------------------------------------------------------------------
+# I-W-051: RFC 7986 §6.2 (EMAIL Parameter on ATTENDEE and ORGANIZER)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.spec_invariant("I-W-051")
+@pytest.mark.parametrize(
+    ("prop_line", "expected_email"),
+    [
+        pytest.param(
+            "ATTENDEE;CN=Cyrus Daboo;EMAIL=cyrus@example.com:mailto:opaque-1234@example.com",
+            "cyrus@example.com",
+            id="attendee-email",
+        ),
+        pytest.param(
+            'ATTENDEE;EMAIL="a,b@example.com":urn:uuid:1111',
+            "a,b@example.com",
+            id="attendee-quoted-comma-email",
+        ),
+        pytest.param(
+            "ATTENDEE;email=lower@example.com:urn:uuid:1112",
+            "lower@example.com",
+            id="attendee-lowercase-param",
+        ),
+        pytest.param(
+            'ATTENDEE;EMAIL="a^n^^^\'@example.com":urn:uuid:1113',
+            'a\n^"@example.com',
+            id="attendee-rfc6868-escaped-email",
+        ),
+        pytest.param(
+            "ATTENDEE;CN=Cyrus Daboo;EMAIL=cyrus@example.com:mailto:opaque-toke\r\n"
+            " n-1234@example.com",
+            "cyrus@example.com",
+            id="attendee-folded-75-octets",
+        ),
+    ],
+)
+def test_rfc7986_attendee_email_param_roundtrip(
+    prop_line: str,
+    expected_email: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 7986 §6.2: EMAIL parameter on ATTENDEE survives round-trip."""
+    ics_before = wrap_vevent(
+        [prop_line],
+        uid="11111111-2222-4333-8444-555555555555",
+        dtstamp="20250501T080000Z",
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    assert cal.events[0].attendees[0].email == expected_email
+    errors = wire_check("I-W-051", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-051")
+def test_rfc7986_python_constructed_email_control(
+    wire_check: WireCheckFn,
+) -> None:
+    """Passing control: Python-constructed CalAddress with email serializes valid wire under I-W-051."""
+    cal = Calendar(
+        events=[
+            Event(
+                uid="11111111-2222-4333-8444-555555555555",
+                summary="Sync",
+                start=datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                end=datetime.datetime(2025, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                organizer=CalAddress(
+                    uri=Uri("urn:uuid:org-1"), email="org@example.com"
+                ),
+                attendees=[
+                    CalAddress(uri=Uri("urn:uuid:att-1"), email="att@example.com")
+                ],
+            )
+        ]
+    )
+    ics_after = IcsCalendarStream.calendar_to_ics(cal, options=CRLF_OPTIONS)
+    errors = wire_check("I-W-051", ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-051")
+def test_rfc7986_organizer_email_param_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 7986 §6.2: EMAIL parameter on ORGANIZER survives round-trip."""
+    ics_before = wrap_vevent(
+        ["ORGANIZER;CN=Alice;EMAIL=alice@example.com:urn:uuid:2222"],
+        uid="11111111-2222-4333-8444-555555555555",
+        dtstamp="20250501T080000Z",
+    )
+    cal, ics_after = ics_roundtrip(ics_before)
+    assert cal.events[0].organizer is not None
+    assert cal.events[0].organizer.email == "alice@example.com"
+    errors = wire_check("I-W-051", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-051")
+def test_rfc7986_email_param_across_components_roundtrip(
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 7986 §6.2: EMAIL parameter round-trips across VEVENT, VTODO, VJOURNAL, VFREEBUSY, VALARM, and VAVAILABILITY."""
+    ics_before = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Spec//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:11111111-2222-4333-8444-555555555555\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "DTSTART:20250501T090000Z\r\n"
+        "DTEND:20250501T100000Z\r\n"
+        "ORGANIZER;EMAIL=org@example.com:urn:uuid:1\r\n"
+        "ATTENDEE;EMAIL=att@example.com:urn:uuid:2\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:EMAIL\r\n"
+        "TRIGGER:-PT15M\r\n"
+        "SUMMARY:Reminder\r\n"
+        "DESCRIPTION:Soon\r\n"
+        "ATTENDEE;EMAIL=alarm@example.com:urn:uuid:8\r\n"
+        "END:VALARM\r\n"
+        "END:VEVENT\r\n"
+        "BEGIN:VTODO\r\n"
+        "UID:22222222-3333-4444-8555-666666666666\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "ORGANIZER;EMAIL=todo-org@example.com:urn:uuid:3\r\n"
+        "ATTENDEE;EMAIL=todo-att@example.com:urn:uuid:4\r\n"
+        "END:VTODO\r\n"
+        "BEGIN:VJOURNAL\r\n"
+        "UID:33333333-4444-4555-8666-777777777777\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "ORGANIZER;EMAIL=jour-org@example.com:urn:uuid:5\r\n"
+        "END:VJOURNAL\r\n"
+        "BEGIN:VFREEBUSY\r\n"
+        "UID:44444444-5555-4666-8777-888888888888\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "ORGANIZER;EMAIL=fb-org@example.com:urn:uuid:6\r\n"
+        "ATTENDEE;EMAIL=fb-att@example.com:urn:uuid:7\r\n"
+        "END:VFREEBUSY\r\n"
+        "BEGIN:VAVAILABILITY\r\n"
+        "UID:55555555-6666-4777-8888-999999999999\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        "ORGANIZER;EMAIL=avail-org@example.com:urn:uuid:9\r\n"
+        "END:VAVAILABILITY\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check("I-W-051", ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-051")
+@pytest.mark.parametrize(
+    "prop_line",
+    [
+        pytest.param(
+            "ATTENDEE;EMAIL=a@example.com;EMAIL=b@example.com:urn:uuid:1",
+            id="attendee-duplicate-email",
+        ),
+        pytest.param(
+            "ATTENDEE;EMAIL=a@example.com,b@example.com:urn:uuid:1",
+            id="attendee-multi-value-email",
+        ),
+        pytest.param(
+            "ORGANIZER;EMAIL=a@example.com;EMAIL=b@example.com:urn:uuid:1",
+            id="organizer-duplicate-email",
+        ),
+    ],
+)
+def test_rfc7986_email_invalid_cardinality_rejected(
+    prop_line: str,
+    wire_check: WireCheckFn,
+) -> None:
+    """RFC 7986 §6.2: Duplicate or multi-valued EMAIL violates I-W-051 and is rejected."""
+    ics = wrap_vevent(
+        [prop_line],
+        uid="11111111-2222-4333-8444-555555555555",
+        dtstamp="20250501T080000Z",
+    )
+    assert wire_check("I-W-051", ics_after=ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(ics)

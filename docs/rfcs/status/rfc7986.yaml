@@ -91,6 +91,16 @@ sections:
         invariants: [I-W-016]
         details: Image.display defaults to Display.BADGE, supports single and comma-separated multi-value DISPLAY lists, preserves unknown x-name/iana-token values via ExtensibleEnum, and rejects duplicate DISPLAY parameters and non-iana-token characters.
 
+  - id: "6.2"
+    title: EMAIL Property Parameter
+    requirements:
+      - id: REQ-7986-6.2-1
+        summary: Support single-occurrence EMAIL parameter on ATTENDEE and ORGANIZER properties and preserve it across ICS parse/serialize round-trips.
+        status: implemented
+        maturity: production_grade
+        invariants: [I-W-051]
+        details: CalAddress.email (alias EMAIL) models the RFC 7986 Section 6.2 EMAIL parameter on ATTENDEE and ORGANIZER across all calendar components, preserves quoted and special-character values across round-trips, and rejects duplicate or multi-valued EMAIL parameters.
+
   - id: "6.4"
     title: LABEL Property Parameter
     requirements:

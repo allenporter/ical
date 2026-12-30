@@ -1,0 +1,62 @@
+{
+  "id": "I-W-051",
+  "title": "RFC 7986 EMAIL Property Parameter on ATTENDEE and ORGANIZER",
+  "scope": "WIRE",
+  "authority": "RFC_7986",
+  "citations": [
+    {
+      "doc": "rfc7986.txt",
+      "section": "Section 6.2",
+      "line_start": 848,
+      "line_end": 864,
+      "verbatim_quote": "Format Definition:  This property parameter is defined by the\n      following notation:\n\n   emailparam = \"EMAIL\" \"=\" param-value\n\n\n\n\nDaboo                        Standards Track                   [Page 15]\n\n\nRFC 7986              iCalendar Property Extensions         October 2016\n\n\n   Description:  This property parameter MAY be specified on \"ORGANIZER\"\n      or \"ATTENDEE\" properties."
+    }
+  ],
+  "statement": "Every ATTENDEE and ORGANIZER property carries at most one single-valued EMAIL parameter, and all EMAIL parameter values on ATTENDEE and ORGANIZER properties are preserved across round-trip serialization.",
+  "rationale": "RFC 7986 Section 6.2 defines the EMAIL parameter on ORGANIZER and ATTENDEE to identify or contact a calendar user when their calendar user address is opaque. Dropping EMAIL on round-trip loses contact metadata; repeating or multi-valuing EMAIL violates single-valued parameter syntax.",
+  "check": "wire_rfc7986_email_param",
+  "applies_to_scenario_vectors": false,
+  "positive_examples": [
+    {
+      "name": "attendee_and_organizer_email_roundtrip",
+      "description": "EMAIL parameter on ATTENDEE and ORGANIZER across VEVENT, VTODO, VJOURNAL, and VFREEBUSY (including quoted value with comma) survives round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-7986-email-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nORGANIZER;CN=Alice;EMAIL=alice@example.com:urn:uuid:1111\r\nATTENDEE;CN=Bob;EMAIL=bob@example.com:mailto:opaque-1234@example.com\r\nATTENDEE;EMAIL=\"a,b@example.com\":urn:uuid:2222\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-7986-email-1\r\nDTSTAMP:20250501T080000Z\r\nORGANIZER;EMAIL=org@example.com:urn:uuid:3333\r\nATTENDEE;EMAIL=dev@example.com:urn:uuid:4444\r\nEND:VTODO\r\nBEGIN:VJOURNAL\r\nUID:jour-7986-email-1\r\nDTSTAMP:20250501T080000Z\r\nORGANIZER;EMAIL=writer@example.com:urn:uuid:5555\r\nEND:VJOURNAL\r\nBEGIN:VFREEBUSY\r\nUID:fb-7986-email-1\r\nDTSTAMP:20250501T080000Z\r\nORGANIZER;EMAIL=sched@example.com:urn:uuid:6666\r\nATTENDEE;EMAIL=guest@example.com:urn:uuid:7777\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-7986-email-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nORGANIZER;CN=Alice;EMAIL=alice@example.com:urn:uuid:1111\r\nATTENDEE;CN=Bob;EMAIL=bob@example.com:mailto:opaque-1234@example.com\r\nATTENDEE;EMAIL=\"a,b@example.com\":urn:uuid:2222\r\nEND:VEVENT\r\nBEGIN:VTODO\r\nUID:todo-7986-email-1\r\nDTSTAMP:20250501T080000Z\r\nORGANIZER;EMAIL=org@example.com:urn:uuid:3333\r\nATTENDEE;EMAIL=dev@example.com:urn:uuid:4444\r\nEND:VTODO\r\nBEGIN:VJOURNAL\r\nUID:jour-7986-email-1\r\nDTSTAMP:20250501T080000Z\r\nORGANIZER;EMAIL=writer@example.com:urn:uuid:5555\r\nEND:VJOURNAL\r\nBEGIN:VFREEBUSY\r\nUID:fb-7986-email-1\r\nDTSTAMP:20250501T080000Z\r\nORGANIZER;EMAIL=sched@example.com:urn:uuid:6666\r\nATTENDEE;EMAIL=guest@example.com:urn:uuid:7777\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "single_side_valid_email",
+      "description": "Single-side wire check (no ics_before) on valid ATTENDEE and ORGANIZER with EMAIL.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-7986-email-2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nORGANIZER;EMAIL=org@example.com:urn:uuid:1\r\nATTENDEE;EMAIL=user@example.com:urn:uuid:2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    }
+  ],
+  "negative_examples": [
+    {
+      "name": "dropped_attendee_email_on_roundtrip",
+      "description": "EMAIL parameter on ATTENDEE is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE;EMAIL=user@example.com:urn:uuid:1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE:urn:uuid:1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "dropped_organizer_email_on_roundtrip",
+      "description": "EMAIL parameter on ORGANIZER is dropped during round-trip.",
+      "ics_before": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nORGANIZER;EMAIL=org@example.com:urn:uuid:1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nORGANIZER:urn:uuid:1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "duplicate_email_parameter",
+      "description": "ATTENDEE specifies EMAIL twice.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nATTENDEE;EMAIL=a@example.com;EMAIL=b@example.com:urn:uuid:1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "multi_valued_email_parameter",
+      "description": "ORGANIZER specifies unquoted comma-separated EMAIL values.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nORGANIZER;EMAIL=a@example.com,b@example.com:urn:uuid:1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    },
+    {
+      "name": "malformed_ics_before_abnf",
+      "description": "Input ICS before round-trip contains a syntactically malformed content line.",
+      "ics_before": "NOT-A-CONTENTLINE\r\n",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nEND:VCALENDAR\r\n"
+    }
+  ]
+}
