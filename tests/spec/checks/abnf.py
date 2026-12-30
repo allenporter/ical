@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import enum
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache, lru_cache
 from typing import Any
 
@@ -63,6 +63,7 @@ class AbnfParameter:
 
     name: str
     values: tuple[str, ...]
+    quoted: tuple[bool, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -138,7 +139,9 @@ def _build_contentline_grammar() -> ParserElement:
         + qsafe_chars
         + Suppress('"').leave_whitespace()
     ).leave_whitespace()
+    quoted_string.set_parse_action(lambda t: (str(t[0]), True))
     paramtext = Regex(r'[^\x00-\x08\x0a-\x1f\x7f";:,]*').leave_whitespace()
+    paramtext.set_parse_action(lambda t: (str(t[0]), False))
     param_value = (quoted_string | paramtext).leave_whitespace()
 
     param_values = Group(
@@ -187,10 +190,11 @@ def parse_contentline_abnf(
     for raw_param in raw_params:
         p_name = str(raw_param["param_name"]).upper()
         p_vals = tuple(
-            decode_rfc6868(str(v)) if decode_caret_escapes else str(v)
-            for v in raw_param["param_values"]
+            decode_rfc6868(val) if decode_caret_escapes else val
+            for val, _ in raw_param["param_values"]
         )
-        params.append(AbnfParameter(name=p_name, values=p_vals))
+        p_quoted = tuple(is_quoted for _, is_quoted in raw_param["param_values"])
+        params.append(AbnfParameter(name=p_name, values=p_vals, quoted=p_quoted))
 
     return AbnfProperty(name=prop_name, value=prop_value, params=tuple(params))
 
@@ -432,14 +436,38 @@ def _index_component_properties(
     return indexed
 
 
-def _canonical_params(prop: AbnfProperty) -> set[tuple[str, tuple[str, ...]]]:
+def _canonical_param_key(
+    param: AbnfParameter,
+    *,
+    case_insensitive_unquoted: bool = False,
+) -> tuple[str, tuple[str, ...]]:
+    """Return canonical `(UPPER_NAME, normalized_values)` for one parameter."""
+    if not case_insensitive_unquoted or len(param.quoted) != len(param.values):
+        return (param.name.upper(), param.values)
+    norm_vals = tuple(
+        val if is_quoted else val.upper()
+        for val, is_quoted in zip(param.values, param.quoted, strict=True)
+    )
+    return (param.name.upper(), norm_vals)
+
+
+def _canonical_params(
+    prop: AbnfProperty,
+    *,
+    case_insensitive_unquoted: bool = False,
+) -> set[tuple[str, tuple[str, ...]]]:
     """Return canonicalized `(UPPER_NAME, values)` tuples for a property."""
-    return {(p.name.upper(), p.values) for p in prop.params}
+    return {
+        _canonical_param_key(p, case_insensitive_unquoted=case_insensitive_unquoted)
+        for p in prop.params
+    }
 
 
 def check_property_parameters_preserved(
     before_ics: str,
     after_ics: str,
+    *,
+    case_insensitive_unquoted: bool = False,
 ) -> list[ParameterLossViolation]:
     """Verify that every property parameter in `before_ics` survives in `after_ics`.
 
@@ -457,10 +485,14 @@ def check_property_parameters_preserved(
         for b_prop in before_props:
             if not b_prop.params:
                 continue
-            required = _canonical_params(b_prop)
+            required = _canonical_params(
+                b_prop, case_insensitive_unquoted=case_insensitive_unquoted
+            )
             match_idx: int | None = None
             for idx, candidate in enumerate(remaining):
-                if required <= _canonical_params(candidate):
+                if required <= _canonical_params(
+                    candidate, case_insensitive_unquoted=case_insensitive_unquoted
+                ):
                     match_idx = idx
                     if candidate.value == b_prop.value:
                         break
@@ -469,9 +501,20 @@ def check_property_parameters_preserved(
                 continue
 
             best = remaining.pop(0) if remaining else None
-            actual_set = _canonical_params(best) if best is not None else set()
+            actual_set = (
+                _canonical_params(
+                    best, case_insensitive_unquoted=case_insensitive_unquoted
+                )
+                if best is not None
+                else set()
+            )
             missing = tuple(
-                p for p in b_prop.params if (p.name.upper(), p.values) not in actual_set
+                p
+                for p in b_prop.params
+                if _canonical_param_key(
+                    p, case_insensitive_unquoted=case_insensitive_unquoted
+                )
+                not in actual_set
             )
             violations.append(
                 ParameterLossViolation(

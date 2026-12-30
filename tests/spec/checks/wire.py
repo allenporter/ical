@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .abnf import (
     AbnfProperty,
     ComponentNode,
+    ParameterLossViolation,
     check_property_parameters_preserved,
     iter_component_nodes,
     parse_component_tree,
@@ -46,11 +47,9 @@ def wire_abnf_and_structure(pair: WirePair) -> list[str]:
     return [f"line {v.line_number} [{v.kind.value}]: {v.detail}" for v in violations]
 
 
-def wire_parameters_preserved(pair: WirePair) -> list[str]:
-    """I-W-002: Every property parameter in the input ICS survives round-trip serialization."""
-    if pair.ics_before is None:
-        return ["wire_parameters_preserved requires ics_before"]
-    violations = check_property_parameters_preserved(pair.ics_before, pair.ics_after)
+def _format_param_loss_violations(
+    violations: list[ParameterLossViolation],
+) -> list[str]:
     return [
         (
             f"{v.component_path}/{v.property_name}: missing "
@@ -59,6 +58,29 @@ def wire_parameters_preserved(pair: WirePair) -> list[str]:
         )
         for v in violations
     ]
+
+
+def wire_parameters_preserved(pair: WirePair) -> list[str]:
+    """I-W-002: Every property parameter in the input ICS survives round-trip serialization."""
+    if pair.ics_before is None:
+        return ["wire_parameters_preserved requires ics_before"]
+    return _format_param_loss_violations(
+        check_property_parameters_preserved(pair.ics_before, pair.ics_after)
+    )
+
+
+def wire_rfc5545_property_parameters(pair: WirePair) -> list[str]:
+    """I-W-049: RFC 5545 §3.2 general, quoted, and X-* property parameter preservation."""
+    if pair.ics_before is None:
+        return ["wire_rfc5545_property_parameters requires ics_before"]
+    after_tree = parse_component_tree(pair.ics_after)
+    if after_tree.errors:
+        return list(after_tree.errors)
+    return _format_param_loss_violations(
+        check_property_parameters_preserved(
+            pair.ics_before, pair.ics_after, case_insensitive_unquoted=True
+        )
+    )
 
 
 def _canonical_property_multiset(
@@ -986,6 +1008,7 @@ def wire_vlocation_structural_validity(pair: WirePair) -> list[str]:
 WIRE_CHECKS: dict[str, Callable[[WirePair], list[str]]] = {
     "wire_abnf_and_structure": wire_abnf_and_structure,
     "wire_parameters_preserved": wire_parameters_preserved,
+    "wire_rfc5545_property_parameters": wire_rfc5545_property_parameters,
     "wire_roundtrip_idempotent": wire_roundtrip_idempotent,
     "wire_text_escaping_preserved": wire_text_escaping_preserved,
     "wire_calendar_structure_and_nesting": wire_calendar_structure_and_nesting,

@@ -59,10 +59,9 @@ sections:
       - id: REQ-5545-3.2-1
         summary: Preserve general, quoted, and extension (X-*) property parameters across ICS parse/serialize round-trips.
         status: implemented
-        maturity: basic
-        details: Verified by I-W-002 across TEXT, URI, PropertyModel, and primitive typed properties (including ATTENDEE, DTSTART, ATTACH, RELATED-TO, STATUS, and FREEBUSY), preserving X-* extension parameters alongside modeled and cross-property parameters (shares I-W-002 with other RFC 5545 §3.2 basic REQs).
+        maturity: production_grade
         invariants:
-          - I-W-002
+          - I-W-049
 
   - id: "3.2.1"
     covers: ["3.2.6"]
