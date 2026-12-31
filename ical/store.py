@@ -135,11 +135,11 @@ class _StoreMutation(Generic[_T]):
     remove_indices: set[int] = field(default_factory=set)
     """Pre-mutation `self._items` indices to drop (disjoint from `replacements`; e.g., invalidated or split future overrides)."""
 
-    insert: tuple[int, _T] | None = None
-    """Optional `(orig_index, new_item)` inserted after removals, adjusted for any indices removed ahead of `orig_index`."""
+    added: tuple[_T, str] | None = None
+    """Optional `(new_item, after_uid)` to insert after replacements and removals."""
 
     new_timezones: list[Timezone] = field(default_factory=list)
-    """`VTIMEZONE` blocks required by the replacement and inserted items."""
+    """`VTIMEZONE` blocks required by the replacement and added items."""
 
 
 class _DeleteAction(Enum):
@@ -422,7 +422,10 @@ class GenericStore(Generic[_T]):
             new_item, self._calendar.timezones, self._exc
         )
         self._add_timezones(new_timezones)
-        self._items.append(new_item)
+        if new_item.recurrence_id is not None:
+            self._insert_item(new_item, new_item.uid)
+        else:
+            self._items.append(new_item)
         return new_item
 
     def delete(
@@ -823,6 +826,20 @@ class GenericStore(Generic[_T]):
             )
         self._commit_mutation(mutation)
 
+    def _insert_item(self, new_item: _T, after_uid: str) -> None:
+        """Insert `new_item` after the last item matching `after_uid`, or append.
+
+        RFC 5545 does not require any component ordering, so this placement is
+        not required by the spec, but it is harmless and improves compatibility
+        with broken CalDAV servers that assume a series master appears before
+        its overrides while keeping related components grouped together.
+        """
+        for idx in range(len(self._items) - 1, -1, -1):
+            if self._items[idx].uid == after_uid:
+                self._items.insert(idx + 1, new_item)
+                return
+        self._items.append(new_item)
+
     def _commit_mutation(self, mutation: _StoreMutation[_T]) -> None:
         """Apply a validated mutation plan to self._items and sync calendar timezones."""
         dropped_tzids: set[str] = set()
@@ -832,8 +849,8 @@ class GenericStore(Generic[_T]):
             dropped_tzids.update(item_tzids(self._items[idx]))
         for new_item in mutation.replacements.values():
             dropped_tzids -= item_tzids(new_item)
-        if mutation.insert is not None:
-            dropped_tzids -= item_tzids(mutation.insert[1])
+        if mutation.added is not None:
+            dropped_tzids -= item_tzids(mutation.added[0])
 
         self._add_timezones(mutation.new_timezones)
         self._items[:] = [
@@ -841,12 +858,9 @@ class GenericStore(Generic[_T]):
             for idx, item in enumerate(self._items)
             if idx not in mutation.remove_indices
         ]
-        if mutation.insert is not None:
-            orig_index, new_item = mutation.insert
-            insert_index = orig_index - sum(
-                1 for idx in mutation.remove_indices if idx < orig_index
-            )
-            self._items.insert(insert_index, new_item)
+        if mutation.added is not None:
+            new_item, after_uid = mutation.added
+            self._insert_item(new_item, after_uid)
         self._prune_timezones(dropped_tzids)
 
     def _plan_whole_series_edit(
@@ -1022,10 +1036,8 @@ class GenericStore(Generic[_T]):
                 new_timezones=new_timezones,
             )
         # Forking from a recurring master uses RFC_OVERRIDE_ONLY (no EXDATE).
-        # Append so the master stays first: sabre/dav takes the start and RRULE of
-        # a series from its first component.
         return _StoreMutation(
-            insert=(len(self._items), new_item),
+            added=(new_item, new_item.uid),
             new_timezones=new_timezones,
         )
 
@@ -1081,7 +1093,7 @@ class GenericStore(Generic[_T]):
         )
         return _StoreMutation(
             replacements={taf_idx: advanced_taf},
-            insert=(len(self._items), new_item),
+            added=(new_item, new_item.uid),
             new_timezones=[*new_timezones, *adv_timezones],
         )
 
@@ -1227,7 +1239,7 @@ class GenericStore(Generic[_T]):
         return _StoreMutation(
             replacements={store_index: truncated_master},
             remove_indices=future_indices,
-            insert=(store_index, new_item),
+            added=(new_item, store_item.uid),
             new_timezones=[*new_timezones, *trunc_timezones],
         )
 
