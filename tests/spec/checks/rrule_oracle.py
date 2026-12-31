@@ -19,6 +19,11 @@ import datetime
 import enum
 import re
 
+from .abnf_values import (
+    RFC5545_DATE_RE as _UNTIL_DATE_RE,
+    RFC5545_DATETIME_RE as _UNTIL_DT_RE,
+)
+
 
 class OracleFreq(enum.StrEnum):
     """Supported recurrence frequencies."""
@@ -43,8 +48,6 @@ class OracleWeekday(enum.IntEnum):
 
 _WEEKDAY_BY_NAME: dict[str, OracleWeekday] = {wd.name: wd for wd in OracleWeekday}
 _BYDAY_RE = re.compile(r"^([+-]?\d+)?(MO|TU|WE|TH|FR|SA|SU)$")
-_UNTIL_DATE_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")
-_UNTIL_DT_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$")
 
 
 @dataclass(frozen=True)

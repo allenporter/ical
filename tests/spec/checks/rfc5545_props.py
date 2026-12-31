@@ -26,24 +26,20 @@ from .abnf import (
     parse_component_tree,
     unfold_ics_lines,
 )
+from .abnf_values import (
+    RFC5545_DATETIME_RE as _DATETIME_RE,
+    RFC5545_DURATION_RE,
+    RFC5545_FLOAT_RE as _FLOAT_RE,
+    RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
+    RFC5545_URI_RE as _URI_RE,
+    RFC5545_UTC_OFFSET_RE as _UTC_OFFSET_RE,
+)
 from .wire import (
     WirePair,
     props_by_name as _props_by_name,
     single_param_value as _single_param_value,
 )
 
-_URI_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s\x00-\x1f\x7f]+$")
-_IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
-_FLOAT_RE = re.compile(r"^[+-]?\d+(?:\.\d+)?$")
-RFC5545_DURATION_RE = re.compile(
-    r"^[+-]?P(?:"
-    r"\d+W"
-    r"|\d+D(?:T(?:\d+H(?:\d+M(?:\d+S)?)?|\d+M(?:\d+S)?|\d+S))?"
-    r"|T(?:\d+H(?:\d+M(?:\d+S)?)?|\d+M(?:\d+S)?|\d+S)"
-    r")$"
-)
-_DATETIME_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$")
-_UTC_OFFSET_RE = re.compile(r"^([+-])([01][0-9]|2[0-3])([0-5][0-9])([0-5][0-9])?$")
 _STATCODE_RE = re.compile(r"^\d+\.\d+(?:\.\d+)?$")
 
 _URI_PARAMS = frozenset(

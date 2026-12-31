@@ -18,6 +18,10 @@ from .abnf import (
     parse_component_tree,
     walk_component_properties,
 )
+from .abnf_values import (
+    RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
+    RFC5545_URI_RE as _URI_RE,
+)
 from .wire import WirePair, single_param_value as _single_param_value
 
 _T = TypeVar("_T")
@@ -37,8 +41,6 @@ def _collect_pair(
         return None
 
 
-_IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
-_URI_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:\S+$")
 _XML_REF_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s#]+#\S+$")
 _FMTTYPE_RE = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$"
