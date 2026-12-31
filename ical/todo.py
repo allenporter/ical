@@ -174,7 +174,8 @@ class Todo(ComponentModel):
     organizer: CalAddress | None = None
     """The organizer of a group-scheduled calendar entity."""
 
-    percent: int | None = None
+    percent: int | None = Field(alias="percent-complete", default=None)
+    """How much of the todo item is done, in percent."""
 
     priority: Priority | None = None
     """Defines the relative priority of the todo item."""
