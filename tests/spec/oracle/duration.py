@@ -9,17 +9,10 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
-import re
 from typing import Any
 
+from ..checks.abnf_values import parse_duration_parts
 from .policy import StoreError
-
-_DURATION_RE = re.compile(
-    r"^(?P<sign>[+-])?P(?:"
-    r"(?P<weeks>\d+)W"
-    r"|(?:(?P<days>\d+)D)?(?:T(?:(?P<hours>\d+)H)?(?:(?P<minutes>\d+)M)?(?:(?P<seconds>\d+)S)?)?"
-    r")$"
-)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -37,27 +30,16 @@ def parse_rfc5545_duration(raw: Any, field_name: str = "duration") -> ParsedDura
     """Parse an RFC 5545 Section 3.3.6 DURATION string, rejecting negative values."""
     if not isinstance(raw, str) or not raw:
         raise StoreError(f"Invalid {field_name} value: {raw!r}")
-    match = _DURATION_RE.match(raw)
-    if (
-        match is None
-        or raw.endswith(("P", "T"))
-        or (
-            match.group("hours")
-            and match.group("seconds")
-            and not match.group("minutes")
-        )
-    ):
+    parsed = parse_duration_parts(raw)
+    if parsed is None:
         raise StoreError(f"Malformed RFC 5545 DURATION for {field_name}: {raw!r}")
-    if match.group("sign") == "-":
+    sign, weeks, days, hours, minutes, seconds = parsed
+    if sign < 0:
         raise StoreError(
             f"Negative DURATION is not permitted on components ({field_name}={raw!r})"
         )
-    nominal_days = int(match.group("weeks") or 0) * 7 + int(match.group("days") or 0)
-    elapsed_seconds = (
-        int(match.group("hours") or 0) * 3600
-        + int(match.group("minutes") or 0) * 60
-        + int(match.group("seconds") or 0)
-    )
+    nominal_days = weeks * 7 + days
+    elapsed_seconds = hours * 3600 + minutes * 60 + seconds
     delta = datetime.timedelta(days=nominal_days, seconds=elapsed_seconds)
     return ParsedDuration(
         raw=raw,

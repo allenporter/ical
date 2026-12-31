@@ -18,9 +18,9 @@ from .abnf import (
     iter_component_nodes,
     parse_component_tree,
 )
+from .abnf_values import RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE
 from .wire import WirePair
 
-_IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
 _MONTHNUM_RE = re.compile(r"^(\d{1,2})([Ll])?$")
 _SIGNED_INT_RE = re.compile(r"^[+-]?\d+$")
 _DATE_OR_DATETIME_RE = re.compile(
