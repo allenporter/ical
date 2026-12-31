@@ -871,3 +871,29 @@ def test_todo_alarm_trigger_times_missing_start_raises() -> None:
     )
     with pytest.raises(ValueError, match="no start was given"):
         todo.alarm_trigger_times()
+
+
+def test_percent_complete_round_trip() -> None:
+    """PERCENT-COMPLETE is read into `percent` and written back under its own name."""
+    calendar = IcsCalendarStream.calendar_from_ics(
+        textwrap.dedent("""\
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//Test//EN
+            BEGIN:VTODO
+            UID:percent
+            DTSTAMP:20250101T000000Z
+            SUMMARY:Paint the fence
+            PERCENT-COMPLETE:40
+            END:VTODO
+            END:VCALENDAR
+        """)
+    )
+    todo = calendar.todos[0]
+    assert todo.percent == 40
+
+    todo.percent = 80
+    ics_lines = IcsCalendarStream.calendar_to_ics(calendar).splitlines()
+    assert [line for line in ics_lines if line.startswith("PERCENT")] == [
+        "PERCENT-COMPLETE:80"
+    ]
