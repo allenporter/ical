@@ -68,8 +68,10 @@ class FreeBusyType(ExtensibleEnum):
 
 def parse_period_fields(values: dict[str, Any]) -> dict[str, Any]:
     """Parse an RFC 5545 PERIOD `"value"` entry in `values` into `start` and `end`/`duration`."""
-    if not (value := values.pop("value", None)):
+    if not (value := values.get("value")):
         return values
+    values = dict(values)
+    values.pop("value")
     parts = value.split("/")
     if len(parts) != 2:
         raise ValueError(f"Period did not have two time values: {value}")

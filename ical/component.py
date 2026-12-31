@@ -158,15 +158,21 @@ def _parse_rdate_list(values: Sequence[Any], info: ValidationInfo) -> list[Any]:
             continue
         # Anchor floating RDATE periods before Period._validate_period so DST
         # fall-back ends can disambiguate to fold=1 prior to end > start checks.
-        parsed = parse_period_fields(dict(val))
+        parsed = parse_period_fields(val)
+        start = parsed.get("start")
+        end = parsed.get("end")
         if (
-            isinstance(start := parsed.get("start"), datetime.datetime)
+            isinstance(start, datetime.datetime)
             and start.tzinfo is None
+            and (
+                end is None
+                or (isinstance(end, datetime.datetime) and end.tzinfo is None)
+            )
         ):
             parsed["start"] = start.replace(tzinfo=dtstart.tzinfo)
-            if isinstance(end := parsed.get("end"), datetime.datetime):
+            if isinstance(end, datetime.datetime):
                 parsed["end"] = end.replace(tzinfo=dtstart.tzinfo)
-            results[idx] = parsed
+        results[idx] = parsed
     return results
 
 

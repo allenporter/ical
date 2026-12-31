@@ -274,8 +274,8 @@ _WHOLE_SECOND_TIMEDELTA = st.one_of(
 _POSITIVE_WHOLE_SECOND_TIMEDELTA = st.builds(
     lambda days, seconds: datetime.timedelta(days=days, seconds=seconds),
     days=st.integers(min_value=0, max_value=3650),
-    seconds=st.integers(min_value=1, max_value=86_399),
-)
+    seconds=st.integers(min_value=0, max_value=86_399),
+).filter(lambda td: td > datetime.timedelta(0))
 
 _SAMPLE_TZINFOS: list[datetime.tzinfo | None] = [
     None,
