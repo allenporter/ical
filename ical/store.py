@@ -50,9 +50,8 @@ from ._store_recur import (
     parse_rid_with_default_tz,
     prune_invalid_exdates,
     rdate_start,
+    realign_dtstart_update,
     realign_schedule_for_dtstart,
-    reanchor_first_instance_dtstart,
-    reanchor_first_instance_end,
     recurrence_id_matches,
     remaining_rrule_count,
     shift_end_or_due,
@@ -879,29 +878,15 @@ class GenericStore(Generic[_T]):
                     split_norm,
                     store_item.exdate,
                 )
-            if "dtstart" in partial_update and partial_update["dtstart"] is not None:
-                new_dtstart = partial_update["dtstart"]
-                old_slot = store_item.dtstart
-                if first_instance_rid is not None and old_slot is not None:
-                    old_slot, new_dtstart = reanchor_first_instance_dtstart(
-                        first_instance_rid, old_slot, store_item.rrule, partial_update
+            if partial_update.get("dtstart") is not None:
+                update.update(
+                    realign_dtstart_update(
+                        store_item,
+                        partial_update,
+                        update,
+                        first_instance_rid=first_instance_rid,
                     )
-                    update["dtstart"] = new_dtstart
-                    update.update(
-                        reanchor_first_instance_end(partial_update, new_dtstart)
-                    )
-                update.update(shift_end_or_due(store_item, new_dtstart, partial_update))
-                if old_slot is not None:
-                    update.update(
-                        realign_schedule_for_dtstart(
-                            old_slot,
-                            new_dtstart,
-                            store_item,
-                            partial_update,
-                            update,
-                            shift_same_class=first_instance_rid is not None,
-                        )
-                    )
+                )
 
             new_item, new_timezones = self._validate_and_finalize(store_item, update)
             replacements[store_index] = new_item

@@ -737,50 +737,16 @@ def _shift_rdate_wall_clock(
     return shift_wall_clock(val, delta, old_tz, new_tz, fold=0)
 
 
-def reanchor_first_instance_dtstart(
-    first_instance_rid: str,
-    store_dtstart: datetime.date | datetime.datetime,
-    store_rrule: Recur | None,
-    partial_update: dict[str, Any],
-) -> tuple[datetime.date | datetime.datetime, datetime.date | datetime.datetime]:
-    """Return the old slot and the new DTSTART of a first-instance THIS_AND_FUTURE shift.
-
-    The edited instance becomes DTSTART, also when the old DTSTART didn't match
-    the RRULE. When the instance is an RDATE and the RRULE is inherited, DTSTART
-    is shifted by the same wall-clock delta instead, so the RRULE keeps its own
-    dates.
-    """
-    patch_dtstart = partial_update["dtstart"]
-    first_slot = align_recurrence_id_value(first_instance_rid, store_dtstart)
-    rrule_start = next(
-        iter(as_rrule(store_rrule, [], [], store_dtstart) or ()), store_dtstart
-    )
-    if (
-        "rrule" in partial_update
-        or temporal_class(patch_dtstart) != temporal_class(store_dtstart)
-        or _same_temporal(first_slot, rrule_start)
-    ):
-        return first_slot, patch_dtstart
-    delta = _wall_clock_delta(first_slot, patch_dtstart)
-    return store_dtstart, shift_wall_clock(
-        store_dtstart, delta, tzinfo_of(store_dtstart), tzinfo_of(patch_dtstart), fold=0
-    )
-
-
-def reanchor_first_instance_end(
-    partial_update: dict[str, Any],
-    new_dtstart: datetime.date | datetime.datetime,
-) -> dict[str, Any]:
-    """Return the patched dtend/due moved along with a re-anchored DTSTART."""
-    patch_dtstart = partial_update["dtstart"]
-    if _same_temporal(patch_dtstart, new_dtstart):
-        return {}
-    return {
-        field: add_duration(new_dtstart, elapsed_duration(patch_dtstart, end))
-        for field in ("dtend", "due")
-        if (end := partial_update.get(field)) is not None
-        and temporal_class(end) == temporal_class(patch_dtstart)
-    }
+def _is_leading_rdate(
+    first_slot: datetime.date | datetime.datetime,
+    dtstart: datetime.date | datetime.datetime,
+    rrule: Recur | None,
+) -> bool:
+    """Return True if the first instance comes from an RDATE, not DTSTART or RRULE."""
+    if _same_temporal(first_slot, dtstart):
+        return False
+    rrule_start = next(iter(as_rrule(rrule, [], [], dtstart) or ()), dtstart)
+    return not _same_temporal(first_slot, rrule_start)
 
 
 def realign_schedule_for_dtstart(
@@ -837,4 +803,62 @@ def realign_schedule_for_dtstart(
         result["exdate"] = [
             shift_wall_clock(ex, delta, old_tz, new_tz, fold=0) for ex in eff_exdate
         ]
+    return result
+
+
+def realign_dtstart_update(
+    store_item: Event | Todo | Journal,
+    partial_update: dict[str, Any],
+    pending_update: dict[str, Any],
+    *,
+    first_instance_rid: str | None,
+) -> dict[str, Any]:
+    """Return the updates for an in-place edit that sets DTSTART.
+
+    In a THIS_AND_FUTURE edit of the first instance (`first_instance_rid`), that
+    instance becomes DTSTART, also when the old DTSTART didn't match the RRULE.
+    When the instance is an RDATE other than DTSTART and the RRULE is inherited,
+    DTSTART and the patched dtend/due are shifted by the same wall-clock delta
+    instead, so the RRULE keeps its own dates.
+    """
+    old_slot = store_item.dtstart
+    new_dtstart = patch_dtstart = partial_update["dtstart"]
+    result: dict[str, Any] = {}
+    if first_instance_rid is not None and old_slot is not None:
+        first_slot = align_recurrence_id_value(first_instance_rid, old_slot)
+        if (
+            "rrule" not in partial_update
+            and temporal_class(patch_dtstart) == temporal_class(old_slot)
+            and _is_leading_rdate(first_slot, old_slot, store_item.rrule)
+        ):
+            new_dtstart = shift_wall_clock(
+                old_slot,
+                _wall_clock_delta(first_slot, patch_dtstart),
+                tzinfo_of(old_slot),
+                tzinfo_of(patch_dtstart),
+                fold=0,
+            )
+            result["dtstart"] = new_dtstart
+            for field in ("dtend", "due"):
+                end = partial_update.get(field)
+                if end is not None and temporal_class(end) == temporal_class(
+                    patch_dtstart
+                ):
+                    result[field] = add_duration(
+                        new_dtstart, elapsed_duration(patch_dtstart, end)
+                    )
+        else:
+            old_slot = first_slot
+    result.update(shift_end_or_due(store_item, new_dtstart, partial_update))
+    if old_slot is not None:
+        result.update(
+            realign_schedule_for_dtstart(
+                old_slot,
+                new_dtstart,
+                store_item,
+                partial_update,
+                pending_update,
+                shift_same_class=first_instance_rid is not None,
+            )
+        )
     return result
