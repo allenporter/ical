@@ -45,6 +45,7 @@ from ..checks.abnf import (
 )
 from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
+from ..checks.rfc5545_props import RFC5545_DURATION_RE
 from ..checks.wire import WirePair
 from ..compliance.builders import normalize_ical_property
 
@@ -555,9 +556,10 @@ def test_text_value_roundtrip(text: str) -> None:
 
 @given(delta=_WHOLE_SECOND_TIMEDELTA)
 def test_duration_value_roundtrip(delta: datetime.timedelta) -> None:
-    """DURATION encode -> decode round-trips and is idempotent."""
+    """DURATION encode -> decode round-trips, is idempotent, and matches RFC 5545 §3.3.6."""
     encoded = DurationEncoder.__encode_property__(delta)
     assert encoded is not None
+    assert RFC5545_DURATION_RE.fullmatch(encoded.value), encoded.value
     decoded = DurationEncoder.__parse_property_value__(encoded)
     assert decoded == delta
     assert DurationEncoder.__encode_property_json__(decoded) == encoded.value
@@ -580,9 +582,10 @@ def _rfc5545_duration_str_strategy(draw: st.DrawFn) -> tuple[str, int, int]:
     seconds = draw(st.integers(min_value=0, max_value=120))
     if hours == 0 and minutes == 0 and seconds == 0:
         hours = 24
+    include_minutes = minutes != 0 or (hours != 0 and seconds != 0)
     time_parts = (
         (f"{hours}H" if hours else "")
-        + (f"{minutes}M" if minutes else "")
+        + (f"{minutes}M" if include_minutes else "")
         + (f"{seconds}S" if seconds else "")
     )
     elapsed = mult * (hours * 3600 + minutes * 60 + seconds)
@@ -598,6 +601,7 @@ def test_duration_rfc5545_nominal_vs_exact_roundtrip(
 ) -> None:
     """Parsing and re-encoding RFC 5545 dur-value strings preserves nominal days vs. exact seconds."""
     raw, expected_days, expected_seconds = spec
+    assert RFC5545_DURATION_RE.fullmatch(raw), raw
     decoded = DurationEncoder.__parse_property_value__(
         ParsedProperty(name="duration", value=raw)
     )
@@ -605,6 +609,7 @@ def test_duration_rfc5545_nominal_vs_exact_roundtrip(
     assert decoded.nominal_days == expected_days
     assert decoded.elapsed_seconds == expected_seconds
     reencoded = DurationEncoder.__encode_property_json__(decoded)
+    assert RFC5545_DURATION_RE.fullmatch(reencoded), reencoded
     reparsed = DurationEncoder.__parse_property_value__(
         ParsedProperty(name="duration", value=reencoded)
     )

@@ -35,7 +35,7 @@ from .wire import (
 _URI_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s\x00-\x1f\x7f]+$")
 _IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
 _FLOAT_RE = re.compile(r"^[+-]?\d+(?:\.\d+)?$")
-_DURATION_RE = re.compile(
+RFC5545_DURATION_RE = re.compile(
     r"^[+-]?P(?:"
     r"\d+W"
     r"|\d+D(?:T(?:\d+H(?:\d+M(?:\d+S)?)?|\d+M(?:\d+S)?|\d+S))?"
@@ -293,7 +293,7 @@ def _check_period_list(prop: AbnfProperty, prop_path: str) -> list[str]:
                     f"{prop_path}: PERIOD duration {end_or_dur!r} must be positive"
                 )
                 continue
-            if not _DURATION_RE.fullmatch(end_or_dur):
+            if not RFC5545_DURATION_RE.fullmatch(end_or_dur):
                 errors.append(f"{prop_path}: invalid PERIOD duration {end_or_dur!r}")
                 continue
             dur = try_parse_duration(end_or_dur)
@@ -509,7 +509,7 @@ def wire_rfc5545_value_types_and_separators(pair: WirePair) -> list[str]:
             is_duration_prop = prop.name in {"duration", "refresh-interval"} or (
                 prop.name == "trigger" and val_upper in {None, "DURATION"}
             )
-            if is_duration_prop and not _DURATION_RE.fullmatch(prop.value):
+            if is_duration_prop and not RFC5545_DURATION_RE.fullmatch(prop.value):
                 errors.append(f"{prop_path}: invalid RFC 5545 DURATION {prop.value!r}")
 
             # PERIOD property values.
