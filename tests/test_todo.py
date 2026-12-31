@@ -891,9 +891,50 @@ def test_percent_complete_round_trip() -> None:
     )
     todo = calendar.todos[0]
     assert todo.percent == 40
+    assert todo.extras == []
 
     todo.percent = 80
     ics_lines = IcsCalendarStream.calendar_to_ics(calendar).splitlines()
     assert [line for line in ics_lines if line.startswith("PERCENT")] == [
         "PERCENT-COMPLETE:80"
     ]
+
+
+@pytest.mark.parametrize("value", [0, 100], ids=["zero", "hundred"])
+def test_percent_complete_boundary_values(value: int) -> None:
+    """PERCENT-COMPLETE accepts and serializes boundary values 0 and 100."""
+    ics = textwrap.dedent(f"""\
+        BEGIN:VCALENDAR
+        VERSION:2.0
+        PRODID:-//Test//EN
+        BEGIN:VTODO
+        UID:percent-{value}
+        DTSTAMP:20250101T000000Z
+        PERCENT-COMPLETE:{value}
+        END:VTODO
+        END:VCALENDAR
+    """)
+    calendar = IcsCalendarStream.calendar_from_ics(ics)
+    assert calendar.todos[0].percent == value
+    ics_lines = IcsCalendarStream.calendar_to_ics(calendar).splitlines()
+    assert f"PERCENT-COMPLETE:{value}" in ics_lines
+
+
+@pytest.mark.parametrize("value", [-1, 101], ids=["negative", "above-100"])
+def test_percent_complete_out_of_range_raises(value: int) -> None:
+    """PERCENT-COMPLETE values outside 0..100 fail RFC 5545 validation."""
+    ics = textwrap.dedent(f"""\
+        BEGIN:VCALENDAR
+        VERSION:2.0
+        PRODID:-//Test//EN
+        BEGIN:VTODO
+        UID:percent-invalid
+        DTSTAMP:20250101T000000Z
+        PERCENT-COMPLETE:{value}
+        END:VTODO
+        END:VCALENDAR
+    """)
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+    with pytest.raises(CalendarParseError):
+        Todo(percent=value)
