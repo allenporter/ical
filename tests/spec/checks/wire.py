@@ -12,7 +12,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import datetime
 import math
-import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .abnf import (
@@ -25,6 +24,11 @@ from .abnf import (
     parse_ics_abnf,
     validate_ics_wire_format,
     walk_component_properties,
+)
+from .abnf_values import (
+    RFC5545_LOCAL_DATETIME_RE as _FLOATING_DT_RE,
+    RFC5545_UTC_DATETIME_RE as _UTC_DT_RE,
+    is_valid_utc_offset as _is_valid_utc_offset,
 )
 from ..oracle.duration import try_parse_duration
 
@@ -349,13 +353,6 @@ def wire_tzid_datetimes_valid_no_dst_gap(pair: WirePair) -> list[str]:
     return errors
 
 
-_FLOATING_DT_RE = re.compile(
-    r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$", re.IGNORECASE
-)
-_UTC_DT_RE = re.compile(
-    r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$", re.IGNORECASE
-)
-_UTC_OFFSET_RE = re.compile(r"^([+-])(\d{2})(\d{2})(\d{2})?$")
 _AUDIO_FORBIDDEN_PROPS = ("description", "summary", "attendee")
 _DISPLAY_FORBIDDEN_PROPS = ("summary", "attendee", "attach")
 
@@ -410,18 +407,6 @@ def single_param_value(
             f"{prop_path}: parameter {target} must have a single value, got {matches[0].values!r}"
         ]
     return matches[0].values[0], []
-
-
-def _is_valid_utc_offset(raw: str) -> bool:
-    match = _UTC_OFFSET_RE.match(raw)
-    if not match:
-        return False
-    sign, hh, mm, ss = match.groups()
-    hours, minutes = int(hh), int(mm)
-    seconds = int(ss) if ss is not None else 0
-    if hours > 23 or minutes > 59 or seconds > 59:
-        return False
-    return not (sign == "-" and hours == 0 and minutes == 0 and seconds == 0)
 
 
 def _check_vtimezone_observance(obs: ComponentNode) -> list[str]:

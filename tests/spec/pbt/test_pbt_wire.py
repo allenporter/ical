@@ -43,9 +43,16 @@ from ..checks.abnf import (
     RFC5545_MAX_LINE_OCTETS,
     parse_contentline_abnf,
 )
+from ..checks.abnf_values import (
+    is_valid_duration,
+    is_valid_geo,
+    is_valid_period,
+    is_valid_recur,
+    is_valid_text,
+    is_valid_utc_offset,
+)
 from ..checks.harness import get_invariant
 from ..checks.registry import run_wire_check
-from ..checks.rfc5545_props import RFC5545_DURATION_RE
 from ..checks.wire import WirePair
 from ..compliance.builders import normalize_ical_property
 
@@ -547,8 +554,9 @@ def test_differential_abnf_rejects_trailing_semicolon_without_colon(line: str) -
 
 @given(text=_TEXT_VALUE_STRATEGY)
 def test_text_value_roundtrip(text: str) -> None:
-    """TEXT encode -> decode round-trips and is idempotent."""
+    """TEXT encode -> decode round-trips, is idempotent, and matches RFC 5545 §3.3.11."""
     encoded = TextEncoder.__encode_property__(text)
+    assert is_valid_text(encoded.value), encoded.value
     decoded = TextEncoder.__parse_property_value__(encoded)
     assert decoded == text
     assert TextEncoder.__encode_property__(decoded).value == encoded.value
@@ -559,7 +567,7 @@ def test_duration_value_roundtrip(delta: datetime.timedelta) -> None:
     """DURATION encode -> decode round-trips, is idempotent, and matches RFC 5545 §3.3.6."""
     encoded = DurationEncoder.__encode_property__(delta)
     assert encoded is not None
-    assert RFC5545_DURATION_RE.fullmatch(encoded.value), encoded.value
+    assert is_valid_duration(encoded.value), encoded.value
     decoded = DurationEncoder.__parse_property_value__(encoded)
     assert decoded == delta
     assert DurationEncoder.__encode_property_json__(decoded) == encoded.value
@@ -601,7 +609,7 @@ def test_duration_rfc5545_nominal_vs_exact_roundtrip(
 ) -> None:
     """Parsing and re-encoding RFC 5545 dur-value strings preserves nominal days vs. exact seconds."""
     raw, expected_days, expected_seconds = spec
-    assert RFC5545_DURATION_RE.fullmatch(raw), raw
+    assert is_valid_duration(raw), raw
     decoded = DurationEncoder.__parse_property_value__(
         ParsedProperty(name="duration", value=raw)
     )
@@ -609,7 +617,7 @@ def test_duration_rfc5545_nominal_vs_exact_roundtrip(
     assert decoded.nominal_days == expected_days
     assert decoded.elapsed_seconds == expected_seconds
     reencoded = DurationEncoder.__encode_property_json__(decoded)
-    assert RFC5545_DURATION_RE.fullmatch(reencoded), reencoded
+    assert is_valid_duration(reencoded), reencoded
     reparsed = DurationEncoder.__parse_property_value__(
         ParsedProperty(name="duration", value=reencoded)
     )
@@ -620,9 +628,10 @@ def test_duration_rfc5545_nominal_vs_exact_roundtrip(
 
 @given(period=_period_explicit_strategy())
 def test_period_explicit_start_end_roundtrip(period: Period) -> None:
-    """Explicit start/end PERIOD encode -> decode round-trips and is idempotent."""
+    """Explicit start/end PERIOD encode -> decode round-trips and matches RFC 5545 §3.3.9."""
     encoded = Period.__encode_property__(period)
     assert encoded is not None
+    assert is_valid_period(encoded.value), encoded.value
     decoded = Period.model_validate(Period.__parse_property_value__(encoded))
     assert decoded == period
     assert Period.__encode_property__(decoded) == encoded
@@ -630,9 +639,10 @@ def test_period_explicit_start_end_roundtrip(period: Period) -> None:
 
 @given(period=_period_duration_strategy())
 def test_period_start_duration_roundtrip(period: Period) -> None:
-    """start/duration PERIOD encode -> decode round-trips and is idempotent."""
+    """start/duration PERIOD encode -> decode round-trips and matches RFC 5545 §3.3.9."""
     encoded = Period.__encode_property__(period)
     assert encoded is not None
+    assert is_valid_period(encoded.value), encoded.value
     decoded = Period.model_validate(Period.__parse_property_value__(encoded))
     assert decoded == period
     assert Period.__encode_property__(decoded) == encoded
@@ -640,9 +650,10 @@ def test_period_start_duration_roundtrip(period: Period) -> None:
 
 @given(seconds=st.integers(min_value=-86_399, max_value=86_399))
 def test_utc_offset_value_roundtrip(seconds: int) -> None:
-    """UTC-OFFSET encode -> decode round-trips and is idempotent."""
+    """UTC-OFFSET encode -> decode round-trips and matches RFC 5545 §3.3.14."""
     offset = UtcOffset(datetime.timedelta(seconds=seconds))
     encoded = UtcOffset.__encode_property__(offset)
+    assert is_valid_utc_offset(encoded.value), encoded.value
     decoded = UtcOffset.__parse_property_value__(encoded)
     assert decoded == offset
     assert UtcOffset.__encode_property_json__(decoded) == encoded.value
@@ -657,9 +668,10 @@ def test_utc_offset_value_roundtrip(seconds: int) -> None:
     ),
 )
 def test_geo_value_roundtrip(lat: float, lng: float) -> None:
-    """GEO encode -> decode round-trips and is idempotent."""
+    """GEO encode -> decode round-trips and matches RFC 5545 §3.8.1.6."""
     geo = Geo(lat=lat, lng=lng)
     encoded = Geo.__encode_property__(geo)
+    assert is_valid_geo(encoded.value), encoded.value
     decoded = Geo.__parse_property_value__(encoded)
     assert decoded == geo
     assert Geo.__encode_property_json__(decoded) == encoded.value
@@ -667,8 +679,9 @@ def test_geo_value_roundtrip(lat: float, lng: float) -> None:
 
 @given(recur=_recur_strategy())
 def test_recur_value_roundtrip(recur: Recur) -> None:
-    """RECUR encode -> decode round-trips and is idempotent."""
+    """RECUR encode -> decode round-trips and matches RFC 5545 §3.3.10."""
     encoded = Recur.__encode_property__(recur)
+    assert is_valid_recur(encoded.value), encoded.value
     decoded = Recur.from_rrule(encoded.value)
     assert decoded == recur
     assert decoded.as_rrule_str() == encoded.value
