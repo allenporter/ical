@@ -230,7 +230,8 @@ def _format_duration_parts(days: int, seconds: int, *, negative: bool) -> str:
         minutes, secs = divmod(rem, 60)
         if hours != 0:
             parts.append(f"{hours}H")
-        if minutes != 0:
+        # RFC 5545 §3.3.6 requires minutes between hours and seconds.
+        if minutes != 0 or (hours != 0 and secs != 0):
             parts.append(f"{minutes}M")
         if secs != 0:
             parts.append(f"{secs}S")

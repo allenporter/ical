@@ -29,8 +29,10 @@ class FakeModel(ComponentModel):
         (
             "P15DT5H0M20S",
             datetime.timedelta(days=15, hours=5, seconds=20),
-            "P15DT5H20S",
+            "P15DT5H0M20S",
         ),
+        ("-PT1H0M1S", datetime.timedelta(seconds=-3601), "-PT1H0M1S"),
+        ("PT20S", datetime.timedelta(seconds=20), "PT20S"),
         ("P7W", datetime.timedelta(days=7 * 7), "P7W"),
         ("-P7W", datetime.timedelta(days=-7 * 7), "-P7W"),
         ("-P1W6DT15H", datetime.timedelta(days=-(7 + 6), hours=-15), "-P13DT15H"),
