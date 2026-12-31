@@ -4767,6 +4767,104 @@ def test_first_instance_this_and_future_shift_on_dtstart_not_in_rrule(
     assert [(e.dtstart, e.dtend) for e in calendar.timeline] == expected
 
 
+def test_first_instance_shift_into_dst_gap_on_dtstart_rdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """A DTSTART that is only an RDATE becomes the given start, not the resolved one."""
+    dtstart = datetime.datetime(2026, 3, 9, 1, 30, tzinfo=NY_TZ)
+    store.add(
+        Event(
+            uid="dtstart-rdate",
+            summary="Series",
+            dtstart=dtstart,
+            rrule=Recur.from_rrule("FREQ=WEEKLY;BYDAY=TU,TH;COUNT=2"),
+            rdate=[dtstart],
+        )
+    )
+
+    store.edit(
+        "dtstart-rdate",
+        Event(dtstart=datetime.datetime(2026, 3, 8, 2, 30, tzinfo=NY_TZ)),
+        recurrence_id="20260309T013000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert [str(e.dtstart) for e in calendar.timeline] == [
+        "2026-03-08 03:30:00-04:00",
+        "2026-03-10 02:30:00-04:00",
+        "2026-03-12 02:30:00-04:00",
+    ]
+
+
+def test_first_instance_shift_to_new_timezone_on_pre_dtstart_rdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """The shifted DTSTART takes the time zone of the edited RDATE."""
+    store.add(
+        Event(
+            uid="pre-rdate-timezone",
+            summary="Series",
+            dtstart=datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            rdate=[datetime.datetime(2025, 5, 1, 9, 0, tzinfo=NY_TZ)],
+        )
+    )
+
+    store.edit(
+        "pre-rdate-timezone",
+        Event(
+            dtstart=datetime.datetime(
+                2025, 5, 1, 9, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin")
+            )
+        ),
+        recurrence_id="20250501T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert [str(e.dtstart) for e in calendar.timeline] == [
+        "2025-05-01 09:00:00+02:00",
+        "2025-05-05 09:00:00+02:00",
+        "2025-05-06 09:00:00+02:00",
+    ]
+
+
+def test_first_instance_shift_strips_dual_exdate_of_override(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """The EXDATE of a discarded override isn't shifted along with DTSTART."""
+    calendar.events.extend(
+        [
+            Event(
+                uid="dual-exdate-shift",
+                summary="Series",
+                dtstart=datetime.datetime(2025, 5, 5, 9, 0),
+                rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+                exdate=[datetime.datetime(2025, 5, 6, 9, 0)],
+            ),
+            Event(
+                uid="dual-exdate-shift",
+                summary="Moved",
+                dtstart=datetime.datetime(2025, 5, 6, 15, 0),
+                recurrence_id="20250506T090000",
+            ),
+        ]
+    )
+
+    store.edit(
+        "dual-exdate-shift",
+        Event(dtstart=datetime.datetime(2025, 5, 5, 11, 0)),
+        recurrence_id="20250505T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.datetime(2025, 5, day, 11, 0) for day in (5, 6, 7)
+    ]
+
+
 def test_first_instance_shift_with_rrule_starts_at_pre_dtstart_rdate(
     calendar: Calendar,
     store: EventStore,
