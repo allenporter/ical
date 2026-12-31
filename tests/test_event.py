@@ -1055,6 +1055,29 @@ def test_event_floating_rdate_period_promoted_across_dst_fallback() -> None:
     )
 
 
+def test_event_mixed_floating_utc_rdate_period_rejected() -> None:
+    """Mixed floating/UTC RDATE;VALUE=PERIOD is rejected rather than silently re-tagged."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:mixed-rdate-period@example.com\r\n"
+        "SUMMARY:Mixed RDATE Period\r\n"
+        "DTSTART;TZID=America/New_York:20250501T090000\r\n"
+        "DTEND;TZID=America/New_York:20250501T100000\r\n"
+        "RDATE;VALUE=PERIOD:20250501T100000/20250501T110000Z\r\n"
+        "DTSTAMP:20250501T000000Z\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with pytest.raises(
+        CalendarParseError,
+        match="Period start and end must both be timezone-aware or both be naive",
+    ):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
 @pytest.mark.parametrize(
     ("start", "end"),
     [

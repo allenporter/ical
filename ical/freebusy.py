@@ -209,18 +209,12 @@ class FreeBusy(ComponentModel):
     @field_validator("freebusy")
     @classmethod
     def verify_freebusy_utc(cls, values: list[Period]) -> list[Period]:
-        """Validate that the free/busy periods are UTC and have positive duration."""
+        """Validate that the free/busy periods are in UTC format."""
         for value in values:
             if not _is_utc(value.start) or (
                 value.end is not None and not _is_utc(value.end)
             ):
                 raise ValueError(f"Freebusy time must be in UTC format: {value}")
-            if value.end is not None and value.end <= value.start:
-                raise ValueError(
-                    f"Freebusy period end must be later than start: {value}"
-                )
-            if value.duration is not None and value.duration <= datetime.timedelta(0):
-                raise ValueError(f"Freebusy period duration must be positive: {value}")
 
         return values
 

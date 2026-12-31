@@ -225,9 +225,9 @@ sections:
     requirements:
       - id: REQ-5545-3.3.9-1
         summary: Parse and serialize PERIOD values enforcing start < end and positive durations.
-        status: partial
+        status: implemented
         maturity: basic
-        details: VFREEBUSY rejects reversed start/end and negative duration periods under I-W-018, but PERIOD start < end and positive duration are not enforced outside VFREEBUSY.
+        details: Period enforces elapsed end > start and strictly positive duration across FREEBUSY, RDATE;VALUE=PERIOD, and direct construction, verified by I-W-018 and wire PBT.
         invariants:
           - I-W-018
 

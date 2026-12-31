@@ -32,6 +32,7 @@ from pydantic import (
     PrivateAttr,
     SerializationInfo,
     ValidationError,
+    ValidationInfo,
     field_serializer,
     model_validator,
 )
@@ -56,13 +57,12 @@ from .types.parsing import (
     sort_properties_by_order,
     validate_standard_params,
 )
-from .types.period import Period
+from .types.period import Period, parse_period_fields
 from .types.uri import Uri
 from .util import (
     disambiguate_fall_back_end,
     parse_date_and_datetime,
     parse_date_and_datetime_list,
-    parse_rdate_list,
 )
 from .exceptions import CalendarParseError
 
@@ -144,9 +144,46 @@ DateOrDateTime = Annotated[
     datetime.date | datetime.datetime,
     BeforeValidator(parse_date_and_datetime),
 ]
+
+
+def _parse_rdate_list(values: Sequence[Any], info: ValidationInfo) -> list[Any]:
+    """Coerce RDATE values and anchor floating PERIODs to `dtstart.tzinfo`."""
+    dtstart = info.data.get("dtstart")
+    dtstart_tz = dtstart.tzinfo if isinstance(dtstart, datetime.datetime) else None
+    results: list[Any] = []
+    for val in values:
+        if isinstance(val, str) and "/" in val:
+            item: Any = {"value": val}
+        elif isinstance(val, dict) and "value" in val:
+            item = val
+        else:
+            results.append(parse_date_and_datetime(val))
+            continue
+        if dtstart_tz is not None:
+            # Anchor floating RDATE periods before Period._validate_period so DST
+            # fall-back ends can disambiguate to fold=1 prior to end > start checks.
+            parsed = parse_period_fields(item)
+            start = parsed.get("start")
+            end = parsed.get("end")
+            if (
+                isinstance(start, datetime.datetime)
+                and start.tzinfo is None
+                and (
+                    end is None
+                    or (isinstance(end, datetime.datetime) and end.tzinfo is None)
+                )
+            ):
+                parsed["start"] = start.replace(tzinfo=dtstart_tz)
+                if isinstance(end, datetime.datetime):
+                    parsed["end"] = end.replace(tzinfo=dtstart_tz)
+            item = parsed
+        results.append(item)
+    return results
+
+
 RDateList = Annotated[
     list[datetime.date | datetime.datetime | Period],
-    BeforeValidator(parse_rdate_list),
+    BeforeValidator(_parse_rdate_list),
 ]
 ExDateList = Annotated[
     list[datetime.date | datetime.datetime],

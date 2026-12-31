@@ -241,7 +241,6 @@ def test_pbt_dst_boundary_duration_and_alarm_matrix(spec: CalendarSpec) -> None:
         rdates=(
             RdateKind.PERIOD_DURATION,
             RdateKind.PERIOD_EXPLICIT,
-            RdateKind.PERIOD_ZERO,
             RdateKind.PERIOD_MULTI,
             RdateKind.CROSS_TZ_UTC,
         ),

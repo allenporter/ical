@@ -271,11 +271,11 @@ _WHOLE_SECOND_TIMEDELTA = st.one_of(
     ),
 )
 
-_NONNEG_WHOLE_SECOND_TIMEDELTA = st.builds(
+_POSITIVE_WHOLE_SECOND_TIMEDELTA = st.builds(
     lambda days, seconds: datetime.timedelta(days=days, seconds=seconds),
     days=st.integers(min_value=0, max_value=3650),
     seconds=st.integers(min_value=0, max_value=86_399),
-)
+).filter(lambda td: td > datetime.timedelta(0))
 
 _SAMPLE_TZINFOS: list[datetime.tzinfo | None] = [
     None,
@@ -310,7 +310,7 @@ def _period_explicit_strategy(draw: st.DrawFn) -> Period:
     """Generate valid explicit `start/end` Period values."""
     tz = draw(st.sampled_from(_SAMPLE_TZINFOS))
     start = _attach_tz(draw(_SAFE_DT), tz)
-    delta = draw(_NONNEG_WHOLE_SECOND_TIMEDELTA)
+    delta = draw(_POSITIVE_WHOLE_SECOND_TIMEDELTA)
     if tz is None:
         end = start + delta
     else:
@@ -324,7 +324,7 @@ def _period_duration_strategy(draw: st.DrawFn) -> Period:
     """Generate valid `start/duration` Period values."""
     tz = draw(st.sampled_from(_SAMPLE_TZINFOS))
     start = _attach_tz(draw(_SAFE_DT), tz)
-    duration = draw(_NONNEG_WHOLE_SECOND_TIMEDELTA)
+    duration = draw(_POSITIVE_WHOLE_SECOND_TIMEDELTA)
     fbtype = draw(st.one_of(st.none(), st.sampled_from(list(FreeBusyType))))
     return Period(start=start, duration=duration, free_busy_type=fbtype)
 
