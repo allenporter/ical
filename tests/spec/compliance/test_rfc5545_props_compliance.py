@@ -112,6 +112,32 @@ def test_rfc5545_freebusy_rejects_invalid_period(period_value: str) -> None:
         IcsCalendarStream.calendar_from_ics(ics)
 
 
+@pytest.mark.spec_invariant("I-W-018")
+@pytest.mark.parametrize(
+    "period_value",
+    [
+        pytest.param("20250501T120000Z/20250501T100000Z", id="end-before-start"),
+        pytest.param("20250501T100000Z/20250501T100000Z", id="end-equal-start"),
+        pytest.param("20250501T100000Z/PT0S", id="zero-duration"),
+        pytest.param("20250501T100000Z/-PT30M", id="negative-duration"),
+    ],
+)
+def test_rfc5545_rdate_rejects_invalid_period(period_value: str) -> None:
+    """RFC 5545 §3.3.9: RDATE;VALUE=PERIOD rejects reversed, zero, and negative periods."""
+    ics = wrap_component(
+        "VEVENT",
+        [
+            "DTSTART:20250501T090000Z",
+            "DTEND:20250501T100000Z",
+            f"RDATE;VALUE=PERIOD:{period_value}",
+        ],
+        uid="rdate-invalid-period",
+        dtstamp="20250501T080000Z",
+    )
+    with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
+
+
 # ---------------------------------------------------------------------------
 # I-W-048: RFC 5545 §3.1.1 & §3.1.4 Separators, Parameter Quoting, and UTF-8
 # ---------------------------------------------------------------------------

@@ -103,7 +103,6 @@ class RdateKind(StrEnum):
     MATCHING = "matching"
     PERIOD_DURATION = "period_duration"
     PERIOD_EXPLICIT = "period_explicit"
-    PERIOD_ZERO = "period_zero"
     PERIOD_MULTI = "period_multi"
     CROSS_TZ_UTC = "cross_tz_utc"
 
@@ -260,8 +259,6 @@ def _format_period_rdate(
 
     if rdate_kind == RdateKind.PERIOD_DURATION:
         return f"{prefix}:{start_dt.strftime(fmt)}/PT1H"
-    if rdate_kind == RdateKind.PERIOD_ZERO:
-        return f"{prefix}:{start_dt.strftime(fmt)}/PT0S"
     if rdate_kind == RdateKind.PERIOD_EXPLICIT:
         end_dt = start_dt + datetime.timedelta(hours=1, minutes=30)
         return f"{prefix}:{start_dt.strftime(fmt)}/{end_dt.strftime(fmt)}"
@@ -422,7 +419,6 @@ def render_ics(spec: CalendarSpec) -> str:
     elif spec.rdate in (
         RdateKind.PERIOD_DURATION,
         RdateKind.PERIOD_EXPLICIT,
-        RdateKind.PERIOD_ZERO,
         RdateKind.PERIOD_MULTI,
     ):
         lines.append(_format_period_rdate(rdate_dt, spec.time_kind, spec.rdate))

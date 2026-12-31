@@ -749,6 +749,35 @@ class ComponentModel(BaseModel):
             else:
                 new_values[key] = value
 
+        if (
+            isinstance(dtstart_raw := values.get("dtstart"), list)
+            and dtstart_raw
+            and isinstance(dtstart_raw[0], ParsedProperty)
+            and (dtstart_tzid := dtstart_raw[0].get_parameter_value("TZID"))
+            and isinstance(rdates := new_values.get("rdate"), list)
+        ):
+            # Propagate DTSTART's TZID to floating RDATE;VALUE=PERIOD dicts so
+            # Period validation disambiguates DST fall-back ends before checking
+            # end > start.
+            for item in rdates:
+                if not isinstance(item, dict) or "/" not in str(item.get("value", "")):
+                    continue
+                item_params = list(item.get("params") or [])
+                has_tzid = any(
+                    (
+                        p.name.upper() == "TZID"
+                        if isinstance(p, ParsedPropertyParameter)
+                        else str(p.get("name", "")).upper() == "TZID"
+                    )
+                    for p in item_params
+                )
+                start_part = str(item["value"]).split("/", 1)[0]
+                if not has_tzid and not start_part.upper().endswith("Z"):
+                    item["params"] = [
+                        *item_params,
+                        {"name": "TZID", "values": [dtstart_tzid]},
+                    ]
+
         return new_values
 
     @classmethod

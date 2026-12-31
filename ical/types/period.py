@@ -17,6 +17,7 @@ from pydantic import (
 from ical.parsing.property import ParsedProperty, ParsedPropertyParameter
 from ical.util import (
     disambiguate_fall_back_end,
+    elapsed_duration,
     is_ambiguous_fold1,
 )
 
@@ -119,6 +120,12 @@ class Period(PropertyModel):
                 fixed_end := disambiguate_fall_back_end(self.start, self.end)
             ) is not self.end:
                 self.end = fixed_end
+            if elapsed_duration(self.start, self.end) <= datetime.timedelta(0):
+                raise ValueError(
+                    f"Period end must be later than start: {self.start} >= {self.end}"
+                )
+        if self.duration is not None and self.duration <= datetime.timedelta(0):
+            raise ValueError(f"Period duration must be positive: {self.duration}")
         return self
 
     @model_validator(mode="before")

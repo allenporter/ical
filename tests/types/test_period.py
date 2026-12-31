@@ -261,12 +261,86 @@ def test_encode_period_with_tzid() -> None:
     )
 
 
-def test_period_zero_duration_end_value() -> None:
-    """Test that Period.end_value handles a zero timedelta duration."""
-    tz = zoneinfo.ZoneInfo("America/New_York")
-    start = datetime.datetime(2022, 8, 7, 6, 0, 0, tzinfo=tz)
-    zero_period = Period(start=start, duration=datetime.timedelta(0))
-    assert zero_period.end_value == start
+@pytest.mark.parametrize(
+    ("start", "end", "duration", "match"),
+    [
+        pytest.param(
+            datetime.datetime(2022, 8, 7, 7, 0, 0),
+            datetime.datetime(2022, 8, 7, 6, 0, 0),
+            None,
+            "Period end must be later than start",
+            id="end-before-start",
+        ),
+        pytest.param(
+            datetime.datetime(2022, 8, 7, 6, 0, 0),
+            datetime.datetime(2022, 8, 7, 6, 0, 0),
+            None,
+            "Period end must be later than start",
+            id="end-equal-start",
+        ),
+        pytest.param(
+            datetime.datetime(2022, 8, 7, 6, 0, 0),
+            None,
+            datetime.timedelta(0),
+            "Period duration must be positive",
+            id="zero-duration",
+        ),
+        pytest.param(
+            datetime.datetime(2022, 8, 7, 6, 0, 0),
+            None,
+            datetime.timedelta(minutes=-30),
+            "Period duration must be positive",
+            id="negative-duration",
+        ),
+    ],
+)
+def test_period_rejects_non_positive_bounds(
+    start: datetime.datetime,
+    end: datetime.datetime | None,
+    duration: datetime.timedelta | None,
+    match: str,
+) -> None:
+    """Period rejects end <= start and non-positive durations per RFC 5545 §3.3.9."""
+    with pytest.raises(ValidationError, match=match):
+        Period(start=start, end=end, duration=duration)
+
+
+@pytest.mark.parametrize(
+    ("raw", "match"),
+    [
+        pytest.param(
+            "20250501T120000Z/20250501T100000Z",
+            "Period end must be later than start",
+            id="ics-end-before-start",
+        ),
+        pytest.param(
+            "20250501T100000Z/20250501T100000Z",
+            "Period end must be later than start",
+            id="ics-end-equal-start",
+        ),
+        pytest.param(
+            "20250501T100000Z/PT0S",
+            "Period duration must be positive",
+            id="ics-zero-duration",
+        ),
+        pytest.param(
+            "20250501T100000Z/P",
+            "Period duration must be positive",
+            id="ics-bare-p-duration",
+        ),
+        pytest.param(
+            "20250501T100000Z/-PT30M",
+            "Period duration must be positive",
+            id="ics-negative-duration",
+        ),
+    ],
+)
+def test_period_parse_rejects_non_positive_bounds(raw: str, match: str) -> None:
+    """Parsing PERIOD values rejects end <= start and non-positive durations."""
+    with pytest.raises(CalendarParseError, match=match):
+        FakeModel.model_validate(
+            {"example": [ParsedProperty(name="example", value=raw)]}
+        )
 
 
 def test_period_validation_errors() -> None:

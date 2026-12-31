@@ -232,44 +232,56 @@ def test_freebusy_dtstart_dtend_validation(
             r"Freebusy time must be in UTC format",
             id="zero-offset-london-winter",
         ),
+    ],
+)
+def test_freebusy_period_validation(period: Period, match: str) -> None:
+    """FreeBusy rejects non-UTC FREEBUSY periods (#705)."""
+    with pytest.raises(CalendarParseError, match=match):
+        FreeBusy(freebusy=[period])
+
+
+@pytest.mark.parametrize(
+    ("period_value", "match"),
+    [
         pytest.param(
-            Period(
-                start=datetime.datetime(2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC),
-                end=datetime.datetime(2025, 5, 1, 9, 0, 0, tzinfo=datetime.UTC),
-            ),
-            r"Freebusy period end must be later than start",
+            "20250501T100000Z/20250501T090000Z",
+            r"Period end must be later than start",
             id="inverted-period",
         ),
         pytest.param(
-            Period(
-                start=datetime.datetime(2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC),
-                end=datetime.datetime(2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC),
-            ),
-            r"Freebusy period end must be later than start",
+            "20250501T100000Z/20250501T100000Z",
+            r"Period end must be later than start",
             id="zero-length-period-end",
         ),
         pytest.param(
-            Period(
-                start=datetime.datetime(2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC),
-                duration=datetime.timedelta(0),
-            ),
-            r"Freebusy period duration must be positive",
+            "20250501T100000Z/PT0S",
+            r"Period duration must be positive",
             id="zero-duration-period",
         ),
         pytest.param(
-            Period(
-                start=datetime.datetime(2025, 5, 1, 10, 0, 0, tzinfo=datetime.UTC),
-                duration=datetime.timedelta(minutes=-30),
-            ),
-            r"Freebusy period duration must be positive",
+            "20250501T100000Z/-PT30M",
+            r"Period duration must be positive",
             id="negative-duration-period",
         ),
     ],
 )
-def test_freebusy_period_validation(period: Period, match: str) -> None:
-    """FreeBusy rejects non-UTC and non-positive FREEBUSY periods (#705)."""
+def test_freebusy_ics_rejects_non_positive_periods(
+    period_value: str, match: str
+) -> None:
+    """FreeBusy ICS parsing rejects reversed, zero-length, and negative periods."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VFREEBUSY\r\n"
+        "UID:fb-nonpos-1\r\n"
+        "DTSTAMP:20250501T080000Z\r\n"
+        f"FREEBUSY:{period_value}\r\n"
+        "END:VFREEBUSY\r\n"
+        "END:VCALENDAR\r\n"
+    )
     with pytest.raises(CalendarParseError, match=match):
-        FreeBusy(freebusy=[period])
+        IcsCalendarStream.calendar_from_ics(ics)
 
 
 def test_freebusy_ics_roundtrip_and_tzid_rejection() -> None:
