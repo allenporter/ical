@@ -180,6 +180,8 @@ def dict_to_ical_component(
         kwargs["status"] = (
             None if comp["status"] is None else TodoStatus(comp["status"])
         )
+    if is_todo and "percent_complete" in comp:
+        kwargs["percent"] = comp["percent_complete"]
 
     if "rrule" in comp:
         raw_rrule = comp["rrule"]
@@ -305,6 +307,8 @@ def serialize_ical_component(
     if isinstance(comp, Todo):
         out["status"] = comp.status.value if comp.status is not None else None
         out["completed"] = format_ical_dt(comp.completed)
+        if comp.percent is not None:
+            out["percent_complete"] = comp.percent
     out["related_to"] = _serialize_related_to(comp)
     if comp.location is not None:
         out["location"] = comp.location
