@@ -12,7 +12,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 import datetime
-import re
 from zoneinfo import ZoneInfo
 
 from .abnf import (
@@ -22,13 +21,12 @@ from .abnf import (
     iter_component_nodes,
     parse_component_tree,
 )
-from .wire import WirePair
-
-_DURATION_RE = re.compile(
-    r"^([+-])?P(?:(\d+)W|(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?)$"
+from .abnf_values import (
+    RFC5545_DATE_RE as _DATE_RE,
+    RFC5545_DATETIME_RE as _DATETIME_RE,
+    parse_duration_parts,
 )
-_DATE_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")
-_DATETIME_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$")
+from .wire import WirePair
 
 
 @dataclass(frozen=True)
@@ -45,19 +43,17 @@ class ParsedDuration:
 
 def parse_rfc5545_duration(raw: str) -> ParsedDuration:
     """Parse an RFC 5545 §3.3.6 `dur-value` without collapsing nominal and exact fields."""
-    match = _DURATION_RE.fullmatch(raw)
-    if match is None:
+    parsed = parse_duration_parts(raw)
+    if parsed is None:
         raise ValueError(f"invalid RFC 5545 DURATION: {raw!r}")
-    sign_str, weeks_s, days_s, hours_s, mins_s, secs_s = match.groups()
-    if not any((weeks_s, days_s, hours_s, mins_s, secs_s)):
-        raise ValueError(f"empty RFC 5545 DURATION: {raw!r}")
+    sign, weeks, days, hours, minutes, seconds = parsed
     return ParsedDuration(
-        sign=-1 if sign_str == "-" else 1,
-        weeks=int(weeks_s) if weeks_s else 0,
-        days=int(days_s) if days_s else 0,
-        hours=int(hours_s) if hours_s else 0,
-        minutes=int(mins_s) if mins_s else 0,
-        seconds=int(secs_s) if secs_s else 0,
+        sign=sign,
+        weeks=weeks,
+        days=days,
+        hours=hours,
+        minutes=minutes,
+        seconds=seconds,
     )
 
 

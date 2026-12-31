@@ -48,6 +48,7 @@ _INFRA_MODULES = frozenset(
     {
         "__init__.py",
         "abnf.py",
+        "abnf_values.py",
         "common.py",
         "harness.py",
         "registry.py",

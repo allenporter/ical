@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable
 import datetime
-import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dateutil import rrule as du_rrule
@@ -22,18 +21,15 @@ from .abnf import (
     iter_component_nodes,
     parse_component_tree,
 )
+from .abnf_values import (
+    RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
+    RFC5545_LOCAL_DATETIME_RE as _LOCAL_DATETIME_RE,
+    RFC5545_UTC_DATETIME_RE as _UTC_DATETIME_RE,
+)
 from .wire import (
     WirePair,
     props_by_name as _props_by_name,
     single_param_value as _single_param_value,
-)
-
-_IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
-_UTC_DATETIME_RE = re.compile(
-    r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$", re.IGNORECASE
-)
-_LOCAL_DATETIME_RE = re.compile(
-    r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$", re.IGNORECASE
 )
 
 _VAVAILABILITY_SINGLE_PROPS = (

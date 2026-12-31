@@ -21,14 +21,16 @@ from .abnf import (
     parse_component_tree,
     walk_component_properties,
 )
+from .abnf_values import (
+    RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
+    RFC5545_URI_RE as _URI_RE,
+)
 from .wire import (
     WirePair,
     props_by_name as _props_by_name,
     single_param_value as _single_param_value,
 )
 
-_IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
-_URI_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:\S+$")
 _IMAGE_MEDIA_TYPE_RE = re.compile(r"^image/[A-Za-z0-9!#$&^_.+-]+$", re.IGNORECASE)
 
 _CALENDAR_SINGLE_PROPS = (

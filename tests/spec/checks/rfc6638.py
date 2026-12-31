@@ -15,9 +15,9 @@ from .abnf import (
     iter_component_nodes,
     parse_component_tree,
 )
+from .abnf_values import RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE
 from .wire import WirePair, single_param_value as _single_param_value
 
-_IANA_TOKEN_RE = re.compile(r"^[A-Za-z0-9-]+$")
 _STATCODE_LIST_RE = re.compile(
     r"^[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:,[0-9]+\.[0-9]+(?:\.[0-9]+)?)*$"
 )
