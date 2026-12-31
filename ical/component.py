@@ -63,7 +63,6 @@ from .util import (
     disambiguate_fall_back_end,
     parse_date_and_datetime,
     parse_date_and_datetime_list,
-    parse_rdate_list,
 )
 from .exceptions import CalendarParseError
 
@@ -149,30 +148,36 @@ DateOrDateTime = Annotated[
 
 def _parse_rdate_list(values: Sequence[Any], info: ValidationInfo) -> list[Any]:
     """Coerce RDATE values and anchor floating PERIODs to `dtstart.tzinfo`."""
-    results = parse_rdate_list(values)
     dtstart = info.data.get("dtstart")
-    if not isinstance(dtstart, datetime.datetime) or dtstart.tzinfo is None:
-        return results
-    for idx, val in enumerate(results):
-        if not isinstance(val, dict) or "value" not in val:
+    dtstart_tz = dtstart.tzinfo if isinstance(dtstart, datetime.datetime) else None
+    results: list[Any] = []
+    for val in values:
+        if isinstance(val, str) and "/" in val:
+            item: Any = {"value": val}
+        elif isinstance(val, dict) and "value" in val:
+            item = val
+        else:
+            results.append(parse_date_and_datetime(val))
             continue
-        # Anchor floating RDATE periods before Period._validate_period so DST
-        # fall-back ends can disambiguate to fold=1 prior to end > start checks.
-        parsed = parse_period_fields(val)
-        start = parsed.get("start")
-        end = parsed.get("end")
-        if (
-            isinstance(start, datetime.datetime)
-            and start.tzinfo is None
-            and (
-                end is None
-                or (isinstance(end, datetime.datetime) and end.tzinfo is None)
-            )
-        ):
-            parsed["start"] = start.replace(tzinfo=dtstart.tzinfo)
-            if isinstance(end, datetime.datetime):
-                parsed["end"] = end.replace(tzinfo=dtstart.tzinfo)
-        results[idx] = parsed
+        if dtstart_tz is not None:
+            # Anchor floating RDATE periods before Period._validate_period so DST
+            # fall-back ends can disambiguate to fold=1 prior to end > start checks.
+            parsed = parse_period_fields(item)
+            start = parsed.get("start")
+            end = parsed.get("end")
+            if (
+                isinstance(start, datetime.datetime)
+                and start.tzinfo is None
+                and (
+                    end is None
+                    or (isinstance(end, datetime.datetime) and end.tzinfo is None)
+                )
+            ):
+                parsed["start"] = start.replace(tzinfo=dtstart_tz)
+                if isinstance(end, datetime.datetime):
+                    parsed["end"] = end.replace(tzinfo=dtstart_tz)
+            item = parsed
+        results.append(item)
     return results
 
 

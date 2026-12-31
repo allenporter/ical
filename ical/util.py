@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 import datetime
 from importlib import metadata
-from typing import Any, TypeGuard, overload
+from typing import TypeGuard, overload
 import uuid
 import zoneinfo
 
@@ -301,18 +301,3 @@ def parse_date_and_datetime_list(
 ) -> list[datetime.date | datetime.datetime]:
     """Coerce list[str] into list[date | datetime] values."""
     return [parse_date_and_datetime(val) for val in values]
-
-
-def parse_rdate_list(
-    values: Sequence[Any],
-) -> list[Any]:
-    """Coerce list[str] into list[date | datetime | Period] values."""
-    results: list[Any] = []
-    for val in values:
-        if isinstance(val, str) and "/" in val:
-            # A solidus character '/' indicates a PERIOD value type (e.g. start/end or start/duration).
-            # We wrap it in a dict so that Pydantic validates it as a Period model.
-            results.append({"value": val})
-        else:
-            results.append(parse_date_and_datetime(val))
-    return results
