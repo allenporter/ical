@@ -32,6 +32,7 @@ from pydantic import (
     PrivateAttr,
     SerializationInfo,
     ValidationError,
+    ValidationInfo,
     field_serializer,
     model_validator,
 )
@@ -56,7 +57,7 @@ from .types.parsing import (
     sort_properties_by_order,
     validate_standard_params,
 )
-from .types.period import Period
+from .types.period import Period, parse_period_fields
 from .types.uri import Uri
 from .util import (
     disambiguate_fall_back_end,
@@ -144,9 +145,34 @@ DateOrDateTime = Annotated[
     datetime.date | datetime.datetime,
     BeforeValidator(parse_date_and_datetime),
 ]
+
+
+def _parse_rdate_list(values: Sequence[Any], info: ValidationInfo) -> list[Any]:
+    """Coerce RDATE values and anchor floating PERIODs to `dtstart.tzinfo`."""
+    results = parse_rdate_list(values)
+    dtstart = info.data.get("dtstart")
+    if not isinstance(dtstart, datetime.datetime) or dtstart.tzinfo is None:
+        return results
+    for idx, val in enumerate(results):
+        if not isinstance(val, dict) or "value" not in val:
+            continue
+        # Anchor floating RDATE periods before Period._validate_period so DST
+        # fall-back ends can disambiguate to fold=1 prior to end > start checks.
+        parsed = parse_period_fields(dict(val))
+        if (
+            isinstance(start := parsed.get("start"), datetime.datetime)
+            and start.tzinfo is None
+        ):
+            parsed["start"] = start.replace(tzinfo=dtstart.tzinfo)
+            if isinstance(end := parsed.get("end"), datetime.datetime):
+                parsed["end"] = end.replace(tzinfo=dtstart.tzinfo)
+            results[idx] = parsed
+    return results
+
+
 RDateList = Annotated[
     list[datetime.date | datetime.datetime | Period],
-    BeforeValidator(parse_rdate_list),
+    BeforeValidator(_parse_rdate_list),
 ]
 ExDateList = Annotated[
     list[datetime.date | datetime.datetime],
@@ -748,35 +774,6 @@ class ComponentModel(BaseModel):
                 new_values[key] = parsed_properties
             else:
                 new_values[key] = value
-
-        if (
-            isinstance(dtstart_raw := values.get("dtstart"), list)
-            and dtstart_raw
-            and isinstance(dtstart_raw[0], ParsedProperty)
-            and (dtstart_tzid := dtstart_raw[0].get_parameter_value("TZID"))
-            and isinstance(rdates := new_values.get("rdate"), list)
-        ):
-            # Propagate DTSTART's TZID to floating RDATE;VALUE=PERIOD dicts so
-            # Period validation disambiguates DST fall-back ends before checking
-            # end > start.
-            for item in rdates:
-                if not isinstance(item, dict) or "/" not in str(item.get("value", "")):
-                    continue
-                item_params = list(item.get("params") or [])
-                has_tzid = any(
-                    (
-                        p.name.upper() == "TZID"
-                        if isinstance(p, ParsedPropertyParameter)
-                        else str(p.get("name", "")).upper() == "TZID"
-                    )
-                    for p in item_params
-                )
-                start_part = str(item["value"]).split("/", 1)[0]
-                if not has_tzid and not start_part.upper().endswith("Z"):
-                    item["params"] = [
-                        *item_params,
-                        {"name": "TZID", "values": [dtstart_tzid]},
-                    ]
 
         return new_values
 

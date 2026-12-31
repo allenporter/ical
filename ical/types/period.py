@@ -66,6 +66,42 @@ class FreeBusyType(ExtensibleEnum):
         return cls(prop.value)
 
 
+def parse_period_fields(values: dict[str, Any]) -> dict[str, Any]:
+    """Parse an RFC 5545 PERIOD `"value"` entry in `values` into `start` and `end`/`duration`."""
+    if not (value := values.pop("value", None)):
+        return values
+    parts = value.split("/")
+    if len(parts) != 2:
+        raise ValueError(f"Period did not have two time values: {value}")
+    params = values.get("params")
+    if params and isinstance(params, list) and all(isinstance(p, dict) for p in params):
+        params = [
+            ParsedPropertyParameter(name=p["name"], values=p["values"]) for p in params
+        ]
+    prop_name = values.get("name", "ignored")
+    try:
+        start = DateTimeEncoder.__parse_property_value__(
+            ParsedProperty(name=prop_name, value=parts[0], params=params)
+        )
+    except ValueError as err:
+        _LOGGER.debug("Failed to parse start date as date time: %s", parts[0])
+        raise err
+    values["start"] = start
+    try:
+        end = DateTimeEncoder.__parse_property_value__(
+            ParsedProperty(name=prop_name, value=parts[1], params=params)
+        )
+    except ValueError:
+        pass
+    else:
+        values["end"] = end
+        return values
+    values["duration"] = DurationEncoder.__parse_property_value__(
+        ParsedProperty(name="ignored", value=parts[1])
+    )
+    return values
+
+
 @DATA_TYPE.register("PERIOD", parse_order=3)
 class Period(PropertyModel):
     """A value with a precise period of time."""
@@ -130,51 +166,11 @@ class Period(PropertyModel):
 
     @model_validator(mode="before")
     @classmethod
-    def parse_period_fields(cls, values: dict[str, Any]) -> dict[str, Any]:
+    def _parse_period_fields(cls, values: Any) -> Any:
         """Parse an RFC 5545 PERIOD value."""
         if not isinstance(values, dict):
             return values
-        if not (value := values.pop("value", None)):
-            return values
-        parts = value.split("/")
-        if len(parts) != 2:
-            raise ValueError(f"Period did not have two time values: {value}")
-        params = values.get("params")
-        if (
-            params
-            and isinstance(params, list)
-            and all(isinstance(p, dict) for p in params)
-        ):
-            params = [
-                ParsedPropertyParameter(name=p["name"], values=p["values"])
-                for p in params
-            ]
-        prop_name = values.get("name", "ignored")
-        try:
-            start = DateTimeEncoder.__parse_property_value__(
-                ParsedProperty(name=prop_name, value=parts[0], params=params)
-            )
-        except ValueError as err:
-            _LOGGER.debug("Failed to parse start date as date time: %s", parts[0])
-            raise err
-        values["start"] = start
-        try:
-            end = DateTimeEncoder.__parse_property_value__(
-                ParsedProperty(name=prop_name, value=parts[1], params=params)
-            )
-        except ValueError:
-            pass
-        else:
-            values["end"] = end
-            return values
-        try:
-            duration = DurationEncoder.__parse_property_value__(
-                ParsedProperty(name="ignored", value=parts[1])
-            )
-        except ValueError as err:
-            raise err
-        values["duration"] = duration
-        return values
+        return parse_period_fields(values)
 
     @classmethod
     def __parse_property_value__(cls, prop: ParsedProperty) -> dict[str, Any]:
