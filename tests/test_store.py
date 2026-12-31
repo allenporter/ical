@@ -2952,7 +2952,7 @@ def test_single_instance_edits_follow_master_in_edit_order(
     calendar: Calendar,
     store: EventStore,
 ) -> None:
-    """Forked overrides are encoded after their master, in the order they were edited."""
+    """Forked overrides follow their master in edit order, ahead of later events."""
     store.add(
         Event(
             uid="series-order",
@@ -2960,6 +2960,14 @@ def test_single_instance_edits_follow_master_in_edit_order(
             dtstart=datetime.datetime(2025, 5, 1, 9, 0),
             dtend=datetime.datetime(2025, 5, 1, 9, 30),
             rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+    store.add(
+        Event(
+            uid="other-event",
+            summary="Lunch",
+            dtstart=datetime.datetime(2025, 5, 1, 12, 0),
+            dtend=datetime.datetime(2025, 5, 1, 13, 0),
         )
     )
 
@@ -2971,7 +2979,97 @@ def test_single_instance_edits_follow_master_in_edit_order(
         for line in IcsCalendarStream.calendar_to_ics(calendar).splitlines()
         if line.startswith("SUMMARY")
     ]
-    assert summaries == ["SUMMARY:Standup", "SUMMARY:Day 2", "SUMMARY:Day 3"]
+    assert summaries == [
+        "SUMMARY:Standup",
+        "SUMMARY:Day 2",
+        "SUMMARY:Day 3",
+        "SUMMARY:Lunch",
+    ]
+
+
+def test_this_and_future_split_inserts_after_original_series(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """A THIS_AND_FUTURE split places the new future series after the original UID group."""
+    store.add(
+        Event(
+            uid="series-a",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=5"),
+        )
+    )
+    store.add(
+        Event(
+            uid="other-b",
+            summary="Lunch",
+            dtstart=datetime.datetime(2025, 5, 1, 12, 0),
+            dtend=datetime.datetime(2025, 5, 1, 13, 0),
+        )
+    )
+    store.edit("series-a", Event(summary="Day 2"), recurrence_id="20250502T090000")
+
+    store.edit(
+        "series-a",
+        Event(summary="New Standup"),
+        recurrence_id="20250503T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    summaries = [
+        line
+        for line in IcsCalendarStream.calendar_to_ics(calendar).splitlines()
+        if line.startswith("SUMMARY")
+    ]
+    assert summaries == [
+        "SUMMARY:Standup",
+        "SUMMARY:Day 2",
+        "SUMMARY:New Standup",
+        "SUMMARY:Lunch",
+    ]
+
+
+def test_add_override_groups_after_matching_uid(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Adding an override directly groups it after existing items with the same UID."""
+    store.add(
+        Event(
+            uid="series-a",
+            summary="Standup",
+            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
+            dtend=datetime.datetime(2025, 5, 1, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+        )
+    )
+    store.add(
+        Event(
+            uid="other-b",
+            summary="Lunch",
+            dtstart=datetime.datetime(2025, 5, 1, 12, 0),
+            dtend=datetime.datetime(2025, 5, 1, 13, 0),
+        )
+    )
+
+    store.add(
+        Event(
+            uid="series-a",
+            recurrence_id="20250502T090000",
+            summary="Day 2",
+            dtstart=datetime.datetime(2025, 5, 2, 10, 0),
+            dtend=datetime.datetime(2025, 5, 2, 10, 30),
+        )
+    )
+
+    summaries = [
+        line
+        for line in IcsCalendarStream.calendar_to_ics(calendar).splitlines()
+        if line.startswith("SUMMARY")
+    ]
+    assert summaries == ["SUMMARY:Standup", "SUMMARY:Day 2", "SUMMARY:Lunch"]
 
 
 def test_delete_single_instance_on_rdate_only_event(
