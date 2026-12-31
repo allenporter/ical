@@ -52,15 +52,33 @@ def test_duration(value: str, duration: datetime.timedelta, encoded_value: str) 
     ]
 
 
-def test_duration_from_object() -> None:
+@pytest.mark.parametrize(
+    ("duration", "encoded_value"),
+    [
+        pytest.param(datetime.timedelta(hours=1), "PT1H", id="one-hour"),
+        pytest.param(
+            datetime.timedelta(hours=1, seconds=20),
+            "PT1H0M20S",
+            id="hours-and-seconds",
+        ),
+        pytest.param(
+            datetime.timedelta(seconds=-3601),
+            "-PT1H0M1S",
+            id="negative-hours-and-seconds",
+        ),
+    ],
+)
+def test_duration_from_object(duration: datetime.timedelta, encoded_value: str) -> None:
     """Test for a duration field from a native object."""
 
-    model = FakeModel(duration=datetime.timedelta(hours=1))
-    assert model.duration == datetime.timedelta(hours=1)
+    model = FakeModel(duration=duration)
+    assert model.duration == duration
 
     component = model.__encode_component_root__()
     assert component.name == "FakeModel"
-    assert component.properties == [ParsedProperty(name="duration", value="PT1H")]
+    assert component.properties == [
+        ParsedProperty(name="duration", value=encoded_value)
+    ]
 
 
 def test_duration_zero_encoding() -> None:
@@ -405,3 +423,15 @@ def test_pure_time_duration_encodes_without_zero_day_prefix() -> None:
     ics = IcsCalendarStream.calendar_to_ics(Calendar(events=[event]))
     assert "DURATION:PT1H" in ics.splitlines()
     assert "DURATION:P0DT" not in ics
+
+
+def test_event_timedelta_duration_preserves_zero_minutes() -> None:
+    """Plain timedelta durations with hours and seconds include 0M in serialized ICS."""
+    event = Event(
+        uid="hours-and-seconds-dur",
+        summary="One hour twenty seconds",
+        dtstart=datetime.datetime(2026, 12, 31, 9, 0, tzinfo=datetime.UTC),
+        duration=datetime.timedelta(hours=1, seconds=20),
+    )
+    ics = IcsCalendarStream.calendar_to_ics(Calendar(events=[event]))
+    assert "DURATION:PT1H0M20S" in ics.splitlines()
