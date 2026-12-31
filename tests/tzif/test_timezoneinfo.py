@@ -716,3 +716,18 @@ def test_read_tzdata_timezones_missing_package_returns_empty_frozenset() -> None
 
     assert isinstance(result, frozenset)
     assert result == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("windows_id", "iana_key"),
+    [
+        ("Alberta Standard Time", "America/Edmonton"),
+        ("British Columbia Standard Time", "America/Vancouver"),
+        ("Manitoba Standard Time", "America/Winnipeg"),
+    ],
+)
+def test_resolve_tzinfo_canada_2026_windows_ids(windows_id: str, iana_key: str) -> None:
+    """Windows ids added for the 2026 Canadian changes resolve to IANA zones."""
+    tz = timezoneinfo.resolve_tzinfo(windows_id, extended=True)
+    assert isinstance(tz, zoneinfo.ZoneInfo)
+    assert tz.key == iana_key
