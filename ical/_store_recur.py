@@ -32,6 +32,7 @@ from .types.duration import add_duration
 from .tzif.timezoneinfo import TimezoneInfoError
 from .util import (
     comparable_in_series,
+    elapsed_duration,
     resolve_dst_gap,
     shift_wall_clock,
 )
@@ -739,23 +740,47 @@ def _shift_rdate_wall_clock(
 def reanchor_first_instance_dtstart(
     first_instance_rid: str,
     store_dtstart: datetime.date | datetime.datetime,
-    patch_dtstart: datetime.date | datetime.datetime,
-) -> datetime.date | datetime.datetime:
-    """Re-anchor a first-instance THIS_AND_FUTURE shift when an RDATE precedes DTSTART.
+    store_rrule: Recur | None,
+    partial_update: dict[str, Any],
+) -> tuple[datetime.date | datetime.datetime, datetime.date | datetime.datetime]:
+    """Return the old slot and the new DTSTART of a first-instance THIS_AND_FUTURE shift.
 
-    When the earliest occurrence is an RDATE before DTSTART, shifting that first
-    slot by `delta` shifts DTSTART by the same wall-clock `delta` rather
-    than pulling DTSTART back to the RDATE's date.
+    The edited instance becomes DTSTART, also when the old DTSTART didn't match
+    the RRULE. When the instance is an RDATE and the RRULE is inherited, DTSTART
+    is shifted by the same wall-clock delta instead, so the RRULE keeps its own
+    dates.
     """
-    old_slot = align_recurrence_id_value(first_instance_rid, store_dtstart)
-    if temporal_class(patch_dtstart) != temporal_class(store_dtstart) or _same_temporal(
-        old_slot, store_dtstart
+    patch_dtstart = partial_update["dtstart"]
+    first_slot = align_recurrence_id_value(first_instance_rid, store_dtstart)
+    rrule_start = next(
+        iter(as_rrule(store_rrule, [], [], store_dtstart) or ()), store_dtstart
+    )
+    if (
+        "rrule" in partial_update
+        or temporal_class(patch_dtstart) != temporal_class(store_dtstart)
+        or _same_temporal(first_slot, rrule_start)
     ):
-        return patch_dtstart
-    delta = _wall_clock_delta(old_slot, patch_dtstart)
-    return shift_wall_clock(
+        return first_slot, patch_dtstart
+    delta = _wall_clock_delta(first_slot, patch_dtstart)
+    return store_dtstart, shift_wall_clock(
         store_dtstart, delta, tzinfo_of(store_dtstart), tzinfo_of(patch_dtstart), fold=0
     )
+
+
+def reanchor_first_instance_end(
+    partial_update: dict[str, Any],
+    new_dtstart: datetime.date | datetime.datetime,
+) -> dict[str, Any]:
+    """Return the patched dtend/due moved along with a re-anchored DTSTART."""
+    patch_dtstart = partial_update["dtstart"]
+    if _same_temporal(patch_dtstart, new_dtstart):
+        return {}
+    return {
+        field: add_duration(new_dtstart, elapsed_duration(patch_dtstart, end))
+        for field in ("dtend", "due")
+        if (end := partial_update.get(field)) is not None
+        and temporal_class(end) == temporal_class(patch_dtstart)
+    }
 
 
 def realign_schedule_for_dtstart(

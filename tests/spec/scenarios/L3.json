@@ -1696,6 +1696,210 @@
   },
   {
     "rule_id": "R-L3-010",
+    "name": "edit_first_instance_day_shift_when_dtstart_is_not_an_instance",
+    "description": "Editing the first instance (Tuesday May 6) of a Tuesday/Thursday series whose DTSTART is a Monday with THIS_AND_FUTURE range and moving it to Thursday May 8 makes the edited instance the new DTSTART and shifts EXDATE by the +2 days of the edited instance.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-weekday-start-1",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-05T09:00:00",
+        "dtend": "2025-05-05T09:30:00",
+        "rrule": "FREQ=WEEKLY;COUNT=4;BYDAY=TU,TH",
+        "exdate": [
+          "2025-05-13T09:00:00"
+        ],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "taf-weekday-start-1",
+      "recurrence_id": "20250506T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "dtstart": "2025-05-08T09:00:00",
+        "dtend": "2025-05-08T10:00:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-weekday-start-1",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-08T09:00:00",
+        "dtend": "2025-05-08T10:00:00",
+        "rrule": "FREQ=WEEKLY;COUNT=4;BYDAY=TU,TH",
+        "exdate": [
+          "2025-05-15T09:00:00"
+        ],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "taf-weekday-start-1",
+        "recurrence_id": "20250508T090000",
+        "dtstart": "2025-05-08T09:00:00",
+        "dtend": "2025-05-08T10:00:00",
+        "summary": "Standup"
+      },
+      {
+        "uid": "taf-weekday-start-1",
+        "recurrence_id": "20250513T090000",
+        "dtstart": "2025-05-13T09:00:00",
+        "dtend": "2025-05-13T10:00:00",
+        "summary": "Standup"
+      },
+      {
+        "uid": "taf-weekday-start-1",
+        "recurrence_id": "20250520T090000",
+        "dtstart": "2025-05-20T09:00:00",
+        "dtend": "2025-05-20T10:00:00",
+        "summary": "Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-010",
+    "name": "edit_first_instance_rdate_before_first_rrule_instance_keeps_rrule_schedule",
+    "description": "Editing the first instance (an RDATE on Tuesday May 6 at 14:00, after a Monday DTSTART and before the first RRULE instance on Thursday) with THIS_AND_FUTURE range and moving it to 15:00 shifts DTSTART and RDATE by one hour, so the RRULE instances stay on Thursday and move from 09:00 to 10:00.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-rdate-after-1",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-05T09:00:00",
+        "dtend": "2025-05-05T09:30:00",
+        "rrule": "FREQ=WEEKLY;COUNT=2;BYDAY=TH",
+        "rdate": [
+          "2025-05-06T14:00:00"
+        ],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "taf-rdate-after-1",
+      "recurrence_id": "20250506T140000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "dtstart": "2025-05-06T15:00:00",
+        "dtend": "2025-05-06T15:30:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-rdate-after-1",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-05T10:00:00",
+        "dtend": "2025-05-05T10:30:00",
+        "rrule": "FREQ=WEEKLY;COUNT=2;BYDAY=TH",
+        "rdate": [
+          "2025-05-06T15:00:00"
+        ],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "taf-rdate-after-1",
+        "recurrence_id": "20250506T150000",
+        "dtstart": "2025-05-06T15:00:00",
+        "dtend": "2025-05-06T15:30:00",
+        "summary": "Standup"
+      },
+      {
+        "uid": "taf-rdate-after-1",
+        "recurrence_id": "20250508T100000",
+        "dtstart": "2025-05-08T10:00:00",
+        "dtend": "2025-05-08T10:30:00",
+        "summary": "Standup"
+      },
+      {
+        "uid": "taf-rdate-after-1",
+        "recurrence_id": "20250515T100000",
+        "dtstart": "2025-05-15T10:00:00",
+        "dtend": "2025-05-15T10:30:00",
+        "summary": "Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-010",
+    "name": "edit_first_instance_rdate_start_and_end_shift_reanchors_both",
+    "description": "Editing the first instance (an RDATE on May 1 before DTSTART) with THIS_AND_FUTURE range and setting dtstart to 11:00 and dtend to 12:00 re-anchors both to the master DTSTART on May 5, so every instance lasts one hour.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-rdate-end-1",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-05T09:00:00",
+        "dtend": "2025-05-05T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=2",
+        "rdate": [
+          "2025-05-01T09:00:00"
+        ],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "taf-rdate-end-1",
+      "recurrence_id": "20250501T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "dtstart": "2025-05-01T11:00:00",
+        "dtend": "2025-05-01T12:00:00"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-rdate-end-1",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-05T11:00:00",
+        "dtend": "2025-05-05T12:00:00",
+        "rrule": "FREQ=DAILY;COUNT=2",
+        "rdate": [
+          "2025-05-01T11:00:00"
+        ],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "taf-rdate-end-1",
+        "recurrence_id": "20250501T110000",
+        "dtstart": "2025-05-01T11:00:00",
+        "dtend": "2025-05-01T12:00:00",
+        "summary": "Standup"
+      },
+      {
+        "uid": "taf-rdate-end-1",
+        "recurrence_id": "20250505T110000",
+        "dtstart": "2025-05-05T11:00:00",
+        "dtend": "2025-05-05T12:00:00",
+        "summary": "Standup"
+      },
+      {
+        "uid": "taf-rdate-end-1",
+        "recurrence_id": "20250506T110000",
+        "dtstart": "2025-05-06T11:00:00",
+        "dtend": "2025-05-06T12:00:00",
+        "summary": "Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-010",
     "name": "edit_first_instance_this_and_future_start_shift_realigns_until_and_exdate",
     "description": "Editing the first instance of an UNTIL-bounded series with THIS_AND_FUTURE range and shifting dtstart by +2 hours updates the series in place and shifts both UNTIL and EXDATE by +2 hours.",
     "initial_components": [

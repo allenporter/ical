@@ -4595,6 +4595,226 @@ def test_first_instance_this_and_future_shift_on_pre_dtstart_rdate(
     ]
 
 
+@pytest.mark.parametrize(
+    ("dtstart", "recurrence_id", "new_start", "new_end", "expected"),
+    [
+        pytest.param(
+            datetime.datetime(2025, 5, 5, 9, 0),
+            "20250506T090000",
+            datetime.datetime(2025, 5, 6, 10, 0),
+            datetime.datetime(2025, 5, 6, 11, 0),
+            [
+                (
+                    datetime.datetime(2025, 5, day, 10, 0),
+                    datetime.datetime(2025, 5, day, 11, 0),
+                )
+                for day in (6, 8, 13)
+            ],
+            id="new-time",
+        ),
+        pytest.param(
+            datetime.datetime(2025, 5, 5, 9, 0),
+            "20250506T090000",
+            datetime.datetime(2025, 5, 8, 9, 0),
+            datetime.datetime(2025, 5, 8, 10, 0),
+            [
+                (
+                    datetime.datetime(2025, 5, day, 9, 0),
+                    datetime.datetime(2025, 5, day, 10, 0),
+                )
+                for day in (8, 13, 15)
+            ],
+            id="new-day",
+        ),
+        pytest.param(
+            datetime.date(2025, 5, 5),
+            "20250506",
+            datetime.date(2025, 5, 6),
+            datetime.date(2025, 5, 8),
+            [
+                (datetime.date(2025, 5, day), datetime.date(2025, 5, day + 2))
+                for day in (6, 8, 13)
+            ],
+            id="all-day",
+        ),
+    ],
+)
+def test_first_instance_this_and_future_shift_on_dtstart_not_in_rrule(
+    calendar: Calendar,
+    store: EventStore,
+    dtstart: datetime.date | datetime.datetime,
+    recurrence_id: str,
+    new_start: datetime.date | datetime.datetime,
+    new_end: datetime.date | datetime.datetime,
+    expected: list[tuple[datetime.date, datetime.date]],
+) -> None:
+    """The edited instance becomes DTSTART when the old DTSTART isn't an instance."""
+    store.add(
+        Event(
+            uid="monday-start",
+            summary="Series",
+            dtstart=dtstart,
+            rrule=Recur.from_rrule("FREQ=WEEKLY;BYDAY=TU,TH;COUNT=3"),
+        )
+    )
+
+    store.edit(
+        "monday-start",
+        Event(dtstart=new_start, dtend=new_end),
+        recurrence_id=recurrence_id,
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert calendar.events[0].dtstart == new_start
+    assert [(e.dtstart, e.dtend) for e in calendar.timeline] == expected
+
+
+def test_first_instance_shift_with_rrule_starts_at_pre_dtstart_rdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """With an rrule in the edit, the edited RDATE becomes DTSTART."""
+    store.add(
+        Event(
+            uid="pre-rdate-rrule",
+            summary="Series",
+            dtstart=datetime.datetime(2025, 5, 5, 9, 0),
+            dtend=datetime.datetime(2025, 5, 5, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            rdate=[datetime.datetime(2025, 5, 1, 9, 0)],
+        )
+    )
+
+    store.edit(
+        "pre-rdate-rrule",
+        Event(
+            dtstart=datetime.datetime(2025, 5, 1, 11, 0),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            rdate=[],
+        ),
+        recurrence_id="20250501T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.datetime(2025, 5, day, 11, 0) for day in (1, 2, 3)
+    ]
+
+
+def test_first_instance_shift_to_all_day_on_pre_dtstart_rdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """Changing the value type makes the edited RDATE the new DTSTART."""
+    store.add(
+        Event(
+            uid="pre-rdate-all-day",
+            summary="Series",
+            dtstart=datetime.datetime(2025, 5, 5, 9, 0),
+            dtend=datetime.datetime(2025, 5, 5, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            rdate=[datetime.datetime(2025, 5, 1, 9, 0)],
+        )
+    )
+
+    store.edit(
+        "pre-rdate-all-day",
+        Event(dtstart=datetime.date(2025, 5, 1), dtend=datetime.date(2025, 5, 2)),
+        recurrence_id="20250501T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert [e.dtstart for e in calendar.timeline] == [
+        datetime.date(2025, 5, 1),
+        datetime.date(2025, 5, 2),
+    ]
+
+
+def test_first_instance_shift_with_all_day_end_on_pre_dtstart_rdate(
+    calendar: Calendar,
+    store: EventStore,
+) -> None:
+    """An end with another value type than the start is rejected."""
+    store.add(
+        Event(
+            uid="pre-rdate-mixed",
+            summary="Series",
+            dtstart=datetime.datetime(2025, 5, 5, 9, 0),
+            dtend=datetime.datetime(2025, 5, 5, 9, 30),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            rdate=[datetime.datetime(2025, 5, 1, 9, 0)],
+        )
+    )
+
+    with pytest.raises(CalendarParseError):
+        store.edit(
+            "pre-rdate-mixed",
+            Event.model_construct(
+                _fields_set={"dtstart", "dtend"},
+                dtstart=datetime.datetime(2025, 5, 1, 11, 0),
+                dtend=datetime.date(2025, 5, 2),
+            ),
+            recurrence_id="20250501T090000",
+            recurrence_range=Range.THIS_AND_FUTURE,
+        )
+
+
+@pytest.mark.parametrize(
+    ("dtstart", "rdate", "new_start", "new_due", "expected_start", "expected_due"),
+    [
+        pytest.param(
+            datetime.datetime(2026, 3, 7, 20, 0, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 1, 20, 0, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 1, 22, 0, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 2, 6, 0, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 7, 22, 0, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 8, 7, 0, tzinfo=NY_TZ),
+            id="dst-change-at-dtstart",
+        ),
+        pytest.param(
+            datetime.datetime(2026, 3, 14, 20, 0, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 7, 20, 0, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 7, 22, 0, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 8, 6, 0, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 14, 22, 0, tzinfo=NY_TZ),
+            datetime.datetime(2026, 3, 15, 5, 0, tzinfo=NY_TZ),
+            id="dst-change-at-rdate",
+        ),
+    ],
+)
+def test_first_instance_this_and_future_due_on_pre_dtstart_rdate(
+    dtstart: datetime.datetime,
+    rdate: datetime.datetime,
+    new_start: datetime.datetime,
+    new_due: datetime.datetime,
+    expected_start: datetime.datetime,
+    expected_due: datetime.datetime,
+) -> None:
+    """The due date moves with DTSTART and keeps its duration across DST."""
+    calendar = Calendar()
+    store = TodoStore(calendar)
+    store.add(
+        Todo(
+            uid="pre-rdate",
+            summary="Series",
+            dtstart=dtstart,
+            due=dtstart + datetime.timedelta(hours=1),
+            rrule=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            rdate=[rdate],
+        )
+    )
+
+    store.edit(
+        "pre-rdate",
+        Todo(dtstart=new_start, due=new_due),
+        recurrence_id=f"{rdate:%Y%m%dT%H%M%S}",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    assert calendar.todos[0].dtstart == expected_start
+    assert calendar.todos[0].due == expected_due
+
+
 def test_edit_event_switches_dtend_and_duration(
     calendar: Calendar,
     store: EventStore,
