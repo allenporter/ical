@@ -37,7 +37,7 @@ class _ComponentTemplate:
     """Minimal valid ICS fixture template for positive/negative schema checks."""
 
     kind: str
-    default_parent: str
+    default_parent: str | None
     base_props: dict[str, str]
     variant: str | None = None
     sample_props: dict[str, str] = field(default_factory=dict)
@@ -95,6 +95,12 @@ _DEFAULT_SAMPLES: dict[str, str] = {
     "calendar-address": "CALENDAR-ADDRESS:mailto:alice@example.com",
     "contact": "CONTACT:Jim Dolittle",
     "rrule": "RRULE:FREQ=WEEKLY;BYDAY=MO",
+    "prodid": "PRODID:-//SpecSchema//EN",
+    "version": "VERSION:2.0",
+    "calscale": "CALSCALE:GREGORIAN",
+    "method": "METHOD:PUBLISH",
+    "refresh-interval": "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+    "source": "SOURCE;VALUE=URI:https://example.com/cal.ics",
 }
 
 
@@ -102,10 +108,12 @@ def _wrap_component(
     kind: str,
     prop_lines: list[str],
     *,
-    parent: str,
+    parent: str | None,
     extra_children: tuple[str, ...] = (),
 ) -> str:
     body = [f"BEGIN:{kind}", *prop_lines, *extra_children, f"END:{kind}"]
+    if parent is None:
+        return "\r\n".join(body) + "\r\n"
     if parent == "VEVENT":
         body = [
             "BEGIN:VEVENT",
@@ -171,8 +179,11 @@ def _generate_violations(
     cases: list[_ViolationCase] = []
 
     for prop in sorted(effective.required_once | effective.required_multi):
-        if prop in skip_missing or prop not in template.base_props:
+        if prop in skip_missing:
             continue
+        assert prop in template.base_props, (
+            f"{template.kind} template missing required {prop}"
+        )
         lines = [v for k, v in template.base_props.items() if k != prop]
         cases.append(
             _ViolationCase(
@@ -188,12 +199,6 @@ def _generate_violations(
         )
 
     for prop in sorted(effective.required_once | effective.optional_once):
-        if (
-            prop not in _DEFAULT_SAMPLES
-            and prop not in template.sample_props
-            and prop not in template.base_props
-        ):
-            continue
         lines = list(template.base_props.values())
         sample = _sample(template, prop)
         if prop not in template.base_props:
@@ -335,6 +340,19 @@ _SKIP_DTSTAMP = frozenset({"dtstamp"})
 _NO_SKIP: frozenset[str] = frozenset()
 
 _TEMPLATES: dict[str, _ComponentTemplate] = {
+    "VCALENDAR": _ComponentTemplate(
+        kind="VCALENDAR",
+        default_parent=None,
+        base_props={"version": "VERSION:2.0", "prodid": "PRODID:-//SpecSchema//EN"},
+        extra_children=(
+            "BEGIN:VEVENT",
+            "UID:ev-cal-1",
+            "DTSTAMP:20260101T000000Z",
+            "DTSTART:20260101T090000Z",
+            "DTEND:20260101T100000Z",
+            "END:VEVENT",
+        ),
+    ),
     "VEVENT": _ComponentTemplate(
         kind="VEVENT",
         default_parent="VCALENDAR",
@@ -503,6 +521,7 @@ def _params_for(
 
 @pytest.mark.spec_invariant(
     "I-C-003",
+    "I-W-005",
     "I-W-007",
     "I-W-009",
     "I-W-010",
@@ -529,6 +548,25 @@ def test_component_schema_valid_templates_pass_oracle_and_strict(
 # ---------------------------------------------------------------------------
 # Exhaustive negative controls grouped by RFC invariant
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.spec_invariant("I-W-005")
+@pytest.mark.parametrize(
+    ("schema", "case"),
+    _params_for(
+        ("VCALENDAR",),
+        # Calendar synthesizes PRODID via prodid_factory() by default.
+        skip_missing=frozenset({"prodid"}),
+        skip_rules=_NO_SKIP,
+    ),
+)
+def test_vcalendar_schema_violations_rejected(
+    schema: ComponentSchema, case: _ViolationCase
+) -> None:
+    """VCALENDAR structural violations are flagged by oracle and rejected strictly."""
+    assert _oracle_violations(schema, case.ics), case.rule
+    with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(case.ics)
 
 
 @pytest.mark.spec_invariant("I-C-003")

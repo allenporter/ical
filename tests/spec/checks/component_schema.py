@@ -160,11 +160,14 @@ def validate_component_schema(
 ) -> list[str]:
     """Validate `node` against `schema`, returning plain-English violation messages."""
     errors: list[str] = []
-    if (
-        parent_kind is not None
-        and schema.allowed_parents
-        and parent_kind.upper() not in schema.allowed_parents
-    ):
+    node_kind = node.kind.upper()
+    if node_kind != schema.kind:
+        errors.append(f"{node.path}: expected {schema.kind}, got {node_kind}")
+
+    if parent_kind is None:
+        if schema.allowed_parents:
+            errors.append(f"{node.path}: {schema.kind} is not allowed at root level")
+    elif parent_kind.upper() not in schema.allowed_parents:
         errors.append(
             f"{node.path}: {schema.kind} is not allowed inside {parent_kind.upper()}"
         )
@@ -172,8 +175,9 @@ def validate_component_schema(
     counts: dict[str, int] = {}
     variant_vals: list[str] = []
     for prop in node.props:
-        counts[prop.name] = counts.get(prop.name, 0) + 1
-        if schema.variant_prop and prop.name == schema.variant_prop:
+        prop_name = prop.name.lower()
+        counts[prop_name] = counts.get(prop_name, 0) + 1
+        if schema.variant_prop and prop_name == schema.variant_prop:
             variant_vals.append(prop.value)
 
     # Resolve a variant only when the discriminant occurs exactly once and matches
@@ -186,10 +190,10 @@ def validate_component_schema(
     effective = schema.resolve_variant(matched_variant)
 
     errors.extend(
-        f"{child.path}: {child.kind} is not allowed inside {effective.kind}"
+        f"{child.path}: {child.kind.upper()} is not allowed inside {effective.kind}"
         for child in node.children
-        if not child.kind.startswith("X-")
-        and child.kind not in effective.allowed_children
+        if not child.kind.upper().startswith("X-")
+        and child.kind.upper() not in effective.allowed_children
     )
 
     for prop_name in sorted(effective.required_once):

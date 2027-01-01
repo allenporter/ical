@@ -24,7 +24,7 @@ components:
           - color
         optional_multi: [name, description, categories, image]
       RFC 9253:
-        optional_multi: [concept, link, refid]
+        optional_multi: [concept, link, refid, related-to]
 
   VEVENT:
     rfc: "RFC 5545 §3.6.1"
@@ -173,7 +173,7 @@ components:
         children: [VLOCATION, VRESOURCE, PARTICIPANT]
         optional_multi: [styled-description]
       RFC 9253:
-        optional_multi: [concept, link, refid]
+        optional_multi: [concept, link, refid, related-to]
 
   VTIMEZONE:
     rfc: "RFC 5545 §3.6.5"
@@ -183,7 +183,7 @@ components:
     optional_once: [last-modified, tzurl]
     extensions:
       RFC 9253:
-        optional_multi: [concept, link, refid]
+        optional_multi: [concept, link, refid, related-to]
 
   STANDARD:
     rfc: "RFC 5545 §3.6.5"
@@ -192,7 +192,7 @@ components:
     optional_multi: [comment, rdate, rrule, tzname]
     extensions:
       RFC 9253:
-        optional_multi: [concept, link, refid]
+        optional_multi: [concept, link, refid, related-to]
 
   DAYLIGHT:
     rfc: "RFC 5545 §3.6.5"
@@ -201,7 +201,7 @@ components:
     optional_multi: [comment, rdate, rrule, tzname]
     extensions:
       RFC 9253:
-        optional_multi: [concept, link, refid]
+        optional_multi: [concept, link, refid, related-to]
 
   VALARM:
     rfc: "RFC 5545 §3.6.6"
@@ -260,10 +260,10 @@ components:
       - [duration, dtstart]
     extensions:
       RFC 9253:
-        optional_multi: [concept, link, refid]
+        optional_multi: [concept, link, refid, related-to]
 
   AVAILABLE:
-    rfc: "RFC 7953 §3.2"
+    rfc: "RFC 7953 §3.1"
     parents: [VAVAILABILITY]
     required_once: [uid, dtstamp, dtstart]
     optional_once:
@@ -281,7 +281,7 @@ components:
       - [dtend, duration]
     extensions:
       RFC 9253:
-        optional_multi: [concept, link, refid]
+        optional_multi: [concept, link, refid, related-to]
 
   VLOCATION:
     rfc: "RFC 9073 §7.2"
@@ -293,7 +293,7 @@ components:
       RFC 9074:
         parents: [VALARM]
       RFC 9253:
-        optional_multi: [concept, link, refid]
+        optional_multi: [concept, link, refid, related-to]
 
   VRESOURCE:
     rfc: "RFC 9073 §7.3"
@@ -303,7 +303,7 @@ components:
     optional_multi: [structured-data]
     extensions:
       RFC 9253:
-        optional_multi: [concept, link, refid]
+        optional_multi: [concept, link, refid, related-to]
 
   PARTICIPANT:
     rfc: "RFC 9073 §7.1"
