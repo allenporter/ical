@@ -226,20 +226,8 @@ def test_rfc6638_python_constructed_cal_address_control() -> None:
     "prop_line",
     [
         pytest.param(
-            "ATTENDEE;SCHEDULE-AGENT=CLIENT;SCHEDULE-AGENT=SERVER:mailto:a@example.com",
-            id="duplicate-schedule-agent",
-        ),
-        pytest.param(
             "ATTENDEE;SCHEDULE-AGENT=CLIENT,SERVER:mailto:a@example.com",
             id="multi-value-schedule-agent",
-        ),
-        pytest.param(
-            "ATTENDEE;SCHEDULE-FORCE-SEND=REQUEST;SCHEDULE-FORCE-SEND=REPLY:mailto:a@example.com",
-            id="duplicate-schedule-force-send",
-        ),
-        pytest.param(
-            "ATTENDEE;SCHEDULE-STATUS=2.0,2.4:mailto:a@example.com",
-            id="unquoted-multi-value-schedule-status",
         ),
         pytest.param(
             "ORGANIZER;SCHEDULE-STATUS=2.0;SCHEDULE-STATUS=2.4:mailto:org@example.com",

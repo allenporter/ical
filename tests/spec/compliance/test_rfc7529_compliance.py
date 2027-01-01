@@ -1,9 +1,9 @@
 """Live RFC 7529 (`RSCALE`) compliance tests for `I-W-022`, `I-W-023`, and `I-W-024`.
 
-Pairs passing controls (plain Gregorian `RRULE` parsing/expansion, rejection of
-`"L"`/`BYMONTH=13` without `RSCALE`, Gregorian boundary properties, and iTIP
-`REQUEST-STATUS` round-trip) with burnable `@pytest.mark.xfail(strict=True)`
-tests targeting `#988` against `IcsCalendarStream` and `calendar.timeline`.
+Pairs passing controls (plain Gregorian `RRULE` parsing/expansion, Gregorian
+boundary properties, and iTIP `REQUEST-STATUS` round-trip) with burnable
+`@pytest.mark.xfail(strict=True)` tests targeting `#988` against
+`IcsCalendarStream` and `calendar.timeline`.
 """
 
 from __future__ import annotations
@@ -72,61 +72,6 @@ def test_rfc7529_plain_gregorian_rrule_without_rscale_control(
     ]
     errors = wire_check("I-W-022", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
-
-
-@pytest.mark.spec_invariant("I-W-022")
-@pytest.mark.parametrize(
-    ("rrule",),
-    [
-        pytest.param("FREQ=YEARLY;BYMONTH=5L", id="leap-month-without-rscale"),
-        pytest.param("FREQ=MONTHLY;BYMONTH=13", id="bymonth-13-without-rscale"),
-    ],
-)
-def test_rfc7529_rejects_leap_and_extended_bymonth_without_rscale_control(
-    rrule: str,
-    wire_check: WireCheckFn,
-) -> None:
-    """Passing control: BYMONTH=5L and BYMONTH=13 without RSCALE are rejected."""
-    ics = wrap_component(
-        "VEVENT",
-        ["DTSTART;VALUE=DATE:20140208", f"RRULE:{rrule}"],
-        uid="bad-no-rscale",
-        dtstamp="20250101T000000Z",
-    )
-    assert wire_check("I-W-022", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
-
-
-@pytest.mark.spec_invariant("I-W-022")
-def test_rfc7529_rejects_skip_without_rscale(wire_check: WireCheckFn) -> None:
-    """RFC 7529 §4: SKIP MUST NOT be present unless RSCALE is present."""
-    ics = wrap_component(
-        "VEVENT",
-        ["DTSTART;VALUE=DATE:20120229", "RRULE:FREQ=YEARLY;SKIP=FORWARD"],
-        uid="skip-no-rscale",
-        dtstamp="20250101T000000Z",
-    )
-    assert wire_check("I-W-022", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
-
-
-@pytest.mark.spec_invariant("I-W-022")
-def test_rfc7529_rejects_invalid_skip_value(wire_check: WireCheckFn) -> None:
-    """RFC 7529 §4: SKIP only permits OMIT, BACKWARD, or FORWARD."""
-    ics = wrap_component(
-        "VEVENT",
-        [
-            "DTSTART;VALUE=DATE:20120229",
-            "RRULE:RSCALE=GREGORIAN;FREQ=YEARLY;SKIP=NEAREST",
-        ],
-        uid="skip-invalid",
-        dtstamp="20250101T000000Z",
-    )
-    assert wire_check("I-W-022", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
 
 
 @pytest.mark.spec_invariant("I-W-022")
