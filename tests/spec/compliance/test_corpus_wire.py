@@ -97,9 +97,9 @@ _MALFORMED_PARAM_FIXTURES = {
 }
 
 _FIXTURE_PARAM_CASES = [
-    pytest.param(path, id=str(path))
+    pytest.param(path, id=path.as_posix())
     for path in _GOLDEN_FIXTURES
-    if str(path) not in _MALFORMED_PARAM_FIXTURES
+    if path.as_posix() not in _MALFORMED_PARAM_FIXTURES
 ]
 
 # Strict xfail burndown table for real RFC 5545 VALARM violations re-emitted by ical.
@@ -111,7 +111,7 @@ _KNOWN_FIXTURE_VALARM_VIOLATIONS: dict[str, str] = {
 
 _FIXTURE_VALARM_CASES = _xfail_params(
     [
-        (str(path), path)
+        (path.as_posix(), path)
         for path in _GOLDEN_FIXTURES
         if "BEGIN:VALARM" in path.read_text("utf-8").upper()
     ],
@@ -221,7 +221,7 @@ def test_wire_invariant_golden_fixtures_preserve_parameters(
 @pytest.mark.parametrize(
     "fixture_path",
     _GOLDEN_FIXTURES,
-    ids=[str(p) for p in _GOLDEN_FIXTURES],
+    ids=[p.as_posix() for p in _GOLDEN_FIXTURES],
 )
 def test_wire_invariants_golden_fixtures(
     fixture_path: pathlib.Path,
@@ -269,7 +269,7 @@ def test_wire_invariant_golden_fixtures_valarm_valid(
 @pytest.mark.parametrize(
     "fixture_path",
     _COMPAT_FIXTURES,
-    ids=[str(p) for p in _COMPAT_FIXTURES],
+    ids=[p.as_posix() for p in _COMPAT_FIXTURES],
 )
 def test_wire_invariants_compat_fixtures(
     fixture_path: pathlib.Path,
@@ -299,7 +299,7 @@ def test_wire_invariants_compat_fixtures(
         assert not errors, f"{fixture_path} {inv_id}: {errors}"
 
     expected_tzid_diffs = _COMPAT_REWRITTEN_TZID_ERRORS.get(
-        str(fixture_path), frozenset()
+        fixture_path.as_posix(), frozenset()
     )
     param_errors = [
         err
