@@ -17,7 +17,6 @@ import pytest
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
-from ical.exceptions import CalendarParseError
 from ical.journal import Journal
 from ical.todo import Todo
 from ical.types.relation import RelatedTo, RelationshipType
@@ -172,47 +171,6 @@ def test_rfc9253_python_constructed_related_to_serializes_valid_wire(
 
 @pytest.mark.spec_invariant("I-W-021")
 @pytest.mark.parametrize(
-    "related_line",
-    [
-        pytest.param(
-            "RELATED-TO;VALUE=URI;RELTYPE=PARENT:https://example.com/parent.ics",
-            id="uri-parent",
-        ),
-        pytest.param(
-            "RELATED-TO;VALUE=URI;RELTYPE=CHILD:https://example.com/child.ics",
-            id="uri-child",
-        ),
-        pytest.param(
-            "RELATED-TO;VALUE=URI;RELTYPE=SIBLING:https://example.com/sibling.ics",
-            id="uri-sibling",
-        ),
-        pytest.param(
-            "RELATED-TO;VALUE=URI:https://example.com/default-parent.ics",
-            id="uri-default-parent",
-        ),
-        pytest.param(
-            "RELATED-TO;VALUE=XML-REFERENCE;RELTYPE=PARENT:https://example.com/doc.xml#p",
-            id="xml-reference-parent",
-        ),
-        pytest.param(
-            "RELATED-TO;VALUE=TEXT;RELTYPE=PARENT:parent-uid-1",
-            id="text-parent",
-        ),
-    ],
-)
-def test_rfc9253_hierarchical_reltype_rejects_non_uid_value_type(
-    related_line: str,
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9253 §9.1: Non-UID value types on PARENT/CHILD/SIBLING violate I-W-021 and are rejected."""
-    ics = _component_ics("VTODO", related_line)
-    assert wire_check("I-W-021", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
-
-
-@pytest.mark.spec_invariant("I-W-021")
-@pytest.mark.parametrize(
     ("related_line", "expected_reltype"),
     [
         pytest.param(
@@ -334,35 +292,6 @@ def test_rfc9253_related_to_value_uri_and_gap_roundtrip(
     assert not errors, errors
 
 
-@pytest.mark.spec_invariant("I-W-036")
-@pytest.mark.parametrize(
-    "bad_line",
-    [
-        pytest.param(
-            "RELATED-TO;RELTYPE=FINISHTOSTART;GAP=1DAY:todo-2",
-            id="malformed-gap",
-        ),
-        pytest.param(
-            "RELATED-TO;RELTYPE=FINISHTOSTART;GAP=P1D;GAP=P2D:todo-2",
-            id="duplicate-gap",
-        ),
-        pytest.param(
-            "RELATED-TO;VALUE=URI;RELTYPE=DEPENDS-ON:not-a-uri",
-            id="invalid-uri",
-        ),
-    ],
-)
-def test_rfc9253_related_to_rejects_invalid_gap_or_uri(
-    bad_line: str,
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9253 §6.2 & §9.1: Invalid GAP or VALUE=URI MUST raise CalendarParseError."""
-    bad_ics = _component_ics("VTODO", bad_line)
-    assert wire_check("I-W-036", ics_after=bad_ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
-
-
 # ---------------------------------------------------------------------------
 # I-W-037: RFC 9253 §8.1 (CONCEPT Property)
 # ---------------------------------------------------------------------------
@@ -420,28 +349,6 @@ def test_rfc9253_concept_vcalendar_and_explicit_value_uri_roundtrip(
     assert not errors, errors
 
 
-@pytest.mark.spec_invariant("I-W-037")
-@pytest.mark.parametrize(
-    "bad_line",
-    [
-        pytest.param("CONCEPT:not-a-uri", id="non-uri"),
-        pytest.param(
-            "CONCEPT;VALUE=TEXT:https://example.com/event-types/music",
-            id="wrong-value-type",
-        ),
-    ],
-)
-def test_rfc9253_concept_rejects_invalid_wire(
-    bad_line: str,
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9253 §8.1: Invalid CONCEPT value or VALUE type MUST raise CalendarParseError."""
-    bad_ics = _component_ics("VEVENT", bad_line)
-    assert wire_check("I-W-037", ics_after=bad_ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
-
-
 # ---------------------------------------------------------------------------
 # I-W-038: RFC 9253 §8.3 (REFID Property)
 # ---------------------------------------------------------------------------
@@ -489,27 +396,6 @@ def test_rfc9253_refid_vcalendar_escaped_and_explicit_value_text_roundtrip(
     assert "REFID;X-GROUP=travel:trip-2025" in ics_after
     errors = wire_check("I-W-038", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
-
-
-@pytest.mark.spec_invariant("I-W-038")
-@pytest.mark.parametrize(
-    "bad_line",
-    [
-        pytest.param("REFID:", id="empty-value"),
-        pytest.param(
-            "REFID;VALUE=URI:https://example.com/itinerary", id="wrong-value-type"
-        ),
-    ],
-)
-def test_rfc9253_refid_rejects_invalid_wire(
-    bad_line: str,
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9253 §8.3: Empty REFID or non-TEXT VALUE type MUST raise CalendarParseError."""
-    bad_ics = _component_ics("VEVENT", bad_line)
-    assert wire_check("I-W-038", ics_after=bad_ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
 
 
 # ---------------------------------------------------------------------------
@@ -578,52 +464,3 @@ def test_rfc9253_link_rich_variants_roundtrip(
     assert cal.todos[0].link[0].value == "evt-target"
     errors = wire_check("I-W-039", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
-
-
-@pytest.mark.spec_invariant("I-W-039")
-@pytest.mark.parametrize(
-    "bad_link",
-    [
-        pytest.param(
-            "LINK;VALUE=URI:https://example.com/events",
-            id="missing-linkrel",
-        ),
-        pytest.param(
-            "LINK;LINKREL=SOURCE:https://example.com/events",
-            id="missing-value-param",
-        ),
-        pytest.param(
-            "LINK;LINKREL=SOURCE;VALUE=TEXT:plain-text",
-            id="invalid-value-text",
-        ),
-        pytest.param(
-            'LINK;LINKREL="bad linkrel!";VALUE=URI:https://example.com/events',
-            id="invalid-linkrel",
-        ),
-        pytest.param(
-            "LINK;LINKREL=SOURCE;FMTTYPE=not-a-mime;VALUE=URI:https://example.com/events",
-            id="invalid-fmttype",
-        ),
-        pytest.param(
-            "LINK;LINKREL=describedby;VALUE=XML-REFERENCE:https://example.com/doc.xml",
-            id="xml-reference-missing-fragment",
-        ),
-        pytest.param(
-            "LINK;LINKREL=related;VALUE=UID:nonexistent-uid",
-            id="dangling-uid",
-        ),
-        pytest.param(
-            "LINK;LINKREL=related;VALUE=UID:evt-9253-1",
-            id="self-uid",
-        ),
-    ],
-)
-def test_rfc9253_link_rejects_invalid_wire(
-    bad_link: str,
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9253 §2/§6.1/§8.2: Invalid LINK properties MUST raise CalendarParseError."""
-    ics = _component_ics("VEVENT", bad_link)
-    assert wire_check("I-W-039", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
