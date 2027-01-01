@@ -19,6 +19,7 @@ from .abnf import (
     walk_component_properties,
 )
 from .abnf_values import (
+    RFC5545_FMTTYPE_RE,
     RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
     RFC5545_URI_RE as _URI_RE,
 )
@@ -42,9 +43,6 @@ def _collect_pair(
 
 
 _XML_REF_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s#]+#\S+$")
-_FMTTYPE_RE = re.compile(
-    r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$"
-)
 _ALLOWED_VALUE_TYPES = frozenset({"UID", "URI", "TEXT"})
 _LINK_VALUE_TYPES = frozenset({"URI", "UID", "XML-REFERENCE"})
 _HIERARCHICAL_RELTYPES = frozenset({"PARENT", "CHILD", "SIBLING"})
@@ -410,7 +408,7 @@ def wire_rfc9253_link(pair: WirePair) -> list[str]:
                 if (
                     raw_fmttype is not None
                     and not fmt_errs
-                    and not _FMTTYPE_RE.match(raw_fmttype)
+                    and not RFC5545_FMTTYPE_RE.match(raw_fmttype)
                 ):
                     errors.append(
                         f"{prop_path}: FMTTYPE must be a valid media type, got {raw_fmttype!r}"

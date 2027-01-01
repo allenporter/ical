@@ -7,6 +7,8 @@ reference oracles, and property-based tests.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import datetime
 import re
 
@@ -320,3 +322,37 @@ def is_valid_recur(raw: str) -> bool:
     if "FREQ" not in seen:
         return False
     return not ("UNTIL" in seen and "COUNT" in seen)
+
+
+RFC5545_FMTTYPE_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$"
+)
+
+
+def is_valid_base64(raw: str) -> bool:
+    """Return True if `raw` is a non-empty valid RFC 4648 base64 string."""
+    if not raw:
+        return False
+    try:
+        base64.b64decode(raw.encode("ascii"), validate=True)
+    except (ValueError, binascii.Error):
+        return False
+    return True
+
+
+def validate_opaque_uid(raw: str, prop_path: str) -> list[str]:
+    """Validate RFC 7986 §5.3 / RFC 9074 §4 opaque UID (<255 octets, iana-token syntax)."""
+    if not raw:
+        return [f"{prop_path}: UID must be non-empty"]
+    errors: list[str] = []
+    if len(raw.encode("utf-8")) >= 255:
+        errors.append(
+            f"{prop_path}: UID must be less than 255 octets, "
+            f"got {len(raw.encode('utf-8'))}"
+        )
+    if not RFC5545_IANA_TOKEN_RE.fullmatch(raw):
+        errors.append(
+            f"{prop_path}: UID must conform to opaque iana-token/UUID syntax "
+            f"(no user/host/domain identifiers), got {raw!r}"
+        )
+    return errors

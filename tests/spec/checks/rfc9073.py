@@ -7,8 +7,6 @@ package).
 
 from __future__ import annotations
 
-import base64
-import binascii
 from collections import Counter
 from collections.abc import Callable
 import re
@@ -19,15 +17,14 @@ from .abnf import (
     walk_component_properties,
 )
 from .abnf_values import (
+    RFC5545_FMTTYPE_RE,
     RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
     RFC5545_URI_RE as _URI_RE,
+    is_valid_base64,
 )
 from .component_schema import load_component_schemas, validate_component_schema
 from .wire import WirePair, _is_valid_geo, single_param_value as _single_param_value
 
-_FMTTYPE_RE = re.compile(
-    r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$"
-)
 _POSITIVE_INT_RE = re.compile(r"^\+?[0-9]+$")
 _STYLED_DESC_PARENTS = frozenset(
     {"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY", "PARTICIPANT", "VALARM"}
@@ -228,7 +225,7 @@ def wire_rfc9073_styled_description(pair: WirePair) -> list[str]:
             if (
                 raw_fmttype is not None
                 and not fmt_errs
-                and not _FMTTYPE_RE.match(raw_fmttype)
+                and not RFC5545_FMTTYPE_RE.match(raw_fmttype)
             ):
                 errors.append(
                     f"{prop_path}: FMTTYPE must be a valid media type, got {raw_fmttype!r}"
@@ -307,7 +304,7 @@ def wire_rfc9073_structured_data(pair: WirePair) -> list[str]:
             if (
                 raw_fmttype is not None
                 and not fmt_errs
-                and not _FMTTYPE_RE.match(raw_fmttype)
+                and not RFC5545_FMTTYPE_RE.match(raw_fmttype)
             ):
                 errors.append(
                     f"{prop_path}: FMTTYPE must be a valid media type, got {raw_fmttype!r}"
@@ -351,13 +348,10 @@ def wire_rfc9073_structured_data(pair: WirePair) -> list[str]:
                         errors.append(
                             f"{prop_path}: VALUE=BINARY requires ENCODING=BASE64"
                         )
-                    else:
-                        try:
-                            base64.b64decode(prop.value, validate=True)
-                        except (binascii.Error, ValueError):
-                            errors.append(
-                                f"{prop_path}: VALUE=BINARY must contain valid base64"
-                            )
+                    elif not is_valid_base64(prop.value):
+                        errors.append(
+                            f"{prop_path}: VALUE=BINARY must contain valid base64"
+                        )
             else:
                 errors.append(
                     f"{prop_path}: STRUCTURED-DATA VALUE must be TEXT, BINARY, or URI, "

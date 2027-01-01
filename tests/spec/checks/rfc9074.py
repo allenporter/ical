@@ -20,6 +20,7 @@ from .abnf import (
 from .abnf_values import (
     RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
     RFC5545_UTC_DATETIME_RE as _UTC_DATETIME_RE,
+    validate_opaque_uid,
 )
 from .component_schema import (
     all_known_standard_props,
@@ -149,21 +150,7 @@ def wire_rfc9074_valarm_uid(pair: WirePair) -> list[str]:
         if len(uids) > 1:
             errors.append(f"{node.path}: UID must not occur more than once on VALARM")
         for uid_prop in uids:
-            prop_path = f"{node.path}/uid"
-            raw = uid_prop.value
-            if not raw:
-                errors.append(f"{prop_path}: UID must be non-empty")
-                continue
-            if len(raw.encode("utf-8")) >= 255:
-                errors.append(
-                    f"{prop_path}: UID must be less than 255 octets, "
-                    f"got {len(raw.encode('utf-8'))}"
-                )
-            if not _IANA_TOKEN_RE.match(raw):
-                errors.append(
-                    f"{prop_path}: UID must conform to opaque iana-token/UUID syntax "
-                    f"(no user/host/domain identifiers), got {raw!r}"
-                )
+            errors.extend(validate_opaque_uid(uid_prop.value, f"{node.path}/uid"))
 
     if pair.ics_before is not None:
         before_uids = _collect_valarm_uids(pair.ics_before)
