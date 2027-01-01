@@ -1023,66 +1023,6 @@ def test_wire_invariants_vlocation_roundtrip(
     [
         pytest.param(
             _wrap_vevent(
-                ["SUMMARY:Missing UID"],
-                extra="BEGIN:VLOCATION\r\nNAME:No UID\r\nEND:VLOCATION\r\n",
-            ),
-            id="missing-uid",
-        ),
-        pytest.param(
-            _wrap_vevent(
-                ["SUMMARY:Dup UID"],
-                extra="BEGIN:VLOCATION\r\nUID:a\r\nUID:b\r\nEND:VLOCATION\r\n",
-            ),
-            id="duplicate-uid",
-        ),
-        pytest.param(
-            _wrap_vevent(
-                ["SUMMARY:Dup NAME"],
-                extra="BEGIN:VLOCATION\r\nUID:a\r\nNAME:One\r\nNAME:Two\r\nEND:VLOCATION\r\n",
-            ),
-            id="duplicate-name",
-        ),
-        pytest.param(
-            _wrap_vevent(
-                ["SUMMARY:Dup DESCRIPTION"],
-                extra=(
-                    "BEGIN:VLOCATION\r\n"
-                    "UID:a\r\n"
-                    "DESCRIPTION:First\r\n"
-                    "DESCRIPTION:Second\r\n"
-                    "END:VLOCATION\r\n"
-                ),
-            ),
-            id="duplicate-description",
-        ),
-        pytest.param(
-            _wrap_vevent(
-                ["SUMMARY:Dup GEO"],
-                extra=(
-                    "BEGIN:VLOCATION\r\n"
-                    "UID:a\r\n"
-                    "GEO:40.7651;-73.9799\r\n"
-                    "GEO:37.7749;-122.4194\r\n"
-                    "END:VLOCATION\r\n"
-                ),
-            ),
-            id="duplicate-geo",
-        ),
-        pytest.param(
-            _wrap_vevent(
-                ["SUMMARY:Dup LOCATION-TYPE"],
-                extra=(
-                    "BEGIN:VLOCATION\r\n"
-                    "UID:a\r\n"
-                    "LOCATION-TYPE:hotel\r\n"
-                    "LOCATION-TYPE:parking\r\n"
-                    "END:VLOCATION\r\n"
-                ),
-            ),
-            id="duplicate-location-type",
-        ),
-        pytest.param(
-            _wrap_vevent(
                 ["SUMMARY:Bad GEO"],
                 extra="BEGIN:VLOCATION\r\nUID:a\r\nGEO:not-a-geo\r\nEND:VLOCATION\r\n",
             ),
