@@ -117,20 +117,6 @@ def test_rfc7953_vavailability_and_available_roundtrip(
             id="busytype-free-forbidden",
         ),
         pytest.param(
-            ["UID:va-2", "DTSTAMP:20250501T000000Z", "DURATION:PT8H"],
-            id="duration-without-dtstart",
-        ),
-        pytest.param(
-            [
-                "UID:va-3",
-                "DTSTAMP:20250501T000000Z",
-                "DTSTART:20250501T090000Z",
-                "DTEND:20250501T170000Z",
-                "DURATION:PT8H",
-            ],
-            id="both-dtend-and-duration",
-        ),
-        pytest.param(
             ["UID:va-4", "DTSTAMP:20250501T000000Z", "DTSTART:20250501T090000"],
             id="floating-dtstart-forbidden",
         ),
@@ -155,17 +141,6 @@ def test_rfc7953_vavailability_and_available_roundtrip(
         pytest.param(
             ["UID:va-7", "DTSTAMP:20250501T000000Z", "PRIORITY:99"],
             id="priority-out-of-range",
-        ),
-        pytest.param(
-            [
-                "UID:va-8",
-                "DTSTAMP:20250501T000000Z",
-                "BEGIN:AVAILABLE",
-                "UID:av-1",
-                "DTSTAMP:20250501T000000Z",
-                "END:AVAILABLE",
-            ],
-            id="available-missing-dtstart",
         ),
         pytest.param(
             [

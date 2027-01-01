@@ -26,39 +26,13 @@ from .abnf_values import (
     RFC5545_LOCAL_DATETIME_RE as _LOCAL_DATETIME_RE,
     RFC5545_UTC_DATETIME_RE as _UTC_DATETIME_RE,
 )
+from .component_schema import load_component_schemas, validate_component_schema
 from .wire import (
     WirePair,
     props_by_name as _props_by_name,
     single_param_value as _single_param_value,
 )
 
-_VAVAILABILITY_SINGLE_PROPS = (
-    "busytype",
-    "class",
-    "created",
-    "description",
-    "dtstart",
-    "last-modified",
-    "location",
-    "organizer",
-    "priority",
-    "sequence",
-    "summary",
-    "url",
-    "dtend",
-    "duration",
-)
-_AVAILABLE_SINGLE_PROPS = (
-    "dtend",
-    "duration",
-    "created",
-    "description",
-    "last-modified",
-    "location",
-    "recurrence-id",
-    "rrule",
-    "summary",
-)
 _BUSYTYPE_PRECEDENCE = {
     "BUSY": 3,
     "BUSY-UNAVAILABLE": 2,
@@ -216,10 +190,41 @@ def _iter_nodes_with_vcal(
     return result
 
 
+def _validate_temporal_bounds(
+    node: ComponentNode,
+    props: dict[str, list[AbnfProperty]],
+    defined_tzids: set[str],
+) -> list[str]:
+    """Validate RFC 7953 DURATION and UTC/TZID DTSTART/DTEND ordering."""
+    errors: list[str] = []
+    for dur_prop in props.get("duration", []):
+        errors.extend(
+            _validate_non_negative_duration(dur_prop, f"{node.path}/duration")
+        )
+    dtstart_dt: datetime.datetime | None = None
+    dtend_dt: datetime.datetime | None = None
+    if len(props.get("dtstart", [])) == 1:
+        dtstart_dt, dt_errs = _parse_utc_or_tzid_datetime(
+            props["dtstart"][0], f"{node.path}/dtstart", defined_tzids
+        )
+        errors.extend(dt_errs)
+    if len(props.get("dtend", [])) == 1:
+        dtend_dt, dt_errs = _parse_utc_or_tzid_datetime(
+            props["dtend"][0], f"{node.path}/dtend", defined_tzids
+        )
+        errors.extend(dt_errs)
+    if dtstart_dt is not None and dtend_dt is not None and dtend_dt < dtstart_dt:
+        errors.append(
+            f"{node.path}: {node.kind} DTEND must be equal to or after DTSTART"
+        )
+    return errors
+
+
 def wire_rfc7953_vavailability_syntax(pair: WirePair) -> list[str]:
     """I-W-033: RFC 7953 §3.1/§3.2 VAVAILABILITY, AVAILABLE, and BUSYTYPE wire syntax."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
+    schemas = load_component_schemas()
 
     for node, parent, vcal in _iter_nodes_with_vcal(tree.roots):
         props = _props_by_name(node)
@@ -230,30 +235,20 @@ def wire_rfc7953_vavailability_syntax(pair: WirePair) -> list[str]:
                 f"got {node.kind}"
             )
 
+        if node.kind not in {"VAVAILABILITY", "AVAILABLE"}:
+            continue
+
+        errors.extend(
+            validate_component_schema(
+                node,
+                schemas[node.kind],
+                parent_kind=parent.kind if parent is not None else None,
+            )
+        )
+        defined_tzids = _defined_vtimezone_tzids(vcal) if vcal is not None else set()
+        errors.extend(_validate_temporal_bounds(node, props, defined_tzids))
+
         if node.kind == "VAVAILABILITY":
-            if parent is None or parent.kind != "VCALENDAR":
-                errors.append(
-                    f"{node.path}: VAVAILABILITY must be a direct child of VCALENDAR"
-                )
-            errors.extend(
-                f"{child.path}: {child.kind} is not allowed inside VAVAILABILITY "
-                "(only AVAILABLE subcomponents are permitted)"
-                for child in node.children
-                if child.kind != "AVAILABLE"
-            )
-            defined_tzids = (
-                _defined_vtimezone_tzids(vcal) if vcal is not None else set()
-            )
-            errors.extend(
-                f"{node.path}: VAVAILABILITY requires exactly one {req.upper()}"
-                for req in ("dtstamp", "uid")
-                if len(props.get(req, [])) != 1
-            )
-            errors.extend(
-                f"{node.path}: {opt.upper()} must not occur more than once on VAVAILABILITY"
-                for opt in _VAVAILABILITY_SINGLE_PROPS
-                if len(props.get(opt, [])) > 1
-            )
             errors.extend(
                 f"{node.path}/busytype: invalid BUSYTYPE {bt.value!r} "
                 "(FREE is not allowed)"
@@ -266,98 +261,6 @@ def wire_rfc7953_vavailability_syntax(pair: WirePair) -> list[str]:
                 for prio in props.get("priority", [])
                 if not prio.value.isdigit() or not (0 <= int(prio.value) <= 9)
             )
-
-            has_dtstart = bool(props.get("dtstart"))
-            has_dtend = bool(props.get("dtend"))
-            durations = props.get("duration", [])
-            if has_dtend and durations:
-                errors.append(
-                    f"{node.path}: VAVAILABILITY must not specify both DTEND and DURATION"
-                )
-            if durations and not has_dtstart:
-                errors.append(
-                    f"{node.path}: VAVAILABILITY DURATION must not occur without DTSTART"
-                )
-            for dur_prop in durations:
-                errors.extend(
-                    _validate_non_negative_duration(dur_prop, f"{node.path}/duration")
-                )
-
-            dtstart_dt: datetime.datetime | None = None
-            dtend_dt: datetime.datetime | None = None
-            if len(props.get("dtstart", [])) == 1:
-                dtstart_dt, dt_errs = _parse_utc_or_tzid_datetime(
-                    props["dtstart"][0], f"{node.path}/dtstart", defined_tzids
-                )
-                errors.extend(dt_errs)
-            if len(props.get("dtend", [])) == 1:
-                dtend_dt, dt_errs = _parse_utc_or_tzid_datetime(
-                    props["dtend"][0], f"{node.path}/dtend", defined_tzids
-                )
-                errors.extend(dt_errs)
-            if (
-                dtstart_dt is not None
-                and dtend_dt is not None
-                and dtend_dt < dtstart_dt
-            ):
-                errors.append(
-                    f"{node.path}: VAVAILABILITY DTEND must be equal to or after DTSTART"
-                )
-
-        elif node.kind == "AVAILABLE":
-            if parent is None or parent.kind != "VAVAILABILITY":
-                errors.append(
-                    f"{node.path}: AVAILABLE must be a direct child of VAVAILABILITY"
-                )
-            errors.extend(
-                f"{child.path}: subcomponent {child.kind} is not allowed inside AVAILABLE"
-                for child in node.children
-            )
-            defined_tzids = (
-                _defined_vtimezone_tzids(vcal) if vcal is not None else set()
-            )
-            # RFC 7953 §3.1 ABNF (availableprop) requires DTSTAMP, DTSTART, and UID
-            # (even though the RFC's own illustrative examples omit DTSTAMP).
-            errors.extend(
-                f"{node.path}: AVAILABLE requires exactly one {req.upper()}"
-                for req in ("dtstamp", "dtstart", "uid")
-                if len(props.get(req, [])) != 1
-            )
-            errors.extend(
-                f"{node.path}: {opt.upper()} must not occur more than once on AVAILABLE"
-                for opt in _AVAILABLE_SINGLE_PROPS
-                if len(props.get(opt, [])) > 1
-            )
-            durations = props.get("duration", [])
-            if props.get("dtend") and durations:
-                errors.append(
-                    f"{node.path}: AVAILABLE must not specify both DTEND and DURATION"
-                )
-            for dur_prop in durations:
-                errors.extend(
-                    _validate_non_negative_duration(dur_prop, f"{node.path}/duration")
-                )
-
-            dtstart_dt = None
-            dtend_dt = None
-            if len(props.get("dtstart", [])) == 1:
-                dtstart_dt, dt_errs = _parse_utc_or_tzid_datetime(
-                    props["dtstart"][0], f"{node.path}/dtstart", defined_tzids
-                )
-                errors.extend(dt_errs)
-            if len(props.get("dtend", [])) == 1:
-                dtend_dt, dt_errs = _parse_utc_or_tzid_datetime(
-                    props["dtend"][0], f"{node.path}/dtend", defined_tzids
-                )
-                errors.extend(dt_errs)
-            if (
-                dtstart_dt is not None
-                and dtend_dt is not None
-                and dtend_dt < dtstart_dt
-            ):
-                errors.append(
-                    f"{node.path}: AVAILABLE DTEND must be equal to or after DTSTART"
-                )
 
     if pair.ics_before is not None:
         before_va, before_av = _collect_availability_summary(pair.ics_before)
