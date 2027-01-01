@@ -8,7 +8,6 @@ from collections.abc import Callable, Generator
 from typing import Any
 from unittest.mock import patch
 import pathlib
-import textwrap
 
 import pytest
 from freezegun import freeze_time
@@ -3352,147 +3351,128 @@ def test_whole_series_edit_master_only_leaves_valid_override_untouched(
 @pytest.fixture(name="off_schedule_series")
 def fixture_off_schedule_series(calendar: Calendar) -> Event:
     """Add an all-day series whose override has a DATE-TIME RECURRENCE-ID, and return its master."""
-    calendar.events.extend(
-        IcsCalendarStream.calendar_from_ics(
-            textwrap.dedent("""\
-                BEGIN:VCALENDAR
-                VERSION:2.0
-                PRODID:-//Test//EN
-                BEGIN:VEVENT
-                UID:off-schedule
-                DTSTAMP:20250401T000000Z
-                DTSTART;VALUE=DATE:20250501
-                DTEND;VALUE=DATE:20250502
-                RRULE:FREQ=DAILY;COUNT=3
-                SUMMARY:Cleaning
-                END:VEVENT
-                BEGIN:VEVENT
-                UID:off-schedule
-                DTSTAMP:20250401T000000Z
-                RECURRENCE-ID:20250502T000000Z
-                DTSTART;VALUE=DATE:20250502
-                DTEND;VALUE=DATE:20250503
-                SUMMARY:Cleaning with Bob
-                END:VEVENT
-                END:VCALENDAR
-            """)
-        ).events
+    master = Event(
+        uid="off-schedule",
+        summary="Cleaning",
+        dtstart=datetime.date(2025, 5, 1),
+        dtend=datetime.date(2025, 5, 2),
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
     )
-    return calendar.events[0]
+    override = Event(
+        uid="off-schedule",
+        summary="Cleaning with Bob",
+        recurrence_id="20250502T000000Z",
+        dtstart=datetime.date(2025, 5, 2),
+        dtend=datetime.date(2025, 5, 3),
+    )
+    calendar.events.extend([master, override])
+    return master
 
 
-@pytest.mark.parametrize("resend_schedule", [False, True])
+@pytest.mark.parametrize(
+    "include_fields",
+    [
+        pytest.param(set(), id="metadata-only"),
+        pytest.param({"dtstart", "dtend", "rrule"}, id="resend-schedule"),
+    ],
+)
 def test_whole_series_edit_keeps_off_schedule_override(
     calendar: Calendar,
     store: EventStore,
     off_schedule_series: Event,
-    resend_schedule: bool,
+    include_fields: set[str],
 ) -> None:
     """An edit that leaves the schedule alone keeps an override that matches no occurrence."""
-    schedule = {"dtstart", "dtend", "rrule"} if resend_schedule else set()
-    update = off_schedule_series.model_dump(include=schedule)
+    update = off_schedule_series.model_dump(include=include_fields)
 
     store.edit("off-schedule", Event(**update, summary="Renamed"))
 
     assert [e.summary for e in calendar.events] == ["Renamed", "Cleaning with Bob"]
 
 
-def test_whole_series_edit_keeps_off_schedule_override_in_custom_timezone(
-    calendar: Calendar, store: EventStore
-) -> None:
-    """An unchanged start in the repeated hour of a custom time zone counts as unchanged."""
-    parsed = IcsCalendarStream.calendar_from_ics(
-        textwrap.dedent("""\
-            BEGIN:VCALENDAR
-            VERSION:2.0
-            PRODID:-//Test//EN
-            BEGIN:VTIMEZONE
-            TZID:Custom
-            BEGIN:DAYLIGHT
-            DTSTART:20250309T020000
-            TZOFFSETFROM:-0500
-            TZOFFSETTO:-0400
-            END:DAYLIGHT
-            BEGIN:STANDARD
-            DTSTART:20251102T020000
-            TZOFFSETFROM:-0400
-            TZOFFSETTO:-0500
-            END:STANDARD
-            END:VTIMEZONE
-            BEGIN:VEVENT
-            UID:custom-tz
-            DTSTAMP:20250401T000000Z
-            DTSTART;TZID=Custom:20251102T013000
-            DURATION:PT1H
-            RRULE:FREQ=DAILY;COUNT=3
-            SUMMARY:Standup
-            END:VEVENT
-            BEGIN:VEVENT
-            UID:custom-tz
-            DTSTAMP:20250401T000000Z
-            RECURRENCE-ID;TZID=Custom:20251103T100000
-            DTSTART;TZID=Custom:20251103T110000
-            DURATION:PT1H
-            SUMMARY:Standup with Bob
-            END:VEVENT
-            END:VCALENDAR
-        """)
+def _repeated_hour_in_custom_timezone() -> datetime.datetime:
+    """Return 01:30 on a day when a custom time zone repeats it, with a new tzinfo object."""
+    standard = UtcOffset(offset=datetime.timedelta(hours=-5))
+    daylight = UtcOffset(offset=datetime.timedelta(hours=-4))
+    timezone = Timezone(
+        tzid="Custom",
+        daylight=[
+            Observance(
+                dtstart=datetime.datetime(2025, 3, 9, 2, 0),
+                tzoffsetfrom=standard,
+                tzoffsetto=daylight,
+            )
+        ],
+        standard=[
+            Observance(
+                dtstart=datetime.datetime(2025, 11, 2, 2, 0),
+                tzoffsetfrom=daylight,
+                tzoffsetto=standard,
+            )
+        ],
     )
-    calendar.timezones.extend(parsed.timezones)
-    calendar.events.extend(parsed.events)
-
-    store.edit("custom-tz", Event(summary="Renamed"))
-
-    assert [e.summary for e in calendar.events] == ["Renamed", "Standup with Bob"]
+    tzinfo = IcsTimezoneInfo.from_timezone(timezone)
+    return datetime.datetime(2025, 11, 2, 1, 30, tzinfo=tzinfo)
 
 
-def test_whole_series_edit_with_other_utc_object_keeps_off_schedule_override(
-    calendar: Calendar, store: EventStore
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param(
+            {"dtstart": datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC)},
+            {
+                "dtstart": datetime.datetime(
+                    2025, 5, 1, 9, 0, tzinfo=zoneinfo.ZoneInfo("UTC")
+                )
+            },
+            id="other-utc-object",
+        ),
+        pytest.param(
+            {"dtstart": _repeated_hour_in_custom_timezone()},
+            {"dtstart": _repeated_hour_in_custom_timezone()},
+            id="custom-timezone-parsed-again",
+        ),
+        pytest.param(
+            {
+                "dtstart": datetime.datetime(2025, 5, 1, 9, 0),
+                "rdate": [
+                    Period(
+                        start=datetime.datetime(2025, 5, 10, 9, 0),
+                        duration=datetime.timedelta(hours=1),
+                    )
+                ],
+            },
+            {
+                "rdate": [
+                    Period(
+                        start=datetime.datetime(2025, 5, 10, 9, 0),
+                        duration=datetime.timedelta(hours=2),
+                    )
+                ]
+            },
+            id="rdate-period-length",
+        ),
+    ],
+)
+def test_whole_series_edit_ignores_equal_schedule(
+    calendar: Calendar,
+    store: EventStore,
+    old: dict[str, Any],
+    new: dict[str, Any],
 ) -> None:
-    """The same start sent with another tzinfo object for UTC counts as unchanged."""
-    start = datetime.datetime(2025, 5, 1, 9, 0, tzinfo=zoneinfo.ZoneInfo("UTC"))
-    rrule = Recur.from_rrule("FREQ=DAILY;COUNT=3")
-    calendar.events.append(
-        Event(uid="utc", summary="Standup", dtstart=start, rrule=rrule)
-    )
+    """A schedule that is written differently but has the same times isn't a reschedule."""
+    rrule = Recur.from_rrule("FREQ=DAILY;COUNT=20")
+    calendar.events.append(Event(uid="equal", summary="Standup", rrule=rrule, **old))
     calendar.events.append(
         Event(
-            uid="utc",
+            uid="equal",
             summary="Standup with Bob",
-            recurrence_id="20250601T090000Z",
-            dtstart=datetime.datetime(2025, 6, 1, 9, 0, tzinfo=datetime.UTC),
+            recurrence_id="20260101T090000",
+            dtstart=old["dtstart"].replace(year=2026, month=1),
         )
     )
 
-    store.edit("utc", Event(dtstart=start.replace(tzinfo=datetime.UTC)))
-
-    assert [e.summary for e in calendar.events] == ["Standup", "Standup with Bob"]
-
-
-def test_whole_series_edit_of_rdate_period_length_keeps_off_schedule_override(
-    calendar: Calendar, store: EventStore
-) -> None:
-    """Only the start of a PERIOD in RDATE belongs to the schedule."""
-    start = datetime.datetime(2025, 5, 10, 9, 0)
-    calendar.events.append(
-        Event(
-            uid="period",
-            summary="Standup",
-            dtstart=datetime.datetime(2025, 5, 1, 9, 0),
-            rdate=[Period(start=start, duration=datetime.timedelta(hours=1))],
-        )
-    )
-    calendar.events.append(
-        Event(
-            uid="period",
-            summary="Standup with Bob",
-            recurrence_id="20250601T090000",
-            dtstart=datetime.datetime(2025, 6, 1, 9, 0),
-        )
-    )
-
-    longer = Period(start=start, duration=datetime.timedelta(hours=2))
-    store.edit("period", Event(rdate=[longer]))
+    store.edit("equal", Event(**new))
 
     assert [e.summary for e in calendar.events] == ["Standup", "Standup with Bob"]
 

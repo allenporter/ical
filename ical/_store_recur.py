@@ -506,7 +506,10 @@ def is_override_valid_for_master(
 
 def _schedule_key(
     val: datetime.date | datetime.datetime | None,
-) -> tuple[Any, ...]:
+) -> (
+    tuple[datetime.date | None]
+    | tuple[datetime.datetime, str | None, datetime.timedelta | None]
+):
     """Return a comparable value for a DTSTART or the start of an RDATE.
 
     `==` alone ignores the DST fold and, across time zones, the wall-clock time.
@@ -514,7 +517,7 @@ def _schedule_key(
     """
     if not isinstance(val, datetime.datetime):
         return (val,)
-    tzid = tzinfo_tz_id(val.tzinfo) if val.tzinfo else None
+    tzid = tzinfo_tz_id(val.tzinfo) if val.tzinfo is not None else None
     return (val.replace(tzinfo=None), tzid, val.utcoffset())
 
 
