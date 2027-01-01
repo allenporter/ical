@@ -187,14 +187,14 @@ _COMPAT_NOOP_FIXTURES = [
             *pathlib.Path("tests/examples/testdata").glob("*.ics"),
         ]
     )
-    if str(path) not in _COMPAT_NOOP_EXCLUDED_FIXTURES
+    if path.as_posix() not in _COMPAT_NOOP_EXCLUDED_FIXTURES
 ]
 
 
 @pytest.mark.parametrize(
     "filename",
     _COMPAT_NOOP_FIXTURES,
-    ids=[str(path) for path in _COMPAT_NOOP_FIXTURES],
+    ids=[path.as_posix() for path in _COMPAT_NOOP_FIXTURES],
 )
 def test_enable_compat_mode_is_noop_on_valid_golden_fixtures(
     filename: pathlib.Path,
