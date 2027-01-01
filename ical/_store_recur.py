@@ -5,11 +5,9 @@ from __future__ import annotations
 from collections.abc import Generator, Sequence
 import datetime
 from enum import Enum, auto
-from itertools import chain
 import logging
 from typing import Any, TypeVar
 
-from .availability import Availability
 from .calendar import Calendar
 from .component import adjust_recurrence_date
 from .event import Event
@@ -20,8 +18,6 @@ from .journal import Journal
 from .timezone import Timezone, tzinfo_tz_id
 from .todo import Todo
 from .types import (
-    ExtraComponent,
-    ExtraProperty,
     Period,
     Recur,
     RecurrenceId,
@@ -92,114 +88,6 @@ def _item_tz_datetimes(
     return candidates
 
 
-def _tzids_from_extras(
-    properties: Sequence[ExtraProperty],
-    components: Sequence[ExtraComponent] = (),
-) -> set[str]:
-    """Collect TZID parameter values from unrecognized properties and components."""
-    tzids: set[str] = set()
-    for prop in properties:
-        for param in prop.params or ():
-            if param.name.upper() == "TZID":
-                tzids.update(param.values)
-    for comp in components:
-        tzids.update(_tzids_from_extras(comp.properties, comp.components))
-    return tzids
-
-
-def _tzids_from_datetimes(
-    values: Sequence[datetime.date | datetime.datetime | None],
-) -> set[str]:
-    """Return all non-UTC TZID strings referenced by date/datetime values."""
-    tzids: set[str] = set()
-    for dtvalue in values:
-        if (
-            not isinstance(dtvalue, datetime.datetime)
-            or dtvalue.tzinfo is None
-            or isinstance(dtvalue.tzinfo, datetime.timezone)
-        ):
-            continue
-        tzids.add(tzinfo_tz_id(dtvalue.tzinfo))
-    return tzids
-
-
-def item_tzids(item: Event | Todo | Journal) -> set[str]:
-    """Return all TZID strings referenced by an item's date/time fields and extras."""
-    tzids = _tzids_from_extras(item.extras)
-    tzids.update(_tzids_from_datetimes(_item_tz_datetimes(item)))
-    for loc in item.locations:
-        tzids.update(_tzids_from_extras(loc.extras))
-    for res in item.structured_resources:
-        tzids.update(_tzids_from_extras(res.extras))
-    for part in item.participants:
-        tzids.update(_tzids_from_extras(part.extras))
-        for loc in part.locations:
-            tzids.update(_tzids_from_extras(loc.extras))
-        for res in part.structured_resources:
-            tzids.update(_tzids_from_extras(res.extras))
-    if isinstance(item, Event):
-        for alarm in item.alarm:
-            tzids.update(_tzids_from_extras(alarm.extras))
-    elif isinstance(item, Todo):
-        for alarm in item.alarms:
-            tzids.update(_tzids_from_extras(alarm.extras))
-    return tzids
-
-
-def _availability_tzids(availability: Availability) -> set[str]:
-    """Return all TZID strings referenced by a VAVAILABILITY and its AVAILABLE children."""
-    tzids = _tzids_from_extras(availability.extras)
-    candidates: list[datetime.date | datetime.datetime | None] = [
-        availability.dtstart,
-        availability.dtend,
-    ]
-    for avail in availability.available:
-        tzids.update(_tzids_from_extras(avail.extras))
-        candidates.extend((avail.dtstart, avail.dtend))
-        if avail.recurrence_id is not None:
-            candidates.append(RecurrenceId.to_value(avail.recurrence_id))
-        for rd in avail.rdate:
-            if isinstance(rd, Period):
-                candidates.extend((rd.start, rd.end))
-            else:
-                candidates.append(rd)
-        candidates.extend(avail.exdate)
-    tzids.update(_tzids_from_datetimes(candidates))
-    return tzids
-
-
-def _iter_calendar_tzid_sets(calendar: Calendar) -> Generator[set[str], None, None]:
-    """Lazily yield TZID sets referenced across calendar for early-exit scans."""
-    if calendar.x_wr_timezone is not None:
-        yield {calendar.x_wr_timezone}
-    if cal_extra := _tzids_from_extras(calendar.extras, calendar.extra_components):
-        yield cal_extra
-    for item in chain(calendar.events, calendar.todos, calendar.journal):
-        if tzids := item_tzids(item):
-            yield tzids
-    for avail in calendar.availability:
-        if tzids := _availability_tzids(avail):
-            yield tzids
-    for fb in calendar.freebusy:
-        if tzids := _tzids_from_extras(fb.extras):
-            yield tzids
-        for loc in fb.locations:
-            if tzids := _tzids_from_extras(loc.extras):
-                yield tzids
-        for res in fb.structured_resources:
-            if tzids := _tzids_from_extras(res.extras):
-                yield tzids
-        for part in fb.participants:
-            if tzids := _tzids_from_extras(part.extras):
-                yield tzids
-            for loc in part.locations:
-                if tzids := _tzids_from_extras(loc.extras):
-                    yield tzids
-            for res in part.structured_resources:
-                if tzids := _tzids_from_extras(res.extras):
-                    yield tzids
-
-
 def find_unused_timezones(
     calendar: Calendar,
     candidate_tzids: set[str],
@@ -213,8 +101,8 @@ def find_unused_timezones(
     remaining = candidate_tzids & {tz.tz_id for tz in calendar.timezones}
     if not remaining:
         return set()
-    for used in _iter_calendar_tzid_sets(calendar):
-        remaining -= used
+    for tzid in calendar._iter_tzids():
+        remaining.discard(tzid)
         if not remaining:
             return set()
     return remaining

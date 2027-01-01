@@ -16,13 +16,23 @@ in the opposite direction to encode back to ICS.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 import copy
 import datetime
 from functools import cache
 import logging
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Self, TypeVar, overload
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    ClassVar,
+    Self,
+    TypeVar,
+    get_args,
+    get_origin,
+    overload,
+)
 
 from pydantic import (
     BaseModel,
@@ -51,7 +61,14 @@ from .types.data_types import (
     serialize_field,
 )
 from .types.duration import Duration
-from .types.extra import ExtraComponent, encode_extra_component, parse_extra_component
+from .types.extra import (
+    ExtraComponent,
+    ExtraProperty,
+    ExtraPropertyParameter,
+    encode_extra_component,
+    parse_extra_component,
+)
+from .types.recur import RecurrenceId
 from .types.parsing import (
     ATTR_ORDER,
     sort_properties_by_order,
@@ -61,6 +78,7 @@ from .types.period import Period, parse_period_fields
 from .types.uri import Uri
 from .util import (
     disambiguate_fall_back_end,
+    is_ambiguous_fold1,
     parse_date_and_datetime,
     parse_date_and_datetime_list,
 )
@@ -871,8 +889,132 @@ class ComponentModel(BaseModel):
         """Serialize fields using registered ICS property encoders."""
         return serialize_field(self, value, info)
 
+    _tzid_excluded_fields: ClassVar[frozenset[str]] = frozenset()
+
+    @classmethod
+    @cache
+    def _tzid_fields(cls) -> tuple[str, ...]:
+        """Return field names whose type annotations can carry a TZID or child component."""
+        return tuple(
+            name
+            for name, field in cls.model_fields.items()
+            if name not in cls._tzid_excluded_fields
+            and _annotation_may_contain_tzid(field.annotation)
+        )
+
+    def _iter_tzids(self) -> Generator[str, None, None]:
+        """Lazily yield TZID strings referenced by this component and its children."""
+        cls = type(self)
+        if property_params := self._property_params:
+            all_fields = cls._all_fields()
+            for key, key_params in property_params.items():
+                value = getattr(self, all_fields[key])
+                if value is None:
+                    continue
+                count = len(value) if isinstance(value, list) else 1
+                for idx in range(min(count, len(key_params))):
+                    if item_params := key_params[idx]:
+                        yield from _iter_tzids_from_params(item_params)
+
+        for field_name in cls._tzid_fields():
+            value = getattr(self, field_name)
+            if not value:
+                continue
+            if isinstance(value, datetime.datetime):
+                if tzid := _tzid_from_datetime(value):
+                    yield tzid
+            elif isinstance(value, list):
+                for item in value:
+                    if isinstance(item, datetime.datetime):
+                        if tzid := _tzid_from_datetime(item):
+                            yield tzid
+                    elif isinstance(item, ComponentModel):
+                        yield from item._iter_tzids()
+                    else:
+                        yield from _iter_tzids_from_value(item)
+            else:
+                yield from _iter_tzids_from_value(value)
+
     model_config = ConfigDict(
         validate_assignment=True,
         populate_by_name=True,
         arbitrary_types_allowed=True,
     )
+
+
+_TZID_VALUE_TYPES = (
+    datetime.datetime,
+    Period,
+    RecurrenceId,
+    ExtraProperty,
+    ExtraComponent,
+    ComponentModel,
+)
+
+
+def _annotation_may_contain_tzid(annotation: Any) -> bool:
+    """Return True if a type annotation can hold a TZID-bearing value or subcomponent."""
+    if isinstance(annotation, type):
+        return issubclass(annotation, _TZID_VALUE_TYPES)
+    if get_origin(annotation) is Annotated:
+        return _annotation_may_contain_tzid(get_args(annotation)[0])
+    return any(_annotation_may_contain_tzid(arg) for arg in get_args(annotation))
+
+
+def _tzid_from_datetime(value: datetime.datetime) -> str | None:
+    """Return the wire TZID emitted for a datetime, or None if UTC/floating/fold=1."""
+    if (
+        value.tzinfo is None
+        or isinstance(value.tzinfo, datetime.timezone)
+        or is_ambiguous_fold1(value)
+    ):
+        return None
+    return str(value.tzinfo) or None
+
+
+def _iter_tzids_from_params(
+    params: Sequence[ParsedPropertyParameter | ExtraPropertyParameter],
+) -> Generator[str, None, None]:
+    for param in params:
+        if param.name.upper() == "TZID":
+            for val in param.values:
+                if val:
+                    yield val
+
+
+def _iter_tzids_from_extra_props(
+    properties: Sequence[ExtraProperty],
+) -> Generator[str, None, None]:
+    for prop in properties:
+        if prop.params:
+            yield from _iter_tzids_from_params(prop.params)
+
+
+def _iter_tzids_from_extra_component(
+    comp: ExtraComponent,
+) -> Generator[str, None, None]:
+    yield from _iter_tzids_from_extra_props(comp.properties)
+    for child in comp.components:
+        yield from _iter_tzids_from_extra_component(child)
+
+
+def _iter_tzids_from_value(value: Any) -> Generator[str, None, None]:
+    if isinstance(value, Period):
+        if (value.end is None or not is_ambiguous_fold1(value.end)) and (
+            tzid := _tzid_from_datetime(value.start)
+        ):
+            yield tzid
+    elif isinstance(value, RecurrenceId):
+        if (
+            value.tzinfo is not None
+            and "T" in value
+            and not value.endswith("Z")
+            and not isinstance(value.tzinfo, datetime.timezone)
+            and (tzid := str(value.tzinfo))
+        ):
+            yield tzid
+    elif isinstance(value, ExtraProperty):
+        if value.params:
+            yield from _iter_tzids_from_params(value.params)
+    elif isinstance(value, ExtraComponent):
+        yield from _iter_tzids_from_extra_component(value)
