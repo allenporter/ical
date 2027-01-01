@@ -43,28 +43,13 @@
   "negative_examples": [
     {
       "name": "vlocation_missing_uid",
-      "description": "VLOCATION omitting the required UID property violates RFC 9073 Section 7.2.",
+      "description": "VLOCATION omitting the required UID property violates RFC 9073 Section 7.2 (representative schema violation).",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nNAME:No UID\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
-      "name": "vlocation_duplicate_uid",
-      "description": "VLOCATION with two UID properties violates single-occurrence requirement.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e2\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nUID:loc-1\r\nUID:loc-2\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "vlocation_duplicate_single_valued_props",
-      "description": "Repeating NAME or LOCATION-TYPE inside VLOCATION violates RFC 9073 Section 7.2.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e3\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nUID:loc-3\r\nNAME:Hall A\r\nNAME:Hall B\r\nLOCATION-TYPE:hotel\r\nLOCATION-TYPE:parking\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "vlocation_invalid_parent_vcalendar",
-      "description": "VLOCATION directly inside VCALENDAR violates RFC 9073 Section 7.2 conformance.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VLOCATION\r\nUID:loc-4\r\nNAME:Top-level\r\nEND:VLOCATION\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "vlocation_illegal_subcomponent",
-      "description": "VLOCATION must not contain nested sub-components.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e5\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nUID:loc-5\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Ping\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+      "name": "vlocation_empty_uid",
+      "description": "VLOCATION with an empty UID value violates RFC 9073 Section 7.2.",
+      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:e1b\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VLOCATION\r\nUID:\r\nEND:VLOCATION\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
       "name": "vlocation_invalid_geo",

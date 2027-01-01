@@ -30,6 +30,11 @@ from .abnf_values import (
     RFC5545_UTC_DATETIME_RE as _UTC_DT_RE,
     is_valid_utc_offset as _is_valid_utc_offset,
 )
+from .component_schema import (
+    all_known_standard_props,
+    load_component_schemas,
+    validate_component_schema,
+)
 from ..oracle.duration import try_parse_duration
 
 
@@ -353,10 +358,6 @@ def wire_tzid_datetimes_valid_no_dst_gap(pair: WirePair) -> list[str]:
     return errors
 
 
-_AUDIO_FORBIDDEN_PROPS = ("description", "summary", "attendee")
-_DISPLAY_FORBIDDEN_PROPS = ("summary", "attendee", "attach")
-
-
 def _parse_ical_datetime_parts(
     raw: str, *, require_utc: bool
 ) -> tuple[int, int, int, int, int, int] | None:
@@ -410,16 +411,12 @@ def single_param_value(
 
 
 def _check_vtimezone_observance(obs: ComponentNode) -> list[str]:
-    errors = [
-        f"{obs.path}: illegal sub-component {child.kind} inside {obs.kind}"
-        for child in obs.children
-    ]
+    schemas = load_component_schemas()
+    errors = validate_component_schema(obs, schemas[obs.kind], parent_kind="VTIMEZONE")
     props = props_by_name(obs)
 
     dtstarts = props.get("dtstart", [])
-    if len(dtstarts) != 1:
-        errors.append(f"{obs.path}: must have exactly one DTSTART, got {len(dtstarts)}")
-    else:
+    if len(dtstarts) == 1:
         ds = dtstarts[0]
         if _has_param(ds, "TZID"):
             errors.append(f"{obs.path}/dtstart: must be floating local time (no TZID)")
@@ -436,11 +433,7 @@ def _check_vtimezone_observance(obs: ComponentNode) -> list[str]:
 
     for key in ("tzoffsetfrom", "tzoffsetto"):
         vals = props.get(key, [])
-        if len(vals) != 1:
-            errors.append(
-                f"{obs.path}: must have exactly one {key.upper()}, got {len(vals)}"
-            )
-        elif not _is_valid_utc_offset(vals[0].value):
+        if len(vals) == 1 and not _is_valid_utc_offset(vals[0].value):
             errors.append(f"{obs.path}/{key}: invalid UTC-OFFSET {vals[0].value!r}")
 
     for rrule in props.get("rrule", []):
@@ -477,43 +470,32 @@ def wire_vtimezone_internal_validity(pair: WirePair) -> list[str]:
     """I-W-007: Every VTIMEZONE has TZID and valid STANDARD/DAYLIGHT observances (RFC 5545 §3.6.5)."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
+    vtz_schema = load_component_schemas()["VTIMEZONE"]
     seen_tzids_by_parent: dict[str, set[str]] = {}
     for node, parent in iter_component_nodes(tree.roots):
         if node.kind != "VTIMEZONE":
             continue
-        if parent is None or parent.kind != "VCALENDAR":
-            parent_kind = parent.kind if parent is not None else "top-level"
-            errors.append(
-                f"{node.path}: VTIMEZONE must be nested inside VCALENDAR, got {parent_kind}"
+        errors.extend(
+            validate_component_schema(
+                node,
+                vtz_schema,
+                parent_kind=parent.kind if parent is not None else None,
             )
+        )
         props = props_by_name(node)
         tzids = props.get("tzid", [])
-        if len(tzids) != 1:
-            errors.append(f"{node.path}: must have exactly one TZID, got {len(tzids)}")
-        elif not tzids[0].value.strip():
-            errors.append(f"{node.path}/tzid: TZID must be non-empty")
-        else:
-            parent_key = parent.path if parent is not None else ""
-            seen = seen_tzids_by_parent.setdefault(parent_key, set())
-            tzid_val = tzids[0].value
-            if tzid_val in seen:
-                errors.append(f"{node.path}: duplicate VTIMEZONE TZID {tzid_val!r}")
-            seen.add(tzid_val)
-
-        errors.extend(
-            f"{node.path}: {opt_single.upper()} must not occur more than once"
-            for opt_single in ("last-modified", "tzurl")
-            if len(props.get(opt_single, [])) > 1
-        )
-
-        observances: list[ComponentNode] = []
-        for child in node.children:
-            if child.kind in ("STANDARD", "DAYLIGHT"):
-                observances.append(child)
+        if len(tzids) == 1:
+            if not tzids[0].value.strip():
+                errors.append(f"{node.path}/tzid: TZID must be non-empty")
             else:
-                errors.append(
-                    f"{node.path}: illegal sub-component {child.kind} inside VTIMEZONE"
-                )
+                parent_key = parent.path if parent is not None else ""
+                seen = seen_tzids_by_parent.setdefault(parent_key, set())
+                tzid_val = tzids[0].value
+                if tzid_val in seen:
+                    errors.append(f"{node.path}: duplicate VTIMEZONE TZID {tzid_val!r}")
+                seen.add(tzid_val)
+
+        observances = [c for c in node.children if c.kind in ("STANDARD", "DAYLIGHT")]
         if not observances:
             errors.append(
                 f"{node.path}: must contain at least one STANDARD or DAYLIGHT sub-component"
@@ -598,23 +580,15 @@ def _check_valarm_repeat_duration(
 ) -> list[str]:
     errors: list[str] = []
     repeats = props.get("repeat", [])
-    durations = props.get("duration", [])
-    if bool(repeats) != bool(durations):
-        errors.append(
-            f"{alarm.path}: REPEAT and DURATION must both be present or both omitted"
-        )
-    if len(repeats) > 1:
-        errors.append(f"{alarm.path}: REPEAT must not occur more than once")
-    elif len(repeats) == 1:
+    if len(repeats) == 1:
         raw_rep = repeats[0].value
         unsigned_rep = raw_rep[1:] if raw_rep.startswith("+") else raw_rep
         if not (unsigned_rep and unsigned_rep.isascii() and unsigned_rep.isdigit()):
             errors.append(
                 f"{alarm.path}/repeat: must be non-negative integer, got {raw_rep!r}"
             )
-    if len(durations) > 1:
-        errors.append(f"{alarm.path}: DURATION must not occur more than once")
-    elif len(durations) == 1:
+    durations = props.get("duration", [])
+    if len(durations) == 1:
         raw_dur = durations[0].value
         dur = try_parse_duration(raw_dur)
         if dur is None or dur.delta.total_seconds() <= 0:
@@ -628,76 +602,31 @@ def wire_valarm_structural_validity(pair: WirePair) -> list[str]:
     """I-W-008: Every VALARM satisfies RFC 5545 §3.6.6 / §3.8.6.3 structural constraints."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
+    valarm_schema = load_component_schemas()["VALARM"]
+    known_props = all_known_standard_props()
     for node, parent in iter_component_nodes(tree.roots):
         if node.kind != "VALARM":
             continue
-        if parent is None or parent.kind not in ("VEVENT", "VTODO"):
-            parent_kind = parent.kind if parent is not None else "top-level"
-            errors.append(
-                f"{node.path}: VALARM must be nested inside VEVENT or VTODO, got {parent_kind}"
-            )
         errors.extend(
-            f"{node.path}: illegal sub-component {child.kind} inside VALARM"
-            for child in node.children
+            validate_component_schema(
+                node,
+                valarm_schema,
+                parent_kind=parent.kind if parent is not None else None,
+                known_props=known_props,
+            )
         )
         props = props_by_name(node)
         actions = props.get("action", [])
-        triggers = props.get("trigger", [])
-        if len(actions) != 1:
-            errors.append(
-                f"{node.path}: must have exactly one ACTION, got {len(actions)}"
-            )
-        elif not actions[0].value.strip():
+        if len(actions) == 1 and not actions[0].value.strip():
             errors.append(f"{node.path}/action: ACTION must be non-empty")
-        if len(triggers) != 1:
-            errors.append(
-                f"{node.path}: must have exactly one TRIGGER, got {len(triggers)}"
-            )
-        else:
+        triggers = props.get("trigger", [])
+        if len(triggers) == 1:
             errors.extend(_check_valarm_trigger(node, triggers[0], parent))
-
         errors.extend(_check_valarm_repeat_duration(node, props))
-
-        if len(actions) == 1 and actions[0].value.strip():
-            action = actions[0].value.upper()
-            if action == "DISPLAY":
-                if len(props.get("description", [])) != 1:
-                    errors.append(
-                        f"{node.path}: ACTION=DISPLAY requires exactly one DESCRIPTION"
-                    )
-                errors.extend(
-                    f"{node.path}: ACTION=DISPLAY forbids {forbidden.upper()}"
-                    for forbidden in _DISPLAY_FORBIDDEN_PROPS
-                    if props.get(forbidden)
-                )
-            elif action == "EMAIL":
-                if len(props.get("description", [])) != 1:
-                    errors.append(
-                        f"{node.path}: ACTION=EMAIL requires exactly one DESCRIPTION"
-                    )
-                if len(props.get("summary", [])) != 1:
-                    errors.append(
-                        f"{node.path}: ACTION=EMAIL requires exactly one SUMMARY"
-                    )
-                if not props.get("attendee"):
-                    errors.append(
-                        f"{node.path}: ACTION=EMAIL requires at least one ATTENDEE"
-                    )
-            elif action == "AUDIO":
-                if len(props.get("attach", [])) > 1:
-                    errors.append(
-                        f"{node.path}: ACTION=AUDIO allows at most one ATTACH"
-                    )
-                errors.extend(
-                    f"{node.path}: ACTION=AUDIO forbids {forbidden.upper()}"
-                    for forbidden in _AUDIO_FORBIDDEN_PROPS
-                    if props.get(forbidden)
-                )
     return errors
 
 
 _JOURNAL_STATUSES = frozenset({"DRAFT", "FINAL", "CANCELLED"})
-_JOURNAL_FORBIDDEN_PROPS = ("dtend", "due", "duration")
 
 
 def _parse_utc_dt_instant(raw: str) -> datetime.datetime | None:
@@ -732,18 +661,14 @@ def _check_dtstamp(
     return errors
 
 
-def _check_uid_and_dtstamp(
+def _check_non_empty_uid(
     node: ComponentNode, props: dict[str, list[AbnfProperty]]
 ) -> list[str]:
-    """Validate the required single UID and UTC DTSTAMP on VFREEBUSY/VJOURNAL."""
-    errors: list[str] = []
+    """Validate that a present single UID is non-empty."""
     uids = props.get("uid", [])
-    if len(uids) != 1 or not uids[0].value.strip():
-        errors.append(
-            f"{node.path}: must have exactly one non-empty UID, got {len(uids)}"
-        )
-    errors.extend(_check_dtstamp(node, props))
-    return errors
+    if len(uids) == 1 and not uids[0].value.strip():
+        return [f"{node.path}/uid: UID must be non-empty"]
+    return []
 
 
 def _check_vfreebusy_period(path: str, token: str) -> list[str]:
@@ -778,20 +703,26 @@ def wire_vfreebusy_structural_validity(pair: WirePair) -> list[str]:
     """I-W-009: Every VFREEBUSY satisfies RFC 5545 §3.6.4 / §3.8.2.6 constraints."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
-    for node, _ in iter_component_nodes(tree.roots):
+    vfb_schema = load_component_schemas()["VFREEBUSY"]
+    for node, parent in iter_component_nodes(tree.roots):
         if node.kind != "VFREEBUSY":
             continue
+        errors.extend(
+            validate_component_schema(
+                node,
+                vfb_schema,
+                parent_kind=parent.kind if parent is not None else None,
+            )
+        )
         props = props_by_name(node)
-        errors.extend(_check_uid_and_dtstamp(node, props))
+        errors.extend(_check_non_empty_uid(node, props))
+        if len(props.get("dtstamp", [])) == 1:
+            errors.extend(_check_dtstamp(node, props))
 
         bounds: dict[str, datetime.datetime] = {}
         for key in ("dtstart", "dtend"):
             vals = props.get(key, [])
-            if len(vals) > 1:
-                errors.append(
-                    f"{node.path}: {key.upper()} must not occur more than once"
-                )
-            elif len(vals) == 1:
+            if len(vals) == 1:
                 prop = vals[0]
                 prop_path = f"{node.path}/{key}"
                 if _has_param(prop, "TZID"):
@@ -831,46 +762,42 @@ def wire_vjournal_structural_validity(pair: WirePair) -> list[str]:
     """I-W-010: Every VJOURNAL satisfies RFC 5545 §3.6.3 / §3.8.1.11 constraints."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
-    for node, _ in iter_component_nodes(tree.roots):
+    vjournal_schema = load_component_schemas()["VJOURNAL"]
+    known_props = all_known_standard_props()
+    for node, parent in iter_component_nodes(tree.roots):
         if node.kind != "VJOURNAL":
             continue
+        errors.extend(
+            validate_component_schema(
+                node,
+                vjournal_schema,
+                parent_kind=parent.kind if parent is not None else None,
+                known_props=known_props,
+            )
+        )
         props = props_by_name(node)
-        errors.extend(_check_uid_and_dtstamp(node, props))
+        errors.extend(_check_non_empty_uid(node, props))
+        if len(props.get("dtstamp", [])) == 1:
+            errors.extend(_check_dtstamp(node, props))
 
         statuses = props.get("status", [])
-        if len(statuses) > 1:
-            errors.append(f"{node.path}: STATUS must not occur more than once")
-        elif len(statuses) == 1 and statuses[0].value.upper() not in _JOURNAL_STATUSES:
+        if len(statuses) == 1 and statuses[0].value.upper() not in _JOURNAL_STATUSES:
             errors.append(
                 f"{node.path}/status: invalid VJOURNAL STATUS {statuses[0].value!r}"
             )
 
         for key in ("created", "last-modified"):
             vals = props.get(key, [])
-            if len(vals) > 1:
-                errors.append(
-                    f"{node.path}: {key.upper()} must not occur more than once"
-                )
-            elif len(vals) == 1 and not _is_valid_ical_datetime(
+            if len(vals) == 1 and not _is_valid_ical_datetime(
                 vals[0].value, require_utc=True
             ):
                 errors.append(
                     f"{node.path}/{key}: must be UTC DATE-TIME, got {vals[0].value!r}"
                 )
-
-        errors.extend(
-            f"{node.path}: VJOURNAL forbids {forbidden.upper()} (RFC 5545 §3.6.3)"
-            for forbidden in _JOURNAL_FORBIDDEN_PROPS
-            if props.get(forbidden)
-        )
     return errors
 
 
 _RFC6868_VALID_ESCAPES = frozenset({"n", "^", "'"})
-_VLOCATION_ALLOWED_PARENTS = frozenset(
-    {"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY", "PARTICIPANT"}
-)
-_VLOCATION_SINGLE_OPTIONAL_PROPS = ("description", "geo", "location-type", "name")
 
 
 def _check_generated_caret_escapes(raw_val: str) -> list[str]:
@@ -956,33 +883,20 @@ def wire_vlocation_structural_validity(pair: WirePair) -> list[str]:
     """I-W-012: Every VLOCATION satisfies RFC 9073 §7.2 nesting and cardinality constraints."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
+    vloc_schema = load_component_schemas()["VLOCATION"]
     for node, parent in iter_component_nodes(tree.roots):
         if node.kind != "VLOCATION":
             continue
-        if parent is None or parent.kind not in _VLOCATION_ALLOWED_PARENTS:
-            parent_kind = parent.kind if parent is not None else "top-level"
-            errors.append(
-                f"{node.path}: VLOCATION must be nested inside "
-                f"VEVENT, VTODO, VJOURNAL, VFREEBUSY, or PARTICIPANT, got {parent_kind}"
-            )
         errors.extend(
-            f"{node.path}: illegal sub-component {child.kind} inside VLOCATION"
-            for child in node.children
+            validate_component_schema(
+                node,
+                vloc_schema,
+                parent_kind=parent.kind if parent is not None else None,
+            )
         )
 
         props = props_by_name(node)
-        uids = props.get("uid", [])
-        if len(uids) != 1 or not uids[0].value.strip():
-            errors.append(
-                f"{node.path}: must have exactly one non-empty UID, got {len(uids)}"
-            )
-
-        for key in _VLOCATION_SINGLE_OPTIONAL_PROPS:
-            vals = props.get(key, [])
-            if len(vals) > 1:
-                errors.append(
-                    f"{node.path}: {key.upper()} must not occur more than once, got {len(vals)}"
-                )
+        errors.extend(_check_non_empty_uid(node, props))
 
         for key in ("name", "description"):
             for prop in props.get(key, []):
