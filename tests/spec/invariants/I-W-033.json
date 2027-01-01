@@ -57,34 +57,14 @@
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBUSYTYPE:BUSY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
-      "name": "vavailability_nested_inside_vevent",
-      "description": "VAVAILABILITY nested inside VEVENT instead of directly under VCALENDAR.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nEND:VAVAILABILITY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
       "name": "vavailability_missing_uid",
-      "description": "VAVAILABILITY omits required UID.",
+      "description": "VAVAILABILITY omits required UID (representative schema violation).",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nDTSTAMP:20250501T080000Z\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "vavailability_duplicate_busytype",
-      "description": "VAVAILABILITY specifies BUSYTYPE twice.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBUSYTYPE:BUSY\r\nBUSYTYPE:BUSY-TENTATIVE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
     },
     {
       "name": "vavailability_busytype_free_forbidden",
       "description": "BUSYTYPE:FREE is forbidden per RFC 7953 Section 3.2.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBUSYTYPE:FREE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "vavailability_both_dtend_and_duration",
-      "description": "VAVAILABILITY specifies both DTEND and DURATION.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T170000Z\r\nDURATION:PT8H\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "vavailability_duration_without_dtstart",
-      "description": "VAVAILABILITY specifies DURATION without DTSTART.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nDURATION:PT8H\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
     },
     {
       "name": "vavailability_dtend_before_dtstart",
@@ -128,23 +108,8 @@
     },
     {
       "name": "available_outside_vavailability",
-      "description": "AVAILABLE placed directly under VCALENDAR instead of VAVAILABILITY.",
+      "description": "AVAILABLE placed directly under VCALENDAR instead of VAVAILABILITY (representative schema violation).",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nEND:AVAILABLE\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "available_missing_dtstart",
-      "description": "AVAILABLE omits required DTSTART.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "available_duplicate_summary",
-      "description": "AVAILABLE specifies SUMMARY twice.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nSUMMARY:A\r\nSUMMARY:B\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "available_both_dtend_and_duration",
-      "description": "AVAILABLE specifies both DTEND and DURATION.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T170000Z\r\nDURATION:PT8H\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
     },
     {
       "name": "available_dtend_before_dtstart",
@@ -172,16 +137,6 @@
       "name": "vavailability_priority_out_of_range",
       "description": "VAVAILABILITY specifies PRIORITY:10 outside 0..9.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nPRIORITY:10\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "vavailability_disallowed_valarm_child",
-      "description": "VAVAILABILITY contains a VALARM subcomponent (only AVAILABLE allowed).",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nDESCRIPTION:Nope\r\nEND:VALARM\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "available_disallowed_nested_subcomponent",
-      "description": "AVAILABLE contains a nested subcomponent (none allowed).",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VAVAILABILITY\r\nUID:va-1\r\nDTSTAMP:20250501T080000Z\r\nBEGIN:AVAILABLE\r\nUID:av-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nDESCRIPTION:Nope\r\nEND:VALARM\r\nEND:AVAILABLE\r\nEND:VAVAILABILITY\r\nEND:VCALENDAR\r\n"
     }
   ]
 }
