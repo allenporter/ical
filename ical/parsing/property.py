@@ -7,7 +7,7 @@ output of the parser and are provided in the context of where
 they live on a component hierarchy (e.g. attached to a component,
 or sub component).
 
-This is a very simple parser that converts lines in an iCalendar file into a an object
+This is a very simple parser that converts lines in an iCalendar file into an object
 structure with necessary relationships to interpret the meaning of the contentlines and
 how the parts break down into properties and parameters. This library does not attempt
 to interpret the meaning of the properties or types themselves.
