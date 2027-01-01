@@ -33,7 +33,7 @@ from ..checks.component_schema import (
 
 
 @dataclass(frozen=True)
-class _ComponentTemplate:
+class ComponentTemplate:
     """Minimal valid ICS fixture template for positive/negative schema checks."""
 
     kind: str
@@ -46,10 +46,28 @@ class _ComponentTemplate:
 
 
 @dataclass(frozen=True)
-class _ViolationCase:
+class ViolationCase:
     component: str
     rule: str
     ics: str
+
+
+_DISALLOWED_CHILD_BLOCKS: dict[str, tuple[str, ...]] = {
+    "VALARM": (
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        "TRIGGER:-PT15M",
+        "DESCRIPTION:Disallowed child",
+        "END:VALARM",
+    ),
+    "AVAILABLE": (
+        "BEGIN:AVAILABLE",
+        "UID:disallowed-child-1",
+        "DTSTAMP:20260101T000000Z",
+        "DTSTART:20260101T090000Z",
+        "END:AVAILABLE",
+    ),
+}
 
 
 _DEFAULT_SAMPLES: dict[str, str] = {
@@ -153,13 +171,13 @@ def _wrap_component(
     return "\r\n".join(lines) + "\r\n"
 
 
-def _sample(template: _ComponentTemplate, prop: str) -> str:
+def _sample(template: ComponentTemplate, prop: str) -> str:
     return template.sample_props.get(
         prop, template.base_props.get(prop, _DEFAULT_SAMPLES[prop])
     )
 
 
-def _valid_ics(template: _ComponentTemplate) -> str:
+def _valid_ics(template: ComponentTemplate) -> str:
     return _wrap_component(
         template.kind,
         list(template.base_props.values()),
@@ -168,15 +186,15 @@ def _valid_ics(template: _ComponentTemplate) -> str:
     )
 
 
-def _generate_violations(
+def generate_violations(
     schema: ComponentSchema,
-    template: _ComponentTemplate,
+    template: ComponentTemplate,
     *,
     skip_missing: frozenset[str],
     skip_rules: frozenset[str],
-) -> list[_ViolationCase]:
+) -> list[ViolationCase]:
     effective = schema.resolve_variant(template.variant)
-    cases: list[_ViolationCase] = []
+    cases: list[ViolationCase] = []
 
     for prop in sorted(effective.required_once | effective.required_multi):
         if prop in skip_missing:
@@ -186,7 +204,7 @@ def _generate_violations(
         )
         lines = [v for k, v in template.base_props.items() if k != prop]
         cases.append(
-            _ViolationCase(
+            ViolationCase(
                 effective.kind,
                 f"missing-{prop}",
                 _wrap_component(
@@ -207,10 +225,18 @@ def _generate_violations(
                     lines = [v for k, v in template.base_props.items() if k != b]
                 elif prop == b and a in template.base_props:
                     lines = [v for k, v in template.base_props.items() if k != a]
+            for a, b in effective.co_required:
+                if prop == a and b not in template.base_props:
+                    lines.append(_sample(template, b))
+                elif prop == b and a not in template.base_props:
+                    lines.append(_sample(template, a))
+            for dep, req in effective.requires:
+                if prop == dep and req not in template.base_props:
+                    lines.append(_sample(template, req))
             lines.append(sample)
         lines.append(sample)
         cases.append(
-            _ViolationCase(
+            ViolationCase(
                 effective.kind,
                 f"duplicate-{prop}",
                 _wrap_component(
@@ -227,7 +253,7 @@ def _generate_violations(
             continue
         lines = [*template.base_props.values(), _sample(template, prop)]
         cases.append(
-            _ViolationCase(
+            ViolationCase(
                 effective.kind,
                 f"forbidden-{prop}",
                 _wrap_component(
@@ -246,7 +272,7 @@ def _generate_violations(
         if b not in template.base_props:
             lines.append(_sample(template, b))
         cases.append(
-            _ViolationCase(
+            ViolationCase(
                 effective.kind,
                 f"exclusive-{a}-{b}",
                 _wrap_component(
@@ -263,7 +289,7 @@ def _generate_violations(
             lines = [v for k, v in template.base_props.items() if k not in {a, b}]
             lines.append(_sample(template, present))
             cases.append(
-                _ViolationCase(
+                ViolationCase(
                     effective.kind,
                     f"corequired-{present}-without-{missing}",
                     _wrap_component(
@@ -276,10 +302,16 @@ def _generate_violations(
             )
 
     for dep, req in effective.requires:
-        lines = [v for k, v in template.base_props.items() if k not in {dep, req}]
+        excluded = {dep, req}
+        for a, b in effective.mutually_exclusive:
+            if dep == a:
+                excluded.add(b)
+            elif dep == b:
+                excluded.add(a)
+        lines = [v for k, v in template.base_props.items() if k not in excluded]
         lines.append(_sample(template, dep))
         cases.append(
-            _ViolationCase(
+            ViolationCase(
                 effective.kind,
                 f"requires-{dep}-without-{req}",
                 _wrap_component(
@@ -292,11 +324,13 @@ def _generate_violations(
         )
 
     bad_parent = (
-        "VJOURNAL" if "VJOURNAL" not in effective.allowed_parents else "VTIMEZONE"
+        "VJOURNAL"
+        if "VJOURNAL" not in effective.allowed_parents and effective.kind != "VJOURNAL"
+        else "VTIMEZONE"
     )
     if effective.allowed_parents and bad_parent not in effective.allowed_parents:
         cases.append(
-            _ViolationCase(
+            ViolationCase(
                 effective.kind,
                 f"invalid-parent-{bad_parent}",
                 _wrap_component(
@@ -308,10 +342,32 @@ def _generate_violations(
             )
         )
 
+    bad_child = (
+        "VALARM"
+        if "VALARM" not in effective.allowed_children and effective.kind != "VALARM"
+        else "AVAILABLE"
+    )
+    if bad_child not in effective.allowed_children:
+        cases.append(
+            ViolationCase(
+                effective.kind,
+                f"disallowed-child-{bad_child}",
+                _wrap_component(
+                    effective.kind,
+                    list(template.base_props.values()),
+                    parent=template.default_parent,
+                    extra_children=(
+                        *template.extra_children,
+                        *_DISALLOWED_CHILD_BLOCKS[bad_child],
+                    ),
+                ),
+            )
+        )
+
     return [c for c in cases if c.rule not in skip_rules]
 
 
-def _oracle_violations(schema: ComponentSchema, ics: str) -> list[str]:
+def oracle_violations(schema: ComponentSchema, ics: str) -> list[str]:
     """Run the clean-room schema oracle on all matching components inside `ics`."""
     tree = parse_component_tree(ics)
     known = all_known_standard_props()
@@ -339,8 +395,8 @@ _SCHEMAS = load_component_schemas()
 _SKIP_DTSTAMP = frozenset({"dtstamp"})
 _NO_SKIP: frozenset[str] = frozenset()
 
-_TEMPLATES: dict[str, _ComponentTemplate] = {
-    "VCALENDAR": _ComponentTemplate(
+COMPONENT_TEMPLATES: dict[str, ComponentTemplate] = {
+    "VCALENDAR": ComponentTemplate(
         kind="VCALENDAR",
         default_parent=None,
         base_props={"version": "VERSION:2.0", "prodid": "PRODID:-//SpecSchema//EN"},
@@ -353,7 +409,7 @@ _TEMPLATES: dict[str, _ComponentTemplate] = {
             "END:VEVENT",
         ),
     ),
-    "VEVENT": _ComponentTemplate(
+    "VEVENT": ComponentTemplate(
         kind="VEVENT",
         default_parent="VCALENDAR",
         base_props={
@@ -363,7 +419,7 @@ _TEMPLATES: dict[str, _ComponentTemplate] = {
             "dtend": "DTEND:20260101T100000Z",
         },
     ),
-    "VTODO": _ComponentTemplate(
+    "VTODO": ComponentTemplate(
         kind="VTODO",
         default_parent="VCALENDAR",
         base_props={
@@ -374,7 +430,7 @@ _TEMPLATES: dict[str, _ComponentTemplate] = {
         },
         sample_props={"status": "STATUS:NEEDS-ACTION"},
     ),
-    "VJOURNAL": _ComponentTemplate(
+    "VJOURNAL": ComponentTemplate(
         kind="VJOURNAL",
         default_parent="VCALENDAR",
         base_props={
@@ -384,7 +440,7 @@ _TEMPLATES: dict[str, _ComponentTemplate] = {
         },
         sample_props={"status": "STATUS:DRAFT"},
     ),
-    "VFREEBUSY": _ComponentTemplate(
+    "VFREEBUSY": ComponentTemplate(
         kind="VFREEBUSY",
         default_parent="VCALENDAR",
         base_props={
@@ -394,7 +450,7 @@ _TEMPLATES: dict[str, _ComponentTemplate] = {
             "dtend": "DTEND:20260101T100000Z",
         },
     ),
-    "VTIMEZONE": _ComponentTemplate(
+    "VTIMEZONE": ComponentTemplate(
         kind="VTIMEZONE",
         default_parent="VCALENDAR",
         base_props={"tzid": "TZID:X-Test-TZ"},
@@ -406,7 +462,7 @@ _TEMPLATES: dict[str, _ComponentTemplate] = {
             "END:STANDARD",
         ),
     ),
-    "STANDARD": _ComponentTemplate(
+    "STANDARD": ComponentTemplate(
         kind="STANDARD",
         default_parent="VTIMEZONE",
         base_props={
@@ -415,7 +471,7 @@ _TEMPLATES: dict[str, _ComponentTemplate] = {
             "tzoffsetto": "TZOFFSETTO:-0500",
         },
     ),
-    "DAYLIGHT": _ComponentTemplate(
+    "DAYLIGHT": ComponentTemplate(
         kind="DAYLIGHT",
         default_parent="VTIMEZONE",
         base_props={
@@ -424,7 +480,7 @@ _TEMPLATES: dict[str, _ComponentTemplate] = {
             "tzoffsetto": "TZOFFSETTO:-0400",
         },
     ),
-    "VALARM-DISPLAY": _ComponentTemplate(
+    "VALARM-DISPLAY": ComponentTemplate(
         kind="VALARM",
         default_parent="VEVENT",
         variant="DISPLAY",
@@ -435,14 +491,14 @@ _TEMPLATES: dict[str, _ComponentTemplate] = {
         },
         forbidden_probes=("summary", "attendee", "attach"),
     ),
-    "VALARM-AUDIO": _ComponentTemplate(
+    "VALARM-AUDIO": ComponentTemplate(
         kind="VALARM",
         default_parent="VEVENT",
         variant="AUDIO",
         base_props={"action": "ACTION:AUDIO", "trigger": "TRIGGER:-PT15M"},
         forbidden_probes=("description", "summary", "attendee"),
     ),
-    "VALARM-EMAIL": _ComponentTemplate(
+    "VALARM-EMAIL": ComponentTemplate(
         kind="VALARM",
         default_parent="VEVENT",
         variant="EMAIL",
@@ -454,7 +510,7 @@ _TEMPLATES: dict[str, _ComponentTemplate] = {
             "attendee": "ATTENDEE:mailto:user@example.com",
         },
     ),
-    "VAVAILABILITY": _ComponentTemplate(
+    "VAVAILABILITY": ComponentTemplate(
         kind="VAVAILABILITY",
         default_parent="VCALENDAR",
         base_props={
@@ -464,7 +520,7 @@ _TEMPLATES: dict[str, _ComponentTemplate] = {
             "dtend": "DTEND:20260101T170000Z",
         },
     ),
-    "AVAILABLE": _ComponentTemplate(
+    "AVAILABLE": ComponentTemplate(
         kind="AVAILABLE",
         default_parent="VAVAILABILITY",
         base_props={
@@ -474,17 +530,17 @@ _TEMPLATES: dict[str, _ComponentTemplate] = {
             "dtend": "DTEND:20260101T120000Z",
         },
     ),
-    "VLOCATION": _ComponentTemplate(
+    "VLOCATION": ComponentTemplate(
         kind="VLOCATION",
         default_parent="VEVENT",
         base_props={"uid": "UID:loc-1", "name": "NAME:HQ"},
     ),
-    "VRESOURCE": _ComponentTemplate(
+    "VRESOURCE": ComponentTemplate(
         kind="VRESOURCE",
         default_parent="VEVENT",
         base_props={"uid": "UID:res-1", "name": "NAME:Projector"},
     ),
-    "PARTICIPANT": _ComponentTemplate(
+    "PARTICIPANT": ComponentTemplate(
         kind="PARTICIPANT",
         default_parent="VEVENT",
         base_props={
@@ -503,11 +559,11 @@ def _params_for(
 ) -> list[Any]:
     params: list[Any] = []
     for key in template_keys:
-        template = _TEMPLATES[key]
+        template = COMPONENT_TEMPLATES[key]
         schema = _SCHEMAS[template.kind]
         params.extend(
             pytest.param(schema, case, id=f"{key.lower()}-{case.rule}")
-            for case in _generate_violations(
+            for case in generate_violations(
                 schema, template, skip_missing=skip_missing, skip_rules=skip_rules
             )
         )
@@ -533,14 +589,14 @@ def _params_for(
 )
 @pytest.mark.parametrize(
     ("key", "template"),
-    [pytest.param(k, t, id=k.lower()) for k, t in _TEMPLATES.items()],
+    [pytest.param(k, t, id=k.lower()) for k, t in COMPONENT_TEMPLATES.items()],
 )
 def test_component_schema_valid_templates_pass_oracle_and_strict(
-    key: str, template: _ComponentTemplate
+    key: str, template: ComponentTemplate
 ) -> None:
     """Valid base component templates pass both the schema oracle and strict parsing."""
     ics = _valid_ics(template)
-    assert _oracle_violations(_SCHEMAS[template.kind], ics) == [], key
+    assert oracle_violations(_SCHEMAS[template.kind], ics) == [], key
     with with_compat_options(CompatOptions.strict()):
         IcsCalendarStream.calendar_from_ics(ics)
 
@@ -561,10 +617,10 @@ def test_component_schema_valid_templates_pass_oracle_and_strict(
     ),
 )
 def test_vcalendar_schema_violations_rejected(
-    schema: ComponentSchema, case: _ViolationCase
+    schema: ComponentSchema, case: ViolationCase
 ) -> None:
     """VCALENDAR structural violations are flagged by oracle and rejected strictly."""
-    assert _oracle_violations(schema, case.ics), case.rule
+    assert oracle_violations(schema, case.ics), case.rule
     with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(case.ics)
 
@@ -575,10 +631,10 @@ def test_vcalendar_schema_violations_rejected(
     _params_for(("VEVENT", "VTODO"), skip_missing=_SKIP_DTSTAMP, skip_rules=_NO_SKIP),
 )
 def test_vevent_vtodo_schema_violations_rejected(
-    schema: ComponentSchema, case: _ViolationCase
+    schema: ComponentSchema, case: ViolationCase
 ) -> None:
     """VEVENT and VTODO structural violations are flagged by oracle and rejected strictly."""
-    assert _oracle_violations(schema, case.ics), case.rule
+    assert oracle_violations(schema, case.ics), case.rule
     with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(case.ics)
 
@@ -589,10 +645,10 @@ def test_vevent_vtodo_schema_violations_rejected(
     _params_for(("VJOURNAL",), skip_missing=_SKIP_DTSTAMP, skip_rules=_NO_SKIP),
 )
 def test_vjournal_schema_violations_rejected(
-    schema: ComponentSchema, case: _ViolationCase
+    schema: ComponentSchema, case: ViolationCase
 ) -> None:
     """VJOURNAL structural violations are flagged by oracle and rejected strictly."""
-    assert _oracle_violations(schema, case.ics), case.rule
+    assert oracle_violations(schema, case.ics), case.rule
     with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(case.ics)
 
@@ -608,10 +664,10 @@ def test_vjournal_schema_violations_rejected(
     ),
 )
 def test_vfreebusy_schema_violations_rejected(
-    schema: ComponentSchema, case: _ViolationCase
+    schema: ComponentSchema, case: ViolationCase
 ) -> None:
     """VFREEBUSY structural violations are flagged by oracle and rejected strictly."""
-    assert _oracle_violations(schema, case.ics), case.rule
+    assert oracle_violations(schema, case.ics), case.rule
     with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(case.ics)
 
@@ -626,10 +682,10 @@ def test_vfreebusy_schema_violations_rejected(
     ),
 )
 def test_vtimezone_schema_violations_rejected(
-    schema: ComponentSchema, case: _ViolationCase
+    schema: ComponentSchema, case: ViolationCase
 ) -> None:
     """VTIMEZONE, STANDARD, and DAYLIGHT structural violations are rejected strictly."""
-    assert _oracle_violations(schema, case.ics), case.rule
+    assert oracle_violations(schema, case.ics), case.rule
     with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(case.ics)
 
@@ -644,10 +700,10 @@ def test_vtimezone_schema_violations_rejected(
     ),
 )
 def test_valarm_schema_violations_rejected(
-    schema: ComponentSchema, case: _ViolationCase
+    schema: ComponentSchema, case: ViolationCase
 ) -> None:
     """VALARM (AUDIO/DISPLAY/EMAIL) structural violations are rejected strictly."""
-    assert _oracle_violations(schema, case.ics), case.rule
+    assert oracle_violations(schema, case.ics), case.rule
     with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(case.ics)
 
@@ -662,10 +718,10 @@ def test_valarm_schema_violations_rejected(
     ),
 )
 def test_vavailability_schema_violations_rejected(
-    schema: ComponentSchema, case: _ViolationCase
+    schema: ComponentSchema, case: ViolationCase
 ) -> None:
     """VAVAILABILITY and AVAILABLE structural violations are rejected strictly."""
-    assert _oracle_violations(schema, case.ics), case.rule
+    assert oracle_violations(schema, case.ics), case.rule
     with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(case.ics)
 
@@ -676,10 +732,10 @@ def test_vavailability_schema_violations_rejected(
     _params_for(("VLOCATION",), skip_missing=_NO_SKIP, skip_rules=_NO_SKIP),
 )
 def test_vlocation_schema_violations_rejected(
-    schema: ComponentSchema, case: _ViolationCase
+    schema: ComponentSchema, case: ViolationCase
 ) -> None:
     """VLOCATION structural violations are flagged by oracle and rejected strictly."""
-    assert _oracle_violations(schema, case.ics), case.rule
+    assert oracle_violations(schema, case.ics), case.rule
     with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(case.ics)
 
@@ -690,10 +746,10 @@ def test_vlocation_schema_violations_rejected(
     _params_for(("VRESOURCE",), skip_missing=_NO_SKIP, skip_rules=_NO_SKIP),
 )
 def test_vresource_schema_violations_rejected(
-    schema: ComponentSchema, case: _ViolationCase
+    schema: ComponentSchema, case: ViolationCase
 ) -> None:
     """VRESOURCE structural violations are flagged by oracle and rejected strictly."""
-    assert _oracle_violations(schema, case.ics), case.rule
+    assert oracle_violations(schema, case.ics), case.rule
     with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(case.ics)
 
@@ -704,9 +760,9 @@ def test_vresource_schema_violations_rejected(
     _params_for(("PARTICIPANT",), skip_missing=_NO_SKIP, skip_rules=_NO_SKIP),
 )
 def test_participant_schema_violations_rejected(
-    schema: ComponentSchema, case: _ViolationCase
+    schema: ComponentSchema, case: ViolationCase
 ) -> None:
     """PARTICIPANT structural violations are flagged by oracle and rejected strictly."""
-    assert _oracle_violations(schema, case.ics), case.rule
+    assert oracle_violations(schema, case.ics), case.rule
     with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(case.ics)
