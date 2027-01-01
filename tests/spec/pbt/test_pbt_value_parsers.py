@@ -357,6 +357,7 @@ _INVALID_RECUR_ST = st.one_of(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.spec_invariant("I-C-012")
 @given(raw=_VALID_DATE_ST)
 def test_pbt_date_strict_parser_accepts_valid(raw: str) -> None:
     """Valid RFC 5545 DATE strings parse under strict mode and re-encode validly."""
@@ -368,6 +369,7 @@ def test_pbt_date_strict_parser_accepts_valid(raw: str) -> None:
     assert is_valid_date(DateEncoder.__encode_property_json__(parsed))
 
 
+@pytest.mark.spec_invariant("I-C-012")
 @given(raw=_INVALID_DATE_ST)
 def test_pbt_date_strict_parser_rejects_invalid(raw: str) -> None:
     """Invalid RFC 5545 DATE strings are rejected under strict mode."""
@@ -375,6 +377,7 @@ def test_pbt_date_strict_parser_rejects_invalid(raw: str) -> None:
         DateEncoder.__parse_property_value__(ParsedProperty(name="dtstart", value=raw))
 
 
+@pytest.mark.spec_invariant("I-C-012")
 @given(raw=_valid_datetime_st())
 def test_pbt_datetime_strict_parser_accepts_valid(raw: str) -> None:
     """Valid RFC 5545 DATE-TIME strings (0..59s) parse under strict mode and re-encode validly."""
@@ -387,6 +390,7 @@ def test_pbt_datetime_strict_parser_accepts_valid(raw: str) -> None:
     assert isinstance(encoded, str) and is_valid_datetime(encoded)
 
 
+@pytest.mark.spec_invariant("I-C-012")
 @given(raw=_INVALID_DATETIME_ST)
 def test_pbt_datetime_strict_parser_rejects_invalid(raw: str) -> None:
     """Invalid RFC 5545 DATE-TIME strings are rejected under strict mode."""
@@ -396,6 +400,7 @@ def test_pbt_datetime_strict_parser_rejects_invalid(raw: str) -> None:
         )
 
 
+@pytest.mark.spec_invariant("I-W-047")
 @given(raw=_valid_utc_offset_st())
 def test_pbt_utc_offset_strict_parser_accepts_valid(raw: str) -> None:
     """Valid RFC 5545 UTC-OFFSET strings parse under strict mode and re-encode validly."""
@@ -407,6 +412,7 @@ def test_pbt_utc_offset_strict_parser_accepts_valid(raw: str) -> None:
     assert is_valid_utc_offset(UtcOffset.__encode_property_json__(parsed))
 
 
+@pytest.mark.spec_invariant("I-W-047")
 @given(raw=_INVALID_UTC_OFFSET_ST)
 def test_pbt_utc_offset_strict_parser_rejects_invalid(raw: str) -> None:
     """Invalid RFC 5545 UTC-OFFSET strings are rejected under strict mode."""
@@ -416,6 +422,7 @@ def test_pbt_utc_offset_strict_parser_rejects_invalid(raw: str) -> None:
         )
 
 
+@pytest.mark.spec_invariant("I-W-046")
 @given(raw=_valid_geo_st())
 def test_pbt_geo_strict_parser_accepts_valid(raw: str) -> None:
     """Valid RFC 5545 GEO strings parse under strict mode and re-encode validly."""
@@ -425,6 +432,7 @@ def test_pbt_geo_strict_parser_accepts_valid(raw: str) -> None:
     assert is_valid_geo(Geo.__encode_property_json__(parsed))
 
 
+@pytest.mark.spec_invariant("I-W-046")
 @given(raw=_INVALID_GEO_ST)
 def test_pbt_geo_strict_parser_rejects_invalid(raw: str) -> None:
     """Invalid RFC 5545 GEO strings are rejected under strict mode."""
@@ -432,6 +440,7 @@ def test_pbt_geo_strict_parser_rejects_invalid(raw: str) -> None:
         Geo.__parse_property_value__(ParsedProperty(name="geo", value=raw))
 
 
+@pytest.mark.spec_invariant("I-W-018")
 @given(raw=_valid_period_st())
 def test_pbt_period_strict_parser_accepts_valid(raw: str) -> None:
     """Valid RFC 5545 PERIOD strings parse under strict mode and re-encode validly."""
@@ -444,6 +453,7 @@ def test_pbt_period_strict_parser_accepts_valid(raw: str) -> None:
     assert encoded is not None and is_valid_period(encoded.value)
 
 
+@pytest.mark.spec_invariant("I-W-018")
 @given(raw=_INVALID_PERIOD_ST)
 def test_pbt_period_strict_parser_rejects_invalid(raw: str) -> None:
     """Invalid RFC 5545 PERIOD strings are rejected under strict mode."""
@@ -453,6 +463,7 @@ def test_pbt_period_strict_parser_rejects_invalid(raw: str) -> None:
         )
 
 
+@pytest.mark.spec_invariant("I-W-018")
 @given(raw=_valid_duration_st())
 def test_pbt_duration_strict_parser_accepts_valid(raw: str) -> None:
     """Valid RFC 5545 DURATION strings parse under strict mode and re-encode validly."""
@@ -477,6 +488,7 @@ def test_pbt_duration_strict_parser_rejects_invalid(raw: str) -> None:
         )
 
 
+@pytest.mark.spec_invariant("I-C-007")
 @given(raw=_valid_recur_st())
 def test_pbt_recur_strict_parser_accepts_valid(raw: str) -> None:
     """Valid RFC 5545 RECUR strings parse under strict mode and re-encode validly."""
