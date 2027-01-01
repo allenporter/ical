@@ -10,6 +10,7 @@ import pytest
 
 from ical.exceptions import CalendarParseError
 from ical.journal import Journal, JournalStatus
+from ical.parse_context import CompatOptions, with_compat_options
 from ical.timeline import generic_timeline
 from ical.types import Period, Uri
 from ical.recur_adapter import merge_and_expand_items
@@ -184,3 +185,32 @@ def test_journal_multiple_descriptions_roundtrip_with_params() -> None:
     output = IcsCalendarStream.calendar_to_ics(cal)
     assert r"DESCRIPTION;LANGUAGE=en:First\, entry" in output
     assert 'DESCRIPTION;ALTREP="https://example.com/2":Second entry' in output
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Journal silently accepts forbidden DTEND, DUE, and DURATION into extras (RFC 5545 §3.6.3)",
+)
+@pytest.mark.parametrize(
+    "prop_line",
+    [
+        pytest.param("DTEND:20260101T100000Z", id="dtend"),
+        pytest.param("DUE:20260101T100000Z", id="due"),
+        pytest.param("DURATION:PT1H", id="duration"),
+    ],
+)
+def test_journal_rejects_forbidden_temporal_properties(prop_line: str) -> None:
+    """VJOURNAL must reject DTEND, DUE, and DURATION per RFC 5545 §3.6.3."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VJOURNAL\r\n"
+        "UID:jr-forbidden\r\n"
+        "DTSTAMP:20260101T000000Z\r\n"
+        f"{prop_line}\r\n"
+        "END:VJOURNAL\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
