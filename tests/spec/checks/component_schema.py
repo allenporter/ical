@@ -151,6 +151,23 @@ def all_known_standard_props() -> frozenset[str]:
     return frozenset(props)
 
 
+def _resolve_node_variant(
+    node: ComponentNode, schema: ComponentSchema
+) -> tuple[ComponentSchema, str | None]:
+    """Resolve `schema` variant only when the discriminant occurs once and matches."""
+    if not schema.variant_prop:
+        return schema, None
+    variant_vals = [
+        prop.value for prop in node.props if prop.name.lower() == schema.variant_prop
+    ]
+    matched_variant = (
+        variant_vals[0]
+        if len(variant_vals) == 1 and variant_vals[0].upper() in schema.variants
+        else None
+    )
+    return schema.resolve_variant(matched_variant), matched_variant
+
+
 def validate_component_schema(
     node: ComponentNode,
     schema: ComponentSchema,
@@ -173,21 +190,13 @@ def validate_component_schema(
         )
 
     counts: dict[str, int] = {}
-    variant_vals: list[str] = []
     for prop in node.props:
         prop_name = prop.name.lower()
         counts[prop_name] = counts.get(prop_name, 0) + 1
-        if schema.variant_prop and prop_name == schema.variant_prop:
-            variant_vals.append(prop.value)
 
     # Resolve a variant only when the discriminant occurs exactly once and matches
     # a known variant, avoiding order-dependent last-wins behavior on duplicates.
-    matched_variant = (
-        variant_vals[0]
-        if len(variant_vals) == 1 and variant_vals[0].upper() in schema.variants
-        else None
-    )
-    effective = schema.resolve_variant(matched_variant)
+    effective, matched_variant = _resolve_node_variant(node, schema)
 
     errors.extend(
         f"{child.path}: {child.kind.upper()} is not allowed inside {effective.kind}"
@@ -264,17 +273,19 @@ def validate_property_placement(
     """Validate that `prop_name` is permitted on `node.kind` and respects single-occurrence rules."""
     if count <= 0:
         return []
+    prop_lower = prop_name.lower()
     schema = schemas.get(node.kind.upper())
     if schema is None:
-        return []
-    variant_val = (
-        next((p.value for p in node.props if p.name == schema.variant_prop), None)
-        if schema.variant_prop
-        else None
+        return [
+            f"{node.path}/{prop_lower}: {prop_lower.upper()} is not permitted in {node.kind}"
+        ]
+    effective, matched_variant = _resolve_node_variant(node, schema)
+    allowed = (
+        effective.allowed_props
+        if matched_variant is not None or not schema.variants
+        else schema.all_variant_allowed_props
     )
-    effective = schema.resolve_variant(variant_val)
-    prop_lower = prop_name.lower()
-    if prop_lower not in effective.allowed_props:
+    if prop_lower not in allowed:
         return [
             f"{node.path}/{prop_lower}: {prop_lower.upper()} is not permitted in {node.kind}"
         ]

@@ -105,18 +105,20 @@ def wire_rfc7986_calendar_metadata_and_refresh(pair: WirePair) -> list[str]:
     schemas = load_component_schemas()
     for node, _ in iter_component_nodes(tree.roots):
         props = _props_by_name(node)
-        for key in (
-            "uid",
-            "last-modified",
-            "url",
-            "refresh-interval",
-            "source",
-            "color",
-        ):
-            errors.extend(
-                validate_property_placement(node, key, len(props.get(key, ())), schemas)
-            )
         if node.kind == "VCALENDAR":
+            for key in (
+                "uid",
+                "last-modified",
+                "url",
+                "refresh-interval",
+                "source",
+                "color",
+            ):
+                errors.extend(
+                    validate_property_placement(
+                        node, key, len(props.get(key, ())), schemas
+                    )
+                )
             errors.extend(
                 _check_calendar_localized_text(node, props.get("name", []), "name")
             )
@@ -127,6 +129,13 @@ def wire_rfc7986_calendar_metadata_and_refresh(pair: WirePair) -> list[str]:
             )
             for refresh in props.get("refresh-interval", []):
                 errors.extend(_check_refresh_interval(node, refresh))
+        else:
+            for key in ("refresh-interval", "color"):
+                errors.extend(
+                    validate_property_placement(
+                        node, key, len(props.get(key, ())), schemas
+                    )
+                )
         if node.kind in _UID_COMPONENTS:
             for uid_prop in props.get("uid", []):
                 errors.extend(_validate_opaque_uid(uid_prop.value, f"{node.path}/uid"))

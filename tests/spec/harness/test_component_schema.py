@@ -9,6 +9,7 @@ from ..checks.component_schema import (
     all_known_standard_props,
     load_component_schemas,
     validate_component_schema,
+    validate_property_placement,
 )
 from ..compliance.test_component_schema import (
     COMPONENT_TEMPLATES,
@@ -258,3 +259,39 @@ def test_component_schema_mutation_kills_every_rule() -> None:
                 assert oracle_violations(mutated, case.ics) == [], (
                     f"{key}:allow child {bad_child}"
                 )
+
+
+def test_validate_property_placement_unknown_component_and_valarm_variants() -> None:
+    """validate_property_placement rejects standard props on X-* components and handles VALARM variants."""
+    schemas = load_component_schemas()
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:X-CUSTOM\r\n"
+        "GEO:37.386013;-122.082932\r\n"
+        "END:X-CUSTOM\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:ev-1\r\n"
+        "DTSTAMP:20260101T000000Z\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:X-CUSTOM\r\n"
+        "TRIGGER:-PT15M\r\n"
+        "DESCRIPTION:Ext alarm\r\n"
+        "END:VALARM\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:AUDIO\r\n"
+        "ACTION:DISPLAY\r\n"
+        "TRIGGER:-PT15M\r\n"
+        "DESCRIPTION:Dup action\r\n"
+        "END:VALARM\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    tree = parse_component_tree(ics)
+    x_custom = tree.roots[0].children[0]
+    ext_alarm, dup_alarm = tree.roots[0].children[1].children
+
+    assert validate_property_placement(x_custom, "geo", 1, schemas)
+    assert validate_property_placement(ext_alarm, "description", 1, schemas) == []
+    assert validate_property_placement(dup_alarm, "description", 1, schemas) == []

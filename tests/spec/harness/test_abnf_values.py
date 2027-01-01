@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 
 from ..checks.abnf_values import (
+    RFC5545_FMTTYPE_RE,
+    is_valid_base64,
     is_valid_date,
     is_valid_datetime,
     is_valid_duration,
@@ -14,6 +16,7 @@ from ..checks.abnf_values import (
     is_valid_text,
     is_valid_utc_offset,
     parse_duration_parts,
+    validate_opaque_uid,
 )
 
 
@@ -157,3 +160,27 @@ def test_date_and_datetime_calendar_bounds() -> None:
     assert is_valid_date("20250229") is False
     assert is_valid_datetime("20261231T235960Z", require_utc=True) is True
     assert is_valid_datetime("20261231T240000Z", require_utc=True) is False
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        pytest.param("SGVsbG8=", True, id="valid"),
+        pytest.param("", False, id="empty"),
+        pytest.param("not!base64", False, id="bad-chars"),
+        pytest.param("SGVsbG", False, id="bad-length"),
+    ],
+)
+def test_is_valid_base64(raw: str, expected: bool) -> None:
+    """is_valid_base64 validates non-empty RFC 4648 base64 payloads."""
+    assert is_valid_base64(raw) is expected
+
+
+def test_fmttype_and_opaque_uid_helpers() -> None:
+    """RFC5545_FMTTYPE_RE and validate_opaque_uid enforce media-type and UID rules."""
+    assert RFC5545_FMTTYPE_RE.match("application/ld+json") is not None
+    assert RFC5545_FMTTYPE_RE.match("not-a-mime") is None
+    assert validate_opaque_uid("5FC53010-1267-4F8E-BC28-1D7AE55A7C99", "p/uid") == []
+    assert validate_opaque_uid("", "p/uid")
+    assert validate_opaque_uid("user@example.com", "p/uid")
+    assert validate_opaque_uid("a" * 255, "p/uid")
