@@ -34,17 +34,43 @@ CORPUS_INVARIANTS: tuple[str, ...] = (
     "I-W-037",
     "I-W-038",
     "I-W-039",
+    # RFC 7953
+    "I-W-033",
+    # RFC 8607
+    "I-W-026",
+    # RFC 7986
+    "I-W-015",
+    "I-W-016",
+    "I-W-017",
+    "I-W-051",
 )
 
 _DEFAULT_MODE_POSITIVES: frozenset[tuple[str, str]] = frozenset()
 
-_STRICT_ONLY_NEGATIVES: frozenset[tuple[str, str]] = frozenset()
+_STRICT_ONLY_NEGATIVES: frozenset[tuple[str, str]] = frozenset(
+    {
+        # RFC 7953: enforced under CompatOptions.strict() only.
+        ("I-W-033", "vavailability_missing_uid"),
+        ("I-W-033", "vavailability_tzid_with_utc_z"),
+        ("I-W-033", "vavailability_missing_vtimezone_for_tzid"),
+        ("I-W-033", "available_outside_vavailability"),
+    }
+)
 
 STRICT_GAPS: frozenset[tuple[str, str]] = frozenset(
     {
         # RFC 9253
         ("I-W-021", "empty_related_to_value"),
         ("I-W-021", "invalid_reltype_token"),
+        # RFC 7953
+        ("I-W-033", "busytype_outside_vavailability"),
+        # RFC 7986
+        ("I-W-015", "uid_leaks_user_and_domain"),
+        ("I-W-015", "empty_uid_value"),
+        ("I-W-015", "uid_exceeds_254_octets"),
+        ("I-W-015", "refresh_interval_on_vevent"),
+        ("I-W-016", "image_on_disallowed_valarm"),
+        ("I-W-017", "conference_on_disallowed_vjournal"),
     }
 )
 

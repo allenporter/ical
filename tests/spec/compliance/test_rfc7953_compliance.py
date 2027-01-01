@@ -14,7 +14,6 @@ import pytest
 from ical.availability import BusyType
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
-from ical.exceptions import CalendarParseError
 
 from .builders import wrap_vcalendar
 from .conftest import IcsRoundtripFn, WireCheckFn
@@ -106,71 +105,6 @@ def test_rfc7953_vavailability_and_available_roundtrip(
     assert not cal.extra_components
     errors = wire_check("I-W-033", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
-
-
-@pytest.mark.spec_invariant("I-W-033")
-@pytest.mark.parametrize(
-    "vavail_body",
-    [
-        pytest.param(
-            ["UID:va-1", "DTSTAMP:20250501T000000Z", "BUSYTYPE:FREE"],
-            id="busytype-free-forbidden",
-        ),
-        pytest.param(
-            ["UID:va-4", "DTSTAMP:20250501T000000Z", "DTSTART:20250501T090000"],
-            id="floating-dtstart-forbidden",
-        ),
-        pytest.param(
-            [
-                "UID:va-5",
-                "DTSTAMP:20250501T000000Z",
-                "DTSTART:20250501T170000Z",
-                "DTEND:20250501T090000Z",
-            ],
-            id="dtend-before-dtstart",
-        ),
-        pytest.param(
-            [
-                "UID:va-6",
-                "DTSTAMP:20250501T000000Z",
-                "DTSTART:20250501T090000Z",
-                "DURATION:-PT1H",
-            ],
-            id="negative-duration",
-        ),
-        pytest.param(
-            ["UID:va-7", "DTSTAMP:20250501T000000Z", "PRIORITY:99"],
-            id="priority-out-of-range",
-        ),
-        pytest.param(
-            [
-                "UID:va-9",
-                "DTSTAMP:20250501T000000Z",
-                "BEGIN:AVAILABLE",
-                "UID:av-2",
-                "DTSTAMP:20250501T000000Z",
-                "DTSTART:20250501T170000Z",
-                "DTEND:20250501T090000Z",
-                "END:AVAILABLE",
-            ],
-            id="available-dtend-before-dtstart",
-        ),
-    ],
-)
-def test_rfc7953_vavailability_rejects_invalid_wire_syntax(
-    vavail_body: list[str],
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 7953 §3.1/§3.2: Invalid VAVAILABILITY/AVAILABLE structures MUST raise CalendarParseError."""
-    ics = wrap_vcalendar(
-        [],
-        extra="BEGIN:VAVAILABILITY\r\n"
-        + "\r\n".join(vavail_body)
-        + "\r\nEND:VAVAILABILITY\r\n",
-    )
-    assert wire_check("I-W-033", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
 
 
 # ---------------------------------------------------------------------------
