@@ -148,17 +148,45 @@ def is_valid_utc_offset(raw: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _parse_datetime_comparable(
+    raw: str, *, require_utc: bool
+) -> tuple[datetime.datetime, bool] | None:
+    pattern = RFC5545_UTC_DATETIME_RE if require_utc else RFC5545_DATETIME_RE
+    match = pattern.fullmatch(raw)
+    if match is None:
+        return None
+    year, month, day, hour, minute, second = (int(part) for part in match.groups()[:6])
+    if not (0 <= hour <= 23 and 0 <= minute <= 59 and 0 <= second <= 60):
+        return None
+    try:
+        # Clamp leap second 60 to 59 for ordering comparison only.
+        dt = datetime.datetime(year, month, day, hour, minute, min(second, 59))
+    except ValueError:
+        return None
+    return dt, raw.upper().endswith("Z")
+
+
 def is_valid_period(raw: str, *, require_utc: bool = False) -> bool:
     """Return True if `raw` matches RFC 5545 §3.3.9 `period-explicit` or `period-start`."""
     parts = raw.split("/")
     if len(parts) != 2:
         return False
     start, end_or_dur = parts
-    if not is_valid_datetime(start, require_utc=require_utc):
+    start_parsed = _parse_datetime_comparable(start, require_utc=require_utc)
+    if start_parsed is None:
         return False
     if end_or_dur.startswith(("P", "+P")):
-        return is_valid_duration(end_or_dur)
-    return is_valid_datetime(end_or_dur, require_utc=require_utc)
+        dur_parts = parse_duration_parts(end_or_dur)
+        if dur_parts is None:
+            return False
+        sign, weeks, days, hours, minutes, seconds = dur_parts
+        return sign > 0 and any((weeks, days, hours, minutes, seconds))
+    end_parsed = _parse_datetime_comparable(end_or_dur, require_utc=require_utc)
+    if end_parsed is None:
+        return False
+    start_dt, start_utc = start_parsed
+    end_dt, end_utc = end_parsed
+    return start_utc == end_utc and start_dt < end_dt
 
 
 # ---------------------------------------------------------------------------
@@ -283,7 +311,9 @@ def is_valid_recur(raw: str) -> bool:
     for part in raw.split(";"):
         if "=" not in part:
             return False
-        key, val = part.split("=", 1)
+        raw_key, raw_val = part.split("=", 1)
+        key = raw_key.upper()
+        val = raw_val if key == "UNTIL" else raw_val.upper()
         if key in seen or not _is_valid_recur_part(key, val):
             return False
         seen.add(key)

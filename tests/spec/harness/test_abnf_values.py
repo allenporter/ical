@@ -90,6 +90,21 @@ def test_is_valid_geo(raw: str, expected: bool) -> None:
         pytest.param(
             "19970101T180000Z/-PT1H", True, False, id="negative-duration-in-period"
         ),
+        pytest.param(
+            "19970101T180000Z/PT0S", True, False, id="zero-duration-in-period"
+        ),
+        pytest.param(
+            "19970102T180000Z/19970101T180000Z",
+            True,
+            False,
+            id="end-before-start-in-period",
+        ),
+        pytest.param(
+            "19970101T180000Z/19970101T190000",
+            False,
+            False,
+            id="mixed-utc-and-local-in-period",
+        ),
     ],
 )
 def test_is_valid_period(raw: str, require_utc: bool, expected: bool) -> None:
@@ -123,6 +138,7 @@ def test_is_valid_text(raw: str, expected: bool) -> None:
         pytest.param(
             "FREQ=MONTHLY;BYDAY=-1FR;UNTIL=20261231T235959Z", True, id="monthly-until"
         ),
+        pytest.param("freq=daily;interval=2", True, id="case-insensitive-rrule"),
         pytest.param("INTERVAL=2;COUNT=5", False, id="missing-freq"),
         pytest.param("FREQ=DAILY;COUNT=5;UNTIL=20261231", False, id="count-and-until"),
         pytest.param("FREQ=DAILY;FREQ=WEEKLY", False, id="duplicate-part"),
