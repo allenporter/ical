@@ -48,6 +48,14 @@ class ComponentSchema:
             | self.optional_multi
         )
 
+    @property
+    def all_variant_allowed_props(self) -> frozenset[str]:
+        """Return the union of base and all variant allowed properties."""
+        props = set(self.allowed_props)
+        for variant in self.variants.values():
+            props.update(variant.allowed_props)
+        return frozenset(props)
+
     def resolve_variant(self, variant_value: str | None) -> ComponentSchema:
         """Return a merged schema combining base rules with the matching variant."""
         if variant_value is None or variant_value.upper() not in self.variants:
@@ -139,9 +147,7 @@ def all_known_standard_props() -> frozenset[str]:
     """Return the union of all standard RFC property names declared across all schemas."""
     props: set[str] = set()
     for schema in load_component_schemas().values():
-        props.update(schema.allowed_props)
-        for variant in schema.variants.values():
-            props.update(variant.allowed_props)
+        props.update(schema.all_variant_allowed_props)
     return frozenset(props)
 
 
@@ -157,18 +163,34 @@ def validate_component_schema(
     if (
         parent_kind is not None
         and schema.allowed_parents
-        and parent_kind not in schema.allowed_parents
+        and parent_kind.upper() not in schema.allowed_parents
     ):
-        errors.append(f"{node.path}: {schema.kind} is not allowed inside {parent_kind}")
+        errors.append(
+            f"{node.path}: {schema.kind} is not allowed inside {parent_kind.upper()}"
+        )
 
     counts: dict[str, int] = {}
-    variant_val: str | None = None
+    variant_vals: list[str] = []
     for prop in node.props:
         counts[prop.name] = counts.get(prop.name, 0) + 1
         if schema.variant_prop and prop.name == schema.variant_prop:
-            variant_val = prop.value
+            variant_vals.append(prop.value)
 
-    effective = schema.resolve_variant(variant_val)
+    # Resolve a variant only when the discriminant occurs exactly once and matches
+    # a known variant, avoiding order-dependent last-wins behavior on duplicates.
+    matched_variant = (
+        variant_vals[0]
+        if len(variant_vals) == 1 and variant_vals[0].upper() in schema.variants
+        else None
+    )
+    effective = schema.resolve_variant(matched_variant)
+
+    errors.extend(
+        f"{child.path}: {child.kind} is not allowed inside {effective.kind}"
+        for child in node.children
+        if not child.kind.startswith("X-")
+        and child.kind not in effective.allowed_children
+    )
 
     for prop_name in sorted(effective.required_once):
         count = counts.get(prop_name, 0)
@@ -194,7 +216,14 @@ def validate_component_schema(
     )
 
     if known_props is not None:
-        disallowed = known_props - effective.allowed_props
+        # If no specific variant matched (missing/duplicate/extension discriminant),
+        # allow the union of all variant properties so we don't emit false positives.
+        allowed = (
+            effective.allowed_props
+            if matched_variant is not None or not schema.variants
+            else schema.all_variant_allowed_props
+        )
+        disallowed = known_props - allowed
         errors.extend(
             f"{node.path}: {prop_name.upper()} is not allowed on {effective.kind}"
             for prop_name in sorted(counts)

@@ -397,3 +397,25 @@ def test_freebusy_attendee_compat_mode_allows_group_scheduling_params() -> None:
         cal = IcsCalendarStream.calendar_from_ics(ics)
     assert cal.freebusy[0].attendees[0].common_name == "Bob"
     assert cal.freebusy[0].attendees[0].role == "REQ-PARTICIPANT"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="FreeBusy accepts duplicate CONTACT properties (RFC 5545 §3.6.4)",
+)
+def test_freebusy_rejects_duplicate_contact() -> None:
+    """VFREEBUSY must reject duplicate CONTACT properties per RFC 5545 §3.6.4."""
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Test//EN\r\n"
+        "BEGIN:VFREEBUSY\r\n"
+        "UID:fb-dup-contact\r\n"
+        "DTSTAMP:20260101T000000Z\r\n"
+        "CONTACT:Alice\r\n"
+        "CONTACT:Bob\r\n"
+        "END:VFREEBUSY\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(ics)
