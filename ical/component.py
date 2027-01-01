@@ -16,7 +16,7 @@ in the opposite direction to encode back to ICS.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 import copy
 import datetime
 from functools import cache
@@ -51,7 +51,13 @@ from .types.data_types import (
     serialize_field,
 )
 from .types.duration import Duration
-from .types.extra import ExtraComponent, encode_extra_component, parse_extra_component
+from .types.extra import (
+    ExtraComponent,
+    ExtraProperty,
+    encode_extra_component,
+    parse_extra_component,
+)
+from .types.recur import RecurrenceId
 from .types.parsing import (
     ATTR_ORDER,
     sort_properties_by_order,
@@ -61,6 +67,7 @@ from .types.period import Period, parse_period_fields
 from .types.uri import Uri
 from .util import (
     disambiguate_fall_back_end,
+    is_ambiguous_fold1,
     parse_date_and_datetime,
     parse_date_and_datetime_list,
 )
@@ -871,8 +878,111 @@ class ComponentModel(BaseModel):
         """Serialize fields using registered ICS property encoders."""
         return serialize_field(self, value, info)
 
+    def _iter_tzids(
+        self,
+        *,
+        exclude_fields: frozenset[str] = frozenset(),
+    ) -> Generator[str, None, None]:
+        """Lazily yield non-UTC TZID strings referenced by this component and its children."""
+        for field_name, field in type(self).model_fields.items():
+            if field_name in exclude_fields:
+                continue
+            value = getattr(self, field_name)
+            if value is None:
+                continue
+            values = value if isinstance(value, list) else [value]
+            if self._property_params:
+                yield from _iter_tzids_from_live_property_params(
+                    self, field.alias or field_name, len(values)
+                )
+            for item in values:
+                yield from _iter_tzids_from_value(item)
+
+    def _referenced_tzids(self) -> set[str]:
+        """Collect all non-UTC TZID strings referenced by this component and its children."""
+        return set(self._iter_tzids())
+
     model_config = ConfigDict(
         validate_assignment=True,
         populate_by_name=True,
         arbitrary_types_allowed=True,
     )
+
+
+def _tzid_from_datetime(value: datetime.datetime) -> str | None:
+    """Return the wire TZID emitted for a datetime, or None if UTC/floating/fold=1."""
+    if (
+        value.tzinfo is None
+        or isinstance(value.tzinfo, datetime.timezone)
+        or is_ambiguous_fold1(value)
+    ):
+        return None
+    return str(value.tzinfo) or None
+
+
+def _iter_tzids_from_extra_props(
+    properties: Sequence[ExtraProperty],
+) -> Generator[str, None, None]:
+    for prop in properties:
+        for param in prop.params or ():
+            if param.name.upper() == "TZID":
+                for val in param.values:
+                    if val:
+                        yield val
+
+
+def _iter_tzids_from_extra_component(
+    comp: ExtraComponent,
+) -> Generator[str, None, None]:
+    yield from _iter_tzids_from_extra_props(comp.properties)
+    for child in comp.components:
+        yield from _iter_tzids_from_extra_component(child)
+
+
+def _iter_tzids_from_value(value: Any) -> Generator[str, None, None]:
+    if isinstance(value, datetime.datetime):
+        if tzid := _tzid_from_datetime(value):
+            yield tzid
+    elif isinstance(value, Period):
+        if value.end is not None:
+            if not is_ambiguous_fold1(value.start) and not is_ambiguous_fold1(
+                value.end
+            ):
+                if tzid := _tzid_from_datetime(value.start):
+                    yield tzid
+                if tzid := _tzid_from_datetime(value.end):
+                    yield tzid
+        elif tzid := _tzid_from_datetime(value.start):
+            yield tzid
+    elif isinstance(value, RecurrenceId):
+        if (
+            value.tzinfo is not None
+            and "T" in value
+            and not value.endswith("Z")
+            and not isinstance(value.tzinfo, datetime.timezone)
+            and (tzid := str(value.tzinfo))
+        ):
+            yield tzid
+    elif isinstance(value, ExtraProperty):
+        yield from _iter_tzids_from_extra_props((value,))
+    elif isinstance(value, ExtraComponent):
+        yield from _iter_tzids_from_extra_component(value)
+    elif isinstance(value, ComponentModel):
+        yield from value._iter_tzids()
+
+
+def _iter_tzids_from_live_property_params(
+    component: ComponentModel,
+    key: str,
+    count: int,
+) -> Generator[str, None, None]:
+    if not (key_params := component._property_params.get(key)):
+        return
+    for idx in range(min(count, len(key_params))):
+        if not (item_params := key_params[idx]):
+            continue
+        for param in item_params:
+            if param.name.upper() == "TZID":
+                for val in param.values:
+                    if val:
+                        yield val

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
 import datetime
 from functools import cache
 import itertools
@@ -279,6 +280,30 @@ class Calendar(ComponentModel):
             freebusy=self.freebusy,
             tzinfo=tzinfo,
         )
+
+    def _iter_tzids(
+        self,
+        *,
+        exclude_fields: frozenset[str] = frozenset({"timezones"}),
+    ) -> Generator[str, None, None]:
+        """Lazily yield non-UTC TZID strings referenced across this calendar."""
+        if self.x_wr_timezone:
+            yield self.x_wr_timezone
+        yield from super()._iter_tzids(exclude_fields=exclude_fields)
+
+    def referenced_tzids(self) -> frozenset[str]:
+        """Return all non-UTC TZID strings referenced by this calendar.
+
+        Includes TZIDs from timezone-aware datetimes (`ZoneInfo` and
+        `IcsTimezoneInfo`), `x_wr_timezone`, and `TZID` parameters on `extras`,
+        `extra_components`, and nested subcomponents (`VALARM`, `VLOCATION`,
+        `VRESOURCE`, `PARTICIPANT`, `VAVAILABILITY`/`AVAILABLE`, and
+        `VFREEBUSY`). Excludes `datetime.UTC`, fixed-offset `datetime.timezone`,
+        floating/naive datetimes, `date` values, ambiguous `fold=1` datetimes
+        serialized as UTC, and unreferenced `VTIMEZONE` definitions in
+        `timezones`.
+        """
+        return frozenset(self._iter_tzids())
 
     @field_validator("refresh_interval", mode="after")
     @classmethod
