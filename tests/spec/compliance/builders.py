@@ -145,12 +145,16 @@ def wire_positive_params(*inv_ids: str) -> list[Any]:
 def wire_negative_params(
     *inv_ids: str,
     skip: frozenset[tuple[str, str]] = frozenset(),
+    only: frozenset[tuple[str, str]] | None = None,
 ) -> list[Any]:
     """Build `(inv_id, ics)` pytest params from single-sided `negative_examples`.
 
     Excludes round-trip-loss fixtures (`ics_before is not None`), which test diff
     detection in the oracle rather than `calendar_from_ics` input rejection.
     """
+    if only is not None:
+        overlap = skip & only
+        assert not overlap, f"Entries in both skip and only: {sorted(overlap)}"
     params: list[Any] = []
     seen: set[tuple[str, str]] = set()
     for inv_id in inv_ids:
@@ -161,11 +165,11 @@ def wire_negative_params(
                 continue
             key = (inv_id, ex.name)
             seen.add(key)
-            if key in skip:
+            if key in skip or (only is not None and key not in only):
                 continue
             assert ex.ics_after is not None, f"{inv_id}/{ex.name} missing ics_after"
             params.append(pytest.param(inv_id, ex.ics_after, id=f"{inv_id}-{ex.name}"))
-    unknown = skip - seen
-    assert not unknown, f"Unknown skip negative entries: {sorted(unknown)}"
+    unknown = (skip | (only or frozenset())) - seen
+    assert not unknown, f"Unknown skip/only negative entries: {sorted(unknown)}"
     assert params, f"No negative examples found for {inv_ids}"
     return params
