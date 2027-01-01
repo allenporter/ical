@@ -4,8 +4,8 @@ Runs opted-in `WIRE` invariant JSON examples directly against `ical` so each
 fixture serves as a single source of truth for both the clean-room oracle and
 live parser/serializer compliance:
 - Positive examples round-trip under `CompatOptions.strict()` and pass `wire_check`.
-- Single-sided negative examples are rejected in default mode and flagged by
-  `wire_check`.
+- Single-sided negative examples are rejected in default mode (or under
+  `CompatOptions.strict()` for `_STRICT_ONLY_NEGATIVES`) and flagged by `wire_check`.
 """
 
 from __future__ import annotations
@@ -26,6 +26,26 @@ _CORPUS_INVARIANTS: tuple[str, ...] = (
     "I-W-037",
     "I-W-038",
     "I-W-039",
+    # RFC 7953
+    "I-W-033",
+    # RFC 8607
+    "I-W-026",
+    # RFC 7986
+    "I-W-015",
+    "I-W-016",
+    "I-W-017",
+    "I-W-051",
+)
+
+# Negative fixtures enforced under CompatOptions.strict() only (default mode is lenient).
+_STRICT_ONLY_NEGATIVES: frozenset[tuple[str, str]] = frozenset(
+    {
+        # RFC 7953
+        ("I-W-033", "vavailability_missing_uid"),
+        ("I-W-033", "vavailability_tzid_with_utc_z"),
+        ("I-W-033", "vavailability_missing_vtimezone_for_tzid"),
+        ("I-W-033", "available_outside_vavailability"),
+    }
 )
 
 # Pre-existing strict-parser gaps surfaced when promoting JSON canaries to live
@@ -35,6 +55,15 @@ _STRICT_GAPS: frozenset[tuple[str, str]] = frozenset(
         # RFC 9253
         ("I-W-021", "empty_related_to_value"),
         ("I-W-021", "invalid_reltype_token"),
+        # RFC 7953
+        ("I-W-033", "busytype_outside_vavailability"),
+        # RFC 7986
+        ("I-W-015", "uid_leaks_user_and_domain"),
+        ("I-W-015", "empty_uid_value"),
+        ("I-W-015", "uid_exceeds_254_octets"),
+        ("I-W-015", "refresh_interval_on_vevent"),
+        ("I-W-016", "image_on_disallowed_valarm"),
+        ("I-W-017", "conference_on_disallowed_vjournal"),
     }
 )
 
@@ -60,14 +89,37 @@ def test_invariant_corpus_positive_examples_roundtrip(
 @pytest.mark.spec_invariant(*_CORPUS_INVARIANTS)
 @pytest.mark.parametrize(
     ("inv_id", "bad_ics"),
-    wire_negative_params(*_CORPUS_INVARIANTS, skip=_STRICT_GAPS),
+    wire_negative_params(
+        *_CORPUS_INVARIANTS,
+        skip=_STRICT_GAPS | _STRICT_ONLY_NEGATIVES,
+    ),
 )
 def test_invariant_corpus_negative_examples_rejected(
     inv_id: str,
     bad_ics: str,
     wire_check: WireCheckFn,
 ) -> None:
-    """Every opted-in single-sided negative invariant fixture is rejected by ical."""
+    """Every opted-in single-sided negative invariant fixture is rejected in default mode."""
     assert wire_check(inv_id, ics_after=bad_ics)
     with pytest.raises(CalendarParseError):
+        IcsCalendarStream.calendar_from_ics(bad_ics)
+
+
+@pytest.mark.spec_invariant("I-W-033")
+@pytest.mark.parametrize(
+    ("inv_id", "bad_ics"),
+    wire_negative_params(
+        *_CORPUS_INVARIANTS,
+        skip=_STRICT_GAPS,
+        only=_STRICT_ONLY_NEGATIVES,
+    ),
+)
+def test_invariant_corpus_strict_only_negative_examples_rejected(
+    inv_id: str,
+    bad_ics: str,
+    wire_check: WireCheckFn,
+) -> None:
+    """Every strict-only negative invariant fixture is rejected under CompatOptions.strict()."""
+    assert wire_check(inv_id, ics_after=bad_ics)
+    with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(bad_ics)
