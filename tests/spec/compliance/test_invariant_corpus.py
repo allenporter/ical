@@ -50,6 +50,13 @@ _CORPUS_INVARIANTS: tuple[str, ...] = (
     "I-W-030",
     "I-W-031",
     "I-W-032",
+    # RFC 5545 properties
+    "I-W-018",
+    "I-W-019",
+    "I-W-020",
+    "I-W-046",
+    "I-W-047",
+    "I-W-048",
 )
 
 # Positive fixtures that exercise default-mode extension preservation rejected by
@@ -104,6 +111,23 @@ _STRICT_GAPS: frozenset[tuple[str, str]] = frozenset(
         ("I-W-032", "snooze_dangling_target_uid"),
         ("I-W-032", "snooze_self_referential_uid"),
         ("I-W-032", "snooze_original_missing_acknowledged"),
+        # RFC 5545 properties
+        ("I-W-018", "binary_missing_encoding_base64"),
+        ("I-W-018", "cal_address_missing_uri_scheme"),
+        ("I-W-018", "multivalue_categories_multiple_language_variants"),
+        ("I-W-018", "binary_invalid_encoding_value"),
+        ("I-W-018", "base64_missing_value_binary"),
+        ("I-W-018", "binary_bad_base64_length"),
+        ("I-W-018", "uri_param_invalid_uri"),
+        ("I-W-018", "external_attach_invalid_uri"),
+        ("I-W-019", "organizer_inside_vtimezone"),
+        ("I-W-019", "vfreebusy_multiple_contact"),
+        ("I-W-019", "attendee_inside_vtimezone"),
+        ("I-W-019", "attendee_invalid_cal_address"),
+        ("I-W-019", "organizer_invalid_cal_address"),
+        ("I-W-020", "request_status_in_valarm"),
+        ("I-W-046", "geo_disallowed_in_vjournal"),
+        ("I-W-048", "unquoted_uri_param_with_colon"),
     }
 )
 
