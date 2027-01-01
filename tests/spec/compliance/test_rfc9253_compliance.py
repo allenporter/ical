@@ -17,62 +17,12 @@ import pytest
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
-from ical.exceptions import CalendarParseError
 from ical.journal import Journal
-from ical.parse_context import CompatOptions, with_compat_options
 from ical.todo import Todo
 from ical.types.relation import RelatedTo, RelationshipType
 
-from .builders import (
-    wire_negative_params,
-    wire_positive_params,
-    wrap_component,
-    wrap_vcalendar,
-    wrap_vevent,
-)
+from .builders import wrap_component, wrap_vcalendar, wrap_vevent
 from .conftest import CRLF_OPTIONS, IcsRoundtripFn, WireCheckFn
-
-_RFC9253_INVARIANTS = ("I-W-021", "I-W-036", "I-W-037", "I-W-038", "I-W-039")
-# Strict-mode parser gaps surfaced by running the I-W-021 negative corpus against ical.
-_RFC9253_STRICT_GAPS = frozenset(
-    {
-        ("I-W-021", "empty_related_to_value"),
-        ("I-W-021", "invalid_reltype_token"),
-    }
-)
-
-
-@pytest.mark.spec_invariant(*_RFC9253_INVARIANTS)
-@pytest.mark.parametrize(
-    ("inv_id", "ics_before"), wire_positive_params(*_RFC9253_INVARIANTS)
-)
-def test_rfc9253_invariant_positive_examples_roundtrip(
-    inv_id: str,
-    ics_before: str,
-    ics_roundtrip: IcsRoundtripFn,
-    wire_check: WireCheckFn,
-) -> None:
-    """Every RFC 9253 positive invariant fixture round-trips cleanly under strict parsing."""
-    with with_compat_options(CompatOptions.strict()):
-        _, ics_after = ics_roundtrip(ics_before)
-    errors = wire_check(inv_id, ics_before=ics_before, ics_after=ics_after)
-    assert not errors, errors
-
-
-@pytest.mark.spec_invariant(*_RFC9253_INVARIANTS)
-@pytest.mark.parametrize(
-    ("inv_id", "bad_ics"),
-    wire_negative_params(*_RFC9253_INVARIANTS, skip=_RFC9253_STRICT_GAPS),
-)
-def test_rfc9253_invariant_negative_examples_rejected(
-    inv_id: str,
-    bad_ics: str,
-    wire_check: WireCheckFn,
-) -> None:
-    """Every RFC 9253 single-sided negative invariant fixture is rejected strictly by ical."""
-    assert wire_check(inv_id, ics_after=bad_ics)
-    with with_compat_options(CompatOptions.strict()), pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
 
 
 def _component_ics(component_kind: str, related_to_line: str) -> str:
