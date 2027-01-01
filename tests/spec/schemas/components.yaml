@@ -1,0 +1,315 @@
+---
+# Declarative RFC structural component schemas (Layer 3a).
+#
+# Each component block mirrors its base RFC section 1-to-1; extension RFC
+# additions are layered explicitly under `extensions` so every property and
+# nesting rule can be audited directly against the spec text.
+
+components:
+  VCALENDAR:
+    rfc: "RFC 5545 §3.4 / §3.6"
+    children: [VEVENT, VTODO, VJOURNAL, VFREEBUSY, VTIMEZONE]
+    required_once: [prodid, version]
+    optional_once: [calscale, method]
+    extensions:
+      RFC 7953:
+        children: [VAVAILABILITY]
+      RFC 7986:
+        optional_once:
+          - uid
+          - last-modified
+          - url
+          - refresh-interval
+          - source
+          - color
+        optional_multi: [name, description, categories, image]
+
+  VEVENT:
+    rfc: "RFC 5545 §3.6.1"
+    parents: [VCALENDAR]
+    children: [VALARM]
+    required_once: [uid, dtstamp]
+    optional_once:
+      - class
+      - created
+      - description
+      - dtstart
+      - dtend
+      - duration
+      - geo
+      - last-modified
+      - location
+      - organizer
+      - priority
+      - recurrence-id
+      - sequence
+      - status
+      - summary
+      - transp
+      - url
+    optional_multi:
+      - attach
+      - attendee
+      - categories
+      - comment
+      - contact
+      - exdate
+      - request-status
+      - related-to
+      - resources
+      - rdate
+      - rrule
+    mutually_exclusive:
+      - [dtend, duration]
+    extensions:
+      RFC 7986:
+        optional_once: [color]
+        optional_multi: [conference, image]
+      RFC 9073:
+        children: [VLOCATION, VRESOURCE, PARTICIPANT]
+        optional_multi: [styled-description, structured-data]
+      RFC 9253:
+        optional_multi: [concept, link, refid]
+
+  VTODO:
+    rfc: "RFC 5545 §3.6.2"
+    parents: [VCALENDAR]
+    children: [VALARM]
+    required_once: [uid, dtstamp]
+    optional_once:
+      - class
+      - completed
+      - created
+      - description
+      - dtstart
+      - due
+      - duration
+      - geo
+      - last-modified
+      - location
+      - organizer
+      - percent-complete
+      - priority
+      - recurrence-id
+      - sequence
+      - status
+      - summary
+      - url
+    optional_multi:
+      - attach
+      - attendee
+      - categories
+      - comment
+      - contact
+      - exdate
+      - request-status
+      - related-to
+      - resources
+      - rdate
+      - rrule
+    mutually_exclusive:
+      - [due, duration]
+    requires:
+      - [duration, dtstart]
+    extensions:
+      RFC 7986:
+        optional_once: [color]
+        optional_multi: [conference, image]
+      RFC 9073:
+        children: [VLOCATION, VRESOURCE, PARTICIPANT]
+        optional_multi: [styled-description, structured-data]
+      RFC 9253:
+        optional_multi: [concept, link, refid]
+
+  VJOURNAL:
+    rfc: "RFC 5545 §3.6.3"
+    parents: [VCALENDAR]
+    required_once: [uid, dtstamp]
+    optional_once:
+      - class
+      - created
+      - dtstart
+      - last-modified
+      - organizer
+      - recurrence-id
+      - sequence
+      - status
+      - summary
+      - url
+    optional_multi:
+      - attach
+      - attendee
+      - categories
+      - comment
+      - contact
+      - description
+      - exdate
+      - related-to
+      - rdate
+      - rrule
+      - request-status
+    extensions:
+      RFC 7986:
+        optional_once: [color]
+        optional_multi: [image]
+      RFC 9073:
+        children: [VLOCATION, VRESOURCE, PARTICIPANT]
+        optional_multi: [styled-description, structured-data]
+      RFC 9253:
+        optional_multi: [concept, link, refid]
+
+  VFREEBUSY:
+    rfc: "RFC 5545 §3.6.4"
+    parents: [VCALENDAR]
+    required_once: [uid, dtstamp]
+    optional_once: [contact, dtstart, dtend, organizer, url]
+    optional_multi: [attendee, comment, freebusy, request-status]
+    extensions:
+      RFC 9073:
+        children: [VLOCATION, VRESOURCE, PARTICIPANT]
+        optional_multi: [styled-description, structured-data]
+      RFC 9253:
+        optional_multi: [concept, link, refid]
+
+  VTIMEZONE:
+    rfc: "RFC 5545 §3.6.5"
+    parents: [VCALENDAR]
+    children: [STANDARD, DAYLIGHT]
+    required_once: [tzid]
+    optional_once: [last-modified, tzurl]
+
+  STANDARD:
+    rfc: "RFC 5545 §3.6.5"
+    parents: [VTIMEZONE]
+    required_once: [dtstart, tzoffsetfrom, tzoffsetto]
+    optional_multi: [comment, rdate, rrule, tzname]
+
+  DAYLIGHT:
+    rfc: "RFC 5545 §3.6.5"
+    parents: [VTIMEZONE]
+    required_once: [dtstart, tzoffsetfrom, tzoffsetto]
+    optional_multi: [comment, rdate, rrule, tzname]
+
+  VALARM:
+    rfc: "RFC 5545 §3.6.6"
+    parents: [VEVENT, VTODO]
+    required_once: [action, trigger]
+    optional_once: [duration, repeat]
+    co_required:
+      - [repeat, duration]
+    variant_prop: action
+    variants:
+      AUDIO:
+        rfc: "RFC 5545 §3.6.6 (audioprop)"
+        optional_once: [attach]
+      DISPLAY:
+        rfc: "RFC 5545 §3.6.6 (dispprop)"
+        required_once: [description]
+      EMAIL:
+        rfc: "RFC 5545 §3.6.6 (emailprop)"
+        required_once: [description, summary]
+        required_multi: [attendee]
+        optional_multi: [attach]
+    extensions:
+      RFC 9073:
+        children: [VLOCATION]
+        optional_multi: [styled-description, structured-data]
+      RFC 9074:
+        optional_once: [uid, acknowledged, proximity]
+        optional_multi: [related-to]
+
+  VAVAILABILITY:
+    rfc: "RFC 7953 §3.1"
+    parents: [VCALENDAR]
+    children: [AVAILABLE]
+    required_once: [uid, dtstamp]
+    optional_once:
+      - busytype
+      - class
+      - created
+      - description
+      - dtstart
+      - dtend
+      - duration
+      - last-modified
+      - location
+      - organizer
+      - priority
+      - sequence
+      - summary
+      - url
+    optional_multi: [categories, comment, contact]
+    mutually_exclusive:
+      - [dtend, duration]
+    requires:
+      - [duration, dtstart]
+
+  AVAILABLE:
+    rfc: "RFC 7953 §3.2"
+    parents: [VAVAILABILITY]
+    required_once: [uid, dtstamp, dtstart]
+    optional_once:
+      - created
+      - description
+      - dtend
+      - duration
+      - last-modified
+      - location
+      - recurrence-id
+      - sequence
+      - summary
+    optional_multi: [categories, comment, contact, exdate, rdate, rrule]
+    mutually_exclusive:
+      - [dtend, duration]
+
+  VLOCATION:
+    rfc: "RFC 9073 §7.2"
+    parents: [VEVENT, VTODO, VJOURNAL, VFREEBUSY, VALARM, PARTICIPANT]
+    required_once: [uid]
+    optional_once: [description, geo, name, location-type, url]
+    optional_multi: [structured-data]
+    extensions:
+      RFC 9253:
+        optional_multi: [concept, link, refid]
+
+  VRESOURCE:
+    rfc: "RFC 9073 §7.3"
+    parents: [VEVENT, VTODO, VJOURNAL, VFREEBUSY, PARTICIPANT]
+    required_once: [uid]
+    optional_once: [description, geo, name, resource-type]
+    optional_multi: [structured-data]
+    extensions:
+      RFC 9253:
+        optional_multi: [concept, link, refid]
+
+  PARTICIPANT:
+    rfc: "RFC 9073 §7.1"
+    parents: [VEVENT, VTODO, VJOURNAL, VFREEBUSY]
+    children: [VLOCATION, VRESOURCE]
+    required_once: [uid, participant-type]
+    optional_once:
+      - calendar-address
+      - created
+      - description
+      - dtstamp
+      - geo
+      - last-modified
+      - priority
+      - sequence
+      - status
+      - summary
+      - url
+    optional_multi:
+      - attach
+      - categories
+      - comment
+      - contact
+      - location
+      - request-status
+      - related-to
+      - resources
+      - styled-description
+      - structured-data
+    extensions:
+      RFC 9253:
+        optional_multi: [concept, link, refid]
