@@ -4181,6 +4181,57 @@ def test_first_instance_this_and_future_shift_realigns_until_and_exdate(
     ]
 
 
+@pytest.mark.parametrize(
+    ("rrule", "expected_rrule", "expected_days"),
+    [
+        pytest.param(
+            "FREQ=DAILY;UNTIL=20250509T130000Z",
+            "FREQ=DAILY;UNTIL=20250509T150000Z",
+            [6, 8, 9],
+            id="unchanged",
+        ),
+        pytest.param(
+            "FREQ=DAILY;UNTIL=20250508T150000Z",
+            "FREQ=DAILY;UNTIL=20250508T150000Z",
+            [6, 7, 8],
+            id="changed",
+        ),
+    ],
+)
+def test_this_and_future_shift_with_rrule(
+    calendar: Calendar,
+    store: EventStore,
+    rrule: str,
+    expected_rrule: str,
+    expected_days: list[int],
+) -> None:
+    """Resending the same RRULE shifts UNTIL and EXDATE, a changed one is used as given."""
+    store.add(
+        Event(
+            uid="resent-rrule",
+            dtstart=datetime.datetime(2025, 5, 5, 9, 0, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule("FREQ=DAILY;UNTIL=20250509T130000Z"),
+            exdate=[datetime.datetime(2025, 5, 7, 9, 0, tzinfo=NY_TZ)],
+        )
+    )
+
+    store.edit(
+        "resent-rrule",
+        Event(
+            dtstart=datetime.datetime(2025, 5, 6, 11, 0, tzinfo=NY_TZ),
+            rrule=Recur.from_rrule(rrule),
+        ),
+        recurrence_id="20250506T090000",
+        recurrence_range=Range.THIS_AND_FUTURE,
+    )
+
+    forked = next(e for e in calendar.events if e.uid != "resent-rrule")
+    assert forked.rrule == Recur.from_rrule(expected_rrule)
+    assert [e.dtstart for e in calendar.timeline if e.uid == forked.uid] == [
+        datetime.datetime(2025, 5, day, 11, 0, tzinfo=NY_TZ) for day in expected_days
+    ]
+
+
 def test_this_and_future_timezone_change_same_wall_clock_realigns_until(
     calendar: Calendar,
     store: EventStore,

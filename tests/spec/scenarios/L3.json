@@ -1876,6 +1876,173 @@
     ]
   },
   {
+    "rule_id": "R-L3-010",
+    "name": "edit_first_instance_day_shift_with_unchanged_rrule",
+    "description": "Moving a daily series from May 5-9 to May 7-11 with THIS_AND_FUTURE range and resending the unchanged rrule in the patch gives the same result as omitting rrule: the EXDATE moves from May 8 to May 10, so the fourth instance stays excluded.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-first-rrule-1",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-05T09:00:00",
+        "dtend": "2025-05-05T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "exdate": [
+          "2025-05-08T09:00:00"
+        ],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "taf-first-rrule-1",
+      "recurrence_id": "20250505T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "dtstart": "2025-05-07T09:00:00",
+        "rrule": "FREQ=DAILY;COUNT=5"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-first-rrule-1",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-07T09:00:00",
+        "dtend": "2025-05-07T09:30:00",
+        "rrule": "FREQ=DAILY;COUNT=5",
+        "exdate": [
+          "2025-05-10T09:00:00"
+        ],
+        "sequence": 1
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "taf-first-rrule-1",
+        "recurrence_id": "20250507T090000",
+        "dtstart": "2025-05-07T09:00:00",
+        "dtend": "2025-05-07T09:30:00",
+        "summary": "Standup"
+      },
+      {
+        "uid": "taf-first-rrule-1",
+        "recurrence_id": "20250508T090000",
+        "dtstart": "2025-05-08T09:00:00",
+        "dtend": "2025-05-08T09:30:00",
+        "summary": "Standup"
+      },
+      {
+        "uid": "taf-first-rrule-1",
+        "recurrence_id": "20250509T090000",
+        "dtstart": "2025-05-09T09:00:00",
+        "dtend": "2025-05-09T09:30:00",
+        "summary": "Standup"
+      },
+      {
+        "uid": "taf-first-rrule-1",
+        "recurrence_id": "20250511T090000",
+        "dtstart": "2025-05-11T09:00:00",
+        "dtend": "2025-05-11T09:30:00",
+        "summary": "Standup"
+      }
+    ]
+  },
+  {
+    "rule_id": "R-L3-010",
+    "name": "edit_this_and_future_start_and_timezone_shift_with_unchanged_rrule",
+    "description": "Splitting a COUNT=4 daily series at May 2 with THIS_AND_FUTURE, moving dtstart from 09:00 in New York to 11:00 in Berlin and resending the unchanged rrule='FREQ=DAILY;COUNT=4' in the patch gives the same result as omitting rrule: the future EXDATE moves to 11:00 in Berlin (keeping May 3 excluded) and the new segment gets the remaining COUNT=3.",
+    "initial_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-shift-rrule-1",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-01T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-01T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;COUNT=4",
+        "exdate": [
+          "2025-05-03T09:00:00-04:00[America/New_York]"
+        ],
+        "sequence": 0
+      }
+    ],
+    "operation": {
+      "op": "edit",
+      "uid": "taf-shift-rrule-1",
+      "new_uid": "taf-shift-rrule-2",
+      "recurrence_id": "TZID=America/New_York:20250502T090000",
+      "range": "THIS_AND_FUTURE",
+      "patch": {
+        "dtstart": "2025-05-02T11:00:00+02:00[Europe/Berlin]",
+        "rrule": "FREQ=DAILY;COUNT=4"
+      }
+    },
+    "expected_components": [
+      {
+        "type": "VEVENT",
+        "uid": "taf-shift-rrule-2",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-02T11:00:00+02:00[Europe/Berlin]",
+        "dtend": "2025-05-02T11:30:00+02:00[Europe/Berlin]",
+        "rrule": "FREQ=DAILY;COUNT=3",
+        "exdate": [
+          "2025-05-03T11:00:00+02:00[Europe/Berlin]"
+        ],
+        "sequence": 0,
+        "related_to": [
+          {
+            "uid": "taf-shift-rrule-1",
+            "reltype": "FIRST"
+          }
+        ]
+      },
+      {
+        "type": "VEVENT",
+        "uid": "taf-shift-rrule-1",
+        "recurrence_id": null,
+        "summary": "Standup",
+        "dtstart": "2025-05-01T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-01T09:30:00-04:00[America/New_York]",
+        "rrule": "FREQ=DAILY;UNTIL=20250502T125959Z",
+        "exdate": [],
+        "sequence": 1,
+        "related_to": [
+          {
+            "uid": "taf-shift-rrule-2",
+            "reltype": "NEXT"
+          }
+        ]
+      }
+    ],
+    "expected_timeline": [
+      {
+        "uid": "taf-shift-rrule-1",
+        "recurrence_id": "20250501T090000",
+        "dtstart": "2025-05-01T09:00:00-04:00[America/New_York]",
+        "dtend": "2025-05-01T09:30:00-04:00[America/New_York]",
+        "summary": "Standup"
+      },
+      {
+        "uid": "taf-shift-rrule-2",
+        "recurrence_id": "20250502T110000",
+        "dtstart": "2025-05-02T11:00:00+02:00[Europe/Berlin]",
+        "dtend": "2025-05-02T11:30:00+02:00[Europe/Berlin]",
+        "summary": "Standup"
+      },
+      {
+        "uid": "taf-shift-rrule-2",
+        "recurrence_id": "20250504T110000",
+        "dtstart": "2025-05-04T11:00:00+02:00[Europe/Berlin]",
+        "dtend": "2025-05-04T11:30:00+02:00[Europe/Berlin]",
+        "summary": "Standup"
+      }
+    ]
+  },
+  {
     "rule_id": "R-L3-011",
     "name": "this_and_future_does_not_impact_separate_single_override",
     "description": "A separate single-instance override after the THISANDFUTURE boundary is not modified or shifted by the RANGE=THISANDFUTURE component.",
