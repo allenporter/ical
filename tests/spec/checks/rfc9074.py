@@ -21,30 +21,15 @@ from .abnf_values import (
     RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
     RFC5545_UTC_DATETIME_RE as _UTC_DATETIME_RE,
 )
+from .component_schema import (
+    all_known_standard_props,
+    load_component_schemas,
+    validate_component_schema,
+)
 from .wire import (
     WirePair,
     props_by_name as _props_by_name,
     single_param_value as _single_param_value,
-)
-
-_AUDIO_FORBIDDEN_PROPS = ("description", "summary", "attendee")
-_DISPLAY_FORBIDDEN_PROPS = ("summary", "attendee", "attach")
-
-_KNOWN_VALARM_PROPS = frozenset(
-    {
-        "action",
-        "trigger",
-        "duration",
-        "repeat",
-        "description",
-        "summary",
-        "attendee",
-        "attach",
-        "uid",
-        "related-to",
-        "acknowledged",
-        "proximity",
-    }
 )
 
 
@@ -78,13 +63,14 @@ def _collect_valarm_subcomponents(
 
 def _collect_valarm_extension_props(ics: str) -> Counter[tuple[str, str, str]]:
     """Collect `(valarm_path, prop_name, value)` for extension properties on VALARM."""
+    known_valarm_props = load_component_schemas()["VALARM"].all_variant_allowed_props
     counts: Counter[tuple[str, str, str]] = Counter()
     tree = parse_component_tree(ics)
     for node, _ in iter_component_nodes(tree.roots):
         if node.kind != "VALARM":
             continue
         for prop in node.props:
-            if prop.name not in _KNOWN_VALARM_PROPS:
+            if prop.name not in known_valarm_props:
                 counts[(node.path, prop.name, prop.value)] += 1
     return counts
 
@@ -93,68 +79,19 @@ def wire_rfc9074_valarm_extensible_syntax(pair: WirePair) -> list[str]:
     """I-W-027: RFC 9074 §3 extensible VALARM syntax, action props, and nested subcomponents."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
-    for node, _ in iter_component_nodes(tree.roots):
+    valarm_schema = load_component_schemas()["VALARM"]
+    known_props = all_known_standard_props()
+    for node, parent in iter_component_nodes(tree.roots):
         if node.kind != "VALARM":
             continue
-        props = _props_by_name(node)
-
-        actions = props.get("action", [])
-        if len(actions) != 1:
-            errors.append(
-                f"{node.path}: ACTION is required and must occur once, got {len(actions)}"
+        errors.extend(
+            validate_component_schema(
+                node,
+                valarm_schema,
+                parent_kind=parent.kind if parent is not None else None,
+                known_props=known_props,
             )
-        triggers = props.get("trigger", [])
-        if len(triggers) != 1:
-            errors.append(
-                f"{node.path}: TRIGGER is required and must occur once, got {len(triggers)}"
-            )
-
-        durations = props.get("duration", [])
-        repeats = props.get("repeat", [])
-        if len(durations) > 1:
-            errors.append(f"{node.path}: DURATION must not occur more than once")
-        if len(repeats) > 1:
-            errors.append(f"{node.path}: REPEAT must not occur more than once")
-        if bool(durations) != bool(repeats):
-            errors.append(
-                f"{node.path}: DURATION and REPEAT must both occur or both be omitted"
-            )
-
-        if len(actions) == 1:
-            action_val = actions[0].value.upper()
-            if action_val == "AUDIO":
-                if len(props.get("attach", [])) > 1:
-                    errors.append(
-                        f"{node.path}: AUDIO VALARM ATTACH must not occur more than once"
-                    )
-                errors.extend(
-                    f"{node.path}: {prop_name.upper()} is not allowed on AUDIO VALARM"
-                    for prop_name in _AUDIO_FORBIDDEN_PROPS
-                    if props.get(prop_name)
-                )
-            elif action_val == "DISPLAY":
-                if len(props.get("description", [])) != 1:
-                    errors.append(
-                        f"{node.path}: DISPLAY VALARM requires exactly one DESCRIPTION"
-                    )
-                errors.extend(
-                    f"{node.path}: {prop_name.upper()} is not allowed on DISPLAY VALARM"
-                    for prop_name in _DISPLAY_FORBIDDEN_PROPS
-                    if props.get(prop_name)
-                )
-            elif action_val == "EMAIL":
-                if len(props.get("description", [])) != 1:
-                    errors.append(
-                        f"{node.path}: EMAIL VALARM requires exactly one DESCRIPTION"
-                    )
-                if len(props.get("summary", [])) != 1:
-                    errors.append(
-                        f"{node.path}: EMAIL VALARM requires exactly one SUMMARY"
-                    )
-                if not props.get("attendee"):
-                    errors.append(
-                        f"{node.path}: EMAIL VALARM requires at least one ATTENDEE"
-                    )
+        )
 
     if pair.ics_before is not None:
         before_subs = _collect_valarm_subcomponents(pair.ics_before)

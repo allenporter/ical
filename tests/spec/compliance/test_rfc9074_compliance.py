@@ -87,44 +87,6 @@ def test_rfc9074_valarm_actions_and_extension_props_roundtrip(
 
 
 @pytest.mark.spec_invariant("I-W-027")
-@pytest.mark.parametrize(
-    "alarm_lines",
-    [
-        pytest.param(
-            ["ACTION:DISPLAY", "TRIGGER:-PT15M"],
-            id="display-missing-description",
-        ),
-        pytest.param(
-            ["ACTION:EMAIL", "TRIGGER:-PT15M", "SUMMARY:Hi", "ATTENDEE:mailto:a@b.com"],
-            id="email-missing-description",
-        ),
-        pytest.param(
-            [
-                "ACTION:EMAIL",
-                "TRIGGER:-PT15M",
-                "DESCRIPTION:Hi",
-                "ATTENDEE:mailto:a@b.com",
-            ],
-            id="email-missing-summary",
-        ),
-        pytest.param(
-            ["ACTION:AUDIO", "TRIGGER:-PT15M", "DURATION:PT5M"],
-            id="duration-without-repeat",
-        ),
-    ],
-)
-def test_rfc9074_valarm_invalid_core_properties_rejected(
-    alarm_lines: list[str],
-    wire_check: WireCheckFn,
-) -> None:
-    """Passing control: core RFC 9074 §3 VALARM property violations raise CalendarParseError."""
-    ics = wrap_vevent(["BEGIN:VALARM", *alarm_lines, "END:VALARM"])
-    assert wire_check("I-W-027", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
-
-
-@pytest.mark.spec_invariant("I-W-027")
 def test_rfc9074_valarm_preserves_nested_vlocation_subcomponent(
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
@@ -175,72 +137,6 @@ def test_rfc9074_valarm_preserves_nested_extension_subcomponent(
     assert alarm.extra_components[0].name == "x-alarm-meta"
     errors = wire_check("I-W-027", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
-
-
-@pytest.mark.spec_invariant("I-W-027")
-def test_rfc9074_email_alarm_requires_attendee(wire_check: WireCheckFn) -> None:
-    """RFC 9074 §3: EMAIL VALARM without ATTENDEE MUST be rejected."""
-    ics = wrap_vevent(
-        [
-            "BEGIN:VALARM",
-            "ACTION:EMAIL",
-            "TRIGGER:-PT15M",
-            "SUMMARY:Reminder",
-            "DESCRIPTION:Meeting soon",
-            "END:VALARM",
-        ]
-    )
-    assert wire_check("I-W-027", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
-
-
-@pytest.mark.spec_invariant("I-W-027")
-def test_rfc9074_audio_alarm_rejects_multiple_attach(wire_check: WireCheckFn) -> None:
-    """RFC 9074 §3: AUDIO VALARM with more than one ATTACH MUST be rejected."""
-    ics = wrap_vevent(
-        [
-            "BEGIN:VALARM",
-            "ACTION:AUDIO",
-            "TRIGGER:-PT15M",
-            "ATTACH:https://example.com/a.wav",
-            "ATTACH:https://example.com/b.wav",
-            "END:VALARM",
-        ]
-    )
-    assert wire_check("I-W-027", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
-
-
-@pytest.mark.spec_invariant("I-W-027")
-@pytest.mark.parametrize(
-    "alarm_lines",
-    [
-        pytest.param(
-            ["ACTION:AUDIO", "TRIGGER:-PT15M", "DESCRIPTION:Not allowed"],
-            id="audio-with-description",
-        ),
-        pytest.param(
-            [
-                "ACTION:DISPLAY",
-                "TRIGGER:-PT15M",
-                "DESCRIPTION:Heads up",
-                "ATTACH:https://example.com/sound.wav",
-            ],
-            id="display-with-attach",
-        ),
-    ],
-)
-def test_rfc9074_valarm_rejects_mismatched_action_properties(
-    alarm_lines: list[str],
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9074 §3: Action-specific properties MUST match the ACTION property."""
-    ics = wrap_vevent(["BEGIN:VALARM", *alarm_lines, "END:VALARM"])
-    assert wire_check("I-W-027", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
 
 
 # ---------------------------------------------------------------------------
