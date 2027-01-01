@@ -3,7 +3,8 @@
 Runs opted-in `WIRE` invariant JSON examples directly against `ical` so each
 fixture serves as a single source of truth for both the clean-room oracle and
 live parser/serializer compliance:
-- Positive examples round-trip under `CompatOptions.strict()` and pass `wire_check`.
+- Positive examples round-trip under `CompatOptions.strict()` (or default mode
+  for `_DEFAULT_MODE_POSITIVES`) and pass `wire_check`.
 - Single-sided negative examples are rejected in default mode (or under
   `CompatOptions.strict()` for `_STRICT_ONLY_NEGATIVES`) and flagged by `wire_check`.
 """
@@ -35,6 +36,29 @@ _CORPUS_INVARIANTS: tuple[str, ...] = (
     "I-W-016",
     "I-W-017",
     "I-W-051",
+    # RFC 9073
+    "I-W-040",
+    "I-W-041",
+    "I-W-042",
+    "I-W-043",
+    "I-W-044",
+    "I-W-045",
+    # RFC 9074
+    "I-W-027",
+    "I-W-028",
+    "I-W-029",
+    "I-W-030",
+    "I-W-031",
+    "I-W-032",
+)
+
+# Positive fixtures that exercise default-mode extension preservation rejected by
+# CompatOptions.strict().
+_DEFAULT_MODE_POSITIVES: frozenset[tuple[str, str]] = frozenset(
+    {
+        # RFC 9074 §3 x-comp inside VALARM (X-ALARM-META)
+        ("I-W-027", "audio_display_email_and_extension_subcomp_roundtrip"),
+    }
 )
 
 # Negative fixtures enforced under CompatOptions.strict() only (default mode is lenient).
@@ -64,6 +88,22 @@ _STRICT_GAPS: frozenset[tuple[str, str]] = frozenset(
         ("I-W-015", "refresh_interval_on_vevent"),
         ("I-W-016", "image_on_disallowed_valarm"),
         ("I-W-017", "conference_on_disallowed_vjournal"),
+        # RFC 9073
+        ("I-W-042", "styled_description_in_disallowed_vcalendar"),
+        ("I-W-044", "participant_type_outside_participant"),
+        ("I-W-045", "resource_type_outside_vresource"),
+        # RFC 9074
+        ("I-W-028", "empty_valarm_uid"),
+        ("I-W-028", "privacy_leaking_valarm_uid"),
+        ("I-W-028", "oversized_valarm_uid"),
+        ("I-W-028", "duplicate_sibling_valarm_uid"),
+        ("I-W-029", "empty_related_to_value"),
+        ("I-W-029", "invalid_reltype_token"),
+        ("I-W-030", "acknowledged_outside_valarm"),
+        ("I-W-031", "proximity_outside_valarm"),
+        ("I-W-032", "snooze_dangling_target_uid"),
+        ("I-W-032", "snooze_self_referential_uid"),
+        ("I-W-032", "snooze_original_missing_acknowledged"),
     }
 )
 
@@ -71,7 +111,7 @@ _STRICT_GAPS: frozenset[tuple[str, str]] = frozenset(
 @pytest.mark.spec_invariant(*_CORPUS_INVARIANTS)
 @pytest.mark.parametrize(
     ("inv_id", "ics_before"),
-    wire_positive_params(*_CORPUS_INVARIANTS),
+    wire_positive_params(*_CORPUS_INVARIANTS, skip=_DEFAULT_MODE_POSITIVES),
 )
 def test_invariant_corpus_positive_examples_roundtrip(
     inv_id: str,
@@ -79,9 +119,26 @@ def test_invariant_corpus_positive_examples_roundtrip(
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
 ) -> None:
-    """Every opted-in positive invariant fixture round-trips cleanly through ical."""
+    """Every opted-in positive invariant fixture round-trips cleanly under CompatOptions.strict()."""
     with with_compat_options(CompatOptions.strict()):
         _, ics_after = ics_roundtrip(ics_before)
+    errors = wire_check(inv_id, ics_before=ics_before, ics_after=ics_after)
+    assert not errors, errors
+
+
+@pytest.mark.spec_invariant("I-W-027")
+@pytest.mark.parametrize(
+    ("inv_id", "ics_before"),
+    wire_positive_params(*_CORPUS_INVARIANTS, only=_DEFAULT_MODE_POSITIVES),
+)
+def test_invariant_corpus_default_mode_positive_examples_roundtrip(
+    inv_id: str,
+    ics_before: str,
+    ics_roundtrip: IcsRoundtripFn,
+    wire_check: WireCheckFn,
+) -> None:
+    """Positive fixtures exercising extension subcomponents round-trip in default mode."""
+    _, ics_after = ics_roundtrip(ics_before)
     errors = wire_check(inv_id, ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
 

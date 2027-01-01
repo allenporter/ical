@@ -128,16 +128,30 @@ def materialize_event_dates_ics(uid: str, dates: Sequence[datetime.date]) -> str
     return wrap_vcalendar(lines)
 
 
-def wire_positive_params(*inv_ids: str) -> list[Any]:
+def wire_positive_params(
+    *inv_ids: str,
+    skip: frozenset[tuple[str, str]] = frozenset(),
+    only: frozenset[tuple[str, str]] | None = None,
+) -> list[Any]:
     """Build `(inv_id, ics)` pytest params from `positive_examples` in WIRE invariants."""
+    if only is not None:
+        overlap = skip & only
+        assert not overlap, f"Entries in both skip and only: {sorted(overlap)}"
     params: list[Any] = []
+    seen: set[tuple[str, str]] = set()
     for inv_id in inv_ids:
         inv = get_invariant(inv_id)
         assert inv.scope == InvariantScope.WIRE, f"{inv_id} is not a WIRE invariant"
         for ex in inv.positive_examples:
+            key = (inv_id, ex.name)
+            seen.add(key)
+            if key in skip or (only is not None and key not in only):
+                continue
             ics = ex.ics_before if ex.ics_before is not None else ex.ics_after
             assert ics is not None, f"{inv_id}/{ex.name} missing ICS payload"
             params.append(pytest.param(inv_id, ics, id=f"{inv_id}-{ex.name}"))
+    unknown = (skip | (only or frozenset())) - seen
+    assert not unknown, f"Unknown skip/only positive entries: {sorted(unknown)}"
     assert params, f"No positive examples found for {inv_ids}"
     return params
 
