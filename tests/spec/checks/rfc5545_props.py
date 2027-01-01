@@ -11,8 +11,6 @@ package).
 
 from __future__ import annotations
 
-import base64
-import binascii
 from collections import Counter
 from collections.abc import Callable
 import datetime
@@ -23,6 +21,7 @@ from .abnf import (
     AbnfProperty,
     ComponentNode,
     iter_component_nodes,
+    multi_value_single_param as _multi_value_single_param,
     parse_component_tree,
     unfold_ics_lines,
 )
@@ -33,7 +32,9 @@ from .abnf_values import (
     RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
     RFC5545_URI_RE as _URI_RE,
     RFC5545_UTC_OFFSET_RE as _UTC_OFFSET_RE,
+    is_valid_base64 as _is_valid_base64,
 )
+from .component_schema import load_component_schemas, validate_property_placement
 from .wire import (
     WirePair,
     props_by_name as _props_by_name,
@@ -95,8 +96,6 @@ _ATTENDEE_SINGLE_VALUE_PARAMS = (
 _ATTENDEE_MULTI_VALUE_PARAMS = ("MEMBER", "DELEGATED-TO", "DELEGATED-FROM")
 _ORGANIZER_SINGLE_VALUE_PARAMS = ("CN", "DIR", "SENT-BY", "LANGUAGE")
 
-_REQUEST_STATUS_COMPONENTS = frozenset({"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"})
-_GEO_COMPONENTS = frozenset({"VEVENT", "VTODO"})
 _GEO_PRECISION_TOLERANCE = 1e-6
 _UTC_OFFSET_PROPS = frozenset({"tzoffsetfrom", "tzoffsetto"})
 _ROUNDTRIP_TRACKED_PROPS = frozenset(
@@ -123,17 +122,6 @@ def _split_unescaped(value: str, sep: str) -> list[str]:
             buf.append(ch)
     parts.append("".join(buf))
     return parts
-
-
-def _single_occurrence_param(
-    prop: AbnfProperty, name: str, prop_path: str
-) -> list[str]:
-    """Verify a parameter occurs at most once (multiple comma-separated values allowed)."""
-    target = name.upper()
-    matches = [param for param in prop.params if param.name.upper() == target]
-    if len(matches) > 1:
-        return [f"{prop_path}: parameter {target} must not occur more than once"]
-    return []
 
 
 def _is_valid_uri(value: str) -> bool:
@@ -252,17 +240,10 @@ def _check_inline_binary(prop: AbnfProperty, prop_path: str) -> list[str]:
         )
     if is_binary or is_base64:
         raw = prop.value
-        if not raw or len(raw) % 4 != 0:
+        if not _is_valid_base64(raw):
             errors.append(
                 f"{prop_path}: inline BINARY value is not valid BASE64 ({raw!r})"
             )
-        else:
-            try:
-                base64.b64decode(raw, validate=True)
-            except (binascii.Error, ValueError):
-                errors.append(
-                    f"{prop_path}: inline BINARY value failed BASE64 decode ({raw!r})"
-                )
     return errors
 
 
@@ -532,32 +513,6 @@ def wire_rfc5545_value_types_and_separators(pair: WirePair) -> list[str]:
     return errors
 
 
-def _check_single_occurrence(
-    node: ComponentNode,
-    grouped: dict[str, list[AbnfProperty]],
-    prop_name: str,
-    allowed_components: frozenset[str],
-    *,
-    allow_multiple_in: frozenset[str] = frozenset(),
-) -> list[str]:
-    """Check component placement and single/multi cardinality for one property."""
-    props = grouped.get(prop_name, [])
-    if not props:
-        return []
-    errors: list[str] = []
-    if node.kind not in allowed_components:
-        errors.append(
-            f"{node.path}/{prop_name}: {prop_name.upper()} is not permitted "
-            f"in {node.kind}"
-        )
-    elif len(props) > 1 and node.kind not in allow_multiple_in:
-        errors.append(
-            f"{node.path}/{prop_name}: {prop_name.upper()} must not occur more "
-            f"than once in {node.kind} (found {len(props)})"
-        )
-    return errors
-
-
 def _parse_geo(
     raw: str, prop_path: str
 ) -> tuple[tuple[float, float] | None, list[str]]:
@@ -589,6 +544,7 @@ def wire_rfc5545_geo(pair: WirePair) -> list[str]:
     """I-W-046: RFC 5545 §3.8.1.6 GEO syntax, bounds, placement, and 6-decimal round-trip."""
     tree = parse_component_tree(pair.ics_after)
     errors: list[str] = list(tree.errors)
+    schemas = load_component_schemas()
     after_coords: dict[str, tuple[float, float]] = {}
 
     for node, _ in iter_component_nodes(tree.roots):
@@ -596,7 +552,7 @@ def wire_rfc5545_geo(pair: WirePair) -> list[str]:
         geo_props = grouped.get("geo", [])
         if not geo_props:
             continue
-        errors.extend(_check_single_occurrence(node, grouped, "geo", _GEO_COMPONENTS))
+        errors.extend(validate_property_placement(node, "geo", len(geo_props), schemas))
         for prop in geo_props:
             coords, geo_errs = _parse_geo(prop.value, f"{node.path}/geo")
             errors.extend(geo_errs)
@@ -660,7 +616,8 @@ def _check_attendee_node(
             _, perrs = _single_param_value(prop, pname, prop_path)
             errors.extend(perrs)
         for pname in _ATTENDEE_MULTI_VALUE_PARAMS:
-            errors.extend(_single_occurrence_param(prop, pname, prop_path))
+            _, perrs = _multi_value_single_param(prop, pname, prop_path)
+            errors.extend(perrs)
         if node.kind in {"VFREEBUSY", "VALARM"}:
             errors.extend(
                 f"{prop_path}: parameter {param.name.upper()} must not be "
@@ -682,59 +639,38 @@ def wire_rfc5545_descriptive_and_relationship_props(pair: WirePair) -> list[str]
         for prop in root.props
     )
 
+    schemas = load_component_schemas()
     for node, _ in iter_component_nodes(tree.roots):
         grouped = _props_by_name(node)
 
-        # ATTACH (§3.8.1.1)
-        if attaches := grouped.get("attach"):
+        for prop_name in (
+            "attach",
+            "categories",
+            "class",
+            "comment",
+            "description",
+            "location",
+            "resources",
+            "summary",
+            "contact",
+            "organizer",
+            "url",
+        ):
             errors.extend(
-                _check_single_occurrence(
-                    node,
-                    grouped,
-                    "attach",
-                    frozenset({"VEVENT", "VTODO", "VJOURNAL", "VALARM"}),
-                    allow_multiple_in=frozenset(
-                        {"VEVENT", "VTODO", "VJOURNAL", "VALARM"}
-                    ),
+                validate_property_placement(
+                    node, prop_name, len(grouped.get(prop_name, ())), schemas
                 )
             )
-            if node.kind == "VALARM":
-                actions = [p.value.upper() for p in node.props if p.name == "action"]
-                if actions and actions[0] == "AUDIO" and len(attaches) > 1:
-                    errors.append(
-                        f"{node.path}/attach: AUDIO VALARM allows at most one ATTACH "
-                        f"(found {len(attaches)})"
-                    )
-            for prop in attaches:
-                _, fmterrs = _single_param_value(prop, "FMTTYPE", f"{node.path}/attach")
-                errors.extend(fmterrs)
-                errors.extend(_check_inline_binary(prop, f"{node.path}/attach"))
 
-        # CATEGORIES (§3.8.1.2)
-        errors.extend(
-            _check_single_occurrence(
-                node,
-                grouped,
-                "categories",
-                frozenset({"VEVENT", "VTODO", "VJOURNAL", "VCALENDAR"}),
-                allow_multiple_in=frozenset(
-                    {"VEVENT", "VTODO", "VJOURNAL", "VCALENDAR"}
-                ),
-            )
-        )
+        for prop in grouped.get("attach", ()):
+            _, fmterrs = _single_param_value(prop, "FMTTYPE", f"{node.path}/attach")
+            errors.extend(fmterrs)
+            errors.extend(_check_inline_binary(prop, f"{node.path}/attach"))
+
         for prop in grouped.get("categories", ()):
             _, perrs = _single_param_value(prop, "LANGUAGE", f"{node.path}/categories")
             errors.extend(perrs)
 
-        # CLASS (§3.8.1.3)
-        errors.extend(
-            _check_single_occurrence(
-                node,
-                grouped,
-                "class",
-                frozenset({"VEVENT", "VTODO", "VJOURNAL"}),
-            )
-        )
         errors.extend(
             f"{node.path}/class: invalid CLASS value {prop.value!r} "
             f"(expected PUBLIC/PRIVATE/CONFIDENTIAL/iana-token/x-name)"
@@ -742,111 +678,24 @@ def wire_rfc5545_descriptive_and_relationship_props(pair: WirePair) -> list[str]
             if not _IANA_TOKEN_RE.fullmatch(prop.value)
         )
 
-        # COMMENT (§3.8.1.4)
-        errors.extend(
-            _check_single_occurrence(
-                node,
-                grouped,
-                "comment",
-                frozenset(
-                    {"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY", "STANDARD", "DAYLIGHT"}
-                ),
-                allow_multiple_in=frozenset(
-                    {"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY", "STANDARD", "DAYLIGHT"}
-                ),
-            )
-        )
-        for prop in grouped.get("comment", ()):
-            for pname in ("ALTREP", "LANGUAGE"):
-                _, perrs = _single_param_value(prop, pname, f"{node.path}/comment")
-                errors.extend(perrs)
+        for prop_name in (
+            "comment",
+            "description",
+            "location",
+            "resources",
+            "summary",
+            "contact",
+        ):
+            for prop in grouped.get(prop_name, ()):
+                for pname in ("ALTREP", "LANGUAGE"):
+                    _, perrs = _single_param_value(
+                        prop, pname, f"{node.path}/{prop_name}"
+                    )
+                    errors.extend(perrs)
 
-        # DESCRIPTION (§3.8.1.5)
-        errors.extend(
-            _check_single_occurrence(
-                node,
-                grouped,
-                "description",
-                frozenset({"VEVENT", "VTODO", "VJOURNAL", "VALARM", "VCALENDAR"}),
-                allow_multiple_in=frozenset({"VJOURNAL", "VCALENDAR"}),
-            )
-        )
-        for prop in grouped.get("description", ()):
-            for pname in ("ALTREP", "LANGUAGE"):
-                _, perrs = _single_param_value(prop, pname, f"{node.path}/description")
-                errors.extend(perrs)
-
-        # LOCATION (§3.8.1.7)
-        errors.extend(
-            _check_single_occurrence(
-                node,
-                grouped,
-                "location",
-                frozenset({"VEVENT", "VTODO"}),
-            )
-        )
-        for prop in grouped.get("location", ()):
-            for pname in ("ALTREP", "LANGUAGE"):
-                _, perrs = _single_param_value(prop, pname, f"{node.path}/location")
-                errors.extend(perrs)
-
-        # RESOURCES (§3.8.1.10)
-        errors.extend(
-            _check_single_occurrence(
-                node,
-                grouped,
-                "resources",
-                frozenset({"VEVENT", "VTODO"}),
-                allow_multiple_in=frozenset({"VEVENT", "VTODO"}),
-            )
-        )
-        for prop in grouped.get("resources", ()):
-            for pname in ("ALTREP", "LANGUAGE"):
-                _, perrs = _single_param_value(prop, pname, f"{node.path}/resources")
-                errors.extend(perrs)
-
-        # SUMMARY (§3.8.1.12)
-        errors.extend(
-            _check_single_occurrence(
-                node,
-                grouped,
-                "summary",
-                frozenset({"VEVENT", "VTODO", "VJOURNAL", "VALARM"}),
-            )
-        )
-        for prop in grouped.get("summary", ()):
-            for pname in ("ALTREP", "LANGUAGE"):
-                _, perrs = _single_param_value(prop, pname, f"{node.path}/summary")
-                errors.extend(perrs)
-
-        # ATTENDEE (§3.8.4.1)
         if attendees := grouped.get("attendee"):
             errors.extend(_check_attendee_node(node, attendees, is_publish=is_publish))
 
-        # CONTACT (§3.8.4.2)
-        errors.extend(
-            _check_single_occurrence(
-                node,
-                grouped,
-                "contact",
-                frozenset({"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"}),
-                allow_multiple_in=frozenset({"VEVENT", "VTODO", "VJOURNAL"}),
-            )
-        )
-        for prop in grouped.get("contact", ()):
-            for pname in ("ALTREP", "LANGUAGE"):
-                _, perrs = _single_param_value(prop, pname, f"{node.path}/contact")
-                errors.extend(perrs)
-
-        # ORGANIZER (§3.8.4.3)
-        errors.extend(
-            _check_single_occurrence(
-                node,
-                grouped,
-                "organizer",
-                frozenset({"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"}),
-            )
-        )
         for prop in grouped.get("organizer", ()):
             if not _is_valid_uri(prop.value):
                 errors.append(
@@ -856,15 +705,6 @@ def wire_rfc5545_descriptive_and_relationship_props(pair: WirePair) -> list[str]
                 _, perrs = _single_param_value(prop, pname, f"{node.path}/organizer")
                 errors.extend(perrs)
 
-        # URL (§3.8.4.6 + RFC 7986 VCALENDAR)
-        errors.extend(
-            _check_single_occurrence(
-                node,
-                grouped,
-                "url",
-                frozenset({"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY", "VCALENDAR"}),
-            )
-        )
         errors.extend(
             f"{node.path}/url: invalid URI {prop.value!r}"
             for prop in grouped.get("url", ())
@@ -921,15 +761,16 @@ def wire_rfc5545_request_status(pair: WirePair) -> list[str]:
     """I-W-020: RFC 5545 §3.8.8.3 REQUEST-STATUS structured statcode, statdesc, extdata."""
     tree = parse_component_tree(pair.ics_after)
     errors: list[str] = list(tree.errors)
+    schemas = load_component_schemas()
     for node, _ in iter_component_nodes(tree.roots):
-        for prop in node.props:
-            if prop.name != "request-status":
-                continue
+        req_statuses = [p for p in node.props if p.name == "request-status"]
+        errors.extend(
+            validate_property_placement(
+                node, "request-status", len(req_statuses), schemas
+            )
+        )
+        for prop in req_statuses:
             prop_path = f"{node.path}/request-status"
-            if node.kind not in _REQUEST_STATUS_COMPONENTS:
-                errors.append(
-                    f"{prop_path}: REQUEST-STATUS is not permitted in {node.kind}"
-                )
             _, lang_errs = _single_param_value(prop, "LANGUAGE", prop_path)
             errors.extend(lang_errs)
 

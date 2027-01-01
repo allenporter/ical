@@ -253,3 +253,34 @@ def validate_component_schema(
     )
 
     return errors
+
+
+def validate_property_placement(
+    node: ComponentNode,
+    prop_name: str,
+    count: int,
+    schemas: dict[str, ComponentSchema],
+) -> list[str]:
+    """Validate that `prop_name` is permitted on `node.kind` and respects single-occurrence rules."""
+    if count <= 0:
+        return []
+    schema = schemas.get(node.kind.upper())
+    if schema is None:
+        return []
+    variant_val = (
+        next((p.value for p in node.props if p.name == schema.variant_prop), None)
+        if schema.variant_prop
+        else None
+    )
+    effective = schema.resolve_variant(variant_val)
+    prop_lower = prop_name.lower()
+    if prop_lower not in effective.allowed_props:
+        return [
+            f"{node.path}/{prop_lower}: {prop_lower.upper()} is not permitted in {node.kind}"
+        ]
+    if count > 1 and prop_lower in (effective.required_once | effective.optional_once):
+        return [
+            f"{node.path}/{prop_lower}: {prop_lower.upper()} must not occur more "
+            f"than once in {node.kind} (found {count})"
+        ]
+    return []

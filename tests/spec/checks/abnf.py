@@ -526,3 +526,18 @@ def check_property_parameters_preserved(
             )
 
     return violations
+
+
+def multi_value_single_param(
+    prop: AbnfProperty, name: str, prop_path: str
+) -> tuple[tuple[str, ...] | None, list[str]]:
+    """Return values for a single-occurrence parameter that permits comma-separated tokens."""
+    target = name.upper()
+    matches = [param for param in prop.params if param.name.upper() == target]
+    if not matches:
+        return None, []
+    if len(matches) > 1:
+        return None, [f"{prop_path}: parameter {target} must not occur more than once"]
+    if not matches[0].values:
+        return None, [f"{prop_path}: parameter {target} must have at least one value"]
+    return matches[0].values, []

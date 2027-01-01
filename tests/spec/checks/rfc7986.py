@@ -7,8 +7,6 @@ package).
 
 from __future__ import annotations
 
-import base64
-import binascii
 from collections import Counter
 from collections.abc import Callable
 import re
@@ -18,13 +16,17 @@ from .abnf import (
     AbnfProperty,
     ComponentNode,
     iter_component_nodes,
+    multi_value_single_param as _multi_value_single_param,
     parse_component_tree,
     walk_component_properties,
 )
 from .abnf_values import (
     RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
     RFC5545_URI_RE as _URI_RE,
+    is_valid_base64 as _is_valid_base64,
+    validate_opaque_uid as _validate_opaque_uid,
 )
+from .component_schema import load_component_schemas, validate_property_placement
 from .wire import (
     WirePair,
     props_by_name as _props_by_name,
@@ -32,34 +34,7 @@ from .wire import (
 )
 
 _IMAGE_MEDIA_TYPE_RE = re.compile(r"^image/[A-Za-z0-9!#$&^_.+-]+$", re.IGNORECASE)
-
-_CALENDAR_SINGLE_PROPS = (
-    "uid",
-    "last-modified",
-    "url",
-    "refresh-interval",
-    "source",
-    "color",
-)
-_COLOR_COMPONENTS = frozenset({"VEVENT", "VTODO", "VJOURNAL"})
 _UID_COMPONENTS = frozenset({"VCALENDAR", "VEVENT", "VTODO", "VJOURNAL"})
-_IMAGE_COMPONENTS = frozenset({"VCALENDAR", "VEVENT", "VTODO", "VJOURNAL"})
-_CONFERENCE_COMPONENTS = frozenset({"VEVENT", "VTODO"})
-
-
-def _multi_value_single_param(
-    prop: AbnfProperty, name: str, prop_path: str
-) -> tuple[tuple[str, ...] | None, list[str]]:
-    """Return values for a single-occurrence parameter that permits comma-separated tokens."""
-    target = name.upper()
-    matches = [param for param in prop.params if param.name.upper() == target]
-    if not matches:
-        return None, []
-    if len(matches) > 1:
-        return None, [f"{prop_path}: parameter {target} must not occur more than once"]
-    if not matches[0].values:
-        return None, [f"{prop_path}: parameter {target} must have at least one value"]
-    return matches[0].values, []
 
 
 def _check_calendar_localized_text(
@@ -107,25 +82,6 @@ def _check_refresh_interval(node: ComponentNode, prop: AbnfProperty) -> list[str
     return errors
 
 
-def _check_uid_value(node: ComponentNode, prop: AbnfProperty) -> list[str]:
-    """Check RFC 7986 §5.3 UID opacity, <255-octet limit, and iana-token syntax."""
-    prop_path = f"{node.path}/uid"
-    raw = prop.value
-    errors: list[str] = []
-    if not raw:
-        return [f"{prop_path}: UID must be non-empty"]
-    if len(raw.encode("utf-8")) >= 255:
-        errors.append(
-            f"{prop_path}: UID must be less than 255 octets, got {len(raw.encode('utf-8'))}"
-        )
-    if not _IANA_TOKEN_RE.match(raw):
-        errors.append(
-            f"{prop_path}: UID must conform to opaque iana-token/UUID syntax "
-            f"(no user/host/domain identifiers), got {raw!r}"
-        )
-    return errors
-
-
 def _collect_calendar_text_params(
     ics: str,
 ) -> Counter[tuple[str, str, str, tuple[str, ...]]]:
@@ -146,14 +102,21 @@ def wire_rfc7986_calendar_metadata_and_refresh(pair: WirePair) -> list[str]:
     """I-W-015: RFC 7986 §4, §5.1-§5.3, §5.7 calendar metadata, UID, and REFRESH-INTERVAL."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
+    schemas = load_component_schemas()
     for node, _ in iter_component_nodes(tree.roots):
         props = _props_by_name(node)
-        if node.kind == "VCALENDAR":
+        for key in (
+            "uid",
+            "last-modified",
+            "url",
+            "refresh-interval",
+            "source",
+            "color",
+        ):
             errors.extend(
-                f"{node.path}: {key.upper()} must not occur more than once on VCALENDAR"
-                for key in _CALENDAR_SINGLE_PROPS
-                if len(props.get(key, [])) > 1
+                validate_property_placement(node, key, len(props.get(key, ())), schemas)
             )
+        if node.kind == "VCALENDAR":
             errors.extend(
                 _check_calendar_localized_text(node, props.get("name", []), "name")
             )
@@ -164,18 +127,9 @@ def wire_rfc7986_calendar_metadata_and_refresh(pair: WirePair) -> list[str]:
             )
             for refresh in props.get("refresh-interval", []):
                 errors.extend(_check_refresh_interval(node, refresh))
-        else:
-            if node.kind in _COLOR_COMPONENTS and len(props.get("color", [])) > 1:
-                errors.append(
-                    f"{node.path}: COLOR must not occur more than once on {node.kind}"
-                )
-            if props.get("refresh-interval"):
-                errors.append(
-                    f"{node.path}: REFRESH-INTERVAL is only allowed on VCALENDAR"
-                )
         if node.kind in _UID_COMPONENTS:
             for uid_prop in props.get("uid", []):
-                errors.extend(_check_uid_value(node, uid_prop))
+                errors.extend(_validate_opaque_uid(uid_prop.value, f"{node.path}/uid"))
 
     if pair.ics_before is not None:
         try:
@@ -192,26 +146,17 @@ def wire_rfc7986_calendar_metadata_and_refresh(pair: WirePair) -> list[str]:
     return errors
 
 
-def _is_valid_base64(raw: str) -> bool:
-    if not raw:
-        return False
-    try:
-        base64.b64decode(raw.encode("ascii"), validate=True)
-    except (ValueError, binascii.Error):
-        return False
-    return True
-
-
 def wire_rfc7986_image_and_display(pair: WirePair) -> list[str]:
     """I-W-016: RFC 7986 §5.10 & §6.1 IMAGE value/encoding/FMTTYPE and DISPLAY parameter."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
+    schemas = load_component_schemas()
     for node, _ in iter_component_nodes(tree.roots):
         props = _props_by_name(node)
-        for img in props.get("image", []):
+        images = props.get("image", [])
+        errors.extend(validate_property_placement(node, "image", len(images), schemas))
+        for img in images:
             prop_path = f"{node.path}/image"
-            if node.kind not in _IMAGE_COMPONENTS:
-                errors.append(f"{prop_path}: IMAGE is not allowed on {node.kind}")
 
             raw_val_type, val_errs = _single_param_value(img, "VALUE", prop_path)
             errors.extend(val_errs)
@@ -283,15 +228,15 @@ def wire_rfc7986_conference_and_label(pair: WirePair) -> list[str]:
     """I-W-017: RFC 7986 §5.11 & §6.4 CONFERENCE structure and cross-property LABEL parameter."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
+    schemas = load_component_schemas()
     for node, _ in iter_component_nodes(tree.roots):
         props = _props_by_name(node)
-        for conf in props.get("conference", []):
+        confs = props.get("conference", [])
+        errors.extend(
+            validate_property_placement(node, "conference", len(confs), schemas)
+        )
+        for conf in confs:
             prop_path = f"{node.path}/conference"
-            if node.kind not in _CONFERENCE_COMPONENTS:
-                errors.append(
-                    f"{prop_path}: CONFERENCE is only allowed on VEVENT or VTODO, "
-                    f"got {node.kind}"
-                )
             raw_val_type, val_errs = _single_param_value(conf, "VALUE", prop_path)
             errors.extend(val_errs)
             if not val_errs and (raw_val_type is None or raw_val_type.upper() != "URI"):
