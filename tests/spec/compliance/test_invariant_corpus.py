@@ -57,6 +57,20 @@ _CORPUS_INVARIANTS: tuple[str, ...] = (
     "I-W-046",
     "I-W-047",
     "I-W-048",
+    # RFC 5545 / RFC 6868 / RFC 9073 core wire
+    "I-W-004",
+    "I-W-005",
+    "I-W-007",
+    "I-W-008",
+    "I-W-009",
+    "I-W-010",
+    "I-W-011",
+    "I-W-012",
+    "I-W-050",
+    # RFC 7529
+    "I-W-022",
+    # RFC 6638
+    "I-W-052",
 )
 
 # Positive fixtures that exercise default-mode extension preservation rejected by
@@ -76,6 +90,18 @@ _STRICT_ONLY_NEGATIVES: frozenset[tuple[str, str]] = frozenset(
         ("I-W-033", "vavailability_tzid_with_utc_z"),
         ("I-W-033", "vavailability_missing_vtimezone_for_tzid"),
         ("I-W-033", "available_outside_vavailability"),
+        # RFC 5545 core wire
+        ("I-W-005", "valarm_directly_under_vcalendar"),
+        ("I-W-005", "standard_nested_inside_vevent"),
+        ("I-W-005", "valarm_nested_inside_x_component"),
+        ("I-W-005", "wrong_vcalendar_version"),
+        ("I-W-005", "top_level_non_vcalendar_component"),
+        ("I-W-005", "empty_ics_stream_no_vcalendar"),
+        ("I-W-007", "observance_nested_subcomponent"),
+        ("I-W-007", "vtimezone_empty_tzid"),
+        ("I-W-007", "duplicate_vtimezone_tzid"),
+        ("I-W-008", "relative_trigger_with_tzid"),
+        ("I-W-050", "vtodo_dtstamp_with_tzid"),
     }
 )
 
@@ -128,6 +154,36 @@ _STRICT_GAPS: frozenset[tuple[str, str]] = frozenset(
         ("I-W-020", "request_status_in_valarm"),
         ("I-W-046", "geo_disallowed_in_vjournal"),
         ("I-W-048", "unquoted_uri_param_with_colon"),
+        # RFC 5545 / RFC 6868 / RFC 9073 core wire
+        ("I-W-004", "unescaped_comma_in_summary"),
+        ("I-W-004", "unescaped_semicolon_in_summary"),
+        ("I-W-005", "missing_prodid"),
+        ("I-W-007", "observance_rrule_non_utc_until"),
+        ("I-W-007", "observance_rdate_value_date"),
+        ("I-W-008", "absolute_trigger_not_utc"),
+        ("I-W-008", "related_end_without_parent_end"),
+        ("I-W-008", "related_start_vtodo_missing_dtstart"),
+        ("I-W-008", "absolute_trigger_with_forbidden_related"),
+        ("I-W-008", "trigger_unsupported_value_date"),
+        ("I-W-008", "trigger_invalid_related_value"),
+        ("I-W-008", "related_end_vtodo_missing_due_and_duration"),
+        ("I-W-008", "negative_repeat_value"),
+        ("I-W-008", "zero_duration_value"),
+        ("I-W-008", "empty_action"),
+        ("I-W-010", "vjournal_with_dtend"),
+        ("I-W-010", "vjournal_non_utc_created"),
+        ("I-W-011", "unrecognized_caret_escape_in_generated_output"),
+        ("I-W-011", "dangling_caret_in_generated_output"),
+        ("I-W-012", "vlocation_empty_uid"),
+        ("I-W-012", "vlocation_empty_location_type_item"),
+        ("I-W-050", "vtodo_missing_dtstamp"),
+        ("I-W-050", "vtodo_floating_dtstamp"),
+        # RFC 7529
+        ("I-W-022", "duplicate_rrule_part"),
+        # RFC 6638
+        ("I-W-052", "invalid_schedule_agent_token"),
+        ("I-W-052", "invalid_schedule_force_send_token"),
+        ("I-W-052", "invalid_schedule_status_statcode"),
     }
 )
 
@@ -186,7 +242,7 @@ def test_invariant_corpus_negative_examples_rejected(
         IcsCalendarStream.calendar_from_ics(bad_ics)
 
 
-@pytest.mark.spec_invariant("I-W-033")
+@pytest.mark.spec_invariant("I-W-005", "I-W-007", "I-W-008", "I-W-033", "I-W-050")
 @pytest.mark.parametrize(
     ("inv_id", "bad_ics"),
     wire_negative_params(
