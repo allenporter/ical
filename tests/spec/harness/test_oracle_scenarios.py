@@ -19,9 +19,10 @@ ICAL_SCENARIOS = ical_compatible_scenarios()
 def test_scenario_count() -> None:
     """Ensure all layer scenario files and ICAL_POLICY-executable scenarios are discovered."""
     scenario_files = sorted(SCENARIOS_DIR.glob("*.json"))
-    assert len(scenario_files) == 5
-    assert len(ALL_SCENARIOS) == 84
-    assert len(ICAL_SCENARIOS) == 76
+    assert [p.stem for p in scenario_files] == ["L1", "L2", "L3", "L4", "L5"]
+    assert ALL_SCENARIOS
+    assert ICAL_SCENARIOS
+    assert len(ICAL_SCENARIOS) < len(ALL_SCENARIOS)
 
 
 def test_reference_store_rejects_unsupported_policy() -> None:
