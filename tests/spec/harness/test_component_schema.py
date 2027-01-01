@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..checks.abnf import parse_component_tree
 from ..checks.component_schema import (
     all_known_standard_props,
     load_component_schemas,
     validate_component_schema,
+)
+from ..compliance.test_component_schema import (
+    COMPONENT_TEMPLATES,
+    generate_violations,
+    oracle_violations,
 )
 
 
@@ -136,3 +143,118 @@ def test_validate_component_schema_kind_root_and_nested_vcalendar() -> None:
     assert any(
         "VCALENDAR is not allowed inside VEVENT" in err for err in nested_vcal_errors
     )
+
+
+def test_component_schema_templates_cover_all_schemas() -> None:
+    """Every schema component and variant in components.yaml has a compliance template."""
+    schemas = load_component_schemas()
+    template_kinds = {t.kind for t in COMPONENT_TEMPLATES.values()}
+    assert template_kinds == set(schemas)
+
+    for kind, schema in schemas.items():
+        if not schema.variants:
+            continue
+        template_variants = {
+            t.variant for t in COMPONENT_TEMPLATES.values() if t.kind == kind
+        }
+        assert template_variants == set(schema.variants), kind
+
+
+def test_component_schema_mutation_kills_every_rule() -> None:
+    """Mutating any single structural rule in components.yaml causes its negative case to stop failing."""
+    schemas = load_component_schemas()
+    empty: frozenset[str] = frozenset()
+
+    for key, template in COMPONENT_TEMPLATES.items():
+        schema = schemas[template.kind]
+        effective = schema.resolve_variant(template.variant)
+        cases = {
+            c.rule: c
+            for c in generate_violations(
+                schema, template, skip_missing=empty, skip_rules=empty
+            )
+        }
+
+        for prop in effective.required_once:
+            case = cases[f"missing-{prop}"]
+            assert oracle_violations(effective, case.ics), f"{key}:{case.rule}"
+            mutated = replace(effective, required_once=effective.required_once - {prop})
+            assert oracle_violations(mutated, case.ics) == [], f"{key}:drop req {prop}"
+
+        for prop in effective.required_multi:
+            case = cases[f"missing-{prop}"]
+            assert oracle_violations(effective, case.ics), f"{key}:{case.rule}"
+            mutated = replace(
+                effective, required_multi=effective.required_multi - {prop}
+            )
+            assert oracle_violations(mutated, case.ics) == [], (
+                f"{key}:drop req_multi {prop}"
+            )
+
+        for prop in effective.optional_once:
+            case = cases[f"duplicate-{prop}"]
+            assert oracle_violations(effective, case.ics), f"{key}:{case.rule}"
+            mutated = replace(
+                effective,
+                optional_once=effective.optional_once - {prop},
+                optional_multi=effective.optional_multi | {prop},
+            )
+            assert oracle_violations(mutated, case.ics) == [], f"{key}:drop opt1 {prop}"
+
+        for a, b in effective.mutually_exclusive:
+            case = cases[f"exclusive-{a}-{b}"]
+            assert oracle_violations(effective, case.ics), f"{key}:{case.rule}"
+            mutated = replace(
+                effective,
+                mutually_exclusive=tuple(
+                    p for p in effective.mutually_exclusive if p != (a, b)
+                ),
+            )
+            assert oracle_violations(mutated, case.ics) == [], (
+                f"{key}:drop excl {a}/{b}"
+            )
+
+        for a, b in effective.co_required:
+            for present, missing in ((a, b), (b, a)):
+                case = cases[f"corequired-{present}-without-{missing}"]
+                assert oracle_violations(effective, case.ics), f"{key}:{case.rule}"
+                mutated = replace(
+                    effective,
+                    co_required=tuple(p for p in effective.co_required if p != (a, b)),
+                )
+                assert oracle_violations(mutated, case.ics) == [], (
+                    f"{key}:drop coreq {a}/{b}"
+                )
+
+        for dep, req in effective.requires:
+            case = cases[f"requires-{dep}-without-{req}"]
+            assert oracle_violations(effective, case.ics), f"{key}:{case.rule}"
+            mutated = replace(
+                effective,
+                requires=tuple(p for p in effective.requires if p != (dep, req)),
+            )
+            assert oracle_violations(mutated, case.ics) == [], (
+                f"{key}:drop req {dep}->{req}"
+            )
+
+        for rule, case in cases.items():
+            if rule.startswith("invalid-parent-"):
+                bad_parent = rule.removeprefix("invalid-parent-")
+                assert oracle_violations(effective, case.ics), f"{key}:{rule}"
+                mutated = replace(
+                    effective,
+                    allowed_parents=effective.allowed_parents | {bad_parent},
+                )
+                assert oracle_violations(mutated, case.ics) == [], (
+                    f"{key}:allow parent {bad_parent}"
+                )
+            elif rule.startswith("disallowed-child-"):
+                bad_child = rule.removeprefix("disallowed-child-")
+                assert oracle_violations(effective, case.ics), f"{key}:{rule}"
+                mutated = replace(
+                    effective,
+                    allowed_children=effective.allowed_children | {bad_child},
+                )
+                assert oracle_violations(mutated, case.ics) == [], (
+                    f"{key}:allow child {bad_child}"
+                )
