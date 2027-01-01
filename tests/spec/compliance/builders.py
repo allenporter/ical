@@ -127,31 +127,91 @@ def materialize_event_dates_ics(uid: str, dates: Sequence[datetime.date]) -> str
     return wrap_vcalendar(lines)
 
 
-def wire_positive_params(*inv_ids: str) -> list[Any]:
-    """Build `(inv_id, ics)` pytest params from every `positive_example` in the given WIRE invariants."""
+def wire_positive_params(
+    *inv_ids: str,
+    default_mode: frozenset[tuple[str, str]] = frozenset(),
+) -> list[Any]:
+    """Build `(inv_id, ics, use_strict)` pytest params from `positive_examples` in WIRE invariants."""
     params: list[Any] = []
+    seen: set[tuple[str, str]] = set()
     for inv_id in inv_ids:
         for ex in get_invariant(inv_id).positive_examples:
+            key = (inv_id, ex.name)
+            seen.add(key)
             ics = ex.ics_before or ex.ics_after
             assert ics is not None, f"{inv_id}/{ex.name} missing ICS payload"
-            params.append(pytest.param(inv_id, ics, id=f"{inv_id}-{ex.name}"))
+            params.append(
+                pytest.param(
+                    inv_id, ics, key not in default_mode, id=f"{inv_id}-{ex.name}"
+                )
+            )
+    unknown = default_mode - seen
+    assert not unknown, f"Unknown default_mode positive entries: {sorted(unknown)}"
     return params
 
 
 def wire_negative_params(
     *inv_ids: str,
     skip: frozenset[tuple[str, str]] = frozenset(),
+    strict_only: frozenset[tuple[str, str]] = frozenset(),
 ) -> list[Any]:
-    """Build `(inv_id, ics)` pytest params from single-sided `negative_examples` in WIRE invariants.
+    """Build `(inv_id, ics, use_strict)` pytest params from single-sided `negative_examples`.
 
     Excludes round-trip-loss fixtures (`ics_before is not None`), which test diff
-    detection in the oracle rather than `calendar_from_ics` input rejection.
+    detection in the oracle rather than `calendar_from_ics` input rejection. Runs
+    in default (non-strict) mode unless listed in `strict_only`.
     """
     params: list[Any] = []
+    seen: set[tuple[str, str]] = set()
     for inv_id in inv_ids:
         for ex in get_invariant(inv_id).negative_examples:
-            if ex.ics_before is not None or (inv_id, ex.name) in skip:
+            if ex.ics_before is not None:
+                continue
+            key = (inv_id, ex.name)
+            seen.add(key)
+            if key in skip:
                 continue
             assert ex.ics_after is not None, f"{inv_id}/{ex.name} missing ics_after"
-            params.append(pytest.param(inv_id, ex.ics_after, id=f"{inv_id}-{ex.name}"))
+            params.append(
+                pytest.param(
+                    inv_id,
+                    ex.ics_after,
+                    key in strict_only,
+                    id=f"{inv_id}-{ex.name}",
+                )
+            )
+    unknown = (skip | strict_only) - seen
+    assert not unknown, f"Unknown skip/strict_only negative entries: {sorted(unknown)}"
+    return params
+
+
+def wire_strict_gap_params(
+    *inv_ids: str,
+    gaps: frozenset[tuple[str, str]],
+) -> list[Any]:
+    """Build `xfail(strict=True)` ratchet params for documented strict-parser gaps."""
+    params: list[Any] = []
+    seen: set[tuple[str, str]] = set()
+    for inv_id in inv_ids:
+        for ex in get_invariant(inv_id).negative_examples:
+            if ex.ics_before is not None:
+                continue
+            key = (inv_id, ex.name)
+            seen.add(key)
+            if key not in gaps:
+                continue
+            assert ex.ics_after is not None, f"{inv_id}/{ex.name} missing ics_after"
+            params.append(
+                pytest.param(
+                    inv_id,
+                    ex.ics_after,
+                    marks=pytest.mark.xfail(
+                        strict=True,
+                        reason=f"Strict-mode parser gap: {inv_id}/{ex.name}",
+                    ),
+                    id=f"{inv_id}-{ex.name}",
+                )
+            )
+    unknown = gaps - seen
+    assert not unknown, f"Unknown strict gap entries: {sorted(unknown)}"
     return params
