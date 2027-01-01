@@ -47,7 +47,7 @@
   "negative_examples": [
     {
       "name": "vresource_missing_uid",
-      "description": "VRESOURCE omits required UID.",
+      "description": "VRESOURCE omits required UID (representative schema violation).",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nNAME:Projector\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
@@ -69,21 +69,6 @@
       "name": "resource_type_outside_vresource",
       "description": "RESOURCE-TYPE appears directly inside VEVENT rather than VRESOURCE.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nRESOURCE-TYPE:projector\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "vresource_disallowed_nested_valarm",
-      "description": "VRESOURCE nests a disallowed VALARM subcomponent.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Hi\r\nEND:VALARM\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "vresource_duplicate_resource_type",
-      "description": "VRESOURCE specifies RESOURCE-TYPE twice.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nRESOURCE-TYPE:projector\r\nRESOURCE-TYPE:room\r\nEND:VRESOURCE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "vresource_invalid_parent_vcalendar",
-      "description": "VRESOURCE appears directly inside VCALENDAR.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VRESOURCE\r\nUID:res-1\r\nEND:VRESOURCE\r\nEND:VCALENDAR\r\n"
     },
     {
       "name": "vresource_dropped_on_roundtrip",

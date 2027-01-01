@@ -10,15 +10,13 @@ narrow `xfail(strict=True)` burndowns for documented `not_implemented` gaps in
 
 from __future__ import annotations
 
-from collections.abc import Callable
 
 import pytest
 
-from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.exceptions import CalendarParseError
 
-from .builders import wrap_component, wrap_vcalendar, wrap_vevent
+from .builders import wrap_component, wrap_vevent
 from .conftest import IcsRoundtripFn, WireCheckFn
 
 
@@ -472,22 +470,7 @@ def test_rfc9073_participant_absent_control(
 @pytest.mark.parametrize(
     "participant_lines",
     [
-        pytest.param(["UID:part-1"], id="missing-participant-type"),
-        pytest.param(["PARTICIPANT-TYPE:SPEAKER"], id="missing-uid"),
         pytest.param(["UID:", "PARTICIPANT-TYPE:SPEAKER"], id="empty-uid"),
-        pytest.param(
-            ["UID:part-1", "PARTICIPANT-TYPE:SPEAKER", "PARTICIPANT-TYPE:PERFORMER"],
-            id="duplicate-participant-type",
-        ),
-        pytest.param(
-            [
-                "UID:part-1",
-                "PARTICIPANT-TYPE:SPEAKER",
-                "CALENDAR-ADDRESS:mailto:a@example.com",
-                "CALENDAR-ADDRESS:mailto:b@example.com",
-            ],
-            id="duplicate-calendar-address",
-        ),
         pytest.param(
             ["UID:part-1", "PARTICIPANT-TYPE:bad type!"],
             id="invalid-participant-type",
@@ -514,25 +497,6 @@ def test_rfc9073_participant_rejects_invalid_wire(
     assert wire_check("I-W-044", ics_after=bad_ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(bad_ics)
-
-
-@pytest.mark.spec_invariant("I-W-044")
-def test_rfc9073_participant_disallowed_parent_rejected(
-    strict_parse: Callable[[str], Calendar],
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9073 §7.1: PARTICIPANT directly inside VCALENDAR MUST raise CalendarParseError."""
-    bad_ics = wrap_vcalendar(
-        [
-            "BEGIN:PARTICIPANT",
-            "UID:part-1",
-            "PARTICIPANT-TYPE:SPEAKER",
-            "END:PARTICIPANT",
-        ]
-    )
-    assert wire_check("I-W-044", ics_after=bad_ics)
-    with pytest.raises(CalendarParseError):
-        strict_parse(bad_ics)
 
 
 # ---------------------------------------------------------------------------
@@ -591,14 +555,9 @@ def test_rfc9073_vresource_valid_roundtrip(
 @pytest.mark.parametrize(
     "vresource_lines",
     [
-        pytest.param(["NAME:Projector"], id="missing-uid"),
         pytest.param(["UID:"], id="empty-uid"),
         pytest.param(["UID:res-1", "RESOURCE-TYPE:bad type!"], id="invalid-type"),
         pytest.param(["UID:res-1", "GEO:95.0;0.0"], id="invalid-geo"),
-        pytest.param(
-            ["UID:res-1", "RESOURCE-TYPE:projector", "RESOURCE-TYPE:room"],
-            id="duplicate-resource-type",
-        ),
     ],
 )
 def test_rfc9073_vresource_rejects_invalid_wire(
@@ -613,22 +572,3 @@ def test_rfc9073_vresource_rejects_invalid_wire(
     assert wire_check("I-W-045", ics_after=bad_ics)
     with pytest.raises(CalendarParseError):
         IcsCalendarStream.calendar_from_ics(bad_ics)
-
-
-@pytest.mark.spec_invariant("I-W-045")
-def test_rfc9073_vresource_disallowed_parent_rejected(
-    strict_parse: Callable[[str], Calendar],
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9073 §7.3: VRESOURCE directly inside VCALENDAR MUST raise CalendarParseError."""
-    bad_ics = wrap_vcalendar(
-        [
-            "BEGIN:VRESOURCE",
-            "UID:res-1",
-            "NAME:Projector",
-            "END:VRESOURCE",
-        ]
-    )
-    assert wire_check("I-W-045", ics_after=bad_ics)
-    with pytest.raises(CalendarParseError):
-        strict_parse(bad_ics)

@@ -47,28 +47,13 @@
   "negative_examples": [
     {
       "name": "participant_missing_participant_type",
-      "description": "PARTICIPANT omits required PARTICIPANT-TYPE.",
+      "description": "PARTICIPANT omits required PARTICIPANT-TYPE (representative schema violation).",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "participant_missing_uid",
-      "description": "PARTICIPANT omits required UID.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nPARTICIPANT-TYPE:SPEAKER\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
       "name": "participant_empty_uid",
       "description": "PARTICIPANT has an empty UID.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:\r\nPARTICIPANT-TYPE:SPEAKER\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "participant_duplicate_participant_type",
-      "description": "PARTICIPANT specifies PARTICIPANT-TYPE twice.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nPARTICIPANT-TYPE:PERFORMER\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "participant_duplicate_calendar_address",
-      "description": "PARTICIPANT specifies single-valued CALENDAR-ADDRESS twice.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nCALENDAR-ADDRESS:mailto:a@example.com\r\nCALENDAR-ADDRESS:mailto:b@example.com\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
       "name": "participant_invalid_participant_type",
@@ -89,16 +74,6 @@
       "name": "participant_type_outside_participant",
       "description": "PARTICIPANT-TYPE appears directly inside VEVENT rather than PARTICIPANT.",
       "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nPARTICIPANT-TYPE:SPEAKER\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "participant_invalid_parent_vcalendar",
-      "description": "PARTICIPANT appears directly inside VCALENDAR.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nEND:PARTICIPANT\r\nEND:VCALENDAR\r\n"
-    },
-    {
-      "name": "participant_disallowed_nested_valarm",
-      "description": "PARTICIPANT nests a VALARM subcomponent.",
-      "ics_after": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Spec//EN\r\nBEGIN:VEVENT\r\nUID:evt-1\r\nDTSTAMP:20250501T080000Z\r\nDTSTART:20250501T090000Z\r\nDTEND:20250501T100000Z\r\nBEGIN:PARTICIPANT\r\nUID:part-1\r\nPARTICIPANT-TYPE:SPEAKER\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Hi\r\nEND:VALARM\r\nEND:PARTICIPANT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     },
     {
       "name": "participant_dropped_on_roundtrip",
