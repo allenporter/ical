@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
+
+import pytest
 
 from ical.parsing.property import ParsedProperty
 
 from ..checks.abnf import AbnfParameter, AbnfProperty
+from ..checks.harness import get_invariant
 
 
 def format_dtstart_line(dtstart: datetime.date | datetime.datetime) -> str:
@@ -121,3 +125,33 @@ def materialize_event_dates_ics(uid: str, dates: Sequence[datetime.date]) -> str
             ]
         )
     return wrap_vcalendar(lines)
+
+
+def wire_positive_params(*inv_ids: str) -> list[Any]:
+    """Build `(inv_id, ics)` pytest params from every `positive_example` in the given WIRE invariants."""
+    params: list[Any] = []
+    for inv_id in inv_ids:
+        for ex in get_invariant(inv_id).positive_examples:
+            ics = ex.ics_before or ex.ics_after
+            assert ics is not None, f"{inv_id}/{ex.name} missing ICS payload"
+            params.append(pytest.param(inv_id, ics, id=f"{inv_id}-{ex.name}"))
+    return params
+
+
+def wire_negative_params(
+    *inv_ids: str,
+    skip: frozenset[tuple[str, str]] = frozenset(),
+) -> list[Any]:
+    """Build `(inv_id, ics)` pytest params from single-sided `negative_examples` in WIRE invariants.
+
+    Excludes round-trip-loss fixtures (`ics_before is not None`), which test diff
+    detection in the oracle rather than `calendar_from_ics` input rejection.
+    """
+    params: list[Any] = []
+    for inv_id in inv_ids:
+        for ex in get_invariant(inv_id).negative_examples:
+            if ex.ics_before is not None or (inv_id, ex.name) in skip:
+                continue
+            assert ex.ics_after is not None, f"{inv_id}/{ex.name} missing ics_after"
+            params.append(pytest.param(inv_id, ex.ics_after, id=f"{inv_id}-{ex.name}"))
+    return params
