@@ -13,21 +13,38 @@ from unittest.mock import patch
 import pytest
 from freezegun import freeze_time
 
+from ical._store_recur import find_unused_timezones
+from ical.alarm import Alarm, Proximity
+from ical.availability import Availability, Available
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
-from ical.compat import enable_compat_mode
+from ical.compat import CompatOptions, enable_compat_mode, with_compat_options
 from ical.event import Event
 from ical.exceptions import CalendarParseError
+from ical.freebusy import FreeBusy
+from ical.journal import Journal
+from ical.location import Location
 from ical.parse_context import (
     allow_partial_parse,
     retain_raw_properties,
     with_timezones,
 )
+from ical.parsing.component import ParsedComponent, parse_content
 from ical.parsing.property import ParsedProperty
+from ical.participant import Participant, ParticipantType
+from ical.resource import Resource
 from ical.timezone import IcsTimezoneInfo, Observance, Timezone
+from ical.todo import Todo
 from ical.types.date_time import DateTimeEncoder
-from ical.types.recur import Recur
-from ical.types import Uri
+from ical.types.recur import Recur, RecurrenceId
+from ical.types import (
+    ExtraComponent,
+    ExtraProperty,
+    ExtraPropertyParameter,
+    Period,
+    Uri,
+    UtcOffset,
+)
 from pathlib import Path
 
 
@@ -1130,3 +1147,640 @@ def test_calendar_partial_parse_drops_overrides_for_unsupported_rscale(
     serialized = IcsCalendarStream.calendar_to_ics(cal)
     assert "RECURRENCE-ID" not in serialized
     assert "unsup-compat-1" in caplog.text
+
+
+def _custom_vtimezone(tz_id: str = "Custom/Zone") -> Timezone:
+    """Build a minimal non-IANA Timezone with a fixed +03:00 STANDARD observance."""
+    offset = UtcOffset(offset=datetime.timedelta(hours=3))
+    return Timezone(
+        tzid=tz_id,
+        standard=[
+            Observance(
+                dtstart=datetime.datetime(2020, 1, 1, 0, 0, 0),
+                tzoffsetfrom=offset,
+                tzoffsetto=offset,
+                tzname=["CST3"],
+            )
+        ],
+    )
+
+
+def _tz_extra(name: str, tzid: str) -> ExtraProperty:
+    """Build an ExtraProperty carrying a single TZID parameter."""
+    return ExtraProperty(
+        name=name,
+        value="20260501T090000",
+        params=[ExtraPropertyParameter(name="TZID", values=[tzid])],
+    )
+
+
+def _collect_wire_tzids(component: ParsedComponent) -> set[str]:
+    """Collect all TZID parameter values emitted in a parsed component tree."""
+    tzids: set[str] = set()
+    stack = [component]
+    while stack:
+        current = stack.pop()
+        for prop in current.properties:
+            for param in prop.params or ():
+                if param.name.upper() == "TZID":
+                    tzids.update(val for val in param.values if val)
+        stack.extend(current.components)
+    return tzids
+
+
+def test_referenced_tzids_empty_calendar() -> None:
+    """An empty calendar returns an empty frozenset."""
+    result = Calendar().referenced_tzids()
+    assert type(result) is frozenset
+    assert result == frozenset()
+
+
+def test_referenced_tzids_ignores_unreferenced_vtimezone() -> None:
+    """VTIMEZONE definitions in `timezones` are not counted as references."""
+    cal = Calendar(timezones=[Timezone.from_tzif("America/New_York")])
+    assert cal.referenced_tzids() == frozenset()
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        pytest.param(
+            Event(
+                uid="ev-utc",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            ),
+            id="datetime-utc",
+        ),
+        pytest.param(
+            Event(
+                uid="ev-fixed",
+                dtstart=datetime.datetime(
+                    2026,
+                    5,
+                    1,
+                    9,
+                    0,
+                    tzinfo=datetime.timezone(
+                        datetime.timedelta(hours=-5), name="America/New_York"
+                    ),
+                ),
+            ),
+            id="fixed-offset",
+        ),
+        pytest.param(
+            Event(uid="ev-naive", dtstart=datetime.datetime(2026, 5, 1, 9, 0)),
+            id="floating",
+        ),
+        pytest.param(
+            Event(uid="ev-date", dtstart=datetime.date(2026, 5, 1)),
+            id="date",
+        ),
+    ],
+)
+def test_referenced_tzids_excludes_non_tzid_values(event: Event) -> None:
+    """UTC, fixed-offset, floating, and date values do not produce TZID references."""
+    assert Calendar(events=[event]).referenced_tzids() == frozenset()
+
+
+def test_referenced_tzids_excludes_ambiguous_fold1_datetimes() -> None:
+    """Ambiguous DST fall-back fold=1 datetimes serialize as UTC and emit no TZID."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    fold1_start = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
+    fold1_end = datetime.datetime(2026, 11, 1, 2, 30, tzinfo=ny)
+    cal_dt = Calendar(
+        events=[Event(uid="ev-fold1", dtstart=fold1_start, dtend=fold1_end)]
+    )
+    cal_period = Calendar(
+        events=[
+            Event(
+                uid="ev-period-fold1",
+                dtstart=datetime.datetime(2026, 11, 1, 12, 0, tzinfo=datetime.UTC),
+                rdate=[Period(start=fold1_start, end=fold1_end)],
+            )
+        ]
+    )
+    assert cal_dt.referenced_tzids() == frozenset({"America/New_York"})
+    assert cal_period.referenced_tzids() == frozenset()
+    assert (
+        Calendar(
+            events=[Event(uid="ev-only-fold1", dtstart=fold1_start)]
+        ).referenced_tzids()
+        == frozenset()
+    )
+
+
+def test_referenced_tzids_includes_zoneinfo_utc_and_winter_london() -> None:
+    """ZoneInfo('UTC') and winter Europe/London serialize with TZID and are included."""
+    cal = Calendar(
+        events=[
+            Event(
+                uid="ev-zi-utc",
+                dtstart=datetime.datetime(
+                    2026, 1, 15, 10, 0, tzinfo=zoneinfo.ZoneInfo("UTC")
+                ),
+            ),
+            Event(
+                uid="ev-london",
+                dtstart=datetime.datetime(
+                    2026, 1, 15, 10, 0, tzinfo=zoneinfo.ZoneInfo("Europe/London")
+                ),
+            ),
+        ]
+    )
+    assert cal.referenced_tzids() == frozenset({"UTC", "Europe/London"})
+
+
+def test_referenced_tzids_custom_ics_timezone_with_and_without_definition() -> None:
+    """Custom `IcsTimezoneInfo` TZIDs are returned whether or not `timezones` is populated."""
+    custom_tz = _custom_vtimezone("Custom/Alpha")
+    dt = datetime.datetime(
+        2026, 5, 1, 9, 0, tzinfo=IcsTimezoneInfo.from_timezone(custom_tz)
+    )
+    assert Calendar(events=[Event(uid="ev-1", dtstart=dt)]).referenced_tzids() == (
+        frozenset({"Custom/Alpha"})
+    )
+    assert Calendar(
+        timezones=[custom_tz], events=[Event(uid="ev-2", dtstart=dt)]
+    ).referenced_tzids() == frozenset({"Custom/Alpha"})
+
+
+@pytest.mark.parametrize(
+    ("x_wr_timezone", "expected"),
+    [
+        pytest.param("America/Chicago", frozenset({"America/Chicago"}), id="set"),
+        pytest.param(None, frozenset(), id="none"),
+        pytest.param("", frozenset(), id="empty"),
+    ],
+)
+def test_referenced_tzids_x_wr_timezone(
+    x_wr_timezone: str | None, expected: frozenset[str]
+) -> None:
+    """Non-empty `x_wr_timezone` is included; None and empty string are excluded."""
+    assert Calendar(x_wr_timezone=x_wr_timezone).referenced_tzids() == expected
+
+
+def test_referenced_tzids_all_temporal_fields_and_components() -> None:
+    """Collects TZIDs across VEVENT, VTODO, VJOURNAL, and VAVAILABILITY/AVAILABLE fields."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    la = zoneinfo.ZoneInfo("America/Los_Angeles")
+    chi = zoneinfo.ZoneInfo("America/Chicago")
+    den = zoneinfo.ZoneInfo("America/Denver")
+    phx = zoneinfo.ZoneInfo("America/Phoenix")
+    lon = zoneinfo.ZoneInfo("Europe/London")
+    par = zoneinfo.ZoneInfo("Europe/Paris")
+    ber = zoneinfo.ZoneInfo("Europe/Berlin")
+    rom = zoneinfo.ZoneInfo("Europe/Rome")
+    mad = zoneinfo.ZoneInfo("Europe/Madrid")
+    tok = zoneinfo.ZoneInfo("Asia/Tokyo")
+    syd = zoneinfo.ZoneInfo("Australia/Sydney")
+    cal = Calendar(
+        events=[
+            Event(
+                uid="ev-1",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=ny),
+                dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=ny),
+                recurrence_id=RecurrenceId.from_value(
+                    datetime.datetime(2026, 5, 1, 9, 0, tzinfo=la)
+                ),
+                rdate=[
+                    Period(
+                        start=datetime.datetime(2026, 5, 2, 9, 0, tzinfo=chi),
+                        end=datetime.datetime(2026, 5, 2, 10, 0, tzinfo=chi),
+                    ),
+                    Period(
+                        start=datetime.datetime(2026, 5, 3, 9, 0, tzinfo=den),
+                        duration=datetime.timedelta(hours=1),
+                    ),
+                ],
+                exdate=[datetime.datetime(2026, 5, 4, 9, 0, tzinfo=phx)],
+            )
+        ],
+        todos=[
+            Todo(
+                uid="td-1",
+                dtstart=datetime.datetime(2026, 5, 5, 9, 0, tzinfo=lon),
+                due=datetime.datetime(2026, 5, 5, 10, 0, tzinfo=lon),
+                rdate=[datetime.datetime(2026, 5, 6, 9, 0, tzinfo=par)],
+            )
+        ],
+        journal=[
+            Journal(
+                uid="jr-1",
+                dtstart=datetime.datetime(2026, 5, 7, 9, 0, tzinfo=ber),
+                exdate=[datetime.datetime(2026, 5, 8, 9, 0, tzinfo=rom)],
+            )
+        ],
+        availability=[
+            Availability(
+                uid="av-1",
+                dtstart=datetime.datetime(2026, 5, 1, 0, 0, tzinfo=mad),
+                dtend=datetime.datetime(2026, 5, 31, 0, 0, tzinfo=mad),
+                available=[
+                    Available(
+                        uid="avl-1",
+                        dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=tok),
+                        dtend=datetime.datetime(2026, 5, 1, 17, 0, tzinfo=tok),
+                        recurrence_id=RecurrenceId.from_value(
+                            datetime.datetime(2026, 5, 1, 9, 0, tzinfo=syd)
+                        ),
+                    )
+                ],
+            )
+        ],
+    )
+    assert cal.referenced_tzids() == frozenset(
+        {
+            "America/New_York",
+            "America/Los_Angeles",
+            "America/Chicago",
+            "America/Denver",
+            "America/Phoenix",
+            "Europe/London",
+            "Europe/Paris",
+            "Europe/Berlin",
+            "Europe/Rome",
+            "Europe/Madrid",
+            "Asia/Tokyo",
+            "Australia/Sydney",
+        }
+    )
+
+
+def test_referenced_tzids_extras_and_nested_subcomponents() -> None:
+    """Collects TZID params from calendar, VALARM, VLOCATION, VRESOURCE, PARTICIPANT, and VFREEBUSY."""
+    utc_start = datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC)
+    utc_end = datetime.datetime(2026, 5, 1, 10, 0, tzinfo=datetime.UTC)
+    cal = Calendar(
+        extras=[_tz_extra("x-cal", "TZ/Cal")],
+        extra_components=[
+            ExtraComponent(
+                name="x-cal-comp",
+                components=[
+                    ExtraComponent(
+                        name="x-nested",
+                        properties=[_tz_extra("x-nested-prop", "TZ/CalComp")],
+                    )
+                ],
+            )
+        ],
+        events=[
+            Event(
+                uid="ev-sub",
+                dtstart=utc_start,
+                dtend=utc_end,
+                alarm=[
+                    Alarm(
+                        action="DISPLAY",
+                        description="Remind",
+                        trigger=datetime.timedelta(minutes=-15),
+                        proximity=Proximity.ARRIVE,
+                        extras=[_tz_extra("x-alarm", "TZ/Alarm")],
+                        extra_components=[
+                            ExtraComponent(
+                                name="x-alarm-comp",
+                                properties=[_tz_extra("x-ac", "TZ/AlarmComp")],
+                            )
+                        ],
+                        locations=[
+                            Location(
+                                uid="loc-alarm",
+                                extras=[_tz_extra("x-aloc", "TZ/AlarmLoc")],
+                            )
+                        ],
+                    )
+                ],
+                locations=[
+                    Location(uid="loc-ev", extras=[_tz_extra("x-loc", "TZ/Loc")])
+                ],
+                structured_resources=[
+                    Resource(uid="res-ev", extras=[_tz_extra("x-res", "TZ/Res")])
+                ],
+                participants=[
+                    Participant(
+                        uid="part-ev",
+                        participant_type=ParticipantType.SPEAKER,
+                        extras=[_tz_extra("x-part", "TZ/Part")],
+                        locations=[
+                            Location(
+                                uid="loc-part",
+                                extras=[_tz_extra("x-ploc", "TZ/PartLoc")],
+                            )
+                        ],
+                        structured_resources=[
+                            Resource(
+                                uid="res-part",
+                                extras=[_tz_extra("x-pres", "TZ/PartRes")],
+                            )
+                        ],
+                    )
+                ],
+            )
+        ],
+        freebusy=[
+            FreeBusy(
+                uid="fb-sub",
+                dtstart=utc_start,
+                dtend=utc_end,
+                extras=[_tz_extra("x-fb", "TZ/Fb")],
+                locations=[
+                    Location(uid="loc-fb", extras=[_tz_extra("x-fbloc", "TZ/FbLoc")])
+                ],
+                structured_resources=[
+                    Resource(uid="res-fb", extras=[_tz_extra("x-fbres", "TZ/FbRes")])
+                ],
+                participants=[
+                    Participant(
+                        uid="part-fb",
+                        participant_type=ParticipantType.CONTACT,
+                        extras=[_tz_extra("x-fbpart", "TZ/FbPart")],
+                    )
+                ],
+            )
+        ],
+    )
+    assert cal.referenced_tzids() == frozenset(
+        {
+            "TZ/Cal",
+            "TZ/CalComp",
+            "TZ/Alarm",
+            "TZ/AlarmComp",
+            "TZ/AlarmLoc",
+            "TZ/Loc",
+            "TZ/Res",
+            "TZ/Part",
+            "TZ/PartLoc",
+            "TZ/PartRes",
+            "TZ/Fb",
+            "TZ/FbLoc",
+            "TZ/FbRes",
+            "TZ/FbPart",
+        }
+    )
+
+
+def test_find_unused_timezones_preserves_alarm_extra_components_and_locations() -> None:
+    """`find_unused_timezones` shares the scanner and covers VALARM extra_components/locations."""
+    tz_comp = _custom_vtimezone("Custom/AlarmComp")
+    tz_loc = _custom_vtimezone("Custom/AlarmLoc")
+    cal = Calendar(
+        timezones=[tz_comp, tz_loc],
+        events=[
+            Event(
+                uid="ev-alarm",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                alarm=[
+                    Alarm(
+                        action="DISPLAY",
+                        description="Remind",
+                        trigger=datetime.timedelta(minutes=-5),
+                        proximity=Proximity.ARRIVE,
+                        extra_components=[
+                            ExtraComponent(
+                                name="x-alarm-comp",
+                                properties=[_tz_extra("x-ac", "Custom/AlarmComp")],
+                            )
+                        ],
+                        locations=[
+                            Location(
+                                uid="loc-alarm",
+                                extras=[_tz_extra("x-aloc", "Custom/AlarmLoc")],
+                            )
+                        ],
+                    )
+                ],
+            )
+        ],
+    )
+    assert find_unused_timezones(cal, {"Custom/AlarmComp", "Custom/AlarmLoc"}) == set()
+
+
+def test_referenced_tzids_recurrence_id_custom_vtimezone_parsed_from_ics() -> None:
+    """Custom VTIMEZONE referenced only in RECURRENCE-ID is returned after parsing ICS."""
+    ics = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Test//EN",
+            "BEGIN:VTIMEZONE",
+            "TZID:Custom/RidOnly",
+            "BEGIN:STANDARD",
+            "DTSTART:20200101T000000",
+            "TZOFFSETFROM:+0300",
+            "TZOFFSETTO:+0300",
+            "TZNAME:CST3",
+            "END:STANDARD",
+            "END:VTIMEZONE",
+            "BEGIN:VEVENT",
+            "UID:rid-custom-1",
+            "DTSTAMP:20260501T000000Z",
+            "RECURRENCE-ID;TZID=Custom/RidOnly:20260501T090000",
+            "DTSTART:20260501T060000Z",
+            "SUMMARY:Override",
+            "END:VEVENT",
+            "BEGIN:VAVAILABILITY",
+            "UID:av-rid-custom-1",
+            "DTSTAMP:20260501T000000Z",
+            "BEGIN:AVAILABLE",
+            "UID:avl-rid-custom-1",
+            "DTSTAMP:20260501T000000Z",
+            "RECURRENCE-ID;TZID=Custom/RidOnly:20260502T090000",
+            "DTSTART:20260502T060000Z",
+            "END:AVAILABLE",
+            "END:VAVAILABILITY",
+            "END:VCALENDAR",
+        ]
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    assert cal.referenced_tzids() == frozenset({"Custom/RidOnly"})
+
+
+def test_referenced_tzids_recurrence_id_inline_custom_tzid_without_vtimezone() -> None:
+    """Inline-parameter RECURRENCE-ID referencing a custom TZID resolves without raising."""
+    custom_tz = _custom_vtimezone("Custom/Inline")
+    ev = Event(
+        uid="ev-inline",
+        dtstart=datetime.datetime(2026, 5, 1, 6, 0, tzinfo=datetime.UTC),
+        recurrence_id=RecurrenceId("TZID=Custom/Inline:20260501T090000"),
+    )
+    assert Calendar(events=[ev]).referenced_tzids() == frozenset({"Custom/Inline"})
+    assert Calendar(timezones=[custom_tz], events=[ev]).referenced_tzids() == (
+        frozenset({"Custom/Inline"})
+    )
+
+
+@pytest.mark.parametrize(
+    "raw_rid",
+    [
+        pytest.param("20260501T090000Z", id="utc"),
+        pytest.param("20260501T090000", id="floating"),
+        pytest.param("20260501", id="date"),
+        pytest.param("VALUE=DATE:20260501", id="value-date"),
+        pytest.param("RANGE=THISANDFUTURE:20260501T090000", id="range-only"),
+    ],
+)
+def test_referenced_tzids_recurrence_id_non_tzid_values(raw_rid: str) -> None:
+    """UTC, floating, and DATE RECURRENCE-ID values return no TZID."""
+    ev = Event(
+        uid="ev-rid-none",
+        dtstart=datetime.datetime(2026, 5, 1, 6, 0, tzinfo=datetime.UTC),
+        recurrence_id=RecurrenceId(raw_rid),
+    )
+    assert Calendar(events=[ev]).referenced_tzids() == frozenset()
+
+
+def test_referenced_tzids_property_params_and_calendar_last_modified() -> None:
+    """Collects TZIDs preserved on text property params and `Calendar.last_modified`."""
+    ics = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Test//EN",
+            "BEGIN:VEVENT",
+            "UID:ev-param",
+            "DTSTAMP:20260501T000000Z",
+            "DTSTART:20260501T090000Z",
+            "SUMMARY;TZID=Custom/SummaryParam:Hello",
+            "END:VEVENT",
+            "END:VCALENDAR",
+        ]
+    )
+    cal = IcsCalendarStream.calendar_from_ics(ics)
+    cal.last_modified = datetime.datetime(
+        2026, 5, 1, 10, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin")
+    )
+    assert cal.referenced_tzids() == frozenset({"Custom/SummaryParam", "Europe/Berlin"})
+
+
+def test_referenced_tzids_split_calendar_filters_timezones_for_strict_parse() -> None:
+    """Split calendars filter `available_timezones` using `referenced_tzids()` in one pass."""
+    custom_tz = _custom_vtimezone("Custom/Split")
+    available_timezones = [
+        Timezone.from_tzif("America/New_York"),
+        Timezone.from_tzif("Europe/London"),
+        custom_tz,
+    ]
+    split_cal = Calendar(
+        events=[
+            Event(
+                uid="split-1",
+                dtstart=datetime.datetime(
+                    2026,
+                    5,
+                    1,
+                    9,
+                    0,
+                    tzinfo=IcsTimezoneInfo.from_timezone(custom_tz),
+                ),
+                dtend=datetime.datetime(
+                    2026,
+                    5,
+                    1,
+                    10,
+                    0,
+                    tzinfo=IcsTimezoneInfo.from_timezone(custom_tz),
+                ),
+            )
+        ]
+    )
+    used_tzids = split_cal.referenced_tzids()
+    split_cal.timezones = [tz for tz in available_timezones if tz.tz_id in used_tzids]
+    ics_text = IcsCalendarStream.calendar_to_ics(split_cal)
+    with with_compat_options(CompatOptions.strict()):
+        reparsed = IcsCalendarStream.calendar_from_ics(ics_text)
+    assert [tz.tz_id for tz in reparsed.timezones] == ["Custom/Split"]
+
+
+def test_referenced_tzids_matches_serialized_wire_tzids() -> None:
+    """`referenced_tzids()` matches the set of TZID params emitted during ICS serialization."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    la = zoneinfo.ZoneInfo("America/Los_Angeles")
+    custom_tz = _custom_vtimezone("Custom/Wire")
+    custom_info = IcsTimezoneInfo.from_timezone(custom_tz)
+    fold1_dt = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=ny, fold=1)
+
+    cal = Calendar(
+        timezones=[
+            Timezone.from_tzif("America/New_York"),
+            Timezone.from_tzif("America/Los_Angeles"),
+            Timezone.from_tzif("America/Chicago"),
+            Timezone.from_tzif("Asia/Tokyo"),
+            Timezone.from_tzif("Europe/Zurich"),  # intentionally unused
+            custom_tz,
+        ],
+        extras=[_tz_extra("x-cal", "America/Chicago")],
+        extra_components=[
+            ExtraComponent(
+                name="x-cal-comp",
+                properties=[_tz_extra("x-comp-prop", "Asia/Tokyo")],
+            )
+        ],
+        events=[
+            Event(
+                uid="ev-wire",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=ny),
+                dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=ny),
+                recurrence_id=RecurrenceId.from_value(
+                    datetime.datetime(2026, 5, 1, 9, 0, tzinfo=custom_info)
+                ),
+                rdate=[
+                    Period(
+                        start=datetime.datetime(2026, 5, 2, 9, 0, tzinfo=la),
+                        end=datetime.datetime(2026, 5, 2, 10, 0, tzinfo=la),
+                    ),
+                    fold1_dt,
+                ],
+                alarm=[
+                    Alarm(
+                        action="DISPLAY",
+                        description="Alert",
+                        trigger=datetime.timedelta(minutes=-10),
+                        proximity=Proximity.ARRIVE,
+                        extras=[_tz_extra("x-alarm", "America/Chicago")],
+                        locations=[
+                            Location(
+                                uid="loc-wire-a",
+                                extras=[_tz_extra("x-aloc", "Asia/Tokyo")],
+                            )
+                        ],
+                    )
+                ],
+            ),
+            Event(uid="ev-fold1-only", dtstart=fold1_dt),
+            Event(
+                uid="ev-utc-only",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC),
+            ),
+            Event(uid="ev-date-only", dtstart=datetime.date(2026, 5, 1)),
+            Event(uid="ev-naive-only", dtstart=datetime.datetime(2026, 5, 1, 9, 0)),
+        ],
+        availability=[
+            Availability(
+                uid="av-wire",
+                available=[
+                    Available(
+                        uid="avl-wire",
+                        dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=ny),
+                        dtend=datetime.datetime(2026, 5, 1, 17, 0, tzinfo=ny),
+                    )
+                ],
+            )
+        ],
+        freebusy=[
+            FreeBusy(
+                uid="fb-wire",
+                dtstart=datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC),
+                dtend=datetime.datetime(2026, 5, 1, 10, 0, tzinfo=datetime.UTC),
+                participants=[
+                    Participant(
+                        uid="part-wire",
+                        participant_type=ParticipantType.ACTIVE,
+                        extras=[_tz_extra("x-p", "Custom/Wire")],
+                    )
+                ],
+            )
+        ],
+    )
+    ics_text = IcsCalendarStream.calendar_to_ics(cal)
+    parsed = parse_content(ics_text)
+    assert len(parsed) == 1
+    assert cal.referenced_tzids() == _collect_wire_tzids(parsed[0])

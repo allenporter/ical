@@ -26,6 +26,7 @@ from .parsing.property import ParsedProperty
 from .timeline import Timeline, calendar_timeline
 from .timezone import Timezone, TimezoneModel, build_tzinfos
 from .todo import Todo
+from ._tzids import calendar_referenced_tzids
 from .util import local_timezone, prodid_factory
 from .recurrence import (
     filter_unsupported_rscale_overrides,
@@ -279,6 +280,20 @@ class Calendar(ComponentModel):
             freebusy=self.freebusy,
             tzinfo=tzinfo,
         )
+
+    def referenced_tzids(self) -> frozenset[str]:
+        """Return all non-UTC TZID strings referenced by this calendar.
+
+        Includes TZIDs from timezone-aware datetimes (`ZoneInfo` and
+        `IcsTimezoneInfo`), `x_wr_timezone`, and `TZID` parameters on `extras`,
+        `extra_components`, and nested subcomponents (`VALARM`, `VLOCATION`,
+        `VRESOURCE`, `PARTICIPANT`, `VAVAILABILITY`/`AVAILABLE`, and
+        `VFREEBUSY`). Excludes `datetime.UTC`, fixed-offset `datetime.timezone`,
+        floating/naive datetimes, `date` values, ambiguous `fold=1` datetimes
+        serialized as UTC, and unreferenced `VTIMEZONE` definitions in
+        `timezones`.
+        """
+        return calendar_referenced_tzids(self)
 
     @field_validator("refresh_interval", mode="after")
     @classmethod
