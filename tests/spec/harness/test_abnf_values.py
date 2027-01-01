@@ -176,11 +176,18 @@ def test_is_valid_base64(raw: str, expected: bool) -> None:
     assert is_valid_base64(raw) is expected
 
 
-def test_fmttype_and_opaque_uid_helpers() -> None:
-    """RFC5545_FMTTYPE_RE and validate_opaque_uid enforce media-type and UID rules."""
-    assert RFC5545_FMTTYPE_RE.match("application/ld+json") is not None
-    assert RFC5545_FMTTYPE_RE.match("not-a-mime") is None
+def test_fmttype_regex() -> None:
+    """RFC5545_FMTTYPE_RE matches valid type/subtype media types."""
+    assert RFC5545_FMTTYPE_RE.fullmatch("application/ld+json") is not None
+    assert RFC5545_FMTTYPE_RE.fullmatch("not-a-mime") is None
+    assert RFC5545_FMTTYPE_RE.fullmatch("text/plain\n") is None
+
+
+def test_validate_opaque_uid() -> None:
+    """validate_opaque_uid enforces non-empty <255-octet iana-token UID syntax."""
     assert validate_opaque_uid("5FC53010-1267-4F8E-BC28-1D7AE55A7C99", "p/uid") == []
+    assert validate_opaque_uid("a" * 254, "p/uid") == []
     assert validate_opaque_uid("", "p/uid")
     assert validate_opaque_uid("user@example.com", "p/uid")
     assert validate_opaque_uid("a" * 255, "p/uid")
+    assert validate_opaque_uid("abc-123\n", "p/uid")

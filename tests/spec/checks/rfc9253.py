@@ -19,7 +19,7 @@ from .abnf import (
     walk_component_properties,
 )
 from .abnf_values import (
-    RFC5545_FMTTYPE_RE as _FMTTYPE_RE,
+    RFC5545_FMTTYPE_RE,
     RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
     RFC5545_URI_RE as _URI_RE,
 )
@@ -408,7 +408,7 @@ def wire_rfc9253_link(pair: WirePair) -> list[str]:
                 if (
                     raw_fmttype is not None
                     and not fmt_errs
-                    and not _FMTTYPE_RE.match(raw_fmttype)
+                    and not RFC5545_FMTTYPE_RE.match(raw_fmttype)
                 ):
                     errors.append(
                         f"{prop_path}: FMTTYPE must be a valid media type, got {raw_fmttype!r}"

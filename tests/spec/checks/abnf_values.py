@@ -350,7 +350,7 @@ def validate_opaque_uid(raw: str, prop_path: str) -> list[str]:
             f"{prop_path}: UID must be less than 255 octets, "
             f"got {len(raw.encode('utf-8'))}"
         )
-    if not RFC5545_IANA_TOKEN_RE.match(raw):
+    if not RFC5545_IANA_TOKEN_RE.fullmatch(raw):
         errors.append(
             f"{prop_path}: UID must conform to opaque iana-token/UUID syntax "
             f"(no user/host/domain identifiers), got {raw!r}"

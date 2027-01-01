@@ -17,10 +17,10 @@ from .abnf import (
     walk_component_properties,
 )
 from .abnf_values import (
-    RFC5545_FMTTYPE_RE as _FMTTYPE_RE,
+    RFC5545_FMTTYPE_RE,
     RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
     RFC5545_URI_RE as _URI_RE,
-    is_valid_base64 as _is_valid_base64,
+    is_valid_base64,
 )
 from .component_schema import load_component_schemas, validate_component_schema
 from .wire import WirePair, _is_valid_geo, single_param_value as _single_param_value
@@ -225,7 +225,7 @@ def wire_rfc9073_styled_description(pair: WirePair) -> list[str]:
             if (
                 raw_fmttype is not None
                 and not fmt_errs
-                and not _FMTTYPE_RE.match(raw_fmttype)
+                and not RFC5545_FMTTYPE_RE.match(raw_fmttype)
             ):
                 errors.append(
                     f"{prop_path}: FMTTYPE must be a valid media type, got {raw_fmttype!r}"
@@ -304,7 +304,7 @@ def wire_rfc9073_structured_data(pair: WirePair) -> list[str]:
             if (
                 raw_fmttype is not None
                 and not fmt_errs
-                and not _FMTTYPE_RE.match(raw_fmttype)
+                and not RFC5545_FMTTYPE_RE.match(raw_fmttype)
             ):
                 errors.append(
                     f"{prop_path}: FMTTYPE must be a valid media type, got {raw_fmttype!r}"
@@ -348,7 +348,7 @@ def wire_rfc9073_structured_data(pair: WirePair) -> list[str]:
                         errors.append(
                             f"{prop_path}: VALUE=BINARY requires ENCODING=BASE64"
                         )
-                    elif not _is_valid_base64(prop.value):
+                    elif not is_valid_base64(prop.value):
                         errors.append(
                             f"{prop_path}: VALUE=BINARY must contain valid base64"
                         )

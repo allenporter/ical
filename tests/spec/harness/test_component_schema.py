@@ -262,7 +262,7 @@ def test_component_schema_mutation_kills_every_rule() -> None:
 
 
 def test_validate_property_placement_unknown_component_and_valarm_variants() -> None:
-    """validate_property_placement rejects standard props on X-* components and handles VALARM variants."""
+    """validate_property_placement rejects standard props on X-* components and enforces VALARM variants."""
     schemas = load_component_schemas()
     ics = (
         "BEGIN:VCALENDAR\r\n"
@@ -285,13 +285,33 @@ def test_validate_property_placement_unknown_component_and_valarm_variants() -> 
         "TRIGGER:-PT15M\r\n"
         "DESCRIPTION:Dup action\r\n"
         "END:VALARM\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:AUDIO\r\n"
+        "TRIGGER:-PT15M\r\n"
+        "END:VALARM\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:EMAIL\r\n"
+        "TRIGGER:-PT15M\r\n"
+        "END:VALARM\r\n"
+        "BEGIN:VALARM\r\n"
+        "ACTION:DISPLAY\r\n"
+        "TRIGGER:-PT15M\r\n"
+        "END:VALARM\r\n"
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
     tree = parse_component_tree(ics)
     x_custom = tree.roots[0].children[0]
-    ext_alarm, dup_alarm = tree.roots[0].children[1].children
+    ext_alarm, dup_alarm, audio_alarm, email_alarm, display_alarm = (
+        tree.roots[0].children[1].children
+    )
 
     assert validate_property_placement(x_custom, "geo", 1, schemas)
     assert validate_property_placement(ext_alarm, "description", 1, schemas) == []
+    assert validate_property_placement(ext_alarm, "duration", 2, schemas)
     assert validate_property_placement(dup_alarm, "description", 1, schemas) == []
+    assert validate_property_placement(audio_alarm, "attach", 1, schemas) == []
+    assert validate_property_placement(audio_alarm, "attach", 2, schemas)
+    assert validate_property_placement(email_alarm, "attach", 2, schemas) == []
+    assert validate_property_placement(display_alarm, "description", 2, schemas)
+    assert validate_property_placement(display_alarm, "attach", 1, schemas)

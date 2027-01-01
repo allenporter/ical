@@ -21,7 +21,7 @@ from .abnf import (
     AbnfProperty,
     ComponentNode,
     iter_component_nodes,
-    multi_value_single_param as _multi_value_single_param,
+    multi_value_single_param,
     parse_component_tree,
     unfold_ics_lines,
 )
@@ -32,7 +32,7 @@ from .abnf_values import (
     RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
     RFC5545_URI_RE as _URI_RE,
     RFC5545_UTC_OFFSET_RE as _UTC_OFFSET_RE,
-    is_valid_base64 as _is_valid_base64,
+    is_valid_base64,
 )
 from .component_schema import load_component_schemas, validate_property_placement
 from .wire import (
@@ -240,7 +240,7 @@ def _check_inline_binary(prop: AbnfProperty, prop_path: str) -> list[str]:
         )
     if is_binary or is_base64:
         raw = prop.value
-        if not _is_valid_base64(raw):
+        if not is_valid_base64(raw):
             errors.append(
                 f"{prop_path}: inline BINARY value is not valid BASE64 ({raw!r})"
             )
@@ -616,7 +616,7 @@ def _check_attendee_node(
             _, perrs = _single_param_value(prop, pname, prop_path)
             errors.extend(perrs)
         for pname in _ATTENDEE_MULTI_VALUE_PARAMS:
-            _, perrs = _multi_value_single_param(prop, pname, prop_path)
+            _, perrs = multi_value_single_param(prop, pname, prop_path)
             errors.extend(perrs)
         if node.kind in {"VFREEBUSY", "VALARM"}:
             errors.extend(

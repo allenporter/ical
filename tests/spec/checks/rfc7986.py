@@ -16,15 +16,15 @@ from .abnf import (
     AbnfProperty,
     ComponentNode,
     iter_component_nodes,
-    multi_value_single_param as _multi_value_single_param,
+    multi_value_single_param,
     parse_component_tree,
     walk_component_properties,
 )
 from .abnf_values import (
     RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
     RFC5545_URI_RE as _URI_RE,
-    is_valid_base64 as _is_valid_base64,
-    validate_opaque_uid as _validate_opaque_uid,
+    is_valid_base64,
+    validate_opaque_uid,
 )
 from .component_schema import load_component_schemas, validate_property_placement
 from .wire import (
@@ -138,7 +138,7 @@ def wire_rfc7986_calendar_metadata_and_refresh(pair: WirePair) -> list[str]:
                 )
         if node.kind in _UID_COMPONENTS:
             for uid_prop in props.get("uid", []):
-                errors.extend(_validate_opaque_uid(uid_prop.value, f"{node.path}/uid"))
+                errors.extend(validate_opaque_uid(uid_prop.value, f"{node.path}/uid"))
 
     if pair.ics_before is not None:
         try:
@@ -190,7 +190,7 @@ def wire_rfc7986_image_and_display(pair: WirePair) -> list[str]:
                             f"{prop_path}: VALUE=BINARY requires ENCODING=BASE64, "
                             f"got {raw_enc!r}"
                         )
-                    if not _is_valid_base64(img.value):
+                    if not is_valid_base64(img.value):
                         errors.append(
                             f"{prop_path}: VALUE=BINARY requires valid base64 data"
                         )
@@ -210,7 +210,7 @@ def wire_rfc7986_image_and_display(pair: WirePair) -> list[str]:
             _, altrep_errs = _single_param_value(img, "ALTREP", prop_path)
             errors.extend(altrep_errs)
 
-            display_vals, disp_errs = _multi_value_single_param(
+            display_vals, disp_errs = multi_value_single_param(
                 img, "DISPLAY", prop_path
             )
             errors.extend(disp_errs)
@@ -256,7 +256,7 @@ def wire_rfc7986_conference_and_label(pair: WirePair) -> list[str]:
                 errors.append(
                     f"{prop_path}: CONFERENCE requires a valid URI, got {conf.value!r}"
                 )
-            feature_vals, feat_errs = _multi_value_single_param(
+            feature_vals, feat_errs = multi_value_single_param(
                 conf, "FEATURE", prop_path
             )
             errors.extend(feat_errs)

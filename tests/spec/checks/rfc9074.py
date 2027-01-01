@@ -20,7 +20,7 @@ from .abnf import (
 from .abnf_values import (
     RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
     RFC5545_UTC_DATETIME_RE as _UTC_DATETIME_RE,
-    validate_opaque_uid as _validate_opaque_uid,
+    validate_opaque_uid,
 )
 from .component_schema import (
     all_known_standard_props,
@@ -150,7 +150,7 @@ def wire_rfc9074_valarm_uid(pair: WirePair) -> list[str]:
         if len(uids) > 1:
             errors.append(f"{node.path}: UID must not occur more than once on VALARM")
         for uid_prop in uids:
-            errors.extend(_validate_opaque_uid(uid_prop.value, f"{node.path}/uid"))
+            errors.extend(validate_opaque_uid(uid_prop.value, f"{node.path}/uid"))
 
     if pair.ics_before is not None:
         before_uids = _collect_valarm_uids(pair.ics_before)
