@@ -680,7 +680,7 @@ class GenericStore(Generic[_T]):
                 )
             ]
             for child in children:
-                dropped_tzids.update(child._referenced_tzids())
+                dropped_tzids.update(child._iter_tzids())
                 self._items.remove(child)
                 if child.uid is not None and not any(
                     item.uid == child.uid for item in self._items
@@ -843,13 +843,13 @@ class GenericStore(Generic[_T]):
         """Apply a validated mutation plan to self._items and sync calendar timezones."""
         dropped_tzids: set[str] = set()
         for idx in mutation.replacements:
-            dropped_tzids.update(self._items[idx]._referenced_tzids())
+            dropped_tzids.update(self._items[idx]._iter_tzids())
         for idx in mutation.remove_indices:
-            dropped_tzids.update(self._items[idx]._referenced_tzids())
+            dropped_tzids.update(self._items[idx]._iter_tzids())
         for new_item in mutation.replacements.values():
-            dropped_tzids -= new_item._referenced_tzids()
+            dropped_tzids.difference_update(new_item._iter_tzids())
         if mutation.added is not None:
-            dropped_tzids -= mutation.added[0]._referenced_tzids()
+            dropped_tzids.difference_update(mutation.added[0]._iter_tzids())
 
         self._add_timezones(mutation.new_timezones)
         self._items[:] = [

@@ -1275,6 +1275,35 @@ def test_referenced_tzids_empty_and_unreferenced_vtimezone() -> None:
         ),
         pytest.param(
             Event(
+                uid="ev-period-end-fold1",
+                dtstart=datetime.datetime(2026, 11, 1, 12, 0, tzinfo=datetime.UTC),
+                rdate=[
+                    Period(
+                        start=datetime.datetime(
+                            2026,
+                            11,
+                            1,
+                            1,
+                            0,
+                            tzinfo=zoneinfo.ZoneInfo("America/New_York"),
+                            fold=0,
+                        ),
+                        end=datetime.datetime(
+                            2026,
+                            11,
+                            1,
+                            1,
+                            30,
+                            tzinfo=zoneinfo.ZoneInfo("America/New_York"),
+                            fold=1,
+                        ),
+                    )
+                ],
+            ),
+            id="period-end-fold1",
+        ),
+        pytest.param(
+            Event(
                 uid="ev-rid-utc",
                 dtstart=datetime.datetime(2026, 5, 1, 6, 0, tzinfo=datetime.UTC),
                 recurrence_id=RecurrenceId("20260501T090000Z"),
@@ -1392,6 +1421,8 @@ def test_referenced_tzids_property_params_respect_live_fields() -> None:
             "DTSTAMP:20260501T000000Z",
             "DTSTART:20260501T090000Z",
             "SUMMARY;TZID=Custom/SummaryParam:Hello",
+            "COMMENT:First",
+            "COMMENT;TZID=Custom/CommentParam:Second",
             "END:VEVENT",
             "END:VCALENDAR",
         ]
@@ -1400,9 +1431,12 @@ def test_referenced_tzids_property_params_respect_live_fields() -> None:
     cal.last_modified = datetime.datetime(
         2026, 5, 1, 10, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin")
     )
-    assert cal.referenced_tzids() == frozenset({"Custom/SummaryParam", "Europe/Berlin"})
+    assert cal.referenced_tzids() == frozenset(
+        {"Custom/SummaryParam", "Custom/CommentParam", "Europe/Berlin"}
+    )
 
     cal.events[0].summary = None
+    cal.events[0].comment.pop()
     assert cal.referenced_tzids() == frozenset({"Europe/Berlin"})
 
 

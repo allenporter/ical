@@ -7,7 +7,7 @@ import datetime
 from functools import cache
 import itertools
 import logging
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, ClassVar, Self
 
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
@@ -281,18 +281,16 @@ class Calendar(ComponentModel):
             tzinfo=tzinfo,
         )
 
-    def _iter_tzids(
-        self,
-        *,
-        exclude_fields: frozenset[str] = frozenset({"timezones"}),
-    ) -> Generator[str, None, None]:
-        """Lazily yield non-UTC TZID strings referenced across this calendar."""
+    _tzid_excluded_fields: ClassVar[frozenset[str]] = frozenset({"timezones"})
+
+    def _iter_tzids(self) -> Generator[str, None, None]:
+        """Lazily yield TZID strings referenced across this calendar."""
         if self.x_wr_timezone:
             yield self.x_wr_timezone
-        yield from super()._iter_tzids(exclude_fields=exclude_fields)
+        yield from super()._iter_tzids()
 
     def referenced_tzids(self) -> frozenset[str]:
-        """Return all non-UTC TZID strings referenced by this calendar.
+        """Return all TZID strings referenced by this calendar.
 
         Includes TZIDs from timezone-aware datetimes (`ZoneInfo` and
         `IcsTimezoneInfo`), `x_wr_timezone`, and `TZID` parameters on `extras`,
