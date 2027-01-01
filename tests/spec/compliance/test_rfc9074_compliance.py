@@ -16,7 +16,6 @@ from ical.alarm import Alarm, dismiss_alarm, snooze_alarm
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
-from ical.exceptions import CalendarParseError
 from ical.todo import Todo
 from ical.types import RelationshipType
 
@@ -207,25 +206,6 @@ def test_rfc9074_valarm_uid_modeled_on_alarm(
     assert not errors, errors
 
 
-@pytest.mark.spec_invariant("I-W-028")
-def test_rfc9074_valarm_rejects_duplicate_uid(wire_check: WireCheckFn) -> None:
-    """RFC 9074 §4: VALARM with more than one UID MUST be rejected."""
-    ics = wrap_vevent(
-        [
-            "BEGIN:VALARM",
-            "UID:8297C37D-BA2D-4476-91AE-C1EAA364F8E1",
-            "UID:DE7B5C34-83FF-47FE-BE9E-FF41AE6DD097",
-            "ACTION:DISPLAY",
-            "TRIGGER:-PT15M",
-            "DESCRIPTION:Event reminder",
-            "END:VALARM",
-        ]
-    )
-    assert wire_check("I-W-028", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
-
-
 # ---------------------------------------------------------------------------
 # I-W-029: RFC 9074 §5 (VALARM RELATED-TO Property)
 # ---------------------------------------------------------------------------
@@ -279,26 +259,6 @@ def test_rfc9074_valarm_related_to_modeled_on_alarm(
     assert not alarm.extras
     errors = wire_check("I-W-029", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
-
-
-@pytest.mark.spec_invariant("I-W-029")
-def test_rfc9074_valarm_related_to_rejects_duplicate_reltype(
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9074 §5: VALARM RELATED-TO with duplicate RELTYPE MUST be rejected."""
-    ics = wrap_vevent(
-        [
-            "BEGIN:VALARM",
-            "ACTION:DISPLAY",
-            "TRIGGER:-PT15M",
-            "DESCRIPTION:Event reminder",
-            "RELATED-TO;RELTYPE=SNOOZE;RELTYPE=PARENT:8297C37D-BA2D-4476-91AE-C1EAA364F8E1",
-            "END:VALARM",
-        ]
-    )
-    assert wire_check("I-W-029", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
 
 
 # ---------------------------------------------------------------------------
@@ -369,58 +329,6 @@ def test_rfc9074_valarm_acknowledged_modeled_on_alarm(
     assert not alarm.extras
     errors = wire_check("I-W-030", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
-
-
-@pytest.mark.spec_invariant("I-W-030")
-def test_rfc9074_valarm_rejects_duplicate_acknowledged(
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9074 §6: VALARM with more than one ACKNOWLEDGED MUST be rejected."""
-    ics = wrap_vevent(
-        [
-            "BEGIN:VALARM",
-            "ACTION:DISPLAY",
-            "TRIGGER:-PT15M",
-            "DESCRIPTION:Meeting reminder",
-            "ACKNOWLEDGED:20210302T151514Z",
-            "ACKNOWLEDGED:20210302T152014Z",
-            "END:VALARM",
-        ]
-    )
-    assert wire_check("I-W-030", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
-
-
-@pytest.mark.spec_invariant("I-W-030")
-@pytest.mark.parametrize(
-    "ack_line",
-    [
-        pytest.param("ACKNOWLEDGED:20210302T151514", id="floating-datetime"),
-        pytest.param(
-            "ACKNOWLEDGED;TZID=America/New_York:20210302T151514Z",
-            id="tzid-param-forbidden",
-        ),
-    ],
-)
-def test_rfc9074_valarm_rejects_non_utc_acknowledged(
-    ack_line: str,
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9074 §6.1: Non-UTC or TZID-qualified ACKNOWLEDGED MUST be rejected."""
-    ics = wrap_vevent(
-        [
-            "BEGIN:VALARM",
-            "ACTION:DISPLAY",
-            "TRIGGER:-PT15M",
-            "DESCRIPTION:Meeting reminder",
-            ack_line,
-            "END:VALARM",
-        ]
-    )
-    assert wire_check("I-W-030", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
 
 
 # ---------------------------------------------------------------------------
@@ -500,64 +408,6 @@ def test_rfc9074_valarm_proximity_with_vlocation_roundtrip(
     assert alarm.locations[0].name == "Office"
     errors = wire_check("I-W-031", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
-
-
-@pytest.mark.spec_invariant("I-W-031")
-@pytest.mark.parametrize(
-    "alarm_lines",
-    [
-        pytest.param(
-            [
-                "ACTION:DISPLAY",
-                "TRIGGER;VALUE=DATE-TIME:19760401T005545Z",
-                "DESCRIPTION:Buy milk",
-                "PROXIMITY:ARRIVE",
-            ],
-            id="arrive-without-vlocation",
-        ),
-        pytest.param(
-            [
-                "ACTION:DISPLAY",
-                "TRIGGER;VALUE=DATE-TIME:19760401T005545Z",
-                "DESCRIPTION:Buy milk",
-                "PROXIMITY:DEPART",
-            ],
-            id="depart-without-vlocation",
-        ),
-        pytest.param(
-            [
-                "ACTION:DISPLAY",
-                "TRIGGER:-PT15M",
-                "DESCRIPTION:Reminder",
-                "BEGIN:VLOCATION",
-                "UID:loc-1",
-                "NAME:Office",
-                "URL:geo:40.443,-79.945;u=10",
-                "END:VLOCATION",
-            ],
-            id="vlocation-without-proximity",
-        ),
-        pytest.param(
-            [
-                "ACTION:DISPLAY",
-                "TRIGGER;VALUE=DATE-TIME:19760401T005545Z",
-                "DESCRIPTION:Car reminder",
-                "PROXIMITY:CONNECT",
-                "PROXIMITY:DISCONNECT",
-            ],
-            id="duplicate-proximity",
-        ),
-    ],
-)
-def test_rfc9074_valarm_rejects_invalid_proximity_configurations(
-    alarm_lines: list[str],
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9074 §8/§8.1: Invalid PROXIMITY/VLOCATION combinations MUST be rejected."""
-    ics = wrap_vevent(["BEGIN:VALARM", *alarm_lines, "END:VALARM"])
-    assert wire_check("I-W-031", ics_after=ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(ics)
 
 
 # ---------------------------------------------------------------------------

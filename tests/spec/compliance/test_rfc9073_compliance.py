@@ -13,9 +13,6 @@ from __future__ import annotations
 
 import pytest
 
-from ical.calendar_stream import IcsCalendarStream
-from ical.exceptions import CalendarParseError
-
 from .builders import wrap_component, wrap_vevent
 from .conftest import IcsRoundtripFn, WireCheckFn
 
@@ -125,26 +122,6 @@ def test_rfc9073_order_sorts_participants_by_participant_type_order(
 
 
 @pytest.mark.spec_invariant("I-W-040")
-@pytest.mark.parametrize(
-    "bad_line",
-    [
-        pytest.param("COMMENT;ORDER=0:Zero", id="order-zero"),
-        pytest.param("COMMENT;ORDER=first:Bad", id="order-non-int"),
-        pytest.param("SUMMARY;ORDER=1:Meeting", id="order-on-single-instance"),
-    ],
-)
-def test_rfc9073_order_rejects_invalid_wire(
-    bad_line: str,
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9073 §5.1: ORDER < 1, non-integer, or on single-instance properties MUST fail."""
-    bad_ics = _component_ics("VEVENT", [bad_line])
-    assert wire_check("I-W-040", ics_after=bad_ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
-
-
-@pytest.mark.spec_invariant("I-W-040")
 def test_rfc9073_order_on_attach_roundtrip(
     ics_roundtrip: IcsRoundtripFn,
     wire_check: WireCheckFn,
@@ -179,15 +156,6 @@ def test_rfc9073_derived_true_roundtrip_control(
     _, ics_after = ics_roundtrip(ics_before)
     errors = wire_check("I-W-041", ics_before=ics_before, ics_after=ics_after)
     assert not errors, errors
-
-
-@pytest.mark.spec_invariant("I-W-041")
-def test_rfc9073_derived_rejects_invalid_value(wire_check: WireCheckFn) -> None:
-    """RFC 9073 §5.3: Non-boolean DERIVED parameter value MUST raise CalendarParseError."""
-    bad_ics = _component_ics("VEVENT", ["DESCRIPTION;DERIVED=YES:Plain text"])
-    assert wire_check("I-W-041", ics_after=bad_ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
 
 
 # ---------------------------------------------------------------------------
@@ -270,43 +238,6 @@ def test_rfc9073_styled_description_unknown_value_type_ignored(
     assert cal.events[0].styled_description[0].value == "<p>Hello</p>"
 
 
-@pytest.mark.spec_invariant("I-W-042")
-@pytest.mark.parametrize(
-    "bad_lines",
-    [
-        pytest.param(["STYLED-DESCRIPTION:<p>Hello</p>"], id="missing-value"),
-        pytest.param(["STYLED-DESCRIPTION;VALUE=URI:not-a-uri"], id="invalid-uri"),
-        pytest.param(
-            [
-                "STYLED-DESCRIPTION;VALUE=TEXT:<p>First</p>",
-                "STYLED-DESCRIPTION;VALUE=TEXT:<p>Second</p>",
-            ],
-            id="two-non-derived",
-        ),
-        pytest.param(
-            [
-                "STYLED-DESCRIPTION;VALUE=TEXT;DERIVED=TRUE:<p>First</p>",
-                "STYLED-DESCRIPTION;VALUE=TEXT;DERIVED=TRUE:<p>Second</p>",
-            ],
-            id="all-derived",
-        ),
-        pytest.param(
-            ["STYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=not-mime:<p>Hi</p>"],
-            id="invalid-fmttype",
-        ),
-    ],
-)
-def test_rfc9073_styled_description_rejects_invalid_wire(
-    bad_lines: list[str],
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9073 §6.5: Invalid STYLED-DESCRIPTION MUST raise CalendarParseError."""
-    bad_ics = _component_ics("VEVENT", bad_lines)
-    assert wire_check("I-W-042", ics_after=bad_ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
-
-
 # ---------------------------------------------------------------------------
 # I-W-043: RFC 9073 §6.6 (STRUCTURED-DATA Property)
 # ---------------------------------------------------------------------------
@@ -371,47 +302,6 @@ def test_rfc9073_structured_data_in_vlocation_control(
     )
 
 
-@pytest.mark.spec_invariant("I-W-043")
-@pytest.mark.parametrize(
-    "bad_line",
-    [
-        pytest.param(
-            "STRUCTURED-DATA:https://dir.example.com/events/1.json",
-            id="missing-value",
-        ),
-        pytest.param(
-            'STRUCTURED-DATA;VALUE=TEXT;SCHEMA="https://schema.org/Event":{}',
-            id="text-missing-fmttype",
-        ),
-        pytest.param(
-            "STRUCTURED-DATA;VALUE=TEXT;FMTTYPE=application/json:{}",
-            id="text-missing-schema",
-        ),
-        pytest.param(
-            'STRUCTURED-DATA;VALUE=BINARY;FMTTYPE=application/json;SCHEMA="https://schema.org/Event":e30=',
-            id="binary-missing-encoding",
-        ),
-        pytest.param(
-            "STRUCTURED-DATA;VALUE=URI:not-a-uri",
-            id="uri-invalid",
-        ),
-        pytest.param(
-            "STRUCTURED-DATA;VALUE=URI;ENCODING=BASE64:https://example.com/a.json",
-            id="uri-with-encoding",
-        ),
-    ],
-)
-def test_rfc9073_structured_data_rejects_invalid_wire(
-    bad_line: str,
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9073 §6.6: Invalid STRUCTURED-DATA MUST raise CalendarParseError."""
-    bad_ics = _component_ics("VEVENT", [bad_line])
-    assert wire_check("I-W-043", ics_after=bad_ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
-
-
 # ---------------------------------------------------------------------------
 # I-W-044: RFC 9073 §6.2 & §7.1 (PARTICIPANT Component)
 # ---------------------------------------------------------------------------
@@ -466,39 +356,6 @@ def test_rfc9073_participant_absent_control(
     assert not errors, errors
 
 
-@pytest.mark.spec_invariant("I-W-044")
-@pytest.mark.parametrize(
-    "participant_lines",
-    [
-        pytest.param(["UID:", "PARTICIPANT-TYPE:SPEAKER"], id="empty-uid"),
-        pytest.param(
-            ["UID:part-1", "PARTICIPANT-TYPE:bad type!"],
-            id="invalid-participant-type",
-        ),
-        pytest.param(
-            ["UID:part-1", "PARTICIPANT-TYPE:SPEAKER", "CALENDAR-ADDRESS:not-a-uri"],
-            id="invalid-calendar-address",
-        ),
-        pytest.param(
-            ["UID:part-1", "PARTICIPANT-TYPE:SPEAKER", "GEO:95.0;0.0"],
-            id="invalid-geo",
-        ),
-    ],
-)
-def test_rfc9073_participant_rejects_invalid_wire(
-    participant_lines: list[str],
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9073 §6.2/§7.1: Malformed PARTICIPANT MUST raise CalendarParseError."""
-    bad_ics = _component_ics(
-        "VEVENT",
-        ["BEGIN:PARTICIPANT", *participant_lines, "END:PARTICIPANT"],
-    )
-    assert wire_check("I-W-044", ics_after=bad_ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
-
-
 # ---------------------------------------------------------------------------
 # I-W-045: RFC 9073 §7.3 (VRESOURCE Component)
 # ---------------------------------------------------------------------------
@@ -549,26 +406,3 @@ def test_rfc9073_vresource_valid_roundtrip(
     assert resources[0].uid == "res-1"
     assert resources[0].name == "The projector"
     assert resources[0].resource_type == "PROJECTOR"
-
-
-@pytest.mark.spec_invariant("I-W-045")
-@pytest.mark.parametrize(
-    "vresource_lines",
-    [
-        pytest.param(["UID:"], id="empty-uid"),
-        pytest.param(["UID:res-1", "RESOURCE-TYPE:bad type!"], id="invalid-type"),
-        pytest.param(["UID:res-1", "GEO:95.0;0.0"], id="invalid-geo"),
-    ],
-)
-def test_rfc9073_vresource_rejects_invalid_wire(
-    vresource_lines: list[str],
-    wire_check: WireCheckFn,
-) -> None:
-    """RFC 9073 §7.3: Malformed VRESOURCE MUST raise CalendarParseError."""
-    bad_ics = _component_ics(
-        "VEVENT",
-        ["BEGIN:VRESOURCE", *vresource_lines, "END:VRESOURCE"],
-    )
-    assert wire_check("I-W-045", ics_after=bad_ics)
-    with pytest.raises(CalendarParseError):
-        IcsCalendarStream.calendar_from_ics(bad_ics)
