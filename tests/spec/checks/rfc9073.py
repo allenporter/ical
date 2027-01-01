@@ -22,82 +22,16 @@ from .abnf_values import (
     RFC5545_IANA_TOKEN_RE as _IANA_TOKEN_RE,
     RFC5545_URI_RE as _URI_RE,
 )
+from .component_schema import load_component_schemas, validate_component_schema
 from .wire import WirePair, _is_valid_geo, single_param_value as _single_param_value
 
 _FMTTYPE_RE = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$"
 )
 _POSITIVE_INT_RE = re.compile(r"^\+?[0-9]+$")
-
-# Properties that RFC 5545 / 7986 / 9073 restrict to at most one instance per component.
-# Note: PARTICIPANT-TYPE is excluded because RFC 9073 §5.1/§6.2 explicitly allow ORDER
-# on PARTICIPANT-TYPE; LOCATION is multi-instance inside PARTICIPANT and checked per-node.
-_SINGLE_INSTANCE_PROPS = frozenset(
-    {
-        "calscale",
-        "method",
-        "prodid",
-        "version",
-        "uid",
-        "dtstamp",
-        "dtstart",
-        "dtend",
-        "duration",
-        "due",
-        "completed",
-        "created",
-        "last-modified",
-        "sequence",
-        "status",
-        "priority",
-        "summary",
-        "geo",
-        "class",
-        "transp",
-        "url",
-        "organizer",
-        "recurrence-id",
-        "percent-complete",
-        "color",
-        "refresh-interval",
-        "source",
-        "calendar-address",
-        "resource-type",
-        "location-type",
-        "action",
-        "trigger",
-        "repeat",
-        "tzid",
-        "tzoffsetfrom",
-        "tzoffsetto",
-        "tzurl",
-    }
-)
-
 _STYLED_DESC_PARENTS = frozenset(
     {"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY", "PARTICIPANT", "VALARM"}
 )
-_PARTICIPANT_PARENTS = frozenset({"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY"})
-_PARTICIPANT_CHILDREN = frozenset({"VLOCATION", "VRESOURCE"})
-_PARTICIPANT_SINGLE_PROPS = frozenset(
-    {
-        "calendar-address",
-        "created",
-        "description",
-        "dtstamp",
-        "geo",
-        "last-modified",
-        "priority",
-        "sequence",
-        "status",
-        "summary",
-        "url",
-    }
-)
-_VRESOURCE_PARENTS = frozenset(
-    {"VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY", "PARTICIPANT"}
-)
-_VRESOURCE_SINGLE_PROPS = frozenset({"description", "geo", "name", "resource-type"})
 
 
 def _collect_order_entries(ics: str) -> Counter[tuple[str, str, int, str]]:
@@ -129,7 +63,24 @@ def wire_rfc9073_order_param(pair: WirePair) -> list[str]:
     """I-W-040: RFC 9073 §5.1 ORDER >= 1 integer and multi-instance property rules."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
+    schemas = load_component_schemas()
     for node, _ in iter_component_nodes(tree.roots):
+        schema = schemas.get(node.kind)
+        if schema is not None:
+            variant_val = (
+                next(
+                    (p.value for p in node.props if p.name == schema.variant_prop), None
+                )
+                if schema.variant_prop
+                else None
+            )
+            effective = schema.resolve_variant(variant_val)
+            # RFC 9073 §5.1/§6.2 explicitly allow ORDER on PARTICIPANT-TYPE.
+            single_props = (effective.required_once | effective.optional_once) - {
+                "participant-type"
+            }
+        else:
+            single_props = frozenset()
         for prop in node.props:
             prop_path = f"{node.path}/{prop.name}"
             raw_order, order_errs = _single_param_value(prop, "ORDER", prop_path)
@@ -140,15 +91,7 @@ def wire_rfc9073_order_param(pair: WirePair) -> list[str]:
                 errors.append(
                     f"{prop_path}: ORDER must be an integer >= 1, got {raw_order!r}"
                 )
-            if (
-                prop.name in _SINGLE_INSTANCE_PROPS
-                or (prop.name == "location" and node.kind != "PARTICIPANT")
-                or (
-                    prop.name == "description"
-                    and node.kind not in ("VJOURNAL", "VCALENDAR")
-                )
-                or (prop.name == "name" and node.kind in ("VLOCATION", "VRESOURCE"))
-            ):
+            if prop.name in single_props:
                 errors.append(
                     f"{prop_path}: ORDER must not be applied to single-instance property"
                 )
@@ -465,6 +408,7 @@ def wire_rfc9073_participant(pair: WirePair) -> list[str]:
     """I-W-044: RFC 9073 §6.2 & §7.1 PARTICIPANT nesting, required props, and cardinality."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
+    participant_schema = load_component_schemas()["PARTICIPANT"]
     for node, parent in iter_component_nodes(tree.roots):
         if node.kind != "PARTICIPANT":
             errors.extend(
@@ -473,16 +417,12 @@ def wire_rfc9073_participant(pair: WirePair) -> list[str]:
                 if prop.name in ("participant-type", "calendar-address")
             )
             continue
-        if parent is None or parent.kind not in _PARTICIPANT_PARENTS:
-            errors.append(
-                f"{node.path}: PARTICIPANT is only allowed inside VEVENT/VTODO/VJOURNAL/VFREEBUSY"
-            )
-        prop_counts = Counter(p.name for p in node.props)
         errors.extend(
-            f"{node.path}: PARTICIPANT must contain {req.upper()} exactly once, "
-            f"got {prop_counts[req]}"
-            for req in ("uid", "participant-type")
-            if prop_counts[req] != 1
+            validate_component_schema(
+                node,
+                participant_schema,
+                parent_kind=parent.kind if parent is not None else None,
+            )
         )
         for prop in node.props:
             if prop.name == "uid" and not prop.value.strip():
@@ -501,17 +441,6 @@ def wire_rfc9073_participant(pair: WirePair) -> list[str]:
                 )
             elif prop.name == "geo" and not _is_valid_geo(prop.value):
                 errors.append(f"{node.path}/geo: invalid GEO coordinate {prop.value!r}")
-        errors.extend(
-            f"{node.path}: PARTICIPANT {single.upper()} must occur at most once, "
-            f"got {prop_counts[single]}"
-            for single in sorted(_PARTICIPANT_SINGLE_PROPS)
-            if prop_counts[single] > 1
-        )
-        errors.extend(
-            f"{child.path}: {child.kind.upper()} is not allowed inside PARTICIPANT"
-            for child in node.children
-            if child.kind not in _PARTICIPANT_CHILDREN
-        )
 
     if pair.ics_before is not None and not errors:
         before = _collect_component_uids(
@@ -532,6 +461,7 @@ def wire_rfc9073_vresource(pair: WirePair) -> list[str]:
     """I-W-045: RFC 9073 §7.3 VRESOURCE nesting, required UID, and cardinality."""
     tree = parse_component_tree(pair.ics_after)
     errors = list(tree.errors)
+    vresource_schema = load_component_schemas()["VRESOURCE"]
     for node, parent in iter_component_nodes(tree.roots):
         if node.kind != "VRESOURCE":
             errors.extend(
@@ -540,17 +470,13 @@ def wire_rfc9073_vresource(pair: WirePair) -> list[str]:
                 if prop.name == "resource-type"
             )
             continue
-        if parent is None or parent.kind not in _VRESOURCE_PARENTS:
-            errors.append(
-                f"{node.path}: VRESOURCE is only allowed inside "
-                "VEVENT/VTODO/VJOURNAL/VFREEBUSY/PARTICIPANT"
+        errors.extend(
+            validate_component_schema(
+                node,
+                vresource_schema,
+                parent_kind=parent.kind if parent is not None else None,
             )
-        prop_counts = Counter(p.name for p in node.props)
-        if prop_counts["uid"] != 1:
-            errors.append(
-                f"{node.path}: VRESOURCE must contain UID exactly once, "
-                f"got {prop_counts['uid']}"
-            )
+        )
         for prop in node.props:
             if prop.name == "uid" and not prop.value.strip():
                 errors.append(f"{node.path}/uid: UID must be non-empty")
@@ -560,16 +486,6 @@ def wire_rfc9073_vresource(pair: WirePair) -> list[str]:
                 )
             elif prop.name == "geo" and not _is_valid_geo(prop.value):
                 errors.append(f"{node.path}/geo: invalid GEO coordinate {prop.value!r}")
-        errors.extend(
-            f"{node.path}: VRESOURCE {single.upper()} must occur at most once, "
-            f"got {prop_counts[single]}"
-            for single in sorted(_VRESOURCE_SINGLE_PROPS)
-            if prop_counts[single] > 1
-        )
-        errors.extend(
-            f"{child.path}: {child.kind.upper()} is not allowed inside VRESOURCE"
-            for child in node.children
-        )
 
     if pair.ics_before is not None and not errors:
         before = _collect_component_uids(
