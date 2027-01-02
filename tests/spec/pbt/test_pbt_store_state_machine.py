@@ -23,6 +23,7 @@ from hypothesis.stateful import (
     RuleBasedStateMachine,
     initialize,
     invariant,
+    precondition,
     rule,
     run_state_machine_as_test,
 )
@@ -370,6 +371,10 @@ class StoreComplianceStateMachine(RuleBasedStateMachine):
             return None
         return timeline[idx % len(timeline)]
 
+    def _item_count(self) -> int:
+        return sum(1 for c in self.oracle.components if c.get("type") != "VTIMEZONE")
+
+    @precondition(lambda self: self._item_count() < 6)
     @rule(
         tmpl_idx=st.integers(min_value=0, max_value=len(_ADD_TEMPLATES) - 1),
         skew=st.sampled_from((0, 0, -5)),
@@ -380,6 +385,7 @@ class StoreComplianceStateMachine(RuleBasedStateMachine):
         item["uid"] = f"added-{self.step}"
         self._run_both("add", item=item, now=now)
 
+    @precondition(lambda self: self._item_count() > 0)
     @rule(
         occ_idx=st.integers(min_value=0, max_value=20),
         mode=st.sampled_from(
@@ -422,6 +428,7 @@ class StoreComplianceStateMachine(RuleBasedStateMachine):
 
         self._run_both("edit", uid=occ["uid"], patch=patch, now=now)
 
+    @precondition(lambda self: self._item_count() > 0)
     @rule(
         occ_idx=st.integers(min_value=0, max_value=20),
         recurrence_range=st.sampled_from(("NONE", "THIS_AND_FUTURE")),
@@ -455,6 +462,7 @@ class StoreComplianceStateMachine(RuleBasedStateMachine):
             now=now,
         )
 
+    @precondition(lambda self: self._item_count() > 0)
     @rule(
         occ_idx=st.integers(min_value=0, max_value=20),
         recurrence_range=st.sampled_from((None, "NONE", "THIS_AND_FUTURE")),
@@ -499,8 +507,8 @@ def test_pbt_store_compliance_state_machine() -> None:
     run_state_machine_as_test(
         StoreComplianceStateMachine,
         settings=settings(
-            max_examples=40 if os.environ.get("ICAL_EXHAUSTIVE_SPEC") == "1" else 15,
-            stateful_step_count=8,
+            max_examples=60 if os.environ.get("ICAL_EXHAUSTIVE_SPEC") == "1" else 30,
+            stateful_step_count=12,
             deadline=None,
             derandomize=True,
             suppress_health_check=[HealthCheck.too_slow],

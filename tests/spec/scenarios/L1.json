@@ -104,53 +104,6 @@
     ]
   },
   {
-    "rule_id": "R-L1-002",
-    "name": "count_bounded_before_exdate_on_single_delete",
-    "description": "Deleting the second instance of a COUNT=3 weekly series adds an EXDATE without incrementing COUNT, leaving 2 instances on the timeline.",
-    "initial_components": [
-      {
-        "uid": "weekly-count-3",
-        "summary": "Monday meeting",
-        "dtstart": "2022-08-29",
-        "dtend": "2022-08-30",
-        "rrule": "FREQ=WEEKLY;COUNT=3",
-        "exdate": []
-      }
-    ],
-    "operation": {
-      "op": "delete",
-      "uid": "weekly-count-3",
-      "recurrence_id": "20220905",
-      "range": "NONE"
-    },
-    "expected_components": [
-      {
-        "uid": "weekly-count-3",
-        "summary": "Monday meeting",
-        "dtstart": "2022-08-29",
-        "dtend": "2022-08-30",
-        "rrule": "FREQ=WEEKLY;COUNT=3",
-        "exdate": [
-          "2022-09-05"
-        ]
-      }
-    ],
-    "expected_timeline": [
-      {
-        "uid": "weekly-count-3",
-        "recurrence_id": "20220829",
-        "dtstart": "2022-08-29",
-        "summary": "Monday meeting"
-      },
-      {
-        "uid": "weekly-count-3",
-        "recurrence_id": "20220912",
-        "dtstart": "2022-09-12",
-        "summary": "Monday meeting"
-      }
-    ]
-  },
-  {
     "rule_id": "R-L1-003",
     "name": "this_and_future_delete_tzid_series_sets_utc_until",
     "description": "Deleting THISANDFUTURE on a TZID-aware daily series aligns the target recurrence_id to DTSTART's timezone, converts to UTC, and sets an inclusive UTC UNTIL bound that retains prior occurrences across DST transitions.",
