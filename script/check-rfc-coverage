@@ -27,8 +27,9 @@ _ALL_STATE_TRANSITION_SHORTHAND = "ALL_STATE_TRANSITION"
 _STATE_TRANSITION_PREFIXES = ("I-C-", "I-K-", "I-T-")
 _DIFF_PBT_FILES = frozenset(
     {
+        "test_component_schema.py",
         "test_ical_compliance.py",
-        "test_invariant_random.py",
+        "test_vtimezone_differential.py",
     }
 )
 _EXCLUDED_SCAN_FILES = frozenset({"test_rfc_coverage.py"})
@@ -240,8 +241,45 @@ def _decorator_marker_name(dec: ast.expr) -> str | None:
     return None
 
 
+def _extract_string_iterable(node: ast.expr) -> tuple[str, ...] | None:
+    """Return a tuple of string constants from a literal sequence/set or `frozenset(...)`."""
+    if isinstance(node, ast.Call) and _dotted_name(node.func) == "frozenset":
+        if len(node.args) != 1 or node.keywords:
+            return None
+        node = node.args[0]
+    if not isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return None
+    values: list[str] = []
+    for elt in node.elts:
+        if not isinstance(elt, ast.Constant) or not isinstance(elt.value, str):
+            return None
+        values.append(elt.value)
+    return tuple(values)
+
+
+def _extract_module_string_sequences(tree: ast.Module) -> dict[str, tuple[str, ...]]:
+    """Collect module-level constants bound to literal string tuples, lists, or sets."""
+    sequences: dict[str, tuple[str, ...]] = {}
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+            target = stmt.targets[0]
+            value = stmt.value
+        elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+            target = stmt.target
+            value = stmt.value
+        else:
+            continue
+        if isinstance(target, ast.Name):
+            items = _extract_string_iterable(value)
+            if items is not None:
+                sequences[target.id] = items
+    return sequences
+
+
 def _extract_spec_invariant_args(
-    decorators: list[ast.expr], state_transition_ids: frozenset[str]
+    decorators: list[ast.expr],
+    state_transition_ids: frozenset[str],
+    module_sequences: dict[str, tuple[str, ...]],
 ) -> set[str]:
     """Extract invariant IDs from `@pytest.mark.spec_invariant(...)` decorators."""
     found: set[str] = set()
@@ -250,12 +288,17 @@ def _extract_spec_invariant_args(
             dec, ast.Call
         ):
             continue
+        raw_ids: list[str] = []
         for arg in dec.args:
             if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                if arg.value == _ALL_STATE_TRANSITION_SHORTHAND:
-                    found.update(state_transition_ids)
-                else:
-                    found.add(arg.value)
+                raw_ids.append(arg.value)
+            elif isinstance(arg, ast.Starred) and isinstance(arg.value, ast.Name):
+                raw_ids.extend(module_sequences.get(arg.value.id, ()))
+        for value in raw_ids:
+            if value == _ALL_STATE_TRANSITION_SHORTHAND:
+                found.update(state_transition_ids)
+            else:
+                found.add(value)
     return found
 
 
@@ -284,6 +327,7 @@ def _scan_test_func(
     filename: str,
     is_diff_pbt_file: bool,
     state_transition_ids: frozenset[str],
+    module_sequences: dict[str, tuple[str, ...]],
     live: set[str],
     xfails: dict[str, list[str]],
     diff_pbt: set[str],
@@ -293,7 +337,9 @@ def _scan_test_func(
     all_decs = [*class_decorators, *node.decorator_list]
     if _has_marker(all_decs, "skip"):
         return
-    inv_ids = _extract_spec_invariant_args(all_decs, state_transition_ids)
+    inv_ids = _extract_spec_invariant_args(
+        all_decs, state_transition_ids, module_sequences
+    )
     if not inv_ids:
         return
     is_xfail = (
@@ -329,6 +375,7 @@ def scan_compliance_tests(
             if path.name in _EXCLUDED_SCAN_FILES:
                 continue
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            module_sequences = _extract_module_string_sequences(tree)
             is_diff_pbt_file = path.parent.name == "pbt" or path.name in _DIFF_PBT_FILES
             for stmt in tree.body:
                 if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -338,6 +385,7 @@ def scan_compliance_tests(
                         path.name,
                         is_diff_pbt_file,
                         state_transition_ids,
+                        module_sequences,
                         live,
                         xfails,
                         diff_pbt,
@@ -351,6 +399,7 @@ def scan_compliance_tests(
                                 path.name,
                                 is_diff_pbt_file,
                                 state_transition_ids,
+                                module_sequences,
                                 live,
                                 xfails,
                                 diff_pbt,
