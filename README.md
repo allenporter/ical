@@ -20,7 +20,7 @@ Used in production by [Home Assistant](https://www.home-assistant.io/) to power 
 
 ## Installation and dependencies
 
-Requires Python 3.11+. Core runtime dependencies are `pydantic`, `python-dateutil`, and `tzdata`.
+Requires Python 3.11+. Core runtime dependencies are `pydantic` and `tzdata`.
 
 ```bash
 uv add ical
