@@ -226,6 +226,10 @@ def _base_update(
         **partial_update,
         "dtstamp": item.dtstamp,
     }
+    if "rrule" in partial_update and item.rrule == store_item.rrule:
+        # Callers such as calendar UIs send the whole item, including a rule they
+        # didn't change. Treat it as omitted so the schedule shifts with dtstart.
+        del partial_update["rrule"]
     if (
         isinstance(item, Todo)
         and isinstance(store_item, Todo)

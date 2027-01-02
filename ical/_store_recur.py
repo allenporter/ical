@@ -651,7 +651,7 @@ def realign_schedule_for_dtstart(
     - Across temporal classes (DATE / FLOATING / AWARE): coerce RRULE UNTIL to
       the new temporal class and clear unpatched EXDATEs.
     - Within the same temporal class (when shift_same_class=True, i.e.
-      THIS_AND_FUTURE edits without an explicit RRULE): shift inherited UNTIL,
+      THIS_AND_FUTURE edits that don't change the RRULE): shift inherited UNTIL,
       RDATE, and EXDATE by the wall-clock delta and/or re-zone to the new tz.
     """
     eff_rrule = pending_update.get("rrule", store_item.rrule)

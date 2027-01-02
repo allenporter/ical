@@ -37,6 +37,15 @@ from .temporal import (
 )
 
 
+def without_unchanged_rrule(
+    comp: dict[str, Any], patch: dict[str, Any]
+) -> dict[str, Any]:
+    """Treat an RRULE that the patch resends unchanged as omitted (R-L3-010)."""
+    if "rrule" in patch and patch["rrule"] == comp.get("rrule"):
+        return {k: v for k, v in patch.items() if k != "rrule"}
+    return patch
+
+
 def shift_rrule_until_wall_clock(
     rrule_str: str,
     pt_old_ref: ParsedTemporal,
@@ -149,10 +158,11 @@ def shift_temporal_list_wall_clock(
             if temporal_class(pt_v) == temporal_class(pt_old_ref)
             else pt_v
         )
+        old_val = pt_aligned.value
+        if isinstance(old_val, datetime.datetime):
+            old_val = old_val.replace(tzinfo=None)
         shifted.append(
-            format_temporal_like(
-                shift_wall_clock(pt_aligned.value, wall_delta), pt_new_ref
-            )
+            format_temporal_like(shift_wall_clock(old_val, wall_delta), pt_new_ref)
         )
     return shifted
 

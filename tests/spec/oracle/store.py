@@ -48,6 +48,7 @@ from .schedule import (
     shift_rrule_until_wall_clock,
     shift_temporal_list_wall_clock,
     truncate_segment_terms,
+    without_unchanged_rrule,
 )
 from .temporal import (
     ParsedTemporal,
@@ -767,6 +768,7 @@ class ReferenceStore:
             raise StoreError(
                 f"No candidate occurrence matching recurrence_id={recurrence_id!r} for THIS_AND_FUTURE edit"
             )
+        patch = without_unchanged_rrule(target_seg, patch)
         pt_seg_start = parse_temporal(target_seg["dtstart"], "dtstart")
         pt_split = align_rid_to_master(recurrence_id, pt_seg_start)
         split_cmp = pt_split.dt_utc_or_naive
@@ -891,6 +893,8 @@ class ReferenceStore:
             raise StoreError(
                 f"No master component found for whole-series edit of uid={uid!r}"
             )
+        if normalized_from_first_instance:
+            patch = without_unchanged_rrule(master_comp, patch)
         orig_dur = compute_component_duration(master_comp)
         old_s, old_c = master_comp.get("status"), master_comp.get("completed")
         pt_old_start = (
