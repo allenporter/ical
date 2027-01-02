@@ -327,7 +327,7 @@ The table below summarizes how `EventStore` handles common multi-step editing ed
 | `THIS_AND_FUTURE` edit that includes `rrule` | Treats an unchanged `rrule` as omitted, so `UNTIL`, `RDATE`, and `EXDATE` shift with `DTSTART` and a split keeps the remaining `COUNT`. A changed `rrule` is used as given and prunes `EXDATE`s that no longer match it. |
 | Single-instance overrides around a `THIS_AND_FUTURE` split | Discards standalone overrides at or after the split point and keeps earlier overrides attached to the truncated master. If truncating removes both `RRULE` and `RDATE` while an earlier override still references the master, `EventStore` sets `RDATE` to `[DTSTART]` so the timeline still suppresses the original slot. |
 | Re-splitting an already-split segment | Preserves `RELATED-TO;RELTYPE=FIRST` pointing to the root `UID` and transfers any existing `RELTYPE=NEXT` link onto the new middle segment so the chain order stays intact. |
-| Whole-series edit with existing overrides | Preserves overrides that still match the master's recurrence schedule and prunes overrides invalidated by a reschedule. |
+| Whole-series edit with existing overrides | Preserves all overrides when `DTSTART`, `RRULE`, and `RDATE` stay the same. A reschedule preserves overrides that still match the master's new schedule and prunes the others. |
 | Setting a new `RRULE` on a single instance | Passing a different `rrule` while forking from the master, or any `rrule` when re-editing an existing single-instance override, raises `EventStoreError` (subclass of `StoreError`) without modifying `cal.events`. |
 
 You can see the re-edit and delete interaction directly:

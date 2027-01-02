@@ -3348,11 +3348,222 @@ def test_whole_series_edit_master_only_leaves_valid_override_untouched(
     assert override.sequence == 1
 
 
+@pytest.fixture(name="off_schedule_series")
+def fixture_off_schedule_series(calendar: Calendar) -> Event:
+    """Add an all-day series whose override has a DATE-TIME RECURRENCE-ID, and return its master."""
+    master = Event(
+        uid="off-schedule",
+        summary="Cleaning",
+        dtstart=datetime.date(2025, 5, 1),
+        dtend=datetime.date(2025, 5, 2),
+        rrule=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+    )
+    override = Event(
+        uid="off-schedule",
+        summary="Cleaning with Bob",
+        recurrence_id="20250502T000000Z",
+        dtstart=datetime.date(2025, 5, 2),
+        dtend=datetime.date(2025, 5, 3),
+    )
+    calendar.events.extend([master, override])
+    return master
+
+
+@pytest.mark.parametrize(
+    "include_fields",
+    [
+        pytest.param(set(), id="metadata-only"),
+        pytest.param({"dtstart", "dtend", "rrule"}, id="resend-schedule"),
+    ],
+)
+def test_whole_series_edit_keeps_off_schedule_override(
+    calendar: Calendar,
+    store: EventStore,
+    off_schedule_series: Event,
+    include_fields: set[str],
+) -> None:
+    """An edit that leaves the schedule alone keeps an override that matches no occurrence."""
+    update = off_schedule_series.model_dump(include=include_fields)
+
+    store.edit("off-schedule", Event(**update, summary="Renamed"))
+
+    assert [e.summary for e in calendar.events] == ["Renamed", "Cleaning with Bob"]
+
+
+def _repeated_hour_in_custom_timezone() -> datetime.datetime:
+    """Return 01:30 on a day when a custom time zone repeats it, with a new tzinfo object."""
+    standard = UtcOffset(offset=datetime.timedelta(hours=-5))
+    daylight = UtcOffset(offset=datetime.timedelta(hours=-4))
+    timezone = Timezone(
+        tzid="Custom",
+        daylight=[
+            Observance(
+                dtstart=datetime.datetime(2025, 3, 9, 2, 0),
+                tzoffsetfrom=standard,
+                tzoffsetto=daylight,
+            )
+        ],
+        standard=[
+            Observance(
+                dtstart=datetime.datetime(2025, 11, 2, 2, 0),
+                tzoffsetfrom=daylight,
+                tzoffsetto=standard,
+            )
+        ],
+    )
+    tzinfo = IcsTimezoneInfo.from_timezone(timezone)
+    return datetime.datetime(2025, 11, 2, 1, 30, tzinfo=tzinfo)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param(
+            {"dtstart": datetime.datetime(2025, 5, 1, 9, 0, tzinfo=datetime.UTC)},
+            {
+                "dtstart": datetime.datetime(
+                    2025, 5, 1, 9, 0, tzinfo=zoneinfo.ZoneInfo("UTC")
+                )
+            },
+            id="other-utc-object",
+        ),
+        pytest.param(
+            {"dtstart": _repeated_hour_in_custom_timezone()},
+            {"dtstart": _repeated_hour_in_custom_timezone()},
+            id="custom-timezone-parsed-again",
+        ),
+        pytest.param(
+            {
+                "dtstart": datetime.datetime(2025, 5, 1, 9, 0),
+                "rdate": [
+                    Period(
+                        start=datetime.datetime(2025, 5, 10, 9, 0),
+                        duration=datetime.timedelta(hours=1),
+                    )
+                ],
+            },
+            {
+                "rdate": [
+                    Period(
+                        start=datetime.datetime(2025, 5, 10, 9, 0),
+                        duration=datetime.timedelta(hours=2),
+                    )
+                ]
+            },
+            id="rdate-period-length",
+        ),
+    ],
+)
+def test_whole_series_edit_ignores_equal_schedule(
+    calendar: Calendar,
+    store: EventStore,
+    old: dict[str, Any],
+    new: dict[str, Any],
+) -> None:
+    """A schedule that is written differently but has the same times isn't a reschedule."""
+    rrule = Recur.from_rrule("FREQ=DAILY;COUNT=20")
+    calendar.events.append(Event(uid="equal", summary="Standup", rrule=rrule, **old))
+    calendar.events.append(
+        Event(
+            uid="equal",
+            summary="Standup with Bob",
+            recurrence_id="20260101T090000",
+            dtstart=old["dtstart"].replace(year=2026, month=1),
+        )
+    )
+
+    store.edit("equal", Event(**new))
+
+    assert [e.summary for e in calendar.events] == ["Standup", "Standup with Bob"]
+
+
+def test_edit_event_at_end_of_datetime_range(
+    calendar: Calendar, store: EventStore
+) -> None:
+    """A start that is out of range in UTC, such as a placeholder date, can be edited."""
+    start = datetime.datetime(9999, 12, 31, 23, 0, tzinfo=NY_TZ)
+    calendar.events.append(Event(uid="far", summary="Someday", dtstart=start))
+
+    store.edit("far", Event(summary="Renamed"))
+
+    assert [e.summary for e in calendar.events] == ["Renamed"]
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        pytest.param({"dtstart": datetime.date(2025, 5, 8)}, id="dtstart"),
+        pytest.param({"rrule": Recur.from_rrule("FREQ=DAILY;COUNT=5")}, id="rrule"),
+        pytest.param({"rdate": [datetime.date(2025, 5, 9)]}, id="rdate"),
+    ],
+)
+@pytest.mark.usefixtures("off_schedule_series")
+def test_whole_series_reschedule_prunes_off_schedule_override(
+    calendar: Calendar,
+    store: EventStore,
+    update: dict[str, Any],
+) -> None:
+    """A reschedule still prunes an override that matches no occurrence."""
+    store.edit("off-schedule", Event(**update))
+
+    assert [e.summary for e in calendar.events] == ["Cleaning"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param(
+            {
+                "dtstart": datetime.datetime(
+                    2025, 3, 1, 9, 0, tzinfo=zoneinfo.ZoneInfo("Europe/London")
+                )
+            },
+            {"dtstart": datetime.datetime(2025, 3, 1, 9, 0, tzinfo=datetime.UTC)},
+            id="same-wall-clock-time-in-other-time-zone",
+        ),
+        pytest.param(
+            {"dtstart": datetime.datetime(2025, 3, 9, 2, 30, tzinfo=NY_TZ)},
+            {"dtstart": datetime.datetime(2025, 3, 9, 3, 30, tzinfo=NY_TZ)},
+            id="out-of-dst-gap",
+        ),
+        pytest.param(
+            {
+                "dtstart": datetime.datetime(2025, 11, 1, 9, 0, tzinfo=NY_TZ),
+                "rdate": [datetime.datetime(2025, 11, 2, 1, 30, tzinfo=NY_TZ)],
+            },
+            {"rdate": [datetime.datetime(2025, 11, 2, 1, 30, tzinfo=NY_TZ, fold=1)]},
+            id="rdate-fold",
+        ),
+    ],
+)
+def test_whole_series_edit_detects_subtle_reschedule(
+    calendar: Calendar,
+    store: EventStore,
+    old: dict[str, Any],
+    new: dict[str, Any],
+) -> None:
+    """A schedule change that keeps the same instant or wall-clock time counts as a reschedule."""
+    rrule = Recur.from_rrule("FREQ=DAILY;COUNT=20")
+    calendar.events.append(Event(uid="subtle", summary="Standup", rrule=rrule, **old))
+    calendar.events.append(
+        Event(
+            uid="subtle",
+            summary="Stale",
+            recurrence_id="20250601T090000",
+            dtstart=datetime.datetime(2025, 6, 1, 11, 0, tzinfo=NY_TZ),
+        )
+    )
+
+    store.edit("subtle", Event(**new))
+
+    assert [e.summary for e in calendar.events] == ["Standup"]
+
+
 def test_whole_series_edit_preserves_legacy_dual_exdate_override(
     calendar: Calendar,
     store: EventStore,
 ) -> None:
-    """Whole-series edit preserves a valid override with legacy master EXDATE."""
+    """A reschedule preserves a still valid override with legacy master EXDATE."""
     calendar.events.append(
         Event(
             uid="legacy-dual",
@@ -3373,7 +3584,7 @@ def test_whole_series_edit_preserves_legacy_dual_exdate_override(
         )
     )
 
-    store.edit("legacy-dual", Event(summary="Renamed Standup"))
+    store.edit("legacy-dual", Event(rrule=Recur.from_rrule("FREQ=DAILY;COUNT=5")))
 
     assert len(calendar.events) == 2
     override = next(e for e in calendar.events if e.recurrence_id == "20250502T090000")

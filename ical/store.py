@@ -42,6 +42,7 @@ from ._store_recur import (
     aligned_recurrence_id,
     collect_missing_timezones,
     find_unused_timezones,
+    has_same_schedule,
     is_first_instance,
     is_override_valid_for_master,
     link_split_segments,
@@ -908,7 +909,10 @@ class GenericStore(Generic[_T]):
             new_item, new_timezones = self._validate_and_finalize(store_item, update)
             replacements[store_index] = new_item
             all_timezones.extend(new_timezones)
-            if store_item.recurrence_id is None:
+            if store_item.recurrence_id is None and (
+                first_instance_rid is not None
+                or not has_same_schedule(store_item, new_item)
+            ):
                 remove_indices.update(
                     self._invalidated_override_indices(
                         store_index,

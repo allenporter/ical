@@ -385,11 +385,41 @@ def is_override_valid_for_master(
         return False
     target = align_recurrence_id_value(override.recurrence_id, master.dtstart)
     # Check against the raw candidate set (ignoring master.exdate) so legacy
-    # dual-EXDATE overrides remain valid across whole-series metadata edits.
+    # dual-EXDATE overrides remain valid if a reschedule keeps their occurrence.
     rrule_iter = as_rrule(master.rrule, master.rdate, [], master.dtstart)
     if rrule_iter is None:
         return False
     return has_occurrence(rrule_iter, target)
+
+
+def _schedule_key(
+    val: datetime.date | datetime.datetime | None,
+) -> (
+    tuple[datetime.date | None]
+    | tuple[datetime.datetime, str | None, datetime.timedelta | None]
+):
+    """Return a comparable value for a DTSTART or the start of an RDATE.
+
+    `==` alone ignores the DST fold and, across time zones, the wall-clock time.
+    Time zones are compared by TZID because equal ones may be different objects.
+    """
+    if not isinstance(val, datetime.datetime):
+        return (val,)
+    tzid = tzinfo_tz_id(val.tzinfo) if val.tzinfo is not None else None
+    return (val.replace(tzinfo=None), tzid, val.utcoffset())
+
+
+def has_same_schedule(
+    old: Event | Todo | Journal,
+    new: Event | Todo | Journal,
+) -> bool:
+    """Return True if DTSTART, RRULE, and RDATE are the same in both items."""
+    old_starts = [old.dtstart, *map(rdate_start, old.rdate)]
+    new_starts = [new.dtstart, *map(rdate_start, new.rdate)]
+    return old.rrule == new.rrule and (
+        [_schedule_key(val) for val in old_starts]
+        == [_schedule_key(val) for val in new_starts]
+    )
 
 
 def is_first_instance(
