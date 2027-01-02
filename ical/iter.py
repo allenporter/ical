@@ -15,19 +15,26 @@ from __future__ import annotations
 
 import bisect
 from collections.abc import Callable, Iterable, Iterator, Sequence
+import copy
+from dataclasses import dataclass
 import datetime
 import heapq
 import itertools
 from typing import Any, Generic, Protocol, Self, TypeVar
 
+from .component import adjust_rule_until, align_recurrence_dates
 from .exceptions import RecurrenceError
+from .recurrence import build_rrule
 from .rrule import RulesetIterable, SeekableIterable
 from .timespan import Timespan
-from .types.duration import Duration
+from .types.duration import Duration, add_duration
+from .types.recur import Recur
 from .util import normalize_datetime, to_utc
 
 __all__ = [
+    "DateOrDatetime",
     "RecurrenceError",
+    "RecurringSeries",
     "RulesetIterable",
     "SeekableIterable",
     "SortableItemTimeline",
@@ -38,10 +45,14 @@ __all__ = [
     "RecurIterable",
     "ItemAdapter",
     "LazySortableItem",
+    "TimelineItem",
 ]
 
 T = TypeVar("T")
 K = TypeVar("K")
+DateT = TypeVar("DateT", bound=datetime.date)
+DateOrDatetime = datetime.date | datetime.datetime
+"""A `datetime.date` or `datetime.datetime` value."""
 
 
 class _SupportsLt(Protocol):
@@ -54,6 +65,73 @@ _ComparableT = TypeVar("_ComparableT", bound=_SupportsLt)
 
 ItemAdapter = Callable[[datetime.datetime | datetime.date], T]
 """An adapter for an object in a sorted container (iterator)."""
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineItem(Generic[T]):
+    """A single non-recurring domain item for timeline construction."""
+
+    start: DateOrDatetime
+    end: DateOrDatetime
+    item: T
+
+
+@dataclass(frozen=True, slots=True)
+class RecurringSeries(Generic[T, DateT]):
+    """A recurring series of domain items for timeline construction."""
+
+    dtstart: DateT
+    duration: datetime.timedelta
+    recur: Recur | Sequence[Recur]
+    factory: Callable[[DateT, DateT], T]
+    exdates: Sequence[DateOrDatetime] = ()
+    rdates: Sequence[DateOrDatetime] = ()
+
+
+def _normalize_rule_until(rule: Recur, dtstart: DateOrDatetime) -> Recur:
+    """Normalize aware non-UTC `until` to UTC before aligning with `dtstart`."""
+    until = rule.until
+    if (
+        isinstance(dtstart, datetime.datetime)
+        and dtstart.tzinfo is not None
+        and isinstance(until, datetime.datetime)
+        and until.tzinfo is not None
+        and until.utcoffset()
+    ):
+        try:
+            utc_until = until.astimezone(datetime.UTC)
+        except OverflowError as err:
+            raise ValueError(
+                f"UNTIL value out of range when converted to UTC: {until}"
+            ) from err
+        rule = copy.copy(rule)
+        rule.until = utc_until
+    return adjust_rule_until(rule, dtstart)
+
+
+def _make_series_adapter(
+    factory: Callable[[Any, Any], T],
+    duration: datetime.timedelta,
+    tzinfo: datetime.tzinfo | None,
+) -> ItemAdapter[SortableItem[Timespan, T]]:
+    """Build a lazy `SortableItem` adapter for occurrences of a `RecurringSeries`."""
+
+    def build_item(dtstart: DateOrDatetime) -> SortableItem[Timespan, T]:
+        is_floating_dt = (
+            isinstance(dtstart, datetime.datetime) and dtstart.tzinfo is None
+        )
+        ts_end = add_duration(dtstart, duration, tzinfo) if duration else dtstart
+        dtend: DateOrDatetime = (
+            ts_end.replace(tzinfo=None)
+            if is_floating_dt and isinstance(ts_end, datetime.datetime)
+            else ts_end
+        )
+        ts = Timespan.of(dtstart, ts_end, tzinfo)
+        return LazySortableItem(
+            ts, lambda start=dtstart, end=dtend: factory(start, end)
+        )
+
+    return build_item
 
 
 class SortableItem(Generic[K, T]):
@@ -281,6 +359,56 @@ class SortableItemTimeline(Iterable[T]):
     ) -> None:
         self._iterable = iterable
         self._tzinfo = tzinfo
+
+    @classmethod
+    def from_recurrences(
+        cls,
+        series: Iterable[RecurringSeries[T, Any]] = (),
+        *,
+        items: Iterable[TimelineItem[T]] = (),
+        tzinfo: datetime.tzinfo | None = None,
+    ) -> Self:
+        """Build a timeline from recurring series and standalone items."""
+        iters: list[Iterable[SpanOrderedItem[T]]] = []
+        for entry in series:
+            if entry.duration < datetime.timedelta(0):
+                continue
+            rules = (
+                (entry.recur,) if isinstance(entry.recur, Recur) else tuple(entry.recur)
+            )
+            adjusted_rules = [
+                _normalize_rule_until(rule, entry.dtstart) for rule in rules
+            ]
+            rdate = align_recurrence_dates(entry.rdates, entry.dtstart)
+            exdate = align_recurrence_dates(entry.exdates, entry.dtstart)
+            ruleset = RulesetIterable(
+                entry.dtstart,
+                [build_rrule(rule, entry.dtstart) for rule in adjusted_rules],
+                rdate,
+                exdate,
+            )
+            iters.append(
+                RecurIterable(
+                    _make_series_adapter(entry.factory, entry.duration, tzinfo),
+                    ruleset,
+                    entry.duration,
+                )
+            )
+
+        non_recurring = [
+            SortableItemValue(
+                Timespan.of(entry.start, entry.end, tzinfo),
+                entry.item,
+            )
+            for entry in items
+        ]
+        if non_recurring:
+            non_recurring_iter = SortedItemIterable(lambda: non_recurring, tzinfo)
+            if not iters:
+                return cls(non_recurring_iter, tzinfo)
+            iters.append(non_recurring_iter)
+
+        return cls(MergedIterable(iters), tzinfo)
 
     def _iter_after(self, min_end: datetime.datetime) -> Iterable[SpanOrderedItem[T]]:
         if isinstance(self._iterable, SeekableIterable):

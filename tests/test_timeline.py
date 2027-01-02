@@ -18,7 +18,7 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.compat import enable_compat_mode
 from ical.event import Event
 from ical.journal import Journal
-from ical.types.recur import Recur
+from ical.types.recur import Frequency, Recur
 from ical.tzif import timezoneinfo
 from ical.timeline import generic_timeline, materialize_timeline, calendar_timeline
 from ical.timespan import Timespan
@@ -1387,10 +1387,15 @@ def test_materialize_timeline_is_seekable() -> None:
 def test_timeline_public_exports() -> None:
     """ical.timeline.__all__ exports the public timeline helpers."""
     assert set(timeline_mod.__all__) == {
+        "DateOrDatetime",
+        "RecurringSeries",
+        "SortableItemTimeline",
         "Timeline",
+        "TimelineItem",
         "calendar_timeline",
         "generic_timeline",
         "materialize_timeline",
+        "recurring_timeline",
     }
 
 
@@ -1523,3 +1528,262 @@ def test_materialize_timeline_preserves_none_tzinfo() -> None:
         assert list(mat.overlapping(start, stop)) == []
         assert list(mat.active_after(start)) == []
         assert list(mat) == []
+
+
+def test_recurring_timeline_empty() -> None:
+    """An empty recurring_timeline yields no items."""
+    tl: timeline_mod.SortableItemTimeline[str] = timeline_mod.recurring_timeline(
+        tzinfo=datetime.UTC
+    )
+    assert list(tl) == []
+    assert (
+        list(
+            tl.overlapping(
+                datetime.datetime(2025, 1, 1, tzinfo=datetime.UTC),
+                datetime.datetime(2025, 1, 2, tzinfo=datetime.UTC),
+            )
+        )
+        == []
+    )
+
+
+def test_recurring_timeline_datetime_series_with_exdates_and_rdates() -> None:
+    """RecurringSeries expands RRULE + RDATE - EXDATE and supports range queries."""
+    series = [
+        timeline_mod.RecurringSeries(
+            dtstart=datetime.datetime(2025, 1, 1, 9, 0, tzinfo=datetime.UTC),
+            duration=datetime.timedelta(hours=1),
+            recur=Recur.from_rrule("FREQ=DAILY;COUNT=3"),
+            factory=lambda s, e: ("a", s, e),
+            exdates=[datetime.datetime(2025, 1, 2, 9, 0, tzinfo=datetime.UTC)],
+            rdates=[datetime.datetime(2025, 1, 4, 9, 0, tzinfo=datetime.UTC)],
+        )
+    ]
+    tl = timeline_mod.recurring_timeline(series, tzinfo=datetime.UTC)
+    assert list(tl) == [
+        (
+            "a",
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 1, 1, 10, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            "a",
+            datetime.datetime(2025, 1, 3, 9, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 1, 3, 10, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            "a",
+            datetime.datetime(2025, 1, 4, 9, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 1, 4, 10, 0, tzinfo=datetime.UTC),
+        ),
+    ]
+    # Overlapping query includes in-progress occurrence via duration-aware seeking
+    assert list(
+        tl.overlapping(
+            datetime.datetime(2025, 1, 3, 9, 30, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 1, 3, 11, 0, tzinfo=datetime.UTC),
+        )
+    ) == [
+        (
+            "a",
+            datetime.datetime(2025, 1, 3, 9, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 1, 3, 10, 0, tzinfo=datetime.UTC),
+        )
+    ]
+
+
+def test_recurring_timeline_all_day_date_series() -> None:
+    """All-day RecurringSeries preserves datetime.date arguments to factory."""
+    series = [
+        timeline_mod.RecurringSeries(
+            dtstart=datetime.date(2025, 3, 1),
+            duration=datetime.timedelta(days=1),
+            recur=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            factory=lambda s, e: (s, e),
+        )
+    ]
+    tl = timeline_mod.recurring_timeline(series, tzinfo=TZ)
+    items = list(tl)
+    assert items == [
+        (datetime.date(2025, 3, 1), datetime.date(2025, 3, 2)),
+        (datetime.date(2025, 3, 2), datetime.date(2025, 3, 3)),
+    ]
+    assert all(type(s) is datetime.date and type(e) is datetime.date for s, e in items)
+
+
+def test_recurring_timeline_standalone_items_merged() -> None:
+    """Standalone TimelineItems merge chronologically with recurring series."""
+    series = [
+        timeline_mod.RecurringSeries(
+            dtstart=datetime.datetime(2025, 1, 1, 10, 0, tzinfo=datetime.UTC),
+            duration=datetime.timedelta(hours=1),
+            recur=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            factory=lambda s, _e: f"recur:{s.day}",
+        )
+    ]
+    standalone = [
+        timeline_mod.TimelineItem(
+            start=datetime.datetime(2025, 1, 1, 8, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2025, 1, 1, 9, 0, tzinfo=datetime.UTC),
+            item="early",
+        ),
+        timeline_mod.TimelineItem(
+            start=datetime.datetime(2025, 1, 1, 12, 0, tzinfo=datetime.UTC),
+            end=datetime.datetime(2025, 1, 1, 13, 0, tzinfo=datetime.UTC),
+            item="mid",
+        ),
+    ]
+    tl = timeline_mod.recurring_timeline(series, items=standalone, tzinfo=datetime.UTC)
+    assert list(tl) == ["early", "recur:1", "mid", "recur:2"]
+
+    items_only = timeline_mod.recurring_timeline(items=standalone, tzinfo=datetime.UTC)
+    assert list(items_only) == ["early", "mid"]
+
+
+def test_recurring_timeline_multiple_rrules_and_rdate_only() -> None:
+    """RecurringSeries supports multiple RRULEs and RDATE-only (empty recur)."""
+    multi = timeline_mod.RecurringSeries(
+        dtstart=datetime.datetime(2025, 1, 1, 9, 0, tzinfo=datetime.UTC),
+        duration=datetime.timedelta(hours=1),
+        recur=[
+            Recur.from_rrule("FREQ=DAILY;INTERVAL=2;COUNT=2"),
+            Recur.from_rrule("FREQ=DAILY;INTERVAL=3;COUNT=2"),
+        ],
+        factory=lambda s, _e: f"m:{s.day}",
+    )
+    rdate_only = timeline_mod.RecurringSeries(
+        dtstart=datetime.datetime(2025, 1, 2, 9, 0, tzinfo=datetime.UTC),
+        duration=datetime.timedelta(hours=1),
+        recur=(),
+        rdates=[datetime.datetime(2025, 1, 5, 9, 0, tzinfo=datetime.UTC)],
+        factory=lambda s, _e: f"r:{s.day}",
+    )
+    tl = timeline_mod.recurring_timeline([multi, rdate_only], tzinfo=datetime.UTC)
+    assert list(tl) == ["m:1", "r:2", "m:3", "m:4", "r:5"]
+
+
+def test_recurring_timeline_zero_and_negative_duration() -> None:
+    """Zero-duration series are kept while negative-duration series are skipped."""
+    series = [
+        timeline_mod.RecurringSeries(
+            dtstart=datetime.datetime(2025, 1, 1, 9, 0, tzinfo=datetime.UTC),
+            duration=datetime.timedelta(0),
+            recur=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            factory=lambda s, e: ("zero", s, e),
+        ),
+        timeline_mod.RecurringSeries(
+            dtstart=datetime.datetime(2025, 1, 1, 10, 0, tzinfo=datetime.UTC),
+            duration=datetime.timedelta(minutes=-30),
+            recur=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            factory=lambda s, e: ("neg", s, e),
+        ),
+    ]
+    tl = timeline_mod.recurring_timeline(series, tzinfo=datetime.UTC)
+    assert list(tl) == [
+        (
+            "zero",
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 1, 1, 9, 0, tzinfo=datetime.UTC),
+        ),
+        (
+            "zero",
+            datetime.datetime(2025, 1, 2, 9, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2025, 1, 2, 9, 0, tzinfo=datetime.UTC),
+        ),
+    ]
+
+
+def test_recurring_timeline_floating_dtstart_strips_dtend_tzinfo() -> None:
+    """Floating dtstart strips tzinfo from dtend passed to factory."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    floating = timeline_mod.RecurringSeries(
+        dtstart=datetime.datetime(2025, 1, 1, 9, 0),
+        duration=datetime.timedelta(hours=1),
+        recur=Recur.from_rrule("FREQ=DAILY;COUNT=1"),
+        factory=lambda s, e: (s, e),
+    )
+    tl_float = timeline_mod.recurring_timeline([floating], tzinfo=ny)
+    [(f_start, f_end)] = list(tl_float)
+    assert f_start.tzinfo is None
+    assert f_end.tzinfo is None
+    assert f_end == datetime.datetime(2025, 1, 1, 10, 0)
+
+
+def test_recurring_timeline_dst_fallback_fold_preserved() -> None:
+    """DST fall-back fold=1 occurrence preserves fold on start and end."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    # Fall-back 2025-11-02 01:30 EDT -> 01:30 EST (fold=1); 20m stays within
+    # the ambiguous hour so plain `+` would reset fold=0 and invert Timespan.
+    fallback = timeline_mod.RecurringSeries(
+        dtstart=datetime.datetime(2025, 11, 2, 1, 30, tzinfo=ny, fold=1),
+        duration=datetime.timedelta(minutes=20),
+        recur=Recur.from_rrule("FREQ=DAILY;COUNT=1"),
+        factory=lambda s, e: (s, e),
+    )
+    tl_fold = timeline_mod.recurring_timeline([fallback], tzinfo=ny)
+    hits = list(
+        tl_fold.overlapping(
+            datetime.datetime(2025, 11, 2, 1, 0, tzinfo=ny, fold=1),
+            datetime.datetime(2025, 11, 2, 3, 0, tzinfo=ny),
+        )
+    )
+    assert len(hits) == 1
+    assert hits[0][0].fold == 1
+    assert hits[0][1].fold == 1
+
+
+def test_recurring_timeline_aware_non_utc_until_overflow() -> None:
+    """Overflowing aware non-UTC Recur.until raises ValueError."""
+    offset_minus_5 = datetime.timezone(datetime.timedelta(hours=-5))
+    rule = Recur(
+        freq=Frequency.DAILY,
+        until=datetime.datetime(9999, 12, 31, 23, 0, tzinfo=offset_minus_5),
+    )
+    series = [
+        timeline_mod.RecurringSeries(
+            dtstart=datetime.datetime(9999, 12, 30, 9, 0, tzinfo=datetime.UTC),
+            duration=datetime.timedelta(hours=1),
+            recur=rule,
+            factory=lambda s, _e: s.day,
+        )
+    ]
+    with pytest.raises(ValueError, match="UNTIL value out of range"):
+        timeline_mod.recurring_timeline(series, tzinfo=datetime.UTC)
+
+
+def test_recurring_timeline_aware_non_utc_until() -> None:
+    """Timezone-aware non-UTC Recur.until is normalized to UTC."""
+    ny = zoneinfo.ZoneInfo("America/New_York")
+    rule = Recur(
+        freq=Frequency.DAILY,
+        until=datetime.datetime(2025, 1, 3, 9, 0, tzinfo=ny),
+    )
+    series = [
+        timeline_mod.RecurringSeries(
+            dtstart=datetime.datetime(2025, 1, 1, 9, 0, tzinfo=ny),
+            duration=datetime.timedelta(hours=1),
+            recur=rule,
+            factory=lambda s, _e: s.day,
+        )
+    ]
+    tl = timeline_mod.recurring_timeline(series, tzinfo=ny)
+    assert list(tl) == [1, 2, 3]
+
+
+def test_sortable_item_timeline_from_recurrences_subclass() -> None:
+    """SortableItemTimeline.from_recurrences returns an instance of the subclass."""
+
+    class CustomTimeline(timeline_mod.SortableItemTimeline[int]):
+        pass
+
+    series = [
+        timeline_mod.RecurringSeries(
+            dtstart=datetime.datetime(2025, 1, 1, 9, 0, tzinfo=datetime.UTC),
+            duration=datetime.timedelta(hours=1),
+            recur=Recur.from_rrule("FREQ=DAILY;COUNT=2"),
+            factory=lambda s, _e: s.day,
+        )
+    ]
+    tl = CustomTimeline.from_recurrences(series, tzinfo=datetime.UTC)
+    assert isinstance(tl, CustomTimeline)
+    assert list(tl) == [1, 2]

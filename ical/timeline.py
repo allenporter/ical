@@ -7,18 +7,32 @@ like returning all events happening today or after a specific date.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import datetime
+from typing import Any, TypeVar
 
 from .event import Event
-from .iter import SortableItemTimeline
+from .iter import (
+    DateOrDatetime,
+    RecurringSeries,
+    SortableItemTimeline,
+    TimelineItem,
+)
 from .recur_adapter import merge_and_expand_items, ItemType
 
 __all__ = [
+    "DateOrDatetime",
+    "RecurringSeries",
+    "SortableItemTimeline",
     "Timeline",
+    "TimelineItem",
     "calendar_timeline",
     "generic_timeline",
     "materialize_timeline",
+    "recurring_timeline",
 ]
+
+_T = TypeVar("_T")
 
 Timeline = SortableItemTimeline[Event]
 """A timeline of :class:`ical.event.Event` objects.
@@ -58,6 +72,16 @@ def generic_timeline(
         ),
         tzinfo,
     )
+
+
+def recurring_timeline(
+    series: Iterable[RecurringSeries[_T, Any]] = (),
+    *,
+    items: Iterable[TimelineItem[_T]] = (),
+    tzinfo: datetime.tzinfo | None = None,
+) -> SortableItemTimeline[_T]:
+    """Build a timeline from recurring series and standalone items."""
+    return SortableItemTimeline.from_recurrences(series, items=items, tzinfo=tzinfo)
 
 
 def materialize_timeline(
