@@ -1,6 +1,7 @@
 """Tests for list view of todo items."""
 
 import datetime
+from typing import Any
 from unittest.mock import patch
 import zoneinfo
 
@@ -9,7 +10,7 @@ import pytest
 
 from ical.list import todo_list_view
 from ical.todo import Todo
-from ical.types.recur import Recur
+from ical.types.recur import Range, Recur, RecurrenceId
 
 
 def test_empty_list() -> None:
@@ -370,3 +371,45 @@ def test_todo_list_view_dst_fallback_fold(
         )
     )
     assert [item.summary for item in view] == [expected_summary]
+
+
+@pytest.mark.parametrize(
+    "recurrence",
+    [
+        {"rrule": Recur.from_rrule("FREQ=DAILY;INTERVAL=3")},
+        {"rdate": [datetime.date(2027, 1, 21)]},
+    ],
+)
+def test_recurring_todo_without_dtstart(recurrence: dict[str, Any]) -> None:
+    """A recurring todo without dtstart is listed once and does not hide others."""
+    todos = [
+        Todo(summary="Water the plants", due=datetime.date(2027, 1, 18), **recurrence),
+        Todo(summary="Buy milk"),
+    ]
+
+    view = todo_list_view(todos, datetime.datetime(2027, 2, 1))
+
+    assert [(todo.summary, todo.due) for todo in view] == [
+        ("Water the plants", datetime.date(2027, 1, 18)),
+        ("Buy milk", None),
+    ]
+
+
+def test_recurring_todo_without_dtstart_with_this_and_future_override() -> None:
+    """A RANGE=THISANDFUTURE override of a todo without dtstart does not raise."""
+    todos = [
+        Todo(
+            uid="a",
+            summary="Water the plants",
+            due=datetime.date(2027, 1, 18),
+            rrule=Recur.from_rrule("FREQ=DAILY"),
+        ),
+        Todo(
+            uid="a",
+            summary="Water them less",
+            due=datetime.date(2027, 1, 20),
+            recurrence_id=RecurrenceId("20270119", range=Range.THIS_AND_FUTURE),
+        ),
+    ]
+
+    assert len(list(todo_list_view(todos, datetime.datetime(2027, 2, 1)))) == 1
