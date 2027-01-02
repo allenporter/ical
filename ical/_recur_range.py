@@ -325,7 +325,11 @@ def plan_this_and_future_uid(
     future_items: list[tuple[ItemType, _DateOrDatetime, bool]] = []
 
     for item in uid_items:
-        recur = None if id(item) in stray_rrule_ids else item.as_rrule()
+        # A todo without dtstart has nothing to expand from.
+        undated_todo = isinstance(item, Todo) and item.dtstart is None
+        recur = (
+            None if id(item) in stray_rrule_ids or undated_todo else item.as_rrule()
+        )
         if recur is not None:
             recurring_streams.append((item, recur))
         else:

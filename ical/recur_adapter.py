@@ -316,7 +316,14 @@ def merge_and_expand_items(
             continue
 
         for item in uid_items:
-            if id(item) in stray_rrule_ids or not (recur := item.as_rrule()):
+            # RFC 5545 requires DTSTART with RRULE, but some clients write only DUE.
+            # Keep such a todo as a single item so the other todos stay readable.
+            undated_todo = isinstance(item, Todo) and item.dtstart is None
+            if (
+                id(item) in stray_rrule_ids
+                or undated_todo
+                or not (recur := item.as_rrule())
+            ):
                 # Non-recurring item (includes edited instances and stray-RRULE overrides)
                 non_recurring.append(
                     SortableItemValue(
