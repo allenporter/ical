@@ -1072,7 +1072,7 @@ def test_edit_todo(
     frozen_time: FrozenDateTimeFactory,
     snapshot: SnapshotAssertion,
 ) -> None:
-    """Test editing an todo preserves order."""
+    """Test editing a todo preserves order."""
     todo_store.add(
         Todo(
             summary="Monday morning items",
@@ -1484,7 +1484,7 @@ def test_delete_instance_in_todo_series(
     ]
     assert raw_ids == snapshot
 
-    # Delete a another instance
+    # Delete an instance
     todo_store.delete("mock-uid-1", recurrence_id="20240110")
 
     raw_ids = [
