@@ -1095,3 +1095,42 @@ def test_format_report_lists_active_xfail_invariants(tmp_path: Path) -> None:
     assert errors == []
     report = MOD.format_report(summaries, details=False)
     assert "Invariants with xfail tests: 1 (I-W-901)" in report
+
+
+def test_scan_compliance_tests_resolves_starred_module_constants(
+    tmp_path: Path,
+) -> None:
+    """Static scanner expands `*CONST` module-level string sequences in spec_invariant markers."""
+    (tmp_path / "test_corpus.py").write_text(
+        '_CORPUS_IDS: tuple[str, ...] = ("I-W-901", "I-W-902")\n'
+        '_EXTRA_IDS = frozenset({"I-W-903"})\n'
+        "@pytest.mark.spec_invariant(*_CORPUS_IDS)\n"
+        "def test_live():\n"
+        "    pass\n"
+        "@pytest.mark.spec_invariant(*_EXTRA_IDS)\n"
+        "@pytest.mark.xfail(strict=True, reason='gap')\n"
+        "def test_gap():\n"
+        "    pass\n",
+        encoding="utf-8",
+    )
+
+    scan = MOD.scan_compliance_tests(tmp_path, ("I-W-901", "I-W-902", "I-W-903"))
+    assert scan.live_invariants == frozenset({"I-W-901", "I-W-902", "I-W-903"})
+    assert scan.xfail_invariants == {"I-W-903": ("test_corpus.py::test_gap",)}
+
+
+def test_scan_compliance_tests_marks_differential_compliance_files(
+    tmp_path: Path,
+) -> None:
+    """Differential compliance modules count toward Diff/PBT coverage."""
+    (tmp_path / "test_component_schema.py").write_text(
+        "@pytest.mark.spec_invariant('I-W-005')\ndef test_schema():\n    pass\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "test_vtimezone_differential.py").write_text(
+        "@pytest.mark.spec_invariant('I-W-007')\ndef test_vtz():\n    pass\n",
+        encoding="utf-8",
+    )
+
+    scan = MOD.scan_compliance_tests(tmp_path, ("I-W-005", "I-W-007"))
+    assert scan.diff_pbt_invariants == frozenset({"I-W-005", "I-W-007"})
